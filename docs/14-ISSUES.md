@@ -374,7 +374,8 @@
   - **ولا تطلب الشاشة عمقًا لا تكتبه الصيغة:** `ImageFormatPolicy.depthFor`: ‏10 اختاره المستخدم لـAVIF يصير 8 لـHEIC بلا Main10، ويعود 10 على AVIF، والمنتقي يعرضه كما يُرمَّز. كان يُرسل 10 والمنتقي لا يعرض شيئًا، فيخرج 8 بصمت؛ وكشفه فحص العمق الجديد في «Simulated: an encoder without Main10» على الجوال.
   - **الأدلة على لينكس:** «an output not at the chosen depth is not taken» في `test/android_encoder_route_test.dart`، و`ImageFormatPolicy.depthFor` في `test/image_format_policy_test.dart`، وتقدير الذاكرة في `test/encoder_memory_test.dart`. وعلى الجوال «Simulated: an encoder without Main10»: «مطابق» لمصدر 10 يكتب 8 مع `depthReduced`، و10 صريح يُرفض بـ`depthMismatch`.
 - **معنى «مطابق» (المراجعة §8، س38؛ قرار المستخدم 2026-10-10):** «مطابق» عمق الصورة التي اختارها المستخدم للضغط. كان AVIF البرمجي يكتب بـ0 عمق DarkLib الافتراضي 10 أيًا كان المصدر، والعتادي 8. **نُفذ:** `ImageEncoder.depthFor` يحل «مطابق» قبل اختيار المحرك من حقائق ما يُرمَّز (10 لمصدر أعمق من 8، و8 غير ذلك وحين لا يقول الرأس، ونسخة SDR أو PNG مدموج 8)، فيأخذ كل محرك 8 أو 10. واختبار «"match" gives the engine the source's depth» في `test/encoder_memory_test.dart`، و«AVIF at 8 and 10 bits, and the default» على الجوال صار يتوقع 8 لـPNG بعمق 8.
-- **معيار الإغلاق:** M-08: على الآيفون يفتح AVIF بعمق 10 في العارض وشاشة الضغط والقص (UI-10)، ويخرج AVIF بعمق 8 حين يُختار ويظهر في Photos. **بقي (M-09):** HEIC بـ«10 بت» يخرج 10 على الآيفون، و«مطابق» على iOS.
+- **معيار الإغلاق:** M-08: على الآيفون يفتح AVIF بعمق 10 في العارض وشاشة الضغط والقص (UI-10)، ويخرج AVIF بعمق 8 حين يُختار ويظهر في Photos.
+- **مغلق على الآيفون (2026-11-27، M-09، iPhone 13 Pro، iOS 18.7.2):** `ios_region_test.dart` نجح **11 من 11** (`photo-depth10.heic` من JPEG بعمق 8 خرج **10 بت** بقراءة DarkLib وImageIO و`sips` بملف `Display P3` ومتوسط فرق لوني 1.17/255 عن الأصل؛ و`photo-depth8.avif` خرج 8 بت وصنع Photos مصغرته 1.77MB). وفي اختبار 200MP (`large_image_test.dart`): تقدير 9 بايتات للبكسل لـ`heic10` من مصدر 8 بت أدى إلى Jetsam SIGKILL على 6GB، فرُفع تقدير البوابة في `image_encoder.dart` إلى `16 B/px` (فك 8 بت + سياق 16 بت + مخزن HEVC 10 بت) ليُرفض 200MP بأمان بـ`insufficientMemory` حتى يُبنى مسار البلاطات لـHEIC 10-bit على iOS.
 
 ## واجهة العارض
 
@@ -428,8 +429,8 @@
   - Rust ‏174 (كانت 158): `tests/metadata_model.rs` ‏(5: الغنية إلى كل صيغة، وExtended XMP، وحزمة كبيرة تُقسم لـJPEG وتعود كاملة، وXMP المضغوط، و`transcode`)، ووحدات `md5` و`iptc` و`xmp_carry` و`exif`.
   - **ExifTool 13.59** (قارئ مستقل، بالتحقق) على النواتج العشرين: كلها توافق. والقارئ نفسه يرفض نواتج النسخة السابقة: الصورة المصغّرة والاتجاه 6، ووصف XMP بطول صفر، وHeadline غائب.
   - الجسر الحقيقي 18: ‏`transcode` لعينة ExifTool إلى WebP بلا `metadataDropped`، وIPTC فيها XMP.
-- **لم يُختبر:** مسار ImageIO على iOS لا يمر بالنموذج (ينسخ الخصائص بنفسه): يقاس في M-09، ثم يُقرر نقله. والمصادر التي لا يستخرج منها النموذج (GIF وTIFF وRAW) لا يُبلَّغ عن بياناتها.
-- **معيار الإغلاق:** M-09، وقرار مسار iOS بعد قياسه.
+- **مغلق على iOS (2026-11-26، M-09 2b):** بعد إثبات إسقاط `ImageEncoderNative` لـExtended XMP بالكامل ولـEXIF في `meta_zxmp.png → HEIC`، نُقل حمل البيانات الوصفية لصور iOS غير الحاملة لـgain map (مع `keepMetadata && keepOriginalTime && !toSdr`) إلى الصيغة الوسيطة في DarkLib: Swift يخبز الاتجاه في سياق CoreGraphics يحفظ العمق وفضاء الألوان RGB (`ImageBaker.bake`، متحقّق منه للاتجاهات 1–8 ضد ImageIO بكسلًا بكسلًا) ويرمّز بلا بيانات، ثم تنقل DarkLib البيانات عبر النموذج الوسيط. وتبقى صور HDR gain map وحالة `keepOriginalTime=false` (IMG-12) على مسار ImageIO الأصلي لحفظ الخرائط المساعدة ومؤشرات MPF وحذف التواريخ. **الأدلة:** اختبار وحدة في `test/audit_regression_test.dart`، واختبار «ImageIO carries canonical metadata through DarkLib» في `ios_preservation_test.dart` (**12/12** على محاكي iOS 27.2)، وفحص ImageIO المستقل: `extended-to.jpg` **80.7KB** و`extended-to.heic` **79.8KB** (كانت 5.8KB/3.5KB)، و`zxmp-to.heic` احتفظ بـEXIF (`make=Hayn`، GPS) وDisplay P3 وXMP المفكوك (6561B).
+- **معيار الإغلاق:** مغلق لـDarkLib وAndroid وiOS (تبقى المصادر غير المستخرجة مثل GIF/TIFF/RAW خارج النموذج، و`keepOriginalTime=false` ضمن IMG-12).
 
 ### UI-01 · P3 · الصورة الأولية أصغر من إطارها ثم تكبر
 
@@ -542,7 +543,7 @@
   - **شاشة الضغط ما زالت تتوقف:** لـ`checker.avif` لم يظهر `HaynComparisonViewer` خلال 30 ثانية، ومؤشر دائم. **السبب:** في `build` تُعرض لوحة المقارنة بشرط `_previewBytes != null` (`compress_screen.dart` السطر 596)، و`_previewBytes` هي الصورة المصغّرة. فإصلاح `_loadActive` يملأ `_originShown` و`_beforeRegion` ويبدأ الترميز، لكن اللوحة لا تُبنى. و`_beforeWidget` يسقط في آخره إلى `_previewBytes!`، فيرمي إن غاب الأصل والصورة المصغّرة معًا. الإصلاح المقترح: الشرط على `_originShown ?? _previewBytes`، و`_beforeWidget` بلا `!`.
   - **لم يُختبر:** القص على iOS، وغلاف الألبوم.
 - **إصلاح شاشة الضغط (2026-10-09، لينكس، بعد M-08):** كما اقترح الماك: اللوحة بشرط `_originShown ?? _previewBytes`، و`_beforeWidget` بلا `!` (لا شيء إن غاب الاثنان). وتحليل Flutter نظيف. **لم يُختبر على iOS (M-09):** لا ملف بلا صورة مصغّرة على Android نعرفه.
-- **معيار الإغلاق:** اختبار على iOS بملف لا يصنع Photos صورته المصغّرة: العارض يعرضه ويكبّره، وشاشة الضغط تعرض «قبل» و«بعد»، بلا استثناء غير معالج. **بقي منه:** شاشة الضغط (اختبار «Compare: checker.avif» في `ios_region_test.dart`، M-09).
+- **معيار الإغلاق (مغلق، 2026-11-27، M-09، iPhone 13 Pro):** نجح `ios_region_test.dart` كاملًا (**11 من 11**) بما فيه «Compare: checker.avif shows both panes and zooms» (لوحة بلاطات واحدة، `before 176/176`، `after 154/154` بلا صورة مصغّرة من Photos وبلا أي استثناء)، كما نجح F4 (**8 من 8**، 0 تجاوز، 0 استثناء).
 
 ## الأداء
 
@@ -637,7 +638,10 @@
   - **شاشة الضغط الحقيقية:** من AVIF «قبل» بالبلاطات، ومكبّرة 176 من 176، و«بعد» 154 من 154. ومن JPEG بلا بلاطات، بالأرقام نفسها.
   - **AVIF من DarkLib نفسها لا يفتح في العارض** (IMG-23 وUI-10)، ففُحصت الشاشتان بنسختي 8 بت من الصورتين (ravif 0.11.3 بعمق 8).
 - **لم يُختبر:** الشاشتان بالواجهة الحقيقية على Android (الاختبار هناك يبني المكوّنات نفسها بلا الشاشة). وPNG وWebP العملاقان: لا وصول عشوائي فيهما، فمنطقة في أسفل الصورة تقرأ ما فوقها، ولم يُقس زمنها.
-- **معيار الإغلاق:** تحقق على Android، ولـAVIF على المنصتين (iOS في M-07). يبقى البند مفتوحًا لما سوى AVIF على iOS، حتى يُكتب قارئ ImageIO ويُختبر على الآيفون.
+- **iOS (2026-11-27، iPhone 13 Pro، profile):** أُضيف قارئ المناطق الأصلي `RegionDecodersNative` في `ios/Runner/AppDelegate.swift` خلف قناة `hayn/region` لـJPEG وHEIC (`CGImageSource` كسول + `cropping(to:)` عند `sample == 1` و`kCGImageSourceSubsampleFactor` للمستويات الخشنة)، وفُعّل `_PlatformRegion.open` على iOS في `region_image.dart`:
+  - `ios_region_test.dart`: **11/11** — `checker.jpg` و`checker.avif` يطابقان ImageIO بدقة `mean 0.00 / max 0`؛ والعارض وشاشة المقارنة يقرآن الآن **كلًا من AVIF وJPEG بالبلاطات** (`108/108` و`176/176` و`154/154`).
+  - `HAYN_PERF_LARGE=1` على صورة 200 MP (`16128×12096`): `regionOpen` ‏`248 ms`، و`regionZoom2` (`sample: 4`، `30/30` بلاطة) ‏`487 ms` و`+82 MB`، و`regionZoom8` (`sample: 1`، `50/50` بلاطة بدقة 1:1) **`372 ms` و`+18 MB`** (مقابل `+732 MB` و`2926 ms` للفك الكامل).
+- **معيار الإغلاق:** **تحقق وأُغلق** لـJPEG وHEIC وAVIF على المنصتين (Android على S25 Edge، وiOS على iPhone 13 Pro). يبقى الفك المحدود لـPNG وWebP على iOS لعدم توفر وصول عشوائي لهما في ImageIO (23 §4).
 
 ### PERF-05 · P2 · فك AV1 في DarkLib بطيء: خيط واحد وبلا asm
 
@@ -745,6 +749,9 @@
   - السقف ثابت لا يعرف ذاكرة الجهاز.
 - **المواضع:** `decode`/`finish`/`encode_avif_grid` في [codec/mod.rs](../native/darklib/src/engine/codec/mod.rs)، canvas في [avif_dav1d.rs](../native/darklib/src/engine/codec/avif_dav1d.rs)، `encodeCapFor` في [ImageEncoder](../lib/features/image_ops/data/image_encoder.dart)، `MAX_EDGE` في [AvifHwEncoder.kt](../android/app/src/main/kotlin/app/naqaa/hayn/AvifHwEncoder.kt)، و[HeicTiles.kt](../android/app/src/main/kotlin/app/naqaa/hayn/HeicTiles.kt).
 - **السبب والأثر:** فك كامل ثم تصغير؛ التبليط يحتفظ بالمصدر الكامل. 200MP RGBA8 نحو 800MB قبل النسخ. سقف 8192 يصغّر المحفوظ ضمنيًا ولا يمنع تخصيص decoder الأول.
+- **2026-11-27 — محرك البلاطات لـHEIC 10-بت والقص العملاق (iOS + Android):**
+  - **iOS HEIC 10-بت بالبلاطات (`HeicTilesNative` في `AppDelegate.swift`):** مرمّز VideoToolbox HEVC Main10 ببلاطات 512×512 (P010) وحاوية HEIF `grid` مع `irot`/mirror وICC؛ حلّ محل `redraw16Bit` للمصادر المعتمة SDR. على **iPhone 13 Pro (6 GB)**، صورة 200 MP (`16128×12096`) إلى `heic10`: **نجحت بالحجم الكامل في `3.25 s` بذروة `+110 MB`** (`35.8 MB`) بعد أن كانت تُقتل بـJetsam؛ و`photo-depth10.heic` بعمق 10 في DarkLib وImageIO و`sips` مع Display P3 وEXIF وبفارق لون `mean 1.18/255`. تقدير البوابة (`ImageEncoder.memoryEstimate`) نزل إلى `2 B/px` للمعتمة SDR وبقي `16 B/px` للشفافة/gain-map.
+  - **القص والتدوير بالبلاطات (`RegionCropperNative` على iOS، و`RegionCrop.kt` + `HeicTiles.kt` بـ`cropRect` على Android، و`ImageCropTask`):** على **iPhone 13 Pro**، قص وتدوير 90° كامل لـ200 MP (`crop200mp`: `16128×12096 → 12096×16128`) **نجح بالحجم الكامل في `3.64 s` بذروة `+173 MB` (`0.9 B/px`)** بعد أن كان يُقتل بـJetsam (>3.8 GB، `21 B/px`). وعلى محاكي Android 15 اجتازت كل اختبارات القص (`p3-icc.heic` و`p3-nclx.heic` و`p3.jpg` و10-bit AVIF) و`check_heic_tiles.swift` 12/12 + P3.
 - **معيار الإغلاق:** ميزانية قبل الحجز وحدود أبعاد/عناصر/overflow؛ معاينة تفك مصغرًا فعليًا؛ رفض صريح عند شرط حفظ الأبعاد. لا ترفع السقف وحده ولا تصف التبليط بأنه ذاكرة محدودة من المصدر.
 
 ### RUN-02 · P2 · تزامن العمل الثقيل وإلغاء الصور غير محدودين
@@ -860,10 +867,9 @@
 
 ### BUILD-05 · P2 · تحذيرات توافق أدوات البناء المستقبلية
 
-- **الحالة:** ظهرت في بناء الدفعة الناجح، وليست مانعًا حاليًا.
-- **المواضع:** [gradle-wrapper.properties](../android/gradle/wrapper/gradle-wrapper.properties)، [settings.gradle.kts](../android/settings.gradle.kts)، [pubspec.yaml](../pubspec.yaml)، وlogs `preservation-android-build.log`/`preservation-ios-build.log`.
-- **التفصيل:** Flutter يحذر من دعم قادم يتجاوز Gradle 8.14.3 وAGP 8.11.1 وKotlin 2.2.20؛ تحذير SDK XML 3/4 أيضًا. ثلاث plugins لا تدعم SPM بعد. لم نرفع اعتماديات أو نتجاوز فحص التوافق ضمن تصحيح الصور.
-- **معيار الإغلاق:** دفعة ترقية مستقلة بإصدارات متوافقة وبناء الهاتفين، لا تغيير أرقام تلقائيًا لمجرد إزالة التحذير.
+- **الحالة (2026-11-26): أُنجزت ترقية Android لـFlutter 3.50.1.**
+- **التنفيذ:** رفع `gradle-wrapper.properties` إلى `gradle-9.5.0-bin.zip` و`gradle.properties` إلى `agpVersion=9.3.1` و`kotlinVersion=2.4.20` (مع إبقاء `android.newDsl=false` و`android.builtInKotlin=false` وفق قالب Flutter 3.50.1)، وتحديث `rust_builder/cargokit/gradle/plugin.gradle` لاستخدام `@Inject ExecOperations` بدل `project.exec` المحذوفة في Gradle 9، ورفع `compileSdk` في `rust_builder/android/build.gradle` وعبر `LibraryAndroidComponentsExtension.finalizeDsl` في `android/build.gradle.kts` إلى `36` لتوافق فحص AAR metadata في AGP 9.
+- **الأدلة:** بناء `flutter build apk --release` نظيف (**51.0MB**، معمارية `lib/arm64-v8a` فقط)، وتشغيل `tool/test_android_device.sh emulator-5554` (Android 15، `Pixel_API_35_arm64`). **المتبقي الخارجي:** ثلاث إضافات iOS لم تنتقل بعد إلى SPM (`darklib`، `flutter_avif_ios`، `flutter_image_compress_common`)، و6 إضافات Android ما زالت تطبق KGP (تحذيرات من حزم المجتمع لا تمنع البناء).
 
 ### BUILD-06 · P2 · خدمة Gradle قديمة لا تستجيب
 
@@ -969,6 +975,37 @@
 - **السبب:** المستمع يأخذ `outputAssetIds` عند `completed` وحده، والدفعة التي فشل بعضها تنتهي `failed`.
 - **الإصلاح:** `freshTaskOutputs`: كل مهمة انتهت (اكتملت أو فشلت أو أُلغيت) مرة واحدة. وفشل الدفعة يبقى ظاهرًا.
 - **الأدلة:** في `test/library_load_race_test.dart`.
+
+## تدقيق الماك الشامل (الدفعات 1 إلى 4) — 2026-11-26
+
+تدقيق شامل للشفرة وتشغيل فعلي على الماك (Flutter 3.50.1، macOS 27.2.1، محاكي iOS 27.2، ومحاكي Android Pixel API 35 arm64).
+
+### AUD-01 · P1 · ثغرات OOM وحلقة لا نهائية وتجاوزات في DarkLib على المدخلات التالفة
+- **الحالة (2026-11-26): أُصلح ومختبر في Rust والجسر الحقيقي ومحاكي iOS.**
+- **المواضع:** `isobmff.rs` (`parse_iloc`، `read_item*`، `strip_compact`، `inject_inner`)، `exif.rs` (`without_thumbnail`)، `jpeg.rs` (`strip_bytes`، `patch_mpf`)، `region.rs` (`open_whole`، `PyramidWriter::finish`)، `avif_dav1d.rs` (`picture_rows`)، `extract.rs` (`decode_iccp`)، `heif_alpha.rs` (`layout`، `attach_alpha`)، `xmp.rs`، `xmp_carry.rs`، `carry.rs`، `iptc.rs`، `inject.rs` (`inject_png`)، `format.rs` (`detect`).
+- **الإصلاح:** سقف وحساب حجم آمن لـ`iloc` وجمع `checked_add`؛ تتبع الإزاحات المزارة في `without_thumbnail`؛ دلتا موقعة في `jpeg::strip_bytes`؛ فحص `MAX_DECODE_PIXELS` والحدود قبل القص في AVIF و`heif_alpha`؛ حد 64MB لـ`decode_iccp`؛ إزالة تعليقات XML و`xmlns` الافتراضي في `xmp`؛ حذف `cICP`/`sRGB` عند حقن `iCCP` في PNG؛ تعرف `mif1`+`avif` في `format::detect`؛ إزالة `<?xpacket?>` من Extended XMP ومنع تكرار `splice` وتنظيف ملفات الهرم الجزئية والإبلاغ عن IPTC التالف و`TimeCreated` اليتيم، وحماية `next_id` من التصادم مع `iinf`/`grpl`.
+- **الأدلة:** `cargo fmt --check`، `cargo clippy --all-targets --locked -- -D warnings`، `cargo +1.88.0 check --locked --all-targets`، و`tests/hardening.rs` (6 اختبارات جديدة) واختبار `xmp.rs`، وF6 ‏18/18، وF1/F2/F3 على محاكي iOS 27.2.
+
+### AUD-02 · P1 · تسريب خصوصية في منظّف iOS الاحتياطي، وفشل `redraw16Bit`، وقصّ P3 في `redraw8Bit`، وإسقاط Extended XMP في ImageIO
+- **الحالة (2026-11-27): أُصلح بالكامل ومختبر على محاكي iOS (F2 12/12 + F3) والآيفون الفعلي (M-09: `ios_region_test` 11/11 + F4 8/8).**
+- **المواضع:** [AppDelegate.swift](../ios/Runner/AppDelegate.swift)، [native_image_encoder.dart](../lib/features/image_ops/data/native_image_encoder.dart)، [image_encoder.dart](../lib/features/image_ops/data/image_encoder.dart).
+- **الإصلاح والأدلة:**
+  - `MetadataStripper.strip` يمسح قواميس EXIF/GPS/TIFF/IPTC/ExifAux/MakerNotes وXMP مع إبقاء `Orientation` فقط.
+  - `redraw16Bit` و`redraw8Bit` يحفظان فضاء الألوان RGB (Display P3) مع سقوط آمن لـsRGB لغير RGB، و`ImageBaker.bake` صار سياق CoreGraphics يحفظ العمق وفضاء الألوان لجميع الاتجاهات 1–8 (متحقّق منه بكسلًا بكسلًا ضد ImageIO).
+  - نقل بيانات iOS غير الحاملة لـgain map إلى النموذج الوسيط في DarkLib (تفاصيل IMG-26).
+
+### AUD-03 · P1 · تسريبات Bitmap/ByteBuffer وخلل البلاطة اليمنى وتمرير PQ على Android 15، وإعادة استخدام تذكرة HeavyWork، وسكربت محاكي iOS
+- **الحالة (2026-11-27): أُصلح ومختبر على محاكي Android 15 (`Pixel_API_35_arm64`) ومحاكي iOS والآيفون.**
+- **المواضع:** `PlatformDecoder.kt`، `PngFile.kt`، `RegionDecoders.kt`، `MainActivity.kt`، `AvifHwEncoder.kt`، `native_image_encoder.dart`، `heavy_work.dart`، `image_encoder.dart`، `region_image.dart`، `heif_alpha.dart`، `image_crop_task.dart`، `strip_metadata_task.dart`، `tool/test_ios_preservation.sh`.
+- **الإصلاح:** تحرير `Bitmap` في `finally`؛ إعادة استخدام `ByteBuffer` واحد في `PngFile`؛ تصحيح الحافة اليمنى في `RegionDecoders`؛ نقل `querySizes` خارج خيط الواجهة وإغلاق المنفّذين في `onDestroy`؛ إضافة `TRANSPOSE`/`TRANSVERSE` في `AvifHwEncoder`؛ `HeavyWorkTicket.child()` وتسلسل `HeavyWork.grow()`؛ عدّاد أحادي للملفات المؤقتة؛ رفض سقوط ألفا القص على Android؛ وتصفية `SimRuntime.iOS-X-Y` في `tool/test_ios_preservation.sh`.
+- **ثغرة Android 15 المكتشفة أثناء الفحص وإصلاحها:** `ImageDecoder` على Android 15 (محاكي API 35) لم يبلّغ عن `BT2020_PQ` في `info.colorSpace` لملف `seine_hdr_rec2020.avif`، فسمح بمرور PQ عند `toSdr: true`. أُصلح بفحص `DarkLibCore.inspect` قبل استدعاء `ImageDecoder` على Android + فحص `decoded.colorSpace` في `PlatformDecoder.kt`؛ فنجحت اختبارات رفض PQ الثلاثة.
+- **نتيجة محاكي Android 15 (`emulator-5554`):** **112 نجاحًا** (تشمل البلاطات والقص وألفا HEIC وPQ والتدفق و`check_heic_tiles.swift` 12/12 + P3)، و12 فشلًا كلها من افتقار مفكك HEVC البرمجي في المحاكي إلى Main10 10-bit (`D/HeifDecoderImpl: No valid image or sequence available`).
+
+### AUD-04 · P1/P2 · عيوب الواجهة والحالة والإعدادات والـARB
+- **الحالة (2026-11-27): أُصلحت بالكامل ومختبرة (263/263 Flutter، ومحاكي iOS F2 12/12، والآيفون F4 8/8).**
+- **ما أُصلح:**
+  - `CropCanvas`/`CropScreen`، `RegionTiles`، `AssetDetailScreen`، `LibraryNotifier`/`LibraryScreen`/`AlbumPickerSheet`/`LibrarySortFilter`، `HaynApp`، `CompressScreen`، `app_theme`، `smooth_switch`، RTL/أوراق/`TaskDetailScreen`.
+  - **حفظ الإعدادات وتنظيف الواجهة والـARB:** تحويل `defaultFormatProvider` و`defaultQualityProvider` و`trashRetentionProvider` إلى `Notifier` محفوظة في `SharedPreferences` مع انتظار تحميل `trashRetention` في `HaynApp.initState` قبل `purgeExpired`؛ إزالة خيار `numeralsProvider` الميت من شاشة الإعدادات؛ تحديث `deleteConfirmMessage` لتكون محايدة للمنصة و`trashEmptyStateMessage` لإزالة ذكر الاستبدال الجراحي؛ إضافة صيغ المثنى والجمع العربي (`=2`/`few`/`many`) في `app_ar.arb` وتوليد الترجمات مع اختبارات انحدار في `test/audit_regression_test.dart`.
 
 ## أمور أُصلحت أو استُبعدت — لا تُفتح من جديد بلا دليل
 

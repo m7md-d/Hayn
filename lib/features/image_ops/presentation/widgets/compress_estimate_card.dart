@@ -77,22 +77,36 @@ class CompressEstimateCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        Text(
-                          _bytes(originalBytes),
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: hc.text3,
-                            decoration: TextDecoration.lineThrough,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                        Flexible(
+                          child: Text(
+                            _bytes(originalBytes),
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: hc.text3,
+                              decoration: TextDecoration.lineThrough,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
                         ),
                         const SizedBox(width: AppSpacing.s2),
-                        Icon(Icons.east_rounded, size: 14, color: hc.text3),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 14,
+                          color: hc.text3,
+                        ),
                         const SizedBox(width: AppSpacing.s2),
-                        Text(
-                          loading ? '…' : _bytes(expected),
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            color: grew ? hc.warningColor : hc.successColor,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                        Flexible(
+                          child: Text(
+                            loading ? '…' : _bytes(expected),
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              color: grew ? hc.warningColor : hc.successColor,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
                         ),
                       ],

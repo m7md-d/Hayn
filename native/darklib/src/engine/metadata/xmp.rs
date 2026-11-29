@@ -20,25 +20,23 @@ fn prefix_of(name: &[u8]) -> Option<&[u8]> {
     name.iter().position(|&c| c == b':').map(|i| &name[..i])
 }
 
-/// Keep a prefixed name only when its namespace is allow-listed; unprefixed names
-/// are RDF structure and kept.
+/// Keep a prefixed name only when its namespace is allow-listed; unprefixed
+/// names could resolve under a default `xmlns="..."` carrying private fields.
 fn keep_name(name: &[u8]) -> bool {
-    match prefix_of(name) {
-        Some(p) => KEEP_PREFIXES.contains(&p),
-        None => true,
-    }
+    prefix_of(name).is_some_and(|p| KEEP_PREFIXES.contains(&p))
 }
 
 fn is_hdr_name(name: &[u8]) -> bool {
     prefix_of(name).is_some_and(|p| HDR_PREFIXES.contains(&p))
 }
 
-/// Keep an attribute: `xmlns`/`xml:` machinery for allow-listed namespaces, or a
-/// name in an allow-listed namespace. (An `xmlns:exif` decl is dropped too, so no
-/// privacy namespace even lingers.)
+/// Keep an attribute: `xmlns:<allowed>`/`xml:` machinery for allow-listed
+/// namespaces, or a prefixed name in an allow-listed namespace. Default
+/// `xmlns="..."` and unknown prefixes are dropped so privacy data cannot slip
+/// through unprefixed.
 fn keep_attr(key: &[u8]) -> bool {
     if key == b"xmlns" {
-        return true;
+        return false;
     }
     if let Some(rest) = key.strip_prefix(b"xmlns:") {
         return KEEP_PREFIXES.contains(&rest);
@@ -82,6 +80,7 @@ pub fn strip_privacy_keeping_hdr(packet: &[u8]) -> Option<Vec<u8>> {
                     writer.write_event(Event::Empty(filtered)).ok()?;
                 }
             }
+            Event::Comment(_) => {} // comments can carry private text
             Event::Eof => break,
             other => {
                 if skip_depth == 0 {
@@ -172,6 +171,28 @@ mod tests {
                 _ => b.clear(),
             }
         }
+    }
+
+    #[test]
+    fn drops_xml_comments_and_default_xmlns() {
+        let xmp = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <!-- private GPS comment -->
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns="http://ns.adobe.com/exif/1.0/"
+    xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/"
+    GPSLatitude="24.7136N"
+    hdrgm:Version="1.0">
+   <Make>HiddenCamera</Make>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>"#;
+        let out = strip_privacy_keeping_hdr(xmp.as_bytes()).expect("HDR survives");
+        assert!(contains(&out, b"hdrgm:Version"));
+        assert!(!contains(&out, b"private GPS comment"));
+        assert!(!contains(&out, b"GPSLatitude"));
+        assert!(!contains(&out, b"HiddenCamera"));
+        assert!(!contains(&out, b"xmlns=\"http://ns.adobe.com/exif/1.0/\""));
     }
 
     #[test]

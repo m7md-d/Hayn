@@ -1,6 +1,9 @@
 package app.naqaa.hayn
 
+import android.app.Activity
 import android.app.ActivityManager
+import android.content.Intent
+import android.content.IntentSender
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -11,12 +14,53 @@ import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
 
+    private data class PendingInPlace(
+        val id: String,
+        val bytes: ByteArray,
+        val format: String,
+        val result: MethodChannel.Result,
+    )
+
+    private var pendingInPlace: PendingInPlace? = null
+
+    private val sizeExecutor = Executors.newSingleThreadExecutor()
     private val avifExecutor = Executors.newSingleThreadExecutor()
     private val decodeExecutor = Executors.newSingleThreadExecutor()
     // Two threads: the compare screen's two images decode side by side; one
     // decoder serialises its own regions anyway.
     private val regionExecutor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun onDestroy() {
+        pendingInPlace?.result?.success(false)
+        pendingInPlace = null
+        sizeExecutor.shutdown()
+        avifExecutor.shutdown()
+        decodeExecutor.shutdown()
+        regionExecutor.shutdown()
+        super.onDestroy()
+    }
+
+    @Deprecated("Required for IntentSender write-permission callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_WRITE_IN_PLACE) {
+            val req = pendingInPlace
+            pendingInPlace = null
+            if (req != null) {
+                if (resultCode == Activity.RESULT_OK) {
+                    decodeExecutor.execute {
+                        val outcome = InPlaceWriter.write(applicationContext, req.id, req.bytes, req.format)
+                        mainHandler.post { req.result.success(outcome is InPlaceWriter.Outcome.Success) }
+                    }
+                } else {
+                    req.result.success(false)
+                }
+            }
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -26,7 +70,10 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "getSizes" -> {
                         val ids = call.argument<List<String>>("ids").orEmpty()
-                        result.success(querySizes(ids))
+                        sizeExecutor.execute {
+                            val sizes = runCatching { querySizes(ids) }.getOrElse { emptyMap() }
+                            mainHandler.post { result.success(sizes) }
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -120,6 +167,74 @@ class MainActivity : FlutterActivity() {
                                             )
                                         },
                                     )
+                                }
+                            }
+                        }
+                    }
+                    // Bounded-memory region/tiled crop (RUN-01 / RV-02): writes
+                    // HEIC (banded via HeicTiles), JPEG or lossless PNG to cache.
+                    "cropImageFile" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val format = call.argument<String>("format")
+                        if (bytes == null || format == null) {
+                            result.success(null)
+                        } else {
+                            val srcOri = call.argument<Int>("orientation") ?: 1
+                            val rot = call.argument<Int>("rotationQuarters") ?: 0
+                            val flipH = call.argument<Boolean>("flipH") ?: false
+                            val flipV = call.argument<Boolean>("flipV") ?: false
+                            val fl = call.argument<Double>("fl") ?: 0.0
+                            val ft = call.argument<Double>("ft") ?: 0.0
+                            val fw = call.argument<Double>("fw") ?: 1.0
+                            val fh = call.argument<Double>("fh") ?: 1.0
+                            val quality = call.argument<Int>("quality") ?: 90
+                            val depth = call.argument<Int>("bitDepth") ?: 0
+                            val toSdr = call.argument<Boolean>("toSdr") ?: false
+                            val hasAlpha = call.argument<Boolean>("hasAlpha") ?: false
+                            decodeExecutor.execute {
+                                val out = RegionCrop.cropToFile(
+                                    bytes, srcOri, rot, flipH, flipV,
+                                    fl, ft, fw, fh, format, quality, depth,
+                                    toSdr, hasAlpha, cacheDir,
+                                )
+                                mainHandler.post { result.success(out) }
+                            }
+                        }
+                    }
+                    // In-place overwrite via MediaStore (docs/25-IN-PLACE-EDITING.md):
+                    // writes directly if owned, or prompts once via createWriteRequest.
+                    "editAssetInPlace" -> {
+                        val id = call.argument<String>("id")
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val format = call.argument<String>("format")
+                        if (id == null || bytes == null || format == null) {
+                            result.success(false)
+                        } else {
+                            decodeExecutor.execute {
+                                when (val outcome = InPlaceWriter.write(applicationContext, id, bytes, format)) {
+                                    is InPlaceWriter.Outcome.Success ->
+                                        mainHandler.post { result.success(true) }
+                                    is InPlaceWriter.Outcome.NeedsPermission ->
+                                        mainHandler.post {
+                                            if (pendingInPlace != null) {
+                                                result.success(false)
+                                            } else {
+                                                pendingInPlace = PendingInPlace(id, bytes, format, result)
+                                                try {
+                                                    @Suppress("DEPRECATION")
+                                                    startIntentSenderForResult(
+                                                        outcome.pendingIntent.intentSender,
+                                                        REQ_WRITE_IN_PLACE,
+                                                        null, 0, 0, 0,
+                                                    )
+                                                } catch (_: IntentSender.SendIntentException) {
+                                                    pendingInPlace = null
+                                                    result.success(false)
+                                                }
+                                            }
+                                        }
+                                    is InPlaceWriter.Outcome.Failed ->
+                                        mainHandler.post { result.success(false) }
                                 }
                             }
                         }
@@ -226,5 +341,6 @@ class MainActivity : FlutterActivity() {
         const val AVIF_CHANNEL = "hayn/avif"
         const val IMAGE_CHANNEL = "hayn/metadata"
         const val REGION_CHANNEL = "hayn/region"
+        const val REQ_WRITE_IN_PLACE = 9411
     }
 }

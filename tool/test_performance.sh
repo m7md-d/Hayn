@@ -83,7 +83,7 @@ if [ "${HAYN_PERF_LARGE:-}" = 1 ]; then
   if [ ! -f "$FIXTURES/photo-200mp.jpg" ]; then
     python3 test_native/make_perf_fixtures.py "$FIXTURES" --large
   fi
-  FILES=(photo-200mp.jpg)
+  FILES=(photo-200mp.jpg photo-12mp.jpg)
 fi
 
 OUT="$ROOT/build/performance/$PLATFORM-$(date +%Y%m%d-%H%M%S)"

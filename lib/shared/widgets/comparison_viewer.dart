@@ -237,10 +237,13 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
                     builder: (ctx, _) {
                       final scale = _ctrl.value.getMaxScaleOnAxis();
                       final zoomed = scale > 1.02;
-                      return AnimatedOpacity(
-                        duration: AppDuration.fast,
-                        opacity: zoomed ? 1.0 : 0.0,
-                        child: _ZoomChip(onTap: _resetZoom),
+                      return IgnorePointer(
+                        ignoring: !zoomed,
+                        child: AnimatedOpacity(
+                          duration: AppDuration.fast,
+                          opacity: zoomed ? 1.0 : 0.0,
+                          child: _ZoomChip(onTap: _resetZoom),
+                        ),
                       );
                     },
                   ),

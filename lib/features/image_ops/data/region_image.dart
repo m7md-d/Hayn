@@ -49,9 +49,6 @@ abstract class RegionImage {
     if (ImageProbe.sniff(bytes) == SniffedFormat.avif) {
       return _DarkLibRegion.open(bytes);
     }
-    if (NativeImageEncoder.bakeBackend != MediaBackend.androidDecoder) {
-      return Future.value();
-    }
     return _PlatformRegion.open(bytes);
   }
 
@@ -69,12 +66,15 @@ abstract class RegionImage {
 
   Future<void> close();
 
+  static int _nextTempId = 0;
+
   /// The bytes in a fresh file in the app's cache directory, for a reader
   /// that opens a path.
   static Future<File> _tempFile(Uint8List bytes) async {
     final dir = await getTemporaryDirectory();
+    final id = ++_nextTempId;
     final file = File(
-      '${dir.path}/hayn-region-${DateTime.now().microsecondsSinceEpoch}',
+      '${dir.path}/hayn-region-${DateTime.now().microsecondsSinceEpoch}-$id',
     );
     await file.writeAsBytes(bytes);
     return file;
@@ -85,18 +85,25 @@ abstract class RegionImage {
     Iterable<({int width, int height, Uint8List pixels})> tiles,
   ) async {
     final out = <ui.Image>[];
-    for (final t in tiles) {
-      final done = Completer<ui.Image>();
-      ui.decodeImageFromPixels(
-        t.pixels,
-        t.width,
-        t.height,
-        ui.PixelFormat.rgba8888,
-        done.complete,
-      );
-      out.add(await done.future);
+    try {
+      for (final t in tiles) {
+        final done = Completer<ui.Image>();
+        ui.decodeImageFromPixels(
+          t.pixels,
+          t.width,
+          t.height,
+          ui.PixelFormat.rgba8888,
+          done.complete,
+        );
+        out.add(await done.future);
+      }
+      return out;
+    } catch (_) {
+      for (final img in out) {
+        img.dispose();
+      }
+      rethrow;
     }
-    return out;
   }
 }
 
@@ -188,7 +195,9 @@ class _PlatformRegion extends RegionImage {
         // Without DarkLib the orientation is unknown: tiles could be turned.
         return _unavailable(MediaDiagnosticCode.unavailable);
       }
-      final space = ImageProbe.sniff(bytes) == SniffedFormat.heic
+      final android =
+          NativeImageEncoder.bakeBackend == MediaBackend.androidDecoder;
+      final space = android && ImageProbe.sniff(bytes) == SniffedFormat.heic
           ? await DarkLibCore.profileSpace(bytes)
           : null;
       file = await RegionImage._tempFile(bytes);

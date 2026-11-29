@@ -261,7 +261,7 @@ abstract final class AppTheme {
         inactiveTrackColor: ext.surfaceSunken,
         thumbColor: ext.surface,
         trackHeight: 4,
-        overlayShape: const RoundElevatedSliderThumbShape(),
+        thumbShape: const RoundElevatedSliderThumbShape(),
       ),
 
       // ── Switches ────────────────────────────────────────────────────────

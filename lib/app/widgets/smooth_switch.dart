@@ -42,9 +42,9 @@ class _SmoothSwitchState extends ConsumerState<SmoothSwitch>
   ui.Image? _snapshot;
   _RevealKind _kind = _RevealKind.theme;
   ThemeRevealProfile _profile = pickRevealProfile();
-  // Eagerly initialised so locale reveals (which don't pick a fresh seed)
-  // never hit a LateInitializationError when the overlay reads it.
-  math.Random _profileSeed = math.Random();
+  // Stored as an int seed so every animation tick reconstructs an identical
+  // Random instance — prevents per-frame phase jitter in wave reveals.
+  int _profileSeedValue = 0;
 
   static const _localeDuration = Duration(milliseconds: 700);
 
@@ -90,7 +90,7 @@ class _SmoothSwitchState extends ConsumerState<SmoothSwitch>
       _kind = kind;
       if (kind == _RevealKind.theme) {
         _profile = pickRevealProfile(_rng);
-        _profileSeed = math.Random(_rng.nextInt(1 << 31));
+        _profileSeedValue = _rng.nextInt(1 << 31);
         _ctrl.duration = _profile.duration;
       } else {
         _ctrl.duration = _localeDuration;
@@ -151,7 +151,7 @@ class _SmoothSwitchState extends ConsumerState<SmoothSwitch>
             controller: _ctrl,
             kind: _kind,
             profile: _profile,
-            seed: _profileSeed,
+            seedValue: _profileSeedValue,
           ),
       ],
     );
@@ -164,14 +164,14 @@ class _RevealOverlay extends StatelessWidget {
     required this.controller,
     required this.kind,
     required this.profile,
-    required this.seed,
+    required this.seedValue,
   });
 
   final ui.Image snapshot;
   final AnimationController controller;
   final _RevealKind kind;
   final ThemeRevealProfile profile;
-  final math.Random seed;
+  final int seedValue;
 
   @override
   Widget build(BuildContext context) {
@@ -183,7 +183,11 @@ class _RevealOverlay extends StatelessWidget {
           switch (kind) {
             case _RevealKind.theme:
               final t = profile.curve.transform(controller.value);
-              final revealed = profile.revealedPath(t, size, seed);
+              final revealed = profile.revealedPath(
+                t,
+                size,
+                math.Random(seedValue),
+              );
               return CustomPaint(
                 size: size,
                 painter: SnapshotMaskPainter(

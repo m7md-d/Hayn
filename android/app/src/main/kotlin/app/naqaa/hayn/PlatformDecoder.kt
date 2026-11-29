@@ -88,25 +88,35 @@ object PlatformDecoder {
                     decoder.setTargetSampleSize(sample)
                 }
             }
+            if (toSdr && isHdrTransfer(decoded.colorSpace)) {
+                decoded.recycle()
+                return null
+            }
             var bitmap = if (decoded.config == Bitmap.Config.ARGB_8888) {
                 decoded
             } else {
-                decoded.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+                val copy = decoded.copy(Bitmap.Config.ARGB_8888, false)
+                decoded.recycle()
+                copy ?: return null
             }
-            if (colours == "srgb" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                bitmap = toSrgb(bitmap, space)
-            }
-            if (jpegQuality in 1..100) {
-                file = File.createTempFile("hayn-bake-", ".jpg", dir)
-                val written = FileOutputStream(file).buffered(1 shl 16).use {
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, it)
+            try {
+                if (colours == "srgb" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    bitmap = toSrgb(bitmap, space)
                 }
-                if (!written) throw IllegalStateException("JPEG encode failed")
-            } else {
-                file = File.createTempFile("hayn-bake-", ".png", dir)
-                PngFile.write(bitmap, file, tagged = colours != "raw")
+                if (jpegQuality in 1..100) {
+                    file = File.createTempFile("hayn-bake-", ".jpg", dir)
+                    val written = FileOutputStream(file).buffered(1 shl 16).use {
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, it)
+                    }
+                    if (!written) throw IllegalStateException("JPEG encode failed")
+                } else {
+                    file = File.createTempFile("hayn-bake-", ".png", dir)
+                    PngFile.write(bitmap, file, tagged = colours != "raw")
+                }
+                file.absolutePath
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
             }
-            file.absolutePath
         } catch (_: Throwable) {
             file?.delete()
             null

@@ -50,6 +50,17 @@ class LibrarySortFilter {
   }
 
   static const cleared = LibrarySortFilter();
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LibrarySortFilter &&
+          other.sort == sort &&
+          other.sizeFilter == sizeFilter &&
+          other.formatFilter == formatFilter;
+
+  @override
+  int get hashCode => Object.hash(sort, sizeFilter, formatFilter);
 }
 
 const _absent = Object();

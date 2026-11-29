@@ -169,23 +169,38 @@ object RegionDecoders {
                 decoded.copy(Bitmap.Config.ARGB_8888, false).also { decoded.recycle() }
                     ?: return null
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                bitmap = PlatformDecoder.toSrgb(bitmap, entry.space)
-            }
-            bitmap = upright(bitmap, entry.orientation)
-            val edges = (listOf(l) + cuts.filter { it in (l + 1) until r } + listOf(r))
-                .map { ((it - l) / s).coerceAtMost(bitmap.width) }
-            val out = edges.zipWithNext().mapNotNull { (x0, x1) ->
-                if (x1 <= x0) return@mapNotNull null
-                val part = Bitmap.createBitmap(bitmap, x0, 0, x1 - x0, bitmap.height)
-                val pixels = ByteBuffer.allocate(part.byteCount)
-                part.copyPixelsToBuffer(pixels) // premultiplied, R G B A
-                Tile(part.width, part.height, pixels.array()).also {
-                    if (part !== bitmap) part.recycle()
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    bitmap = PlatformDecoder.toSrgb(bitmap, entry.space)
                 }
+                bitmap = upright(bitmap, entry.orientation)
+                val innerCuts = cuts.filter { it in (l + 1) until r }
+                val edges = buildList {
+                    add(0)
+                    for (c in innerCuts) {
+                        add(((c - l) / s).coerceIn(0, bitmap.width))
+                    }
+                    add(bitmap.width)
+                }
+                val out = edges.zipWithNext().map { (x0, x1) ->
+                    // When a trailing strip is narrower than `sample`, its cut can
+                    // land at bitmap.width; clamp start back by 1 px so the tile
+                    // count always matches the requested cuts (matches region.rs).
+                    val sx = if (x1 > x0) x0 else (bitmap.width - 1).coerceAtLeast(0)
+                    val sw = (x1 - sx).coerceAtLeast(1).coerceAtMost(bitmap.width - sx)
+                    val part = Bitmap.createBitmap(bitmap, sx, 0, sw, bitmap.height)
+                    try {
+                        val pixels = ByteBuffer.allocate(part.byteCount)
+                        part.copyPixelsToBuffer(pixels) // premultiplied, R G B A
+                        Tile(part.width, part.height, pixels.array())
+                    } finally {
+                        if (part !== bitmap) part.recycle()
+                    }
+                }
+                out
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
             }
-            bitmap.recycle()
-            out
         } catch (e: Throwable) {
             Log.w(TAG, "tiles failed: ${e.javaClass.simpleName}")
             null

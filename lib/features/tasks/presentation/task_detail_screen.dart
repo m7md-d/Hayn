@@ -44,7 +44,9 @@ class TaskDetailScreen extends ConsumerWidget {
     if (task == null) {
       // Task gone — show a transient placeholder and pop on next frame.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+        if (context.mounted && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
       });
       return HaynScaffold(
         appBar: HaynDetailAppBar(title: l.tasksTitle),
@@ -267,7 +269,7 @@ class TaskDetailScreen extends ConsumerWidget {
                                   (task.error! as IncompleteBatch).saved,
                                   (task.error! as IncompleteBatch).total,
                                 )
-                              : task.error.toString(),
+                              : l.actionFailed,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: hc.dangerColor,
                             height: 1.4,

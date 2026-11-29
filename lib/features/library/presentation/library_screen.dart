@@ -188,10 +188,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                     // Toggle select-all / deselect-all so the user doesn't
                     // need to tap every tile to act on a full filter.
                     Builder(builder: (ctx) {
-                      // "All selected" when the selection covers the whole
-                      // spine — compared by count so it's O(1), not O(10k).
-                      final allSelected = state.entries.isNotEmpty &&
-                          state.selectedIds.length >= state.entries.length;
+                      // Selections are single-type, so "all selected" compares
+                      // against entries of the selectable type, not mixed types.
+                      final wantType = state.selectionType ??
+                          (state.filter == MediaFilter.videos
+                              ? AssetType.video
+                              : AssetType.image);
+                      var selectableCount = 0;
+                      for (final e in state.entries) {
+                        if (e.type == wantType) selectableCount++;
+                      }
+                      final allSelected = selectableCount > 0 &&
+                          state.selectedIds.length >= selectableCount;
                       return IconButton(
                         tooltip: allSelected
                             ? l.librarySelectionClearAll
@@ -387,15 +395,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       ];
     }
 
-    // Permission granted but no media
+    // Permission granted but no media (or active filters matched nothing)
     if (state.entries.isEmpty && !state.isLoading) {
+      final filtered = state.sortFilter.hasAnyActive;
       return [
         SliverFillRemaining(
           hasScrollBody: false,
           child: HaynEmptyState(
-            icon: Icons.photo_outlined,
+            icon: filtered
+                ? Icons.filter_list_off_rounded
+                : Icons.photo_outlined,
             title: l.libraryEmptyTitle,
             message: l.libraryEmptyMessage,
+            actionLabel: filtered ? l.libraryClearFilters : null,
+            actionIcon: filtered ? Icons.restart_alt_rounded : null,
+            onAction: filtered ? notifier.clearSortFilter : null,
           ),
         ),
       ];
@@ -629,8 +643,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       albums: state.albums,
       currentId: state.selectedAlbumId,
     );
-    if (result != state.selectedAlbumId) {
-      await notifier.selectAlbum(result);
+    // null means the sheet was dismissed without picking an album.
+    if (result != null && result.id != state.selectedAlbumId) {
+      await notifier.selectAlbum(result.id);
     }
   }
 

@@ -52,9 +52,11 @@ abstract final class HeifAlpha {
   static Future<Uint8List?> Function(AlphaStream stream) decodeGrey =
       _ffmpegGrey;
 
+  static int _nextTempId = 0;
+
   static Future<Uint8List?> _ffmpegGrey(AlphaStream stream) async {
     final dir = await getTemporaryDirectory();
-    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final stamp = '${DateTime.now().microsecondsSinceEpoch}-${++_nextTempId}';
     final input = File('${dir.path}/hayn-alpha-$stamp.hevc');
     final output = File('${dir.path}/hayn-alpha-$stamp.gray');
     try {

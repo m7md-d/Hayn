@@ -116,14 +116,14 @@ void main() {
     // The user's choice for giant images first (JPEG, by DarkLib's stream
     // since RUN-01 step 6; HEIC); PNG last, since its plugin path killed the
     // app (2026-10-02).
-    for (final target in [
-      DefaultFormat.jpeg,
-      DefaultFormat.heic,
-      DefaultFormat.webp,
-      DefaultFormat.avif,
-      DefaultFormat.png,
+    for (final (name, target, depth) in [
+      ('jpeg', DefaultFormat.jpeg, 0),
+      ('heic', DefaultFormat.heic, 0),
+      ('heic10', DefaultFormat.heic, 10),
+      ('webp', DefaultFormat.webp, 0),
+      ('avif', DefaultFormat.avif, 0),
+      ('png', DefaultFormat.png, 0),
     ]) {
-      final name = target.name;
       debugPrint('LARGE start $name');
       final before = ProcessInfo.currentRss;
       var peak = before;
@@ -140,6 +140,7 @@ void main() {
           quality: qualityIntFor(DefaultQuality.balanced),
           facts: facts,
           keepMetadata: true,
+          bitDepth: depth,
         );
         row['ms'] = sw.elapsedMilliseconds;
         final outSize = await _size(out.bytes);

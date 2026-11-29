@@ -453,15 +453,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsLangEnglish => 'English';
 
   @override
-  String get settingsNumerals => 'Numerals';
-
-  @override
-  String get settingsNumeralsLatin => 'Latin (123)';
-
-  @override
-  String get settingsNumeralsArabic => 'Arabic-Indic (١٢٣)';
-
-  @override
   String get settingsDefaultFormat => 'Default format';
 
   @override
@@ -708,7 +699,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deleteConfirmMessage =>
-      'This removes it from your gallery. iOS keeps it in Recently Deleted for 30 days.';
+      'This removes it from your gallery. Your device may keep it in Recently Deleted for 30 days.';
 
   @override
   String get deleteDone => 'Deleted';
@@ -941,7 +932,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get formatNoteNoAlphaNoHdr => 'Without transparency or HDR';
 
   @override
-  String stripMetadataQueued(num count) {
+  String stripMetadataQueued(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
@@ -963,6 +954,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cropApplied => 'Crop applied';
+
+  @override
+  String get cropExportTitle => 'Save options';
+
+  @override
+  String get cropSaveModeOriginal => 'Edit original';
+
+  @override
+  String get cropSaveModeCopy => 'Save as copy';
+
+  @override
+  String get cropReplaceOriginalIosHint =>
+      'Updates in place for JPEG & HEIC — reversible in Photos';
+
+  @override
+  String get cropReplaceOriginalAndroidHint =>
+      'Updates the original in place — a backup is kept in Trash';
 
   @override
   String get cropRotateCw => 'Rotate right';
@@ -1022,9 +1030,9 @@ class AppLocalizationsEn extends AppLocalizations {
       days,
       locale: localeName,
       other:
-          'Items replaced surgically live here for $days days. Restore any time before they vanish.',
+          'Backed-up originals stay here for $days days. Restore any time before they vanish.',
       one:
-          'Items replaced surgically live here for 1 day. Restore any time before they vanish.',
+          'Backed-up originals stay here for 1 day. Restore any time before they vanish.',
     );
     return '$_temp0';
   }

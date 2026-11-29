@@ -90,7 +90,12 @@ fn layout(b: &[u8]) -> Result<Option<Layout>> {
     {
         return Err(bad("heif alpha: tiles don't cover the canvas"));
     }
-    if canvas.0 as u64 * canvas.1 as u64 > MAX_DECODE_PIXELS {
+    let total_tile_pixels = (tiles.len() as u64)
+        .checked_mul(tile.0 as u64)
+        .and_then(|n| n.checked_mul(tile.1 as u64));
+    if canvas.0 as u64 * canvas.1 as u64 > MAX_DECODE_PIXELS
+        || total_tile_pixels.is_none_or(|n| n > MAX_DECODE_PIXELS)
+    {
         return Err(DarkError::TooLarge);
     }
     // Clean-aperture crops are not applied here; refuse rather than misplace.
@@ -205,7 +210,13 @@ fn length_prefixed_to_annex_b(data: &[u8], nal_len: usize, out: &mut Vec<u8>) ->
 pub fn attach_alpha(source: &[u8], base: &[u8], grey: &[u8]) -> Result<Vec<u8>> {
     let l = layout(source)?.ok_or(bad("heif: no alpha to attach"))?;
     let (tw, th) = (l.tile.0 as usize, l.tile.1 as usize);
-    if grey.len() != l.tiles.len() * tw * th {
+    let expected = l
+        .tiles
+        .len()
+        .checked_mul(tw)
+        .and_then(|n| n.checked_mul(th))
+        .ok_or(DarkError::TooLarge)?;
+    if grey.len() != expected {
         return Err(bad("heif alpha: decoded size mismatch"));
     }
     // Paste the tiles onto the canvas, cropping the right and bottom edges.

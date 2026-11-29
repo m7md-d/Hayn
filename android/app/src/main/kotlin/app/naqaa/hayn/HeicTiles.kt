@@ -82,6 +82,7 @@ object HeicTiles {
         dir: File,
         encoder: String? = null,
         rateMode: String? = null,
+        cropRect: Rect? = null,
     ): Result? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
         val tenBit = depth >= 10
@@ -89,7 +90,7 @@ object HeicTiles {
         var file: File? = null
         var bands: Bands? = null
         return try {
-            bands = bandsOf(src, tenBit) ?: return fail("no decoder")
+            bands = bandsOf(src, tenBit, cropRect) ?: return fail("no decoder")
             val w = bands.width
             val h = bands.height
             val cols = (w + TILE - 1) / TILE
@@ -155,33 +156,38 @@ object HeicTiles {
     private class Regions(
         private val decoder: BitmapRegionDecoder,
         private val options: BitmapFactory.Options,
+        cropRect: Rect?,
     ) : Bands {
-        override val width get() = decoder.width
-        override val height get() = decoder.height
+        private val left = cropRect?.left?.coerceIn(0, decoder.width - 1) ?: 0
+        private val top = cropRect?.top?.coerceIn(0, decoder.height - 1) ?: 0
+        override val width = cropRect?.width()?.coerceIn(1, decoder.width - left) ?: decoder.width
+        override val height = cropRect?.height()?.coerceIn(1, decoder.height - top) ?: decoder.height
         override fun band(y0: Int, rows: Int): Bitmap? =
-            decoder.decodeRegion(Rect(0, y0, width, y0 + rows), options)
+            decoder.decodeRegion(Rect(left, top + y0, left + width, top + y0 + rows), options)
         override fun close() = decoder.recycle()
     }
 
     /// PNG, WebP, AVIF… decoded once: on a 12 MP PNG the regions took
     /// 1.3 s against 0.6 s, and the cost grows with the square of the height.
-    private class Whole(private val bitmap: Bitmap) : Bands {
-        override val width get() = bitmap.width
-        override val height get() = bitmap.height
+    private class Whole(private val bitmap: Bitmap, cropRect: Rect?) : Bands {
+        private val left = cropRect?.left?.coerceIn(0, bitmap.width - 1) ?: 0
+        private val top = cropRect?.top?.coerceIn(0, bitmap.height - 1) ?: 0
+        override val width = cropRect?.width()?.coerceIn(1, bitmap.width - left) ?: bitmap.width
+        override val height = cropRect?.height()?.coerceIn(1, bitmap.height - top) ?: bitmap.height
 
         // createBitmap returns the bitmap itself for the whole area, and
         // the caller recycles each band.
         override fun band(y0: Int, rows: Int): Bitmap? =
-            if (y0 == 0 && rows == height) {
+            if (left == 0 && top == 0 && y0 == 0 && width == bitmap.width && rows == bitmap.height) {
                 bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
             } else {
-                Bitmap.createBitmap(bitmap, 0, y0, width, rows)
+                Bitmap.createBitmap(bitmap, left, top + y0, width, rows)
             }
         override fun close() = bitmap.recycle()
     }
 
     @Suppress("DEPRECATION")
-    private fun bandsOf(src: ByteArray, tenBit: Boolean): Bands? {
+    private fun bandsOf(src: ByteArray, tenBit: Boolean, cropRect: Rect?): Bands? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(src, 0, src.size, bounds)
         val options = optionsFor(tenBit)
@@ -193,8 +199,12 @@ object HeicTiles {
                     BitmapRegionDecoder.newInstance(src, 0, src.size, false)
                 } ?: return null,
                 options,
+                cropRect,
             )
-            else -> Whole(BitmapFactory.decodeByteArray(src, 0, src.size, options) ?: return null)
+            else -> Whole(
+                BitmapFactory.decodeByteArray(src, 0, src.size, options) ?: return null,
+                cropRect,
+            )
         }
     }
 

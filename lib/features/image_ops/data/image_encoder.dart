@@ -132,7 +132,7 @@ abstract final class ImageEncoder {
       throw ImageEncodingFailure(target, trace.events);
     }
     final job = ticket ?? HeavyWorkTicket();
-    Future<EncodedImage> admitted(JpegRoute route) {
+    Future<EncodedImage> admitted(JpegRoute route, HeavyWorkTicket activeTicket) {
       Future<EncodedImage> body() => _admitted(
         trace: trace,
         source: source,
@@ -144,7 +144,7 @@ abstract final class ImageEncoder {
         keepOriginalTime: keepOriginalTime,
         bitDepth: bitDepth,
         jpegRoute: route,
-        ticket: job,
+        ticket: activeTicket,
       );
       if (withinAdmission) return body();
       return HeavyWork.instance.run(
@@ -155,7 +155,7 @@ abstract final class ImageEncoder {
           jpegRoute: route,
           bitDepth: bitDepth,
         ),
-        ticket: job,
+        ticket: activeTicket,
         body: body,
       );
     }
@@ -163,10 +163,11 @@ abstract final class ImageEncoder {
     try {
       final route = jpegRoute(source, target, facts);
       try {
-        return await admitted(route);
+        return await admitted(route, job);
       } on _StreamDeclined {
-        // Recorded where it declined; the platform path's estimate applies.
-        return await admitted(JpegRoute.platform);
+        // Recorded where it declined; use a fresh linked child ticket so
+        // withdrawing the caller's ticket still cancels the waiting re-admission.
+        return await admitted(JpegRoute.platform, job.child());
       }
     } on InsufficientMemory {
       MediaDiagnostics.record(
@@ -392,10 +393,13 @@ abstract final class ImageEncoder {
   /// the output (standard tables, then optimal), each under half a byte per
   /// pixel at quality 95 (+293 MB for a detailed 200 MP image, 110 MB source,
   /// docs/23-LARGE-IMAGES.md). A 10-bit HEIC of an 8-bit source off Android
-  /// is drawn at 16 bits a channel first (IMG-23): 8 bytes a pixel, plus one,
-  /// not measured yet (M-09). HEIC on iOS measured +34 MB at 200 MP otherwise
-  /// (M-05), under the byte a pixel. Unknown size: 0, so only the count
-  /// limits it.
+  /// is drawn at 16 bits a channel first (IMG-23): holding the 8-bit source
+  /// decode (~4 B/px), the 16-bit Quartz bitmap (8 B/px) and ImageIO's 10-bit
+  /// HEVC encode buffer (~4 B/px) simultaneously hit iOS Jetsam SIGKILL on a
+  /// 6 GB iPhone 13 Pro at 195 MP when estimated at 9 B/px (M-09, 2026-11-27),
+  /// so the gate budgets 16 B/px. HEIC on iOS measured +34 MB (M-05) / +115 MB
+  /// (M-09) at 200 MP otherwise, under the byte a pixel. Unknown size: 0, so
+  /// only the count limits it.
   static int memoryEstimate(
     SourceFacts facts,
     DefaultFormat target,
@@ -412,7 +416,14 @@ abstract final class ImageEncoder {
         bitDepth == 10 &&
         (facts.bitDepth ?? 8) <= 8 &&
         !NativeImageEncoder.android) {
-      return w * h * 9 + 2 * sourceBytes;
+      // Opaque SDR 8-bit → 10-bit HEIC uses bounded-memory 512×512 VideoToolbox
+      // Main10 tiles (HeicTilesNative, ~100–150 MB even at 200 MP). Transparent
+      // or gain-map sources still fall back to ImageIO's full-frame 16-bit
+      // redraw (16 B/px, M-09).
+      if (facts.alpha != true && facts.gainMap != true) {
+        return w * h * 2 + 2 * sourceBytes;
+      }
+      return w * h * 16 + 2 * sourceBytes;
     }
     final perPixel = switch (target) {
       DefaultFormat.heic => 1,
@@ -761,12 +772,25 @@ abstract final class ImageEncoder {
       // the plugin below stays the safety net.
       const nativeFormats = {DefaultFormat.heic, DefaultFormat.jpeg};
       if (nativeFormats.contains(format)) {
+        // Move iOS non-gain-map metadata carrying onto DarkLib's canonical
+        // metadata model (IMG-26) so Extended XMP, IPTC→XMP and PNG→HEIC EXIF
+        // survive instead of being dropped silently by ImageIO. Keep ImageIO's
+        // native copy for HDR gain-map photos (preserving Apple/ISO auxiliary
+        // gain maps and MakerNotes without shifting JPEG MPF offsets), for
+        // keepOriginalTime == false (IMG-12 date stripping lives in Swift), and
+        // for keepMetadata == false (ImageIO already embeds the ICC profile).
+        final canonicalMeta =
+            keepMetadata &&
+            keepOriginalTime &&
+            facts.gainMap == false &&
+            !toSdr;
         final native = await NativeImageEncoder.encode(
           source: source,
           format: format == DefaultFormat.heic ? 'heic' : 'jpeg',
           quality: quality.clamp(1, 100),
-          keepMetadata: keepMetadata,
+          keepMetadata: canonicalMeta ? false : keepMetadata,
           keepOriginalTime: keepOriginalTime,
+          bakeOrientation: canonicalMeta,
           // Only HEIC honours a forced depth; JPEG is 8-bit anyway.
           bitDepth: format == DefaultFormat.heic ? bitDepth : 0,
           // With metadata, ImageIO copies a gain map next to its base; without
@@ -774,7 +798,10 @@ abstract final class ImageEncoder {
           toSdr: toSdr && !keepMetadata,
         );
         if (native != null && native.isNotEmpty) {
-          return EncodedImage(native, format, backend: MediaBackend.imageIO);
+          final out = canonicalMeta
+              ? await _withMetadata(source, native, true, MediaBackend.imageIO)
+              : native;
+          return EncodedImage(out, format, backend: MediaBackend.imageIO);
         }
       }
 

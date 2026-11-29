@@ -61,13 +61,19 @@ object PngFile {
                     val line = ByteArray(1 + w * 4)
                     line[0] = 1 // Sub filter
                     val raw = ByteArray(w * 4)
+                    val maxBandRows = minOf(BAND_ROWS, h)
+                    val buffer = ByteBuffer.allocateDirect(w * maxBandRows * 4)
                     var y = 0
                     while (y < h) {
                         val rows = minOf(BAND_ROWS, h - y)
                         val band = Bitmap.createBitmap(bitmap, 0, y, w, rows)
-                        val buffer = ByteBuffer.allocateDirect(w * rows * 4)
-                        band.copyPixelsToBuffer(buffer)
-                        if (band !== bitmap) band.recycle()
+                        try {
+                            buffer.clear()
+                            buffer.limit(w * rows * 4)
+                            band.copyPixelsToBuffer(buffer)
+                        } finally {
+                            if (band !== bitmap) band.recycle()
+                        }
                         buffer.rewind()
                         for (r in 0 until rows) {
                             buffer.get(raw)

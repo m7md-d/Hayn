@@ -158,7 +158,9 @@ pub(crate) fn to_xmp(datasets: &Datasets) -> (Vec<NewProp>, bool) {
             }),
         }
     }
-    if let Some(date) = date_created(datasets) {
+    let (date_opt, date_unmapped) = date_created(datasets);
+    unmapped |= date_unmapped;
+    if let Some(date) = date_opt {
         props.push(NewProp {
             prefix: PHOTOSHOP.0,
             uri: PHOTOSHOP.1,
@@ -170,25 +172,36 @@ pub(crate) fn to_xmp(datasets: &Datasets) -> (Vec<NewProp>, bool) {
 }
 
 /// 2:55 `CCYYMMDD` with 2:60 `HHMMSS±HHMM`, as an XMP date.
-fn date_created(datasets: &Datasets) -> Option<String> {
+/// Returns `(mapped_date, unmapped)` so orphaned/malformed date or time tags
+/// are reported as dropped rather than silently lost.
+fn date_created(datasets: &Datasets) -> (Option<String>, bool) {
     let find = |d: u8| datasets.iter().find(|x| x.0 == 2 && x.1 == d).map(|x| x.2);
-    let date = find(55)?;
+    let raw_date = find(55);
+    let raw_time = find(60);
+    let Some(date) = raw_date else {
+        return (None, raw_time.is_some());
+    };
     if date.len() != 8 || !date.iter().all(u8::is_ascii_digit) {
-        return None;
+        return (None, true);
     }
     let s = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     let mut out = format!("{}-{}-{}", s(&date[..4]), s(&date[4..6]), s(&date[6..]));
-    if let Some(t) = find(60).filter(|t| t.len() == 11 && t[..6].iter().all(u8::is_ascii_digit)) {
-        out += &format!(
-            "T{}:{}:{}{}:{}",
-            s(&t[..2]),
-            s(&t[2..4]),
-            s(&t[4..6]),
-            s(&t[6..9]),
-            s(&t[9..])
-        );
+    let mut time_unmapped = false;
+    if let Some(t) = raw_time {
+        if t.len() == 11 && t[..6].iter().all(u8::is_ascii_digit) {
+            out += &format!(
+                "T{}:{}:{}{}:{}",
+                s(&t[..2]),
+                s(&t[2..4]),
+                s(&t[4..6]),
+                s(&t[6..9]),
+                s(&t[9..])
+            );
+        } else {
+            time_unmapped = true;
+        }
     }
-    Some(out)
+    (Some(out), time_unmapped)
 }
 
 #[cfg(test)]

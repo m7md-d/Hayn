@@ -236,9 +236,7 @@ class _HeroCardState extends State<_HeroCard> {
                 ),
               ),
               Icon(
-                Directionality.of(context) == TextDirection.rtl
-                    ? Icons.chevron_left_rounded
-                    : Icons.chevron_right_rounded,
+                Icons.chevron_right_rounded,
                 color: hc.text3,
               ),
             ],
@@ -259,17 +257,19 @@ class _GridRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Height accommodates: 16 padding + 36 icon + spacer + 22 title + 2 gap +
-    // 32 (2-line desc) + 16 padding = 124. Bump to 132 to absorb font-metric
-    // variance across locales.
-    return SizedBox(
-      height: 132,
-      child: Row(
-        children: [
-          Expanded(child: _GridCard(tool: pair[0], onTap: onTap)),
-          const SizedBox(width: AppSpacing.s3),
-          Expanded(child: _GridCard(tool: pair[1], onTap: onTap)),
-        ],
+    // Min height 132 keeps the grid rhythm while allowing text scaling to grow
+    // cleanly without RenderFlex overflow.
+    return IntrinsicHeight(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 132),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: _GridCard(tool: pair[0], onTap: onTap)),
+            const SizedBox(width: AppSpacing.s3),
+            Expanded(child: _GridCard(tool: pair[1], onTap: onTap)),
+          ],
+        ),
       ),
     );
   }

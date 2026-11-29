@@ -24,13 +24,18 @@ class _HaynAppState extends ConsumerState<HaynApp> {
   @override
   void initState() {
     super.initState();
-    // Trash retention sweep, once at launch — drop backups past the window.
+    // Trash retention sweep, once at launch — wait for persisted retention
+    // days before dropping backups so a longer user setting is honoured.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(ref
-          .read(trashRepositoryProvider)
-          .purgeExpired(ref.read(trashRetentionProvider)));
+      unawaited(_purgeExpiredTrash());
     });
+  }
+
+  Future<void> _purgeExpiredTrash() async {
+    final days = await ref.read(trashRetentionProvider.notifier).ensureLoaded();
+    if (!mounted) return;
+    await ref.read(trashRepositoryProvider).purgeExpired(days);
   }
 
   @override
@@ -50,7 +55,7 @@ class _HaynAppState extends ConsumerState<HaynApp> {
       // instead of snapping. SmoothSwitch handles the locale/theme dim.
       themeAnimationDuration: AppDuration.normal,
       themeAnimationCurve: AppCurves.standard,
-      locale: locale ?? const Locale('ar'),
+      locale: locale,
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: const [
         AppLocalizations.delegate,

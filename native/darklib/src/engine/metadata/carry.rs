@@ -45,10 +45,14 @@ pub(crate) fn for_target(meta: &Canonical, jpeg: bool) -> ForTarget {
     // One packet: the Extended XMP joined, or the main one alone if the two do
     // not parse together (reported).
     let mut xmp = meta.xmp.clone();
+    let mut extended_merge_failed = false;
     if let (Some(main), Some(ext)) = (&meta.xmp, &meta.xmp_extended) {
         match xmp_carry::merge(main, ext) {
             Some(one) => xmp = Some(one),
-            None => t.dropped.push(MetaKind::Xmp),
+            None => {
+                extended_merge_failed = true;
+                t.dropped.push(MetaKind::Xmp);
+            }
         }
     }
     if jpeg {
@@ -65,15 +69,19 @@ pub(crate) fn for_target(meta: &Canonical, jpeg: bool) -> ForTarget {
             t.dropped.push(MetaKind::Icc);
         }
         // A main packet that fits, with its Extended XMP as it came; else the
-        // joined packet split again.
-        let verbatim = meta
-            .xmp
-            .as_ref()
-            .zip(meta.xmp_extended.as_ref())
-            .and_then(|(m, e)| {
-                let guid = xmp_carry::extended_guid(m)?;
-                (m.len() + XMP_SIG.len() <= APP_MAX).then(|| (m.clone(), Some((guid, e.clone()))))
-            });
+        // joined packet split again. Do not carry unparseable Extended XMP verbatim.
+        let verbatim = (!extended_merge_failed)
+            .then(|| {
+                meta.xmp
+                    .as_ref()
+                    .zip(meta.xmp_extended.as_ref())
+                    .and_then(|(m, e)| {
+                        let guid = xmp_carry::extended_guid(m)?;
+                        (m.len() + XMP_SIG.len() <= APP_MAX)
+                            .then(|| (m.clone(), Some((guid, e.clone()))))
+                    })
+            })
+            .flatten();
         let split = verbatim.or_else(|| {
             xmp.as_deref()
                 .map(|p| xmp_carry::split_for_jpeg(p, APP_MAX - XMP_SIG.len()))?
@@ -83,7 +91,11 @@ pub(crate) fn for_target(meta: &Canonical, jpeg: bool) -> ForTarget {
                 t.xmp = Some(main);
                 t.xmp_extended = ext;
             }
-            (true, None) => t.dropped.push(MetaKind::Xmp),
+            (true, None) => {
+                if !t.dropped.contains(&MetaKind::Xmp) {
+                    t.dropped.push(MetaKind::Xmp);
+                }
+            }
             (false, None) => {}
         }
         match &meta.iptc {
@@ -97,21 +109,26 @@ pub(crate) fn for_target(meta: &Canonical, jpeg: bool) -> ForTarget {
         // Where the packet has it, the IIM's value is lost unless its digest
         // says the XMP was kept in step (see `iptc`). Photoshop's other
         // resources have no place at all: recorded.
-        if let Some(iim) = meta.iptc.as_deref().and_then(iptc::read) {
-            let (props, unmapped) = iptc::to_xmp(&iim.sets);
-            let lost = iim.others
-                || match xmp_carry::add(t.xmp.as_deref(), &props) {
-                    _ if props.is_empty() => unmapped,
-                    Some((p, had)) => {
-                        if !p.is_empty() {
-                            t.xmp = Some(p);
-                        }
-                        unmapped || (had > 0 && !iim.in_sync)
+        if let Some(raw_iptc) = meta.iptc.as_deref() {
+            match iptc::read(raw_iptc) {
+                Some(iim) => {
+                    let (props, unmapped) = iptc::to_xmp(&iim.sets);
+                    let lost = iim.others
+                        || match xmp_carry::add(t.xmp.as_deref(), &props) {
+                            _ if props.is_empty() => unmapped,
+                            Some((p, had)) => {
+                                if !p.is_empty() {
+                                    t.xmp = Some(p);
+                                }
+                                unmapped || (had > 0 && !iim.in_sync)
+                            }
+                            None => true,
+                        };
+                    if lost {
+                        t.dropped.push(MetaKind::Iptc);
                     }
-                    None => true,
-                };
-            if lost {
-                t.dropped.push(MetaKind::Iptc);
+                }
+                None => t.dropped.push(MetaKind::Iptc),
             }
         }
     }

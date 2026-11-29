@@ -212,7 +212,7 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
         raw == DefaultFormat.auto ? DefaultFormat.resolveAuto(caps) : raw;
     final quality = qualityIntFor(ref.watch(defaultQualityProvider));
     final ids = ref.watch(libraryProvider.select((s) => s.selectedIds));
-    final key = Object.hash(ids.length, format, quality);
+    final key = Object.hash(Object.hashAllUnordered(ids), format, quality);
     if (key != _lastKey) {
       _lastKey = key;
       _future = _estimate(ids.toList(), format, quality);
@@ -258,7 +258,7 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
                 ),
               ),
               const SizedBox(width: 6),
-              Icon(Icons.east_rounded, size: 12, color: hc.text3),
+              Icon(Icons.arrow_forward_rounded, size: 12, color: hc.text3),
               const SizedBox(width: 6),
               Text(
                 _formatBytes(est.estimatedNewBytes),

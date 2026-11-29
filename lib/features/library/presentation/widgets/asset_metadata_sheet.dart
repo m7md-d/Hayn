@@ -157,10 +157,11 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
         builder: (ctx, snap) {
           final facts = snap.data;
           final exif = facts?.exif;
-          final hasLocation = asset.latitude != null &&
-              asset.longitude != null &&
-              asset.latitude != 0 &&
-              asset.longitude != 0;
+          final lat = asset.latitude;
+          final lng = asset.longitude;
+          final hasLocation = lat != null &&
+              lng != null &&
+              !(lat == 0 && lng == 0);
 
           // Bit rate (video) — derived from size + duration; a real technical
           // fact without needing to probe codecs.
@@ -283,7 +284,8 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
                         _MetaRow(
                           icon: Icons.aspect_ratio_rounded,
                           label: l.metaDimensions,
-                          value: '${asset.width} × ${asset.height}',
+                          value:
+                              '${asset.orientatedWidth} × ${asset.orientatedHeight}',
                         ),
                         if (facts?.sizeBytes != null)
                           _MetaRow(

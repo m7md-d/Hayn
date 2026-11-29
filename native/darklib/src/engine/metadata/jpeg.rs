@@ -50,11 +50,17 @@ fn strip_bytes(b: &[u8], policy: StripPolicy) -> Option<Vec<u8>> {
         }
         if marker == 0xDA {
             // Start of scan: entropy-coded data + EOI (+ any MPF images) follow
-            // — copy verbatim, then move the MPF entries by what was removed.
-            let removed = i - out.len();
+            // — copy verbatim, then move the MPF entries by the signed header delta
+            // (out can occasionally grow by a few bytes on minimal EXIF/XMP).
+            let delta_scan = isize::try_from(out.len())
+                .ok()?
+                .checked_sub(isize::try_from(i).ok()?)?;
             out.extend_from_slice(&b[i..]);
             if let Some((old_tiff, new_tiff)) = mpf {
-                patch_mpf(&mut out, new_tiff, old_tiff - new_tiff, removed)?;
+                let delta_tiff = isize::try_from(new_tiff)
+                    .ok()?
+                    .checked_sub(isize::try_from(old_tiff).ok()?)?;
+                patch_mpf(&mut out, new_tiff, delta_tiff, delta_scan)?;
             }
             return Some(out);
         }
@@ -119,16 +125,17 @@ fn strip_bytes(b: &[u8], policy: StripPolicy) -> Option<Vec<u8>> {
 }
 
 /// Rewrite the MP Entry list (tag 0xB002) of the MPF index whose TIFF header
-/// starts at `tiff` in `out`. Offsets are relative to that header: `shift` is
-/// how far the header moved back, `removed` how far everything after the scan
-/// moved back. The primary (offset 0) shrinks by `removed`; every other image
-/// must still start with SOI and carry no EXIF/IPTC, or the strip is refused.
-fn patch_mpf(out: &mut [u8], tiff: usize, shift: usize, removed: usize) -> Option<()> {
+/// starts at `tiff` in `out`. Offsets are relative to that header: `delta_tiff`
+/// is `new_tiff - old_tiff` and `delta_scan` is `new_scan - old_scan`. The
+/// primary (offset 0) changes by `delta_scan`; every other image shifts by
+/// `delta_scan - delta_tiff`, must start with SOI, and must carry no EXIF/IPTC.
+fn patch_mpf(out: &mut [u8], tiff: usize, delta_tiff: isize, delta_scan: isize) -> Option<()> {
+    let rel_delta = delta_scan.checked_sub(delta_tiff)?;
     rewrite_mpf(
         out,
         tiff,
-        |size| size.checked_sub(removed),
-        |offset| (offset + shift).checked_sub(removed),
+        |size| size.checked_add_signed(delta_scan),
+        |offset| offset.checked_add_signed(rel_delta),
         true,
     )
 }

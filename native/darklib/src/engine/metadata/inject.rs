@@ -209,7 +209,9 @@ fn inject_png(png: &[u8], meta: &Canonical) -> Option<Vec<u8>> {
         return None;
     }
     let replaced = |kind: &[u8], data: &[u8]| match kind {
-        b"iCCP" => meta.icc.is_some(),
+        // Per PNG 3rd Edition (and our own extractor), cICP/sRGB take
+        // precedence over iCCP, so replacing colour with iCCP must drop them.
+        b"iCCP" | b"cICP" | b"sRGB" => meta.icc.is_some(),
         b"eXIf" => meta.exif.is_some(),
         b"iTXt" => meta.xmp.is_some() && data.starts_with(b"XML:com.adobe.xmp\0"),
         _ => false,

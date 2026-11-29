@@ -34,6 +34,19 @@ subprojects {
             staleJava.delete()
         }
     }
+    // AGP 9's checkAarMetadata enforces compileSdk >= 34 for transitive
+    // AndroidX dependencies (e.g. androidx.core 1.13.1). Older community
+    // plugins like flutter_avif_android still declare compileSdk 31; lift
+    // them to the app's compileSdk so the build succeeds on Flutter 3.50+.
+    plugins.withId("com.android.library") {
+        extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExtension> {
+            finalizeDsl { ext ->
+                if ((ext.compileSdk ?: 0) < 36) {
+                    ext.compileSdk = 36
+                }
+            }
+        }
+    }
 }
 
 tasks.register<Delete>("clean") {

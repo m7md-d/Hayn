@@ -7,7 +7,9 @@ cd "$ROOT"
 BUNDLE_ID="app.naqaa.hayn"
 # Another suite on the same throwaway device: integration_test/ios_region_test.dart.
 TARGET="${1:-integration_test/ios_preservation_test.dart}"
-RUNTIME=$(xcrun simctl list runtimes available | awk '/^iOS/ { id = $NF } END { print id }')
+# Pick the latest standard iOS runtime (excluding device-specific runtimes such
+# as iOS-27-2-iPhone19-4 which reject general simulator device types).
+RUNTIME=$(xcrun simctl list runtimes available | awk '/^iOS/ && $NF ~ /SimRuntime\.iOS-[0-9]+-[0-9]+$/ { id = $NF } END { print id }')
 if [ -z "$RUNTIME" ]; then
   echo "Install an iOS simulator runtime in Xcode first." >&2
   exit 1
@@ -47,6 +49,7 @@ xcrun simctl privacy "$UDID" grant photos "$BUNDLE_ID"
 CONTAINER=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)
 mkdir -p "$CONTAINER/Documents/preservation-fixtures"
 cp native/darklib/tests/fixtures/*.avif "$CONTAINER/Documents/preservation-fixtures/"
+cp native/darklib/tests/fixtures/meta_*.{jpg,png} "$CONTAINER/Documents/preservation-fixtures/"
 # The performance photo (tool/test_performance.sh fetches it), for the region suite.
 if [ -f build/perf-fixtures/photo-12mp.jpg ]; then
   cp build/perf-fixtures/photo-12mp.jpg "$CONTAINER/Documents/preservation-fixtures/"

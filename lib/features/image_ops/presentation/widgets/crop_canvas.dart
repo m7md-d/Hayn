@@ -50,6 +50,7 @@ class CropCanvas extends StatefulWidget {
     required this.flipV,
     required this.aspectRatio,
     required this.onChange,
+    this.resetToken = 0,
     super.key,
   });
 
@@ -63,8 +64,11 @@ class CropCanvas extends StatefulWidget {
   /// Locked aspect ratio (width / height) or null for free.
   final double? aspectRatio;
 
-  /// Fractional rect (0..1) of the IMAGE that the crop covers.
+  /// Fractional rect (0..1) of the transformed IMAGE that the crop covers.
   final ValueChanged<Rect> onChange;
+
+  /// Incrementing this resets zoom and crop frame back to full image.
+  final int resetToken;
 
   static const double _handleHitRadius = 28;
   static const double _minRectSide = 60;
@@ -189,48 +193,47 @@ class _CropCanvasState extends State<CropCanvas> {
 
   /// Clamp the frame into the visible-image bounds. The SIZE is clamped first so
   /// the position-clamp limits can never invert (lower > upper), which is what
-  /// `double.clamp` throws on.
+  /// `double.clamp` throws on. When an aspect ratio is locked, shrink both axes
+  /// proportionally so hitting an edge never breaks the ratio.
   Rect _clampFrame(Rect r) {
     final b = _frameBounds();
-    final w = r.width.clamp(0.0, b.width);
-    final h = r.height.clamp(0.0, b.height);
+    var w = r.width.clamp(0.0, b.width);
+    var h = r.height.clamp(0.0, b.height);
+    final ratio = widget.aspectRatio;
+    if (ratio != null && ratio > 0 && w > 0 && h > 0) {
+      if (w / h > ratio) {
+        w = h * ratio;
+      } else {
+        h = w / ratio;
+      }
+      if (w > b.width) {
+        w = b.width;
+        h = w / ratio;
+      }
+      if (h > b.height) {
+        h = b.height;
+        w = h * ratio;
+      }
+    }
     final left = r.left.clamp(b.left, b.right - w);
     final top = r.top.clamp(b.top, b.bottom - h);
     return Rect.fromLTWH(left, top, w, h);
   }
 
-  /// Convert a base-space rect into a normalised rect (0..1) of the underlying
-  /// source image. Rotation + flip are inverted so the rect describes pixels of
-  /// the ORIGINAL image, not the transformed view.
+  /// Convert a base-space rect into a normalised rect (0..1) of the transformed
+  /// (rotated + flipped) image, matching `ImageCropTask.transformRgba` which
+  /// applies rotation and flips BEFORE cropping.
   Rect _toImageFraction(Rect baseRect) {
     if (_imgRect.width == 0 || _imgRect.height == 0) return Rect.zero;
-    var left = (baseRect.left - _imgRect.left) / _imgRect.width;
-    var top = (baseRect.top - _imgRect.top) / _imgRect.height;
-    var right = (baseRect.right - _imgRect.left) / _imgRect.width;
-    var bottom = (baseRect.bottom - _imgRect.top) / _imgRect.height;
-
-    if (widget.flipH) {
-      final newLeft = 1 - right;
-      right = 1 - left;
-      left = newLeft;
-    }
-    if (widget.flipV) {
-      final newTop = 1 - bottom;
-      bottom = 1 - top;
-      top = newTop;
-    }
-
-    // Rotate the rect back into the source image's coordinate frame.
-    Rect r = Rect.fromLTRB(left, top, right, bottom);
-    for (var i = 0; i < (4 - widget.rotationQuarters) % 4; i++) {
-      r = Rect.fromLTRB(r.top, 1 - r.right, r.bottom, 1 - r.left);
-    }
-    // Guard against tiny float drift at the edges.
+    final left = (baseRect.left - _imgRect.left) / _imgRect.width;
+    final top = (baseRect.top - _imgRect.top) / _imgRect.height;
+    final right = (baseRect.right - _imgRect.left) / _imgRect.width;
+    final bottom = (baseRect.bottom - _imgRect.top) / _imgRect.height;
     return Rect.fromLTRB(
-      r.left.clamp(0.0, 1.0),
-      r.top.clamp(0.0, 1.0),
-      r.right.clamp(0.0, 1.0),
-      r.bottom.clamp(0.0, 1.0),
+      left.clamp(0.0, 1.0),
+      top.clamp(0.0, 1.0),
+      right.clamp(0.0, 1.0),
+      bottom.clamp(0.0, 1.0),
     );
   }
 
@@ -461,17 +464,18 @@ class _CropCanvasState extends State<CropCanvas> {
   @override
   void didUpdateWidget(covariant CropCanvas old) {
     super.didUpdateWidget(old);
+    final resetChanged = old.resetToken != widget.resetToken;
     final rotationChanged = old.rotationQuarters != widget.rotationQuarters;
     final ratioChanged = old.aspectRatio != widget.aspectRatio;
-    if (rotationChanged) {
-      // After rotation we recompute the image rect and reset the crop to
-      // cover it — the previous crop is no longer meaningful in the new
-      // orientation. Drop any zoom too so the fresh crop starts framed.
+    if (resetChanged || rotationChanged) {
+      // After rotation or explicit reset, recompute the image rect, drop zoom,
+      // and reframe the crop across the whole image.
       _resetZoom();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _recomputeImageRect(_lastViewport);
         setState(_resetCropToImage);
+        _notify();
       });
     } else if (ratioChanged) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -538,14 +542,16 @@ class _CropCanvasState extends State<CropCanvas> {
                       child: Center(
                         child: Transform(
                           alignment: Alignment.center,
+                          // In Matrix4 column-vector order, S * R * p rotates
+                          // first and flips second, matching transformRgba.
                           transform: Matrix4.identity()
-                            ..rotateZ(widget.rotationQuarters * math.pi / 2)
                             ..scaleByDouble(
                               widget.flipH ? -1.0 : 1.0,
                               widget.flipV ? -1.0 : 1.0,
                               1.0,
                               1.0,
-                            ),
+                            )
+                            ..rotateZ(widget.rotationQuarters * math.pi / 2),
                           child: SizedBox(
                             width: preW,
                             height: preH,

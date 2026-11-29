@@ -60,6 +60,10 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   /// adopt the live library entries in build.
   bool _standalone = false;
 
+  /// The id of the asset currently displayed, used to follow it when the
+  /// library spine mutates (e.g. a finished task inserts a new item at index 0).
+  late String _currentAssetId;
+
   /// Fade factor for the bottom action bar — driven by the active page's
   /// inline info sheet (0 = sheet closed, 1 = sheet fully open). The bar
   /// fades out while the sheet rises so they never visually overlap.
@@ -96,6 +100,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     } else {
       _currentIndex = found;
     }
+    _currentAssetId = _entries[_currentIndex].id;
     _ctrl = PageController(initialPage: _currentIndex);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(detailFocusIndexProvider.notifier).state = _currentIndex;
@@ -135,6 +140,9 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   void _onPageChanged(int i) {
     setState(() {
       _currentIndex = i;
+      if (i >= 0 && i < _entries.length) {
+        _currentAssetId = _entries[i].id;
+      }
       // A fresh asset starts with no info-sheet pull-in.
       _infoProgress = 0;
     });
@@ -220,10 +228,12 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       }
     }
     if (!mounted) return;
-    HaynSnack.success(
-      context,
-      saved != null ? l.duplicateDone : l.actionFailed,
-    );
+    if (saved != null) {
+      unawaited(ref.read(libraryProvider.notifier).ingestNewAssets([saved.id]));
+      HaynSnack.success(context, l.duplicateDone);
+    } else {
+      HaynSnack.error(context, l.actionFailed);
+    }
   }
 
   Future<String> _duplicateName(AssetEntity e) async {
@@ -350,7 +360,31 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
         ),
       );
     }
-    if (_currentIndex >= _entries.length) _currentIndex = _entries.length - 1;
+    // Follow the active asset when the spine shifts (e.g. a newly saved item
+    // inserted at index 0) so actions never target the wrong photo.
+    if (!_standalone &&
+        (_currentIndex >= _entries.length ||
+            _entries[_currentIndex].id != _currentAssetId)) {
+      final relocated = _entries.indexWhere((e) => e.id == _currentAssetId);
+      if (relocated >= 0) {
+        _currentIndex = relocated;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              _ctrl != null &&
+              _ctrl!.hasClients &&
+              _ctrl!.page?.round() != relocated) {
+            _ctrl!.jumpToPage(relocated);
+          }
+        });
+      } else {
+        if (_currentIndex >= _entries.length) {
+          _currentIndex = _entries.length - 1;
+        }
+        _currentAssetId = _entries[_currentIndex].id;
+      }
+    } else if (_currentIndex >= _entries.length) {
+      _currentIndex = _entries.length - 1;
+    }
 
     final l = AppLocalizations.of(context);
     final isVideo = _entries[_currentIndex].isVideo;
@@ -414,6 +448,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
             itemBuilder: (ctx, i) {
               final entry = _entries[i];
               return _AssetPage(
+                key: ValueKey(entry.id),
                 entry: entry,
                 isActive: i == _currentIndex,
                 muted: _muted,
@@ -515,6 +550,7 @@ class _AssetPage extends StatefulWidget {
     required this.onTap,
     this.onInfoProgressChanged,
     this.onZoomLockedChanged,
+    super.key,
   });
 
   final LibraryEntry entry;
@@ -572,6 +608,7 @@ class _AssetPageState extends State<_AssetPage>
   // pager) or start a dismiss; dismiss-down and info-up never fight either.
   double _dismissDy = 0;
   double _infoY = 0; // pulled-up height of the info sheet
+  bool _infoLoaded = false; // mount metadata sheet lazily on first pull/open
   _DragMode _dragMode = _DragMode.idle;
 
   // Zoom lock — true while ≥2 fingers are or have been engaging the image
@@ -964,6 +1001,9 @@ class _AssetPageState extends State<_AssetPage>
   void _animateInfoTo(double target) {
     final start = _infoY;
     if (start == target) return;
+    if (target > 0 && !_infoLoaded) {
+      _infoLoaded = true;
+    }
     _infoAnim.value = 0;
     final tween = Tween<double>(begin: start, end: target).animate(
       CurvedAnimation(parent: _infoAnim, curve: AppCurves.emphasized),
@@ -1001,6 +1041,7 @@ class _AssetPageState extends State<_AssetPage>
   }
 
   void _onDoubleTap(TapDownDetails details) {
+    if (widget.entry.isVideo) return;
     final current = _txCtrl.value.getMaxScaleOnAxis();
     if (current > 1.05) {
       _animateTo(Matrix4.identity());
@@ -1200,34 +1241,35 @@ class _AssetPageState extends State<_AssetPage>
                 ),
               ),
             ),
-            // Inline info sheet — slides up from the bottom as the user pulls
-            // (or animates to full once threshold is crossed). It sits inside
-            // the same Stack so the sheet drag stays continuous with the
-            // upward swipe that summoned it. Only once the entity is resolved.
-            if (_entity != null)
+            // Inline info sheet — mounted lazily once pulled/tapped so swiping
+            // across photos doesn't load full originBytes for every asset.
+            if (_entity != null && (_infoLoaded || _infoY > 0))
               _InlineInfoSheet(
-              asset: _entity!,
-              infoY: _infoY,
-              maxHeight: _infoMaxHeight,
-              infoProgress: infoProgress,
-              onDragUpdate: (dy) {
-                if (_zoomLocked) return;
-                _infoAnim.stop();
-                setState(() {
-                  _infoY = (_infoY - dy).clamp(0.0, _infoMaxHeight);
-                });
-                _notifyInfoProgress();
-              },
-              onDragEnd: (velocity) {
-                if (_infoY > _infoThreshold ||
-                    velocity < -_infoVelocityThreshold) {
-                  _animateInfoTo(_infoMaxHeight);
-                } else {
-                  _animateInfoTo(0);
-                }
-              },
-              onClose: () => _animateInfoTo(0),
-            ),
+                asset: _entity!,
+                infoY: _infoY,
+                maxHeight: _infoMaxHeight,
+                infoProgress: infoProgress,
+                onDragUpdate: (dy) {
+                  if (_zoomLocked) return;
+                  _infoAnim.stop();
+                  setState(() {
+                    _infoLoaded = true;
+                    _infoY = (_infoY - dy).clamp(0.0, _infoMaxHeight);
+                  });
+                  _notifyInfoProgress();
+                },
+                onDragEnd: (velocity) {
+                  if (velocity > _infoVelocityThreshold) {
+                    _animateInfoTo(0);
+                  } else if (velocity < -_infoVelocityThreshold ||
+                      _infoY > _infoMaxHeight * 0.5) {
+                    _animateInfoTo(_infoMaxHeight);
+                  } else {
+                    _animateInfoTo(0);
+                  }
+                },
+                onClose: () => _animateInfoTo(0),
+              ),
           ],
         );
       },
@@ -1270,11 +1312,11 @@ class _InlineInfoSheet extends StatelessWidget {
         // Scrim above the sheet — fades in with progress, taps close.
         if (infoProgress > 0.01)
           Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onClose,
-              child: IgnorePointer(
-                ignoring: infoProgress < 0.1,
+            child: IgnorePointer(
+              ignoring: infoProgress < 0.1,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onClose,
                 child: Container(
                   color: Colors.black.withValues(alpha: 0.45 * infoProgress),
                 ),

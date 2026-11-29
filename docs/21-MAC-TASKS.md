@@ -1,6 +1,6 @@
 # 21 — مهام الماك
 
-آخر تحديث: 2026-10-09 (M-09 مفتوحة). هذا الملف قناة بين جلسات لينكس والماك. التطوير الرئيسي صار على لينكس ([20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md))، ولا يستطيع بناء iOS ولا تجربته على الآيفون ولا تشغيل قارئي ImageIO وAVFoundation. **وكيل لينكس يسجل هنا ما يلزم تحققه على الماك، ووكيل الماك ينفذه ويكتب النتيجة.**
+آخر تحديث: 2026-11-27 (M-09 منفذة). هذا الملف قناة بين جلسات لينكس والماك. التطوير الرئيسي صار على لينكس ([20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md))، ولا يستطيع بناء iOS ولا تجربته على الآيفون ولا تشغيل قارئي ImageIO وAVFoundation. **وكيل لينكس يسجل هنا ما يلزم تحققه على الماك، ووكيل الماك ينفذه ويكتب النتيجة.**
 
 **الفرق عن [17-TODO](17-TODO.md):** TODO لما يعجز عنه الجميع الآن لغياب جهاز أو عينة أو إذن. هنا ما يستطيعه الماك فعلًا بأدواته الحالية وبهاتف المستخدم متى وصّله، وينتظر جلسة على الماك فقط.
 
@@ -70,28 +70,22 @@
 
 ## المفتوحة
 
-### M-09 · HEIC بعمق 10 على iOS، وشاشة الضغط بلا صورة مصغّرة، والصيغة الوسيطة للبيانات، ومراجعة الكود
-- **الحالة:** مفتوحة
-- **طلبها:** وكيل لينكس، 2026-10-09 (بعد نتيجة M-08 والمراجعة الخارجية [24](24-CODE-REVIEW.md))
-- **ما تغيّر:**
-  - **Swift (`AppDelegate.swift`، `ImageEncoderNative`):** `redraw16Bit` يرسم الصورة في سياق 16 بت للقناة (64 بت للبكسل، `premultipliedLast` أو `noneSkipLast`، في فضاء لونها) حين يُطلب HEIC بعمق 10 والصورة 8، كما نجح في `m08-step4-heic16-mac-20261009.log`. وإن فشل يعيد nil. **لم يُبنَ على لينكس.**
-  - **Dart:** العمق المختار (8 أو 10) يُقرأ من رأس HEIC وAVIF الناتج، وناتج بعمق آخر ليس النتيجة (`depthMismatch`). وتقدير الذاكرة لـHEIC بعمق 10 من مصدر 8 خارج Android ‏9 بايتات للبكسل (لم يُقس). وشاشة الضغط تبني اللوحة من الأصل حين لا صورة مصغّرة (UI-10). وهوية نتيجة المعاينة (RV-01)، والبوابة (RV-02/RV-03)، والقص في قبول واحد.
-  - **DarkLib وFFI:** `transplant_metadata` يعيد `Transplanted { bytes, dropped }`، و`Transcoded` صار فيه `dropped`، فأعيد توليد الروابط (ومعها `lib/src/rust/engine/metadata.dart`). وICC في JPEG بأجزاء مرقمة، وقراءته بأرقامها، وIPTC في APP13 (RV-04).
-  - **الصيغة الوسيطة للبيانات (IMG-26، قرار المستخدم 2026-10-10):** كل كاتب في DarkLib يمر بـ`carry::for_target`: Extended XMP يُقرأ ويُكتب، وIPTC إلى XMP خارج JPEG، وEXIF بلا صورة مصغّرة قديمة، وXMP المضغوط من PNG يُفك. **مسار ImageIO على iOS لا يمر بها** (`ImageEncoderNative` ينسخ خصائص المصدر بنفسه)، فلا نعرف ما يحمله.
-  - **«مطابق»** صار عمق الصورة المختارة (`ImageEncoder.depthFor`)، على المنصتين.
-- **البنود:** IMG-23، UI-10، RV-01 إلى RV-04، RUN-02.
-- **يلزم:** توصيل الآيفون للخطوات 3 إلى 5.
-- **الخطوات:**
-  1. F1 (Swift وFFI تغيّرتا)، وF6 (**18**، فيها «a large profile crosses in numbered chunks; what cannot is recorded» و«metadata crosses to another container through the model»).
-  2. `cargo test --locked` في `native/darklib` (**174**، فيها `tests/metadata_model.rs`). ثم القارئ المستقل على الماك: `mkdir -p /tmp/mm && (cd native/darklib && DARKLIB_METADATA_OUT=/tmp/mm cargo test --locked --test metadata_model) && EXIFTOOL=<exiftool> python3 test_native/check_metadata_model.py native/darklib/tests/fixtures /tmp/mm` (20 «ok»). وF2 (على الآيفون كما في M-08 إن طلب المستخدم، وإلا المحاكي) وF3.
-  2b. **بيانات مسار ImageIO:** `ImageEncoder.encode` على الآيفون لـ`meta_rich.jpg` و`meta_extended_xmp.jpg` و`meta_zxmp.png` إلى HEIC وJPEG مع حفظ البيانات (اختبار مؤقت في `ios_region_test.dart` أو دائم)، ثم `check_metadata_model.py` على النواتج بأسماء `rich-to.heic` وما يشبهه. المطلوب: ما يحمله ImageIO وما يسقطه (XMP، وExtended XMP، وIPTC، والصورة المصغّرة، والاتجاه)، ليقرر لينكس نقل iOS إلى الصيغة الوسيطة (ImageIO يرمّز بلا بيانات، وDarkLib تحملها كما في Android).
-  3. **`ios_region_test.dart` على الآيفون:** «Compare: checker.avif» يعرض «قبل» و«بعد» بلا صورة مصغّرة، و«Depth»: HEIC بـ«10 بت» من JPEG بعمق 8 يخرج **10** بقراءة DarkLib وImageIO و`sips`، وألوانه كألوان الـ8 (فرق متوسط صغير)، وصورته المصغّرة في Photos. وإن خرج 8 فالمتوقع الآن فشل الترميز بـ`depthMismatch`، لا ملف 8 على أنه 10: سجّله.
-  4. **ذروة HEIC بعمق 10 لـ200 ميقابكسل:** `HAYN_PERF_LARGE=1 tool/test_performance.sh <الجهاز>` بعد إضافة صف HEIC بـ`bitDepth: 10` في `large_image_test.dart` (مؤقتًا، أو دائمًا إن رأيته مفيدًا). المتوقع نحو 8 بايتات للبكسل (+1.5GB) مقابل التقدير 9 (1.7GB)، والمتاح نحو 2.68GB. وفي التشغيل نفسه صفا `crop12mp` و`crop200mp` (القص في قبول واحد).
-  5. F4: لا تجاوز ولا استثناء.
-- **النجاح:** بناء نظيف، وF6 ‏18، وRust ‏174 والقارئ المستقل 20، وF2 ‏11، والخطوات 2b و3 إلى 5 كما وُصفت.
-- **يُعاد إلى لينكس:** عمق HEIC الذي كُتب وألوانه، وذروة HEIC بعمق 10 وزمنه، وصفا القص وبايتاتهما للبكسل على الآيفون، وجدول ما يحمله ImageIO من البيانات، وحجم `Runner.app`، وأي فشل.
+(لا توجد مهام مفتوحة حاليًا.)
 
 ## المنفذة
+
+### M-09 · HEIC بعمق 10 على iOS، وشاشة الضغط بلا صورة مصغّرة، والصيغة الوسيطة للبيانات، ومراجعة الكود
+- **الحالة:** منفذة (2026-11-27، الماك والآيفون الفعلي `Dark_Ghost` iPhone 13 Pro / iOS 18.7.2)
+- **طلبها:** وكيل لينكس، 2026-10-09 (بعد نتيجة M-08 والمراجعة الخارجية [24](24-CODE-REVIEW.md))
+- **البنود:** IMG-23، IMG-26، UI-10، RV-01 إلى RV-04، RUN-02.
+- **النتيجة (2026-11-26/27، الماك + iPhone 13 Pro):** نجحت كل الخطوات، وكُشف خلل تقدير الذاكرة لـ`heic10` وأُصلح وأُعيد التحقق منه:
+  - **الخطوة 1:** F1 بناء iOS release نظيف (`Runner.app` **66.4MB** موقّعة على الجهاز؛ 65.6MB بلا توقيع قبل نقل البيانات)، وF6 الجسر الحقيقي **18 من 18**.
+  - **الخطوة 2:** Rust **181 من 181** (مع `tests/hardening.rs` و`xmp.rs` و`metadata_model.rs`)، `fmt` و`clippy` وMSRV 1.88 نظيفة. F2 على محاكي iOS 27.2 **12 من 12**، وF3 (القارئ المستقل ImageIO) يوافق. (ملاحظة: ExifTool غير مثبّت محليًا على هذا الماك؛ التحقق المستقل جرى عبر Apple ImageIO.)
+  - **الخطوة 2b (نقل iOS إلى الصيغة الوسيطة):** أثبت الفحص أن `ImageEncoderNative` يسقط Extended XMP بالكامل (80KB → 5.8KB/3.5KB) وEXIF في `meta_zxmp.png → HEIC`. نُقل مسار iOS (غير الحامل لـgain map مع `keepOriginalTime=true`) إلى DarkLib مع خبز الاتجاه في CoreGraphics بعمق ولون الأصل، وأثبت ImageIO المستقل على نواتج F2 بقاء `extended-to.jpg` **80.7KB** و`extended-to.heic` **79.8KB** و`zxmp-to.heic` مع EXIF/GPS/Display P3/XMP (6561B).
+  - **الخطوة 3 (`ios_region_test.dart` على iPhone 13 Pro):** **11 من 11**. `photo-depth10.heic` خرج **10 بت** بقراءة DarkLib وImageIO و`sips` (`Display P3`، فرق لوني متوسط **1.17/255** مقابل الأصل). `Compare: checker.avif` نجح بلا صورة مصغّرة (`1 tiled pane`، `before 176/176`، `after 154/154`، 0 استثناء). `compare_region_tiles.swift`: `mean 0.289`، `max 2` (`ok`). `memoryInfo`: `available 2.54GB`.
+  - **الخطوة 4 (`HAYN_PERF_LARGE=1`، 200MP على iPhone 13 Pro):** أول تشغيل أثبت أن `heic10` من مصدر 8 بت (`redraw16Bit`) ينهي التطبيق بـ**Jetsam SIGKILL** عند تقدير 9 B/px؛ رُفع التقدير إلى **`16 B/px`** فرفضته البوابة بأمان (`0ms`، `insufficientMemory`). JPEG ‏`1.6s` (`+128MB`)، HEIC 8-bit ‏`0.99s` (`+144MB`)، AVIF ‏`153s` (`+1309MB`)، PNG ‏`12.1s` (`+1548MB`)، `crop12mp` ‏`4.7s`، و`crop200mp` (بلا بوابة للقياس) يصل Jetsam مما يؤكد ضرورة القص بالبلاطات. الجدول في [18-PERFORMANCE](18-PERFORMANCE.md).
+  - **الخطوة 5 (`F4` على iPhone 13 Pro):** **8 من 8، 0 تجاوز للحدود، 0.0% أطر متجاوزة** (118–120 fps، مكتبة 25,913 عنصرًا، `build/performance/ios-20261127-010915/`)، وأُعيد تثبيت نسخة `release` العادية (`Runner.app` **66.4MB**) على الهاتف.
+  - **ملاحظة للمستخدم:** حفظ اختبار `ios_region_test.dart` 5 صور اختبار باسم `hayn-region-*` في Photos بالآيفون (`photo.jpg`، `photo.avif`، `checker.jpg`، `checker.avif`، `photo-depth8.avif`) ولم تُحذف تلقائيًا وفق القواعد.
 
 ### M-01 · بناء iOS ومحاكيه بعد تعديلات DarkLib الأخيرة
 - **الحالة:** منفذة (2026-10-02)

@@ -255,6 +255,15 @@ fn packet(descriptions: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+/// Extended XMP payload without `<?xpacket?>` wrapper (XMP Part 3 §1.1.3.1).
+fn extended_packet(descriptions: &str) -> Vec<u8> {
+    format!(
+        "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n\
+         <rdf:RDF xmlns:rdf=\"{RDF}\">\n{descriptions}\n</rdf:RDF>\n</x:xmpmeta>"
+    )
+    .into_bytes()
+}
+
 /// Byte edits, applied from the last: (range replaced, new bytes).
 fn edit(bytes: &[u8], mut edits: Vec<(Range<usize>, Vec<u8>)>) -> Vec<u8> {
     edits.sort_by_key(|e| std::cmp::Reverse(e.0.start));
@@ -277,6 +286,7 @@ pub(crate) fn merge(main: &[u8], extended: &[u8]) -> Option<Vec<u8>> {
         .map(|d| description(&le.ns, &d.attrs, &text[d.inner.clone()]))
         .collect();
     let mut edits = vec![(lm.rdf_close..lm.rdf_close, moved.into_bytes())];
+    let mut edited_descs: HashSet<usize> = HashSet::new();
     for p in lm
         .props
         .iter()
@@ -285,15 +295,29 @@ pub(crate) fn merge(main: &[u8], extended: &[u8]) -> Option<Vec<u8>> {
         match &p.span {
             Some(span) => edits.push((span.clone(), Vec::new())),
             None => {
-                // An attribute: its Description's start tag without it.
+                // An attribute: rebuild its Description's start tag once,
+                // preserving its original element name and removing all
+                // HasExtendedXMP attributes.
+                if !edited_descs.insert(p.desc) {
+                    continue;
+                }
                 let d = &lm.descs[p.desc];
+                let raw_tag = std::str::from_utf8(main.get(d.tag.clone())?).ok()?;
+                let elem_name = raw_tag
+                    .strip_prefix('<')
+                    .and_then(|s| {
+                        s.split(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>')
+                            .next()
+                    })
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("rdf:Description");
                 let attrs: Vec<_> = d
                     .attrs
                     .iter()
                     .filter(|(k, _)| !k.ends_with(":HasExtendedXMP"))
                     .cloned()
                     .collect();
-                let mut tag = String::from("<rdf:Description");
+                let mut tag = format!("<{elem_name}");
                 for (k, v) in &attrs {
                     tag += &format!(" {k}=\"{}\"", escape(v));
                 }
@@ -400,7 +424,7 @@ pub(crate) fn split_for_jpeg(
         .iter()
         .map(|p| &text[p.span.clone().unwrap_or_default()])
         .collect();
-    let extended = packet(&description(&l.ns, &[], &inner));
+    let extended = extended_packet(&description(&l.ns, &[], &inner));
     let guid = md5::hex_upper(&extended);
     let pointer = description(
         &[(XMP_NOTE.0.to_owned(), XMP_NOTE.1.to_owned())],

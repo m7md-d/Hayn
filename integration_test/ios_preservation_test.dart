@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:hayn/app/app.dart';
 import 'package:hayn/core/darklib/darklib.dart';
+import 'package:hayn/src/rust/api/metadata.dart' as rust_meta;
 import 'package:hayn/core/diagnostics/media_diagnostics.dart';
 import 'package:hayn/features/image_ops/data/gallery_saver.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
@@ -222,6 +223,63 @@ void main() {
       await _checkPixels(original, target, alpha: alpha);
     });
   }
+
+  // IMG-26: iOS JPEG/HEIC non-gain-map metadata goes through DarkLib's
+  // canonical metadata model so Extended XMP, IPTC→XMP and PNG→HEIC EXIF
+  // survive instead of being dropped silently by ImageIO.
+  testWidgets('ImageIO carries canonical metadata through DarkLib', (_) async {
+    for (final (stem, fixture) in [
+      ('rich', 'meta_rich.jpg'),
+      ('extended', 'meta_extended_xmp.jpg'),
+      ('zxmp', 'meta_zxmp.png'),
+    ]) {
+      final source = await _fixture(fixture);
+      final facts = await SourceInspector.inspect(source);
+      for (final target in [DefaultFormat.jpeg, DefaultFormat.heic]) {
+        final out = await ImageEncoder.encode(
+          source: source,
+          target: target,
+          quality: 85,
+          facts: facts,
+          keepMetadata: true,
+        );
+        expect(out.backend, MediaBackend.imageIO);
+        expect(out.format, target);
+        await _artifact('$stem-to.${out.extension}', out.bytes);
+        final summary = rust_meta.readMetadataSummary(bytes: out.bytes);
+        expect(
+          summary.hasExif,
+          isTrue,
+          reason: '$fixture → ${target.name} lost EXIF',
+        );
+        expect(
+          summary.hasXmp,
+          isTrue,
+          reason: '$fixture → ${target.name} lost XMP',
+        );
+        expect(
+          summary.hasCamera,
+          isTrue,
+          reason: '$fixture → ${target.name} lost camera EXIF',
+        );
+        if (fixture == 'meta_extended_xmp.jpg') {
+          // Extended XMP is ~80 KB; ImageIO alone dropped it to ~4-6 KB.
+          expect(
+            out.bytes.length,
+            greaterThan(65000),
+            reason: '$fixture → ${target.name} dropped Extended XMP',
+          );
+        }
+        // Pixels were baked upright and EXIF orientation normalised to 1.
+        final outFacts = await DarkLibCore.inspect(out.bytes);
+        expect(
+          outFacts?.orientation ?? 1,
+          anyOf(0, 1),
+          reason: '$fixture → ${target.name} orientation must be upright',
+        );
+      }
+    }
+  });
 
   // User decision 2026-09-29: JPEG for a transparent image drops the alpha,
   // composited onto white, the same on every platform.

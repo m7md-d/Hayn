@@ -152,12 +152,28 @@ void main() {
     expect(wrong, isEmpty);
   });
 
-  // Only AVIF has a reader on iOS; the rest return null and keep their
-  // bounded decode. Put back together, the AVIF's tiles are what Apple's
-  // own decoder shows: rav1d with its arm64 assembly against ImageIO.
-  testWidgets('Region reader: AVIF opens, JPEG does not', (_) async {
-    expect(await RegionImage.open(bytes['photo.jpg']!), isNull);
-    expect(await RegionImage.open(bytes['checker.jpg']!), isNull);
+  // Both AVIF (DarkLib) and JPEG/HEIC (iOS ImageIO region reader) open by
+  // regions on iOS (PERF-03). Put back together, both AVIF and JPEG tiles match
+  // Apple's ImageIO full decode.
+  testWidgets('Region reader: AVIF and JPEG both open and match ImageIO', (_) async {
+    final wholeJpg = await _regionWhole(bytes['checker.jpg']!);
+    final imageIOJpg = await NativeImageEncoder.bakeUpright(
+      source: bytes['checker.jpg']!,
+      keepMetadata: false,
+      keepOriginalTime: false,
+    );
+    final decodedJpg = img
+        .decodePng(imageIOJpg!)!
+        .convert(format: img.Format.uint8, numChannels: 4);
+    _expectSameImage(
+      _Shown(decodedJpg.width, decodedJpg.height, decodedJpg.getBytes()),
+      wholeJpg,
+    );
+
+    final photoJpgRegion = await RegionImage.open(bytes['photo.jpg']!);
+    expect(photoJpgRegion, isNotNull, reason: 'JPEG opens via iOS hayn/region');
+    await photoJpgRegion?.close();
+
     final whole = await _regionWhole(bytes['checker.avif']!);
     final imageIO = await NativeImageEncoder.bakeUpright(
       source: bytes['checker.avif']!,
@@ -236,8 +252,8 @@ void main() {
     'photo.avif',
     'photo.jpg',
   ]) {
-    final tiled = name.endsWith('.avif');
-    testWidgets('Viewer: $name zoomed ${tiled ? 'by tiles' : 'as before'}', (
+    const tiled = true;
+    testWidgets('Viewer: $name zoomed by tiles', (
       tester,
     ) async {
       await _openApp(tester);
@@ -274,8 +290,8 @@ void main() {
       }
       expect(
         find.byType(RegionTiles).evaluate().length,
-        tiled ? 1 : 0,
-        reason: tiled ? 'AVIF reads by tiles' : 'no tiles for $name on iOS',
+        1,
+        reason: '$name reads by tiles on iOS',
       );
       expect(tester.takeException(), isNull);
       router.pop();
@@ -324,7 +340,7 @@ void main() {
       _log('compare $name: ${tiles.evaluate().length} tiled pane(s)');
       expect(
         tiles.evaluate().length,
-        greaterThanOrEqualTo(name.endsWith('.avif') ? 1 : 0),
+        greaterThanOrEqualTo(1),
       );
       // Left of the split handle, which takes the taps on the middle.
       final r = tester.getRect(viewer);

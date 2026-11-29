@@ -12,12 +12,14 @@ import '../../../../shared/widgets/widgets.dart';
 // album id (null = "All").
 // ─────────────────────────────────────────────────────────────────────────────
 
-Future<String?> showAlbumPicker({
+/// Returns `(id: albumId)` (with `id == null` for "All"), or `null` when
+/// dismissed without selecting.
+Future<({String? id})?> showAlbumPicker({
   required BuildContext context,
   required List<AssetPathEntity> albums,
   required String? currentId,
 }) {
-  return showHaynSheet<String?>(
+  return showHaynSheet<({String? id})>(
     context: context,
     isScrollControlled: true,
     builder: (_) => AlbumPickerSheet(albums: albums, currentId: currentId),
@@ -96,11 +98,12 @@ class _AlbumPickerSheetState extends State<AlbumPickerSheet> {
                       itemBuilder: (ctx, i) {
                         final row = filtered[i];
                         return _AlbumRowWidget(
+                          key: ValueKey(row.id ?? '__all__'),
                           row: row,
                           selected: row.id == widget.currentId,
                           onTap: () {
                             HapticFeedback.selectionClick();
-                            Navigator.of(ctx).pop(row.id);
+                            Navigator.of(ctx).pop((id: row.id));
                           },
                         );
                       },
@@ -125,6 +128,7 @@ class _AlbumRowWidget extends StatefulWidget {
     required this.row,
     required this.selected,
     required this.onTap,
+    super.key,
   });
 
   final _AlbumRow row;

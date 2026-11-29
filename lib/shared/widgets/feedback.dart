@@ -47,11 +47,18 @@ abstract final class HaynSnack {
   ) {
     HapticFeedback.selectionClick();
 
-    // Dismiss anything in flight.
+    // Dismiss anything in flight, including an entry inserted earlier in the
+    // same frame whose _SnackHostState has not wired _handle yet.
     _timer?.cancel();
-    _handle?.dismissAndRemove();
+    final prevEntry = _entry;
+    final prevHandle = _handle;
     _entry = null;
     _handle = null;
+    if (prevHandle != null && prevHandle._dismissAndRemove != null) {
+      prevHandle.dismissAndRemove();
+    } else if (prevEntry != null && prevEntry.mounted) {
+      prevEntry.remove();
+    }
 
     final overlay = Overlay.of(context, rootOverlay: true);
     late OverlayEntry entry;
@@ -135,7 +142,9 @@ class _SnackHostState extends State<_SnackHost>
 
     widget.handle._wire(_dismiss, _dismissImmediate);
 
-    WidgetsBinding.instance.addPostFrameCallback((_) => _ctrl.forward());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _ctrl.forward();
+    });
   }
 
   Future<void> _dismiss() async {

@@ -1,15 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/capabilities/format_capabilities.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Preference providers — UI-state today, persisted (SharedPreferences) once
-// the storage layer arrives. Kept thin so the picker sheets stay consistent.
+// Preference providers — persisted in SharedPreferences so user defaults and
+// safety retention survive restarts.
 // ─────────────────────────────────────────────────────────────────────────────
 
-enum NumeralsStyle { latin, arabicIndic }
-
-final numeralsProvider =
-    StateProvider<NumeralsStyle>((ref) => NumeralsStyle.latin);
+const _kDefaultFormatKey = 'default_format';
+const _kDefaultQualityKey = 'default_quality';
+const _kTrashRetentionKey = 'trash_retention_days';
 
 // Image / video output format default. Technical names (AVIF, HEIC/HEIF,
 // WebP, JPEG) are proper nouns. The `heic` enum value represents the HEIF
@@ -60,14 +60,86 @@ enum DefaultFormat {
   }
 }
 
+class DefaultFormatNotifier extends Notifier<DefaultFormat> {
+  bool _userModified = false;
+  bool _disposed = false;
+
+  @override
+  DefaultFormat build() {
+    _userModified = false;
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+    _loadFromPrefs();
+    return DefaultFormat.auto;
+  }
+
+  Future<void> _loadFromPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_disposed || _userModified) return;
+    final raw = prefs.getString(_kDefaultFormatKey);
+    if (raw == null) return;
+    for (final v in DefaultFormat.values) {
+      if (v.name == raw) {
+        state = v;
+        return;
+      }
+    }
+  }
+
+  Future<void> setFormat(DefaultFormat format) async {
+    _userModified = true;
+    state = format;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kDefaultFormatKey, format.name);
+  }
+}
+
 final defaultFormatProvider =
-    StateProvider<DefaultFormat>((ref) => DefaultFormat.auto);
+    NotifierProvider<DefaultFormatNotifier, DefaultFormat>(
+  DefaultFormatNotifier.new,
+);
 
 // Quality / speed target.
 enum DefaultQuality { lightning, balanced, highest }
 
+class DefaultQualityNotifier extends Notifier<DefaultQuality> {
+  bool _userModified = false;
+  bool _disposed = false;
+
+  @override
+  DefaultQuality build() {
+    _userModified = false;
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+    _loadFromPrefs();
+    return DefaultQuality.balanced;
+  }
+
+  Future<void> _loadFromPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_disposed || _userModified) return;
+    final raw = prefs.getString(_kDefaultQualityKey);
+    if (raw == null) return;
+    for (final v in DefaultQuality.values) {
+      if (v.name == raw) {
+        state = v;
+        return;
+      }
+    }
+  }
+
+  Future<void> setQuality(DefaultQuality quality) async {
+    _userModified = true;
+    state = quality;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kDefaultQualityKey, quality.name);
+  }
+}
+
 final defaultQualityProvider =
-    StateProvider<DefaultQuality>((ref) => DefaultQuality.balanced);
+    NotifierProvider<DefaultQualityNotifier, DefaultQuality>(
+  DefaultQualityNotifier.new,
+);
 
 /// The 0–100 quality each speed target maps to. Shared so every surface that
 /// estimates or encodes (the selection chip AND the compress screen) reads the
@@ -79,4 +151,49 @@ int qualityIntFor(DefaultQuality q) => switch (q) {
     };
 
 // Trash retention in days.
-final trashRetentionProvider = StateProvider<int>((ref) => 14);
+class TrashRetentionNotifier extends Notifier<int> {
+  static const int defaultDays = 14;
+  bool _userModified = false;
+  bool _disposed = false;
+  late Future<int> _loadFuture;
+
+  @override
+  int build() {
+    _userModified = false;
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+    _loadFuture = _loadFromPrefs();
+    return defaultDays;
+  }
+
+  Future<int> _loadFromPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_disposed) return defaultDays;
+    if (_userModified) return state;
+    final saved = prefs.getInt(_kTrashRetentionKey);
+    if (saved != null && saved > 0) {
+      state = saved;
+    }
+    return state;
+  }
+
+  /// Resolves to the persisted retention window (or the current user pick).
+  /// Callers running the launch purge await this so a 30-day setting is not
+  /// swept under the 14-day initial state before prefs hydrate.
+  Future<int> ensureLoaded() async {
+    await _loadFuture;
+    return _disposed ? defaultDays : state;
+  }
+
+  Future<void> setRetention(int days) async {
+    if (days <= 0) return;
+    _userModified = true;
+    state = days;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kTrashRetentionKey, days);
+  }
+}
+
+final trashRetentionProvider = NotifierProvider<TrashRetentionNotifier, int>(
+  TrashRetentionNotifier.new,
+);
