@@ -183,7 +183,9 @@ object RegionCrop {
         }
     }
 
-    private fun applyOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+    /// [bitmap] turned upright by the EXIF code [orientation]; shared with
+    /// PlatformDecoder (IMG-28).
+    internal fun applyOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
         val m = Matrix()
         when (orientation) {
             2 -> m.setScale(-1f, 1f)

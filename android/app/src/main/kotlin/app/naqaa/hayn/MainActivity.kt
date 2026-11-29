@@ -128,13 +128,14 @@ class MainActivity : FlutterActivity() {
                         val colours = call.argument<String>("colours") ?: "srgb"
                         val space = call.argument<FloatArray>("space")
                         val jpegQuality = call.argument<Int>("jpegQuality") ?: 0
+                        val orientation = call.argument<Int>("orientation") ?: 0
                         if (bytes == null) {
                             result.success(null)
                         } else {
                             decodeExecutor.execute {
                                 val out = PlatformDecoder.bakeUprightToFile(
                                     bytes, toSdr, maxEdge, colours, space, cacheDir,
-                                    jpegQuality,
+                                    jpegQuality, orientation,
                                 )
                                 mainHandler.post { result.success(out) }
                             }

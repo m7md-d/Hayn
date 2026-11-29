@@ -377,6 +377,33 @@
 - **معيار الإغلاق:** M-08: على الآيفون يفتح AVIF بعمق 10 في العارض وشاشة الضغط والقص (UI-10)، ويخرج AVIF بعمق 8 حين يُختار ويظهر في Photos.
 - **مغلق على الآيفون (2026-11-27، M-09، iPhone 13 Pro، iOS 18.7.2):** `ios_region_test.dart` نجح **11 من 11** (`photo-depth10.heic` من JPEG بعمق 8 خرج **10 بت** بقراءة DarkLib وImageIO و`sips` بملف `Display P3` ومتوسط فرق لوني 1.17/255 عن الأصل؛ و`photo-depth8.avif` خرج 8 بت وصنع Photos مصغرته 1.77MB). وفي اختبار 200MP (`large_image_test.dart`): تقدير 9 بايتات للبكسل لـ`heic10` من مصدر 8 بت أدى إلى Jetsam SIGKILL على 6GB، فرُفع تقدير البوابة في `image_encoder.dart` إلى `16 B/px` (فك 8 بت + سياق 16 بت + مخزن HEVC 10 بت) ليُرفض 200MP بأمان بـ`insufficientMemory` حتى يُبنى مسار البلاطات لـHEIC 10-bit على iOS.
 
+### IMG-27 · P1 · DarkLib يدير AVIF بوسم EXIF فوق `irot/imir`
+
+- **الحالة (2026-11-29): أُصلح، ومختبر على المضيف ومحاكيي iOS وAndroid. لم يُختبر على هاتف (T-18).**
+- **الموضع:** `native/darklib/src/engine/codec/mod.rs` (`decode` يقرأ `metadata::extract(bytes).orientation` ثم `finish` يطبّقه على AVIF)، بعد أن طبّق `avif_dav1d::decode` ‏`irot/imir`.
+- **السبب:** `extract` يأخذ الاتجاه من عنصر EXIF في AVIF أيضًا، وقارئات HEIF/MIAF تتجاهله. DarkLib نفسها تقول ذلك في `inspect.rs` و`region.rs`.
+- **الدليل ([26](26-ORIENTATION-TESTS.md)):** AVIF إلى AVIF عبر DarkLib خاطئ في 10 من 11 ملف AVIF على المنصتين: ملف Apple بـEXIF وحده (`irot=0`) يُدار بوسم EXIF وPhotos وGoogle Photos يعرضانه دونه، وملف بـ`irot` وEXIF متطابقين يُدار مرتين. JPEG وHEIC مصدرًا سليمان.
+- **معيار الإغلاق:** صفوف AVIF كلها صحيحة في `orientation_album_test.dart` على المنصتين، و`orientation_quadrants.rs` + `check` على المضيف.
+- **الإصلاح (2026-11-29):** `codec::decode` لا يأخذ وسم EXIF لـAVIF وHEIF؛ اتجاههما `irot/imir` وحده، ويطبّقه فك AVIF نفسه. سطر واحد في `src/engine/codec/mod.rs`. لم يتغير شرط حفظ gain map (`keepable` ما زال يتطلب EXIF 1 أو غائبًا)، فهو تحفظ لا يقلب الصورة.
+- **الأدلة بعده:** اختبار انحدار `avif_exif_orientation_does_not_turn_pixels` (`tests/orientation_quadrants.rs`) فشل قبل الإصلاح (خرجت 2×4 بدل 4×2) ونجح بعده. Rust **183** (كانت 181 + الاختباران الجديدان)، وfmt وclippy وMSRV 1.88 نظيفة، والجسر الحقيقي على المضيف 18 من 18. على المضيف صارت ملفات AVIF الأحد عشر تطابق المرجع. `orientation_album_test.dart`: iOS **108 تحويلات صحيحة من 108** والاختبار ينجح كاملًا؛ Android **81 من 81**، والباقي مصغّرات IMG-29 السبع. F2 ‏12 من 12، وF3 (ImageIO) يوافق، وF1 نجح (`Runner.app` ‏65.8MB). مجموعة Android الكاملة 112 و12 فشلًا، نفس الاختبارات قبل الإصلاح (Main10 في المحاكي).
+
+### IMG-28 · P1 · Android: HEIC بالاتجاهات المقلوبة (2 و4 و5 و7) يخرج مقلوبًا في كل صيغة
+
+- **الحالة (2026-11-29): أُصلح، ومختبر على محاكي Android 15. لم يُختبر على هاتف (T-18).**
+- **الدليل ([26](26-ORIENTATION-TESTS.md)):** معرض Android يعرض `q-heic-o2/4/5/7` صحيحة، وناتج هين منها إلى JPEG وPNG وAVIF مقلوب (مثلًا o5 يخرج مقلوبًا رأسيًا). الاتجاهات بلا قلب (1 و3 و6 و8) صحيحة، وiOS صحيح كله.
+- **الموضع:** `android/app/src/main/kotlin/app/naqaa/hayn/PlatformDecoder.kt` (`bakeUprightToFile`)، وهو فك HEIC الوحيد قبل المحركات الثلاثة على Android: JPEG يُكتب منه مباشرة، وPNG كذلك، وAVIF يأخذ PNG منه إلى DarkLib (DarkLib لا تفك HEVC). القناة `bakeUprightFile` في `MainActivity.kt` لا تمرّر أي اتجاه.
+- **السبب:** الدالة تترك الاتجاه لـ`ImageDecoder`، ومفكك HEIF في Android يطبّق `irot` ويتجاهل `imir` (ويتجاهل وسم EXIF). الدليل أن ناتج PNG (`out-q-heic-oN-to-png.png`) هو البكسلات المخزنة مدارة بـ`irot` وحده في الملفات الثمانية: الأربعة التي فيها صندوق `imir` (o2 وo4 وo5 وo7، بحسب `isobmff_orientation.py`) هي الخاطئة وحدها، وكل واحد منها يطابق «`irot` بلا قلب» (o5: ‏`irot=90` على بكسلات مقلوبة قطريًا يعطي قلبًا رأسيًا، وهو ما خرج). المرجع محاكي Android 15 (مفكك AOSP)؛ مفكك Samsung لم يُفحص (T-18).
+- **الإصلاح (2026-11-29):** `PlatformDecoder.bakeUprightToFile` يفك HEIF (بحسب علامة `ftyp`، وAVIF يبقى مع `ImageDecoder`) ببكسلاته المخزنة عبر `BitmapRegionDecoder`، كما يقرؤه القص والعارض، ثم يديره بالاتجاه الكامل الذي تقرؤه DarkLib من `irot/imir` (`RegionCrop.applyOrientation`، صار مشتركًا). Dart يمرّر الاتجاه في القناة (`NativeImageEncoder._storedOrientation`: 1 حين لا `irot` ولا `imir`، و0 حين لم تقرأ DarkLib الحاوية). باتجاه غير معروف تُرفض HEIF ولا تعود إلى المفكك الذي يقلبها خطأ. لم يُعوَّض القلب الناقص فوق `ImageDecoder`، لأنه يقلب مرتين على أي مفكك يطبّق `imir`.
+- **الأدلة بعده (محاكي Android 15):** `orientation_album_test.dart`: صفوف HEIC الثمانية صحيحة في JPEG وPNG وAVIF (24 من 24؛ كانت 12)، وJPEG وAVIF مصدرًا بلا تغيير، وأعاد `orientation_quadrants.swift layout` على الماك النتيجة نفسها. مجموعة `android_device_test.dart` كاملة: **112 نجاحًا و12 فشلًا**، مثل خط الأساس (2026-11-27) بالعدد ورسالة الخطأ: مفكك HEVC في المحاكي بلا Main10 (`HeifDecoderImpl: No valid image or sequence available`). وFlutter ‏265 من 265.
+- **ما لم يُتحقق:** ألوان HEIC بعمق 10 وP3 على المسار الجديد (`BitmapRegionDecoder` بدل `ImageDecoder`): اختباراتها لا تعمل على المحاكي، فتنتظر Galaxy S25 Edge (T-18). وقلب AVIF بـ`imir` لم يُختبر (لا عينة).
+- **معيار الإغلاق:** صفوف HEIC كلها صحيحة على Android، ثم على Galaxy S25 Edge (T-18).
+
+### IMG-29 · P2 · Android: مصغّرة المعرض تدير AVIF بوسم EXIF، بخلاف Google Photos
+
+- **الحالة (2026-11-29): مؤكد على محاكي Android 15. يحتاج قرارًا.**
+- **الدليل:** `thumbnailDataWithSize` (MediaStore) يعطي `q-avif-o2..o8` مدارة بوسم EXIF، وعمود `orientation` في MediaStore يحمل الزاوية، بينما Google Photos يعرضها ببكسلاتها كما على iOS. شبكة هين على Android تستعمل هذه المصغّرة، فتختلف عن Google Photos لهذه الملفات.
+- **ما بعده:** سلوك نظام؛ القرار هل تصنع هين مصغّرة AVIF بنفسها. لا إصلاح قبل القرار.
+
 ## واجهة العارض
 
 ملاحظات المستخدم على iPhone في 2026-09-30، مع لقطة من العارض.
@@ -879,6 +906,7 @@
 - **الإجراء والدليل:** لم يستجب SIGTERM، وأنهي PID المحدد قسرًا، ثم أوقفت محاولة البناء المنتظرة (exit 143). نجحت إعادة Android debug للهدفين arm64/x64 في 334.3 ثانية باستخدام `GRADLE_OPTS=-Dorg.gradle.daemon=false` لتلك المحاولة فقط؛ `preservation-ios-android-retry.log`. نجاح البناء يثبت التعافي فقط. لا تحذف الكاشات أو تعطل daemon على مستوى الجهاز كحل افتراضي.
 
 - **دليل لاحق وإعداد وقائي (2026-09-29):** فصل القرص ترك خدمة أخرى تستهلك 515–551% CPU، بـ886 مقبض ملف ملغى؛ أنهيناها وتراجع الضغط. هذا دليل على فقد ملفات العملية، ولا يثبت بأثر رجعي سبب التعليق الأول. بموافقة المستخدم فُعّل `org.gradle.daemon=false` في إعداد المستخدم والطرفية، ومهلة خمول 60000ms لخدمات Tooling API. نجح اختبار Hayn help وخروج خدمته، وتجربة Tooling API وخروجها تلقائيًا بعد نحو 68 ثانية خمول. التفاصيل والتراجع والسجلات في [بيئة التطوير](13-DEVELOPMENT.md). رُصد استثناء تنظيف سجل daemon عند shutdown رغم نجاح المهمتين وانتهاء العمليتين؛ السبب الداخلي غير محقق.
+- **إلغاء الإعداد الوقائي (2026-11-29، قرار المستخدم):** الأدوات صارت على القرص الداخلي ولا قرص يُفصل، فحُذف `-Dorg.gradle.daemon=false` من `~/.config/hayn-development.zsh`، و`~/.gradle/gradle.properties` غير موجود. Gradle بإعداده الافتراضي. إن عاد التعليق فاجمع الأدلة كما أعلاه قبل أي إعداد جديد.
 
 ### BUILD-07 · P2 · clippy أحدث في CI يرفض `chunks_exact` بحجم ثابت
 
