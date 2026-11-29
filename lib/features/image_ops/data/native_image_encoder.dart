@@ -163,6 +163,7 @@ abstract final class NativeImageEncoder {
           'toSdr': toSdr,
           'colours': BakeColours.raw.name,
           'jpegQuality': quality.clamp(1, 100),
+          'orientation': await _storedOrientation(source),
         }),
       );
       if (out == null || out.isEmpty) {
@@ -189,6 +190,17 @@ abstract final class NativeImageEncoder {
       );
       return null;
     }
+  }
+
+  /// The EXIF-style code that turns a HEIF's stored pixels upright, from
+  /// DarkLib's irot/imir: 1 when the container has neither, 0 when DarkLib
+  /// could not read it. Android's bridge decodes a HEIF in its stored
+  /// orientation and turns it by this, because its HEIF decoder ignores imir
+  /// (IMG-28); with 0 it refuses the HEIF. Other formats ignore it.
+  static Future<int> _storedOrientation(Uint8List source) async {
+    final facts = await DarkLibCore.inspect(source);
+    if (facts == null || facts.width == 0) return 0;
+    return facts.orientation == 0 ? 1 : facts.orientation;
   }
 
   /// Android selects the ImageDecoder bridge; tests may flip it.
@@ -292,6 +304,7 @@ abstract final class NativeImageEncoder {
         'colours': colours.name,
         if (space != null)
           'space': Float32List.fromList([...space.toXyzD50, ...space.transfer]),
+        if (android) 'orientation': await _storedOrientation(source),
       };
       final res = android
           ? await _readTemp(

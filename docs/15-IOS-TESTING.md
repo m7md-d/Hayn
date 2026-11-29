@@ -75,11 +75,10 @@ bash tool/test_ios_preservation.sh
 التحقق المستقل على Mac باستخدام الملفات المصدرة:
 
 ```sh
-xcrun swift -module-cache-path /Volumes/CUSU/Development/caches/swift-preservation \
-  test_native/inspect_ios_outputs.swift build/ios-preservation/<timestamp>
+xcrun swift test_native/inspect_ios_outputs.swift build/ios-preservation/<timestamp>
 ```
 
-المسار المؤقت للكاش قابل للتغيير على جهاز آخر. هذا القارئ يستخدم ImageIO مباشرة ويقارن كل بكسلات JPEG ويقرأ AVIF وPNG بمعزل عن قارئ Dart. راجع [وصف Apple لموارد Photos](https://developer.apple.com/documentation/photos/phassetresourcemanager): هذه الموارد تختلف عن صور المعاينة التي يخدمها PHImageManager. ما نثبته هنا هو نتيجة `GallerySaver` و`originBytes` الفعلية على هذا الإصدار، لا وعدًا بأن Photos لن يضيف حقولًا أبدًا.
+هذا القارئ يستخدم ImageIO مباشرة ويقارن كل بكسلات JPEG ويقرأ AVIF وPNG بمعزل عن قارئ Dart. راجع [وصف Apple لموارد Photos](https://developer.apple.com/documentation/photos/phassetresourcemanager): هذه الموارد تختلف عن صور المعاينة التي يخدمها PHImageManager. ما نثبته هنا هو نتيجة `GallerySaver` و`originBytes` الفعلية على هذا الإصدار، لا وعدًا بأن Photos لن يضيف حقولًا أبدًا.
 
 ## حدود الدليل
 

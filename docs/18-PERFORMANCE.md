@@ -86,7 +86,7 @@ tool/test_performance.sh [معرّف الجهاز في flutter devices]
 
 ## النتائج
 
-سجل التشغيلات في `/Volumes/CUSU/Development/logs/perf-*` (الماك) و`~/hayn-logs/` (لينكس)، والتقارير الكاملة في `build/performance/`.
+سجل التشغيلات في `~/hayn-logs/` على الجهازين (والأقدم في `/Volumes/CUSU/Development/logs/perf-*`، قرص لم يعد مستعملًا)، والتقارير الكاملة في `build/performance/`.
 
 ### iPhone 13 Pro — 2026-11-27، بعد M-09 ونقل بيانات iOS إلى DarkLib والتدقيق الشامل
 

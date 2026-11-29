@@ -1,6 +1,6 @@
 # 21 — مهام الماك
 
-آخر تحديث: 2026-11-27 (M-09 منفذة). هذا الملف قناة بين جلسات لينكس والماك. التطوير الرئيسي صار على لينكس ([20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md))، ولا يستطيع بناء iOS ولا تجربته على الآيفون ولا تشغيل قارئي ImageIO وAVFoundation. **وكيل لينكس يسجل هنا ما يلزم تحققه على الماك، ووكيل الماك ينفذه ويكتب النتيجة.**
+آخر تحديث: 2026-11-29. العمل واحد على الماك ولينكس بقرار المستخدم ([20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md))، ولينكس وحده لا يستطيع بناء iOS ولا تشغيل محاكيه ولا الآيفون ولا قارئي ImageIO وAVFoundation. **هذا الملف لجلسات لينكس: ما يمس iOS منها يُسجَّل هنا مهمة، وجلسة الماك التالية تنفذها وتكتب النتيجة.** جلسة الماك تتحقق من iOS لعملها هي في الدفعة نفسها، ولا تسجّل لنفسها مهمة هنا.
 
 **الفرق عن [17-TODO](17-TODO.md):** TODO لما يعجز عنه الجميع الآن لغياب جهاز أو عينة أو إذن. هنا ما يستطيعه الماك فعلًا بأدواته الحالية وبهاتف المستخدم متى وصّله، وينتظر جلسة على الماك فقط.
 
@@ -13,7 +13,7 @@
 4. ما يحتاج جهاز المستخدم (الآيفون) يُذكر في خانة «يلزم» حتى يُبلَّغ المستخدم بتوصيله.
 
 **وكيل الماك:**
-1. ابدأ الجلسة بقراءة «المفتوحة». نفّذها بالترتيب، وتحقق من تركيب القرص قبل كل خطوة ثقيلة ([13-DEVELOPMENT](13-DEVELOPMENT.md)).
+1. ابدأ الجلسة بقراءة «المفتوحة» ونفّذها. المستقل منها (محاكي Android ومحاكي iOS مثلًا) يجوز تشغيله بالتوازي.
 2. اكتب في المهمة: التاريخ، والنتيجة (نجحت أو فشلت أو تعذرت)، وأرقامها، واسم السجل. لا تحذف الفشل.
 3. انقل المهمة إلى «المنفذة» بخلاصة سطر أو سطرين. وانقل ما يغلق عيبًا أو يغيّر حالته إلى 14-ISSUES، وما يغيّر الأرقام المرجعية إلى 16-HANDOFF و18-PERFORMANCE.
 4. **فشل المهمة عيب جديد في 14-ISSUES** بمعرّف وسبب ودليل، وأخبر المستخدم أن لينكس يحتاج إصلاحًا.
@@ -27,12 +27,12 @@
 |---|---|---|---|
 | **F1** | بناء iOS release بلا توقيع | `source ~/.config/hayn-development.zsh && flutter build ios --release --no-codesign --no-pub` | ينتهي بلا خطأ؛ يُسجل حجم `Runner.app`. يبني DarkLib لـ`aarch64-apple-ios` |
 | **F2** | مجموعة محاكي iOS | `bash tool/test_ios_preservation.sh` | **11 ناجحة** ([15-IOS-TESTING](15-IOS-TESTING.md)). جهاز مؤقت يُحذف بعدها |
-| **F3** | قارئ ImageIO المستقل على نواتج F2 | `xcrun swift -module-cache-path /Volumes/CUSU/Development/caches/swift-preservation test_native/inspect_ios_outputs.swift build/ios-preservation/<الجولة>` | يوافق على كل الملفات. وسكربتات `test_native/compare_*.swift` المتعلقة بما تغيّر. وملفات HEIC بالبلاطات من Android: `swift test_native/check_heic_tiles.swift <results>`. وبلاطات AVIF من `ios_region_test.dart`: `swift test_native/compare_region_tiles.swift <results>` |
+| **F3** | قارئ ImageIO المستقل على نواتج F2 | `xcrun swift test_native/inspect_ios_outputs.swift build/ios-preservation/<الجولة>` | يوافق على كل الملفات. وسكربتات `test_native/compare_*.swift` المتعلقة بما تغيّر. وملفات HEIC بالبلاطات من Android: `swift test_native/check_heic_tiles.swift <results>`. وبلاطات AVIF من `ios_region_test.dart`: `swift test_native/compare_region_tiles.swift <results>` |
 | **F4** | اختبار الأداء على الآيفون | `tool/test_performance.sh <معرّف الجهاز>` | **8 من 8** بلا تجاوز للحدود ([18-PERFORMANCE](18-PERFORMANCE.md)). يحتاج iPhone 13 Pro موصولًا ومفتوحًا؛ يبقي التطبيق ويثبّت release بعده |
 | **F5** | لقطات README | `tool/screenshots/generate.sh` | لقطات جديدة من محاكي، بلا تعديل يدوي ([presentation.md](../.claude/rules/presentation.md)) |
 | **F6** | الجسر الحقيقي على الماك | `cargo build --locked` في `native/darklib` ثم `flutter test --no-pub test_native/darklib_host_test.dart --dart-define=DARKLIB_TEST_LIBRARY=<المسار>/libdarklib.dylib` | **17 ناجحة** (منذ 2026-10-09؛ كانت 14 ثم 16) |
 
-**أحد هذه لا يُعاد بلا سبب:** المحاكي (F2) والبناء (F1) يستغرقان وقتًا ويثقلان الماك. لا تضف F2 إلى مهمة إن لم تمس الشفرة التي يغطيها (الجدول التالي).
+**متى تُشغَّل:** بعد كل دفعة تمس ما تغطيه (الجدول التالي)، بلا حاجة لتبرير. F1 وF2 بناءا Xcode على مخرجات واحدة فيُشغَّلان متتابعين؛ ويجوز تشغيل أيٍّ منهما مع محاكي Android أو بنائه بالتوازي.
 
 ## ما الذي يستدعي مهمة
 

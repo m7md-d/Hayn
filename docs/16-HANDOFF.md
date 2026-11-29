@@ -24,6 +24,12 @@
        - `lib/features/image_ops/data/native_in_place_editor.dart`: غلاف Dart الموحد.
        - `lib/features/trash/data/trash_repository.dart`: سلة المهملات والنسخ الاحتياطي الآمن (`writeBackup` → `insertPending` → `markCommitted` / `drop`).
 
+### بعدها في 2026-11-29: اختبارات الاتجاه وإصلاح IMG-27 وIMG-28
+- مراجعة المشروع بأربعة وكلاء (Rust وiOS وAndroid وDart) أعطت نحو 55 ملاحظة. **بطلب المستخدم لا يُعتمد ادعاء قبل إثباته على الجهاز**، فبُنيت اختبارات الاتجاه ([26](26-ORIENTATION-TESTS.md)): صور مقسومة بالألوان، محكومة آليًا في معرض الجهاز وفي هين.
+- أُصلح **IMG-27** (DarkLib تدير AVIF بوسم EXIF) و**IMG-28** (Android يقلب HEIC المقلوب خطأ)، ومختبران على محاكيي iOS وAndroid. **IMG-29** (مصغّرة Android لـAVIF) ينتظر قرارًا. والهاتفان في T-18.
+- الأرقام الآن: Flutter ‏265، وRust **183**، والجسر الحقيقي 18، وF2 ‏12، وAndroid على المحاكي 112 و12 فشلًا (Main10)، و`Runner.app` ‏65.8MB.
+- **بقية ملاحظات المراجعة لم تُسجَّل في 14-ISSUES بعد ولم تُثبت بالاختبار**؛ أخطرها في مسار «تعديل الأصل» (فشل الكتابة على Android يحذف النسخة الاحتياطية، والصورة الحية على iOS). تُثبت باختبار قبل إصلاحها، كما فُعل هنا.
+
 ### الخطوة القادمة المطلوبة والمعتمدة من المستخدم (2026-11-29)
 **المطلوب:** إضافة خيار **«استبدال الأصل لتوفير المساحة»** (`Replace original` / `استبدال الأصل`) مباشرةً داخل **شاشة الضغط (`CompressScreen`) ومهمة الضغط (`ImageCompressTask`)** ضمن خيارات الحفظ (بحيث لا يضطر المستخدم للدخول لأداة القص ليحصل على استبدال الأصل).
 
@@ -72,7 +78,7 @@
 - أضف نصوص ARB في `app_en.arb` و`app_ar.arb` وشغّل `flutter gen-l10n`، والتزم بألوان الثيم (`context.hc`) وقاعدة النصوص البسيطة.
 
 #### 4. إعدادات البيئة المهمة على الماك (لا تغيّرها!)
-- دائمًا: `source ~/.config/hayn-development.zsh` (الأدوات على القرص الخارجي).
+- دائمًا: `source ~/.config/hayn-development.zsh` (الأدوات على القرص الداخلي؛ المستودع في `~/Projects/Hayn`).
 - `DEVELOPMENT_TEAM = 8RUS8678US` في `ios/Runner.xcodeproj/project.pbxproj`، و`flutter config --enable-lldb-debugging` مفعّل.
 - قبل تشغيل `xcodebuild test` على محاكي iOS بعد أي بناء Android: شغّل `flutter build ios --simulator --debug --config-only` أولًا، ومرّر `-parallel-testing-enabled NO` لـ`xcodebuild test` حتى لا يستنسخ المحاكي ويفقد إذن الصور.
 - على الآيفون الفعلي (`Dark_Ghost`, UDID `00008110-0005548A3CB8801E`): دائمًا `--keep-app-running` واستعد نسخة `release` في النهاية، ولا تستخدمه إلا بطلب/إذن المستخدم.
@@ -82,19 +88,17 @@
 
 ## ابدأ من هنا
 
-1. اعمل في جذر المستودع الفعلي (على الماك `/Volumes/CUSU/Hayn`، وعلى لينكس حيث نُسخ)، لا في مرآة مشروع ChatGPT. اقرأ `git status` و`git diff` قبل التعديل لتعرف الملفات التي تغيّرت؛ القراءة وحدها مسموحة.
+1. اعمل في جذر المستودع الفعلي (على الماك `~/Projects/Hayn`، وعلى لينكس حيث نُسخ)، لا في مرآة مشروع ChatGPT. اقرأ `git status` و`git diff` قبل التعديل لتعرف الملفات التي تغيّرت؛ القراءة وحدها مسموحة.
 2. اقرأ [CLAUDE](../CLAUDE.md) وفروع `.claude/rules/` الخاصة بالعمل. ثم هذا الملف، فـ[العمل من لينكس](20-LINUX-WORKFLOW.md) و[مهام الماك](21-MAC-TASKS.md)، ثم [سجل العيوب](14-ISSUES.md). واقرأ [عقد DarkLib](10-DARKLIB.md) و[بحث HDR](11-HDR-RESEARCH.md) قبل تعديل مسارات الصور.
 3. أي تعديل في الشجرة عمل للمستخدم أو لجلسة سابقة؛ احفظه كما هو. لا reset أو clean أو checkout يعيد الملفات، ولا نسخ شجرة الفحص القديمة فوقها.
 4. **IMG-05 منفذ جزئيًا (2026-09-28):** حقائق HDR والألفا للأصل قبل كل المحركات، وسياسة HDR للمستخدم. المتبقي في IMG-05: بقية الحقائق (الأبعاد والاتجاه وICC والعمق)، وفحص decode كامل للناتج، وخطأ typed، وفحص HDR منصي على Android. لا تبدأ من دراسة إلغاء المكتبة، ولا تُعد كل بنود السجل منتهية لأن البناء ناجح.
-5. بوابات التحقق تُشغَّل عندما يتغير السلوك أو الاعتماديات ذات الصلة. على لينكس تُشغَّل كاملة بعد كل دفعة؛ قيود الماك (القرص الخارجي وتجنب البناء) لا تنطبق هناك ([20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md)).
+5. بوابات التحقق تُشغَّل كاملة بعد كل دفعة على أي جهاز، ويجوز تشغيل محاكيي Android وiOS بالتوازي ([20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md)).
 
-مرآة ChatGPT على الماك في `/Users/dark_mac/.codex/.chatgpt-projects/g-p-6ab6c5659d7c8191b26f11903288d2e2` ليست المستودع؛ `sources/` فيها مرجع متزامن للقراءة فقط، لا يعدل أو ينقل أو يحذف. الأذونات المتاحة تختلف بين الجلسات؛ استخدم آلية إذن الملفات عند الحاجة للوصول الكتابي إلى القرص الخارجي (الماك).
+مرآة ChatGPT على الماك في `/Users/dark_mac/.codex/.chatgpt-projects/g-p-6ab6c5659d7c8191b26f11903288d2e2` ليست المستودع؛ `sources/` فيها مرجع متزامن للقراءة فقط، لا يعدل أو ينقل أو يحذف. 
 
-## العمل على جهازين (من 2026-10-02)
+## العمل على الجهازين
 
-قرار المستخدم: يستمر التطوير الرئيسي على جهاز لينكس (عتاد أقوى ومساحة أوسع، بلا قيود القرص الخارجي)، ويبقى الماك **لبناء iOS وتجربة التطبيق على الآيفون وحدهما**. التفصيل في ملفين:
-- [20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md): من يعمل ماذا، والقيود التي لا تنطبق على لينكس، والتجهيز، والأوامر، وطريقة التسليم.
-- [21-MAC-TASKS](21-MAC-TASKS.md): قناة المهام. وكيل لينكس يسجل فيها ما يلزم تحققه على الماك، ووكيل الماك ينفذه ويكتب النتيجة.
+**قرار المستخدم (2026-11-29):** العمل واحد على الماك ولينكس بالقواعد والبوابات نفسها. قيود الماك القديمة (القرص الخارجي، وتجنّب البناء والمحاكي، وسياسة Gradle) أُلغيت لأن الماك صار يتحمل، ويجوز تشغيل محاكيي Android وiOS بالتوازي. الفرق الوحيد أن iOS لا يُبنى ولا يُختبر إلا على الماك؛ فما يمس iOS من جلسة لينكس يُسجَّل في [21-MAC-TASKS](21-MAC-TASKS.md). التفصيل في [20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md). (من 2026-10-02 إلى 2026-11-29 كان التطوير الرئيسي على لينكس والماك لـiOS وحده؛ الإشارات إلى «وكيل لينكس» أدناه من تلك الفترة.)
 
 ### الحالة الآن (2026-11-27)
 
@@ -115,7 +119,7 @@
 
 البيئة تحققت (الفقرة أعلاه)، وشُغّل T-16 على S25 Edge: الصحة 47 من 48 والأداء بلا تجاوز. ما بقي من T-16 في [17-TODO](17-TODO.md)، والتمرير ليس مطلوبًا الآن بقرار المستخدم.
 
-### قائمة العمل لوكيل لينكس
+### قائمة العمل
 
 الترتيب اقتراح. لكل بند: السجل في [14-ISSUES](14-ISSUES.md)، وما يمس iOS منه يستدعي مهمة ماك ([21](21-MAC-TASKS.md)).
 
@@ -149,12 +153,12 @@
 - **BUILD-04 وBUILD-05:** توقيع النشر ودفعة الترقية.
 - **قُرر (2026-10-10):** «مطابق» عمق الصورة التي اختارها المستخدم (IMG-23، نُفذ). وفشل حمل البيانات لا يمنع الحفظ ويُسجَّل داخليًا، والتصميم يمنعه من أساسه بالصيغة الوسيطة في DarkLib (IMG-26، نُفذ).
 
-### ما لا يفعله وكيل لينكس
+### حدود جلسة لينكس (لأن iOS يحتاج macOS)
 
-- لا يُعلن سلوك iOS متحققًا، ولا يغلق عيبًا مرتبطًا به، دون نتيجة مهمة ماك.
-- لا يحرر `ios/` أو Swift أو Podfile دون مهمة ماك تتحقق منه.
+- لا يُعلن سلوك iOS متحققًا، ولا يُغلق عيب مرتبط به، دون نتيجة مهمة ماك.
+- لا يُحرَّر `ios/` أو Swift أو Podfile دون مهمة ماك تتحقق منه.
 - لا يستعمل ImageIO أو AVFoundation. للقراءة المستقلة يستعمل ffmpeg وPillow و`check_jpeg_mpf.py`، وlibheif مع LittleCMS لـHEIC (`check_heif_inject.py` و`check_heic_tiles.py`)، وما يحتاج ImageIO مهمة للماك. مفكك Android نفسه لا يحكم على لون HEIC (IMG-21).
-- لا Git، ولا تثبيت على هاتف غير S25 Edge، ولا حذف ما يضيفه الاختبار إلى المعرض (20 §6).
+- لا Git، ولا تثبيت على هاتف دون إذن، ولا حذف ما يضيفه الاختبار إلى المعرض (20 §6). وهذه تنطبق على الماك أيضًا.
 
 ## قرارات المستخدم والتعليمات التي لا تضيع
 
@@ -190,7 +194,7 @@
 - **العرض بالبلاطات (توجيه المستخدم 2026-10-03، PERF-03):** لا تُفك صورة كاملة لعرضها، ولا يُكتفى بحد ثابت كـ8192. من بعيد صورة بأبعاد الشاشة، وعند التكبير بلاطات المنطقة الظاهرة وحدها، كما تفعل البرامج الاحترافية.
 - **HEIC على Android (قرار المستخدم 2026-10-02):** `HeifWriter` للصور العادية لأنه أسرع، والبلاطات (`HeicTiles.kt`) للعملاقة وحدها، مع أن البلاطات أدق قليلًا بالحجم نفسه.
 - **قرارات 2026-10-02:** هاتف بترميز AV1 عتادي لن يتوفر، فلا تطلبه ولا تقترحه (DEV-01 وDEV-02 وT-09 وT-11 قيود موثقة لا مهام معلقة). اختبار التمرير على S25 Edge ليس مطلوبًا الآن. وCI يعمل بلا مشاكل بعد الإصلاح بحسب المستخدم.
-- **جهازان (2026-10-02):** التطوير الرئيسي على لينكس، والماك لبناء iOS وتجربة الآيفون فقط. قيود الماك (القرص الخارجي، وتجنب البناء، وسياسة Gradle) لا تنطبق على لينكس. المستخدم طلب أن يختبر وكيل لينكس على Android، وأن يسجل للماك ما لا يستطيعه ([20](20-LINUX-WORKFLOW.md) و[21](21-MAC-TASKS.md)).
+- **الجهازان (2026-11-29، يحل محل قرار 2026-10-02):** العمل واحد على الماك ولينكس، ولا قيود خاصة بالماك (لا قرص خارجي، ولا تجنّب للبناء أو المحاكي، ولا سياسة Gradle). محاكيا Android وiOS يجوز تشغيلهما بالتوازي. الفرق الوحيد أن iOS يحتاج الماك، فما يمس iOS من لينكس يُسجَّل في [21](21-MAC-TASKS.md) ([20](20-LINUX-WORKFLOW.md)).
 - لا commit أو push أو نشر أو تثبيت على هاتف دون طلب. لا تبدأ إجراءات خارجية لمجرد تحديث التوثيق.
 - أصلح ووثق واختبر في الدفعة نفسها، وأزل المسارات الميتة عند استبدالها بعد البحث عن مستدعيها. لا ترقيات جانبية ولا codecs ثقيلة جديدة دون مقارنة منفعة وحجم وخطة استبدال.
 - التعليقات البرمجية بالإنجليزية والتوثيق بالعربية. نصوص التطبيق عبر ARB، والألوان عبر الثيم، مع RTL/LTR. واجهة المستخدم بلغة بسيطة؛ تفاصيل المحرك والتشخيص داخلية. لا تحذير أو تأكيد لفقد تفرضه الصيغة المختارة، ولا شرح لطريقة العمل (قاعدة النصوص في [flutter.md](../.claude/rules/flutter.md)).
@@ -334,7 +338,7 @@
 
 ## ترتيب التنفيذ المقترح
 
-القائمة الحالية والمسؤول عن كل بند في [قائمة العمل لوكيل لينكس](#قائمة-العمل-لوكيل-لينكس) أعلاه. المبادئ التي تحكم ترتيبها:
+القائمة الحالية في [قائمة العمل](#قائمة-العمل) أعلاه. المبادئ التي تحكم ترتيبها:
 
 1. **المنجز لا يُعاد:** IMG-02 وIMG-06 وIMG-07 وIMG-08 وIMG-09 وIMG-10 وIMG-13 وIMG-15 وIMG-16 وIMG-17 وPERF-01 وBUILD-02 وBUILD-03 أُصلحت. ما بقي منها (فحص على هاتف أو ماك) مسجل في 17 و21.
 2. **P1 واحد في كل دفعة.** يمكن تقديم أي بند إذا توفرت عينته المستقلة وأُثبت الخلل؛ لا تجمع إعادة كتابة الحاويات كلها في دفعة واحدة. ابدأ بالرفض الوقائي إذا تعذر الإصلاح الصحيح ضمن النطاق.
@@ -418,63 +422,47 @@
 
 ## البيئة والأوامر المرجعية
 
-> هذا القسم وصف **الماك**. بيئة لينكس وأوامرها في [20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md). الإصدارات (Flutter وDart وJava وFRB وFFmpeg) واحدة على الجهازين.
+> الأوامر واحدة على الجهازين؛ تجهيز لينكس في [20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md). على الماك الأدوات على القرص الداخلي عبر `~/.config/hayn-development.zsh`، والمستودع في `~/Projects/Hayn`. مسارات `/Volumes/CUSU` في الوثائق الأقدم تاريخية ([13](13-DEVELOPMENT.md)).
 
-الأدوات والكاشات الكبيرة تحت `/Volumes/CUSU/Development`. إعداد الطرفية الصغير `~/.config/hayn-development.zsh` والروابط الحالية يحافظان على توافق المسارات. Flutter 3.47.2/Dart 3.13.2، Temurin 21، FFmpeg plugin **3.6.2**، FRB runtime/codegen **2.12.0** (المولّد وcargo-expand على الخارجي؛ الأمر في docs/13)، الحد الأدنى iOS **15**. لا تثبت Android Studio أو صور Android emulator لمجرد أن Android SDK موجود؛ لم تكن لازمة للتحقق السابق.
+FFmpeg plugin **3.6.2**، وFRB runtime/codegen **2.12.0**، والحد الأدنى iOS **15**، وTemurin 21. على الماك Flutter **3.50.1** (2026-11-27).
 
-CoreSimulator runtime وDevices/Caches بقيت داخليًا بعد فشل نقل خدمة النظام إلى الخارجي بـEPERM. **لا تعِد تجربة النقل عميانيًا**. DerivedData وCocoaPods وSwiftPM وRust/Pub/Gradle على الخارجي. لا clean شامل ولا duplicate runtime لتسريع بناء متباطئ؛ راجع [بيئة التخزين](13-DEVELOPMENT.md).
-
-أوامر إعادة التحقق عند تغيير الكود، من المسارات المحددة (ليست طلبًا لتشغيل كل شيء عند استلام هذه الوثيقة):
+أوامر إعادة التحقق بعد كل دفعة، حسب ما لُمس (workflow.md):
 
 ```sh
-cd /Volumes/CUSU/Hayn
-source /Users/dark_mac/.config/hayn-development.zsh
-git status --short
-git log -5 --oneline
+cd ~/Projects/Hayn
+source ~/.config/hayn-development.zsh
 
-# If generated package paths are missing/stale; inspect lock diff afterwards.
 flutter pub get --offline
 flutter gen-l10n
-
-# Format changed Dart files, then run the relevant checks.
 flutter analyze --no-pub
 flutter test --no-pub
 
-# Only when Rust or its interface/dependencies are affected.
-cd /Volumes/CUSU/Hayn/native/darklib
-/Users/dark_mac/.cargo/bin/cargo fmt --check
-/Users/dark_mac/.cargo/bin/cargo clippy --all-targets --locked -- -D warnings
-/Users/dark_mac/.cargo/bin/cargo test --locked
-/Users/dark_mac/.cargo/bin/cargo build --locked
-
-cd /Volumes/CUSU/Hayn
+# Rust and its interface/dependencies.
+cd native/darklib
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cargo build --locked
+cd ../..
 flutter test --no-pub test_native/darklib_host_test.dart \
-  --dart-define=DARKLIB_TEST_LIBRARY=/Volumes/CUSU/Hayn/native/darklib/target/debug/libdarklib.dylib
+  --dart-define=DARKLIB_TEST_LIBRARY=$PWD/native/darklib/target/debug/libdarklib.dylib
 
-# Native/dependency verification, sequential with other Xcode builds.
-flutter build apk --debug --no-pub --target-platform android-arm64
+# Native/dependency verification. Android and iOS may run in parallel;
+# two Xcode builds of the same project run one after the other.
+flutter build apk --release --no-pub
 bash tool/test_ios_preservation.sh
 flutter build ios --release --no-codesign --no-pub
 ```
 
-إذا تغير موضع Cargo target فاستعمل المسار الحقيقي للمكتبة. عدم تطابق FRB hash يعني إعادة بناء المكتبة المطابقة لا تجاوز الفحص. SDK المحلي على الخارجي، فلا تشغّل الأوامر والقرص مفصول. قراءة docs/13 تسبق أي نقل/تثبيت جديد.
+إذا تغير موضع Cargo target فاستعمل المسار الحقيقي للمكتبة. عدم تطابق FRB hash يعني إعادة بناء المكتبة المطابقة لا تجاوز الفحص.
 
-تفاصيل runner لا تضيع: runtime المثبت فقط، جهاز iPhone 17 Pro مؤقت، debug فقط، bootstrap لإنشاء container، ثم flutter test يعيد بناء target الفعلي. يُضبط Photos في جهازنا المؤقت فقط؛ `auth_version=2` وهو متوقف كما في مولد اللقطات. `--no-uninstall` يبقي الملفات حتى تصديرها ثم حذف الجهاز. لا تشغله على مكتبة شخصية. لا تخلط بناءين يستخدمان مخرجات Xcode نفسها. في التسليم الأخير حُذف الجهاز المؤقت، وآخر build أعاد `FLUTTER_TARGET=lib/main.dart`؛ لا توجد جولة اختبار ننتظرها.
-
-تحديث 2026-09-29: أجاز المستخدم سياسة مناسبة لفصل القرص المتكرر؛ فُعّل عدم الاحتفاظ بـGradle CLI daemon ومهلة دقيقة لخدمات Tooling API في إعداد المستخدم، واختُبر انتهاء المسارين. راجع [التفصيل والتراجع](13-DEVELOPMENT.md). لا تُلغِ هذه السياسة استنادًا إلى التوجيه التاريخي بعدم تعطيل daemon افتراضيًا. الأمر التالي كان حلًا مؤقتًا في الجولة السابقة وأصبح الإعداد الدائم يغطي الطرفيات الجديدة:
-
-```sh
-GRADLE_OPTS='-Dorg.gradle.daemon=false' flutter build apk --debug --no-pub \
-  --target-platform android-arm64
-```
+تفاصيل runner المحاكي: runtime المثبت فقط، جهاز مؤقت، debug فقط، bootstrap لإنشاء container، ثم flutter test يعيد بناء target الفعلي. يُضبط Photos في الجهاز المؤقت فقط؛ `auth_version=2` كما في مولد اللقطات. `--no-uninstall` يبقي الملفات حتى تصديرها ثم حذف الجهاز. لا تشغله على مكتبة شخصية.
 
 إذا تغيرت واجهة ظاهرة في README فشغّل `tool/screenshots/generate.sh` طبقًا لقواعدها؛ لم تتغير واجهة بصرية في دفعة المصغرات/التوثيق تستدعي إعادة اللقطات. عدّل الأيقونة من `tool/app_icon/generate.py` فقط.
 
 ## الأدلة المحلية وإعادة التحقيق
 
-> المسارات أدناه على الماك. سجلات لينكس في `~/hayn-logs/` ([20 §7](20-LINUX-WORKFLOW.md)) ولا تدخل Git.
-
-جميع السجلات التالية تحت `/Volumes/CUSU/Development/logs/`، ولا تشحن مع التطبيق:
+> السجلات الجديدة على الجهازين في `~/hayn-logs/` ([20 §7](20-LINUX-WORKFLOW.md)) ولا تدخل Git. الجدول التالي سجلات قديمة كانت تحت `/Volumes/CUSU/Development/logs/` على القرص الخارجي الذي لم يعد مستعملًا؛ قد لا تكون متاحة:
 
 | الأدلة | الملفات/المكان |
 |---|---|
@@ -494,9 +482,7 @@ GRADLE_OPTS='-Dorg.gradle.daemon=false' flutter build apk --debug --no-pub \
 لتشغيل القارئ المستقل على الجولة المحفوظة:
 
 ```sh
-cd /Volumes/CUSU/Hayn
-xcrun swift -module-cache-path /Volumes/CUSU/Development/caches/swift-preservation \
-  test_native/inspect_ios_outputs.swift build/ios-preservation/20260928-182609
+xcrun swift test_native/inspect_ios_outputs.swift build/ios-preservation/<الجولة>
 ```
 
 اختبارات corpus القديمة أدلة ومداخل لإعادة الإنتاج، وليست ملفات تُنسخ بلا مراجعة؛ ربما تغيرت API منذ المراجعة. التعليقات والأسماء التاريخية لا تتقدم على الفحص الحالي. صور المستخدم الخاصة ليست جزءًا من corpus العام.

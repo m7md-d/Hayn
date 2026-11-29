@@ -1,9 +1,12 @@
 package app.naqaa.hayn
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
+import android.graphics.Rect
 import android.os.Build
 import androidx.annotation.RequiresApi
 import java.io.File
@@ -37,6 +40,14 @@ import java.nio.ByteBuffer
 // decode down by a power of two while the long edge stays at least maxEdge.
 // Every failure returns null so callers fall back.
 //
+// Orientation (IMG-28): ImageDecoder turns every format upright itself, but its
+// HEIF decoder applies irot and ignores imir, so a mirrored HEIC came out
+// mirrored the wrong way (measured on Android 15, docs/26). A HEIF is therefore
+// decoded in its stored orientation (BitmapRegionDecoder, as the crop and the
+// viewer read it) and turned by [orientation], the EXIF-style code DarkLib reads
+// from its irot/imir. Without that code a HEIF is refused (null), never handed
+// back to the decoder that mirrors it wrongly.
+//
 // The same decode also writes JPEG (IMG-24), in place of flutter_image_compress,
 // which decoded into RGB_565: 5/6/5 bits, banding in every JPEG. Here the
 // bitmap is ARGB_8888 and Bitmap.compress encodes it (libjpeg-turbo).
@@ -50,7 +61,9 @@ object PlatformDecoder {
     /// matrix (9, column-major) and transfer (7), or null. [jpegQuality] in
     /// 1..100 writes a JPEG instead. Skia tags it with the bitmap's space; with
     /// "raw" colours the caller carries the source's profile, which names the
-    /// values and replaces that tag (DarkLib's inject, IMG-24).
+    /// values and replaces that tag (DarkLib's inject, IMG-24). [orientation]
+    /// is the EXIF-style code (1..8) that turns a HEIF's stored pixels upright,
+    /// from DarkLib; 0 when unknown (IMG-28, above).
     fun bakeUprightToFile(
         src: ByteArray,
         toSdr: Boolean,
@@ -59,34 +72,15 @@ object PlatformDecoder {
         space: FloatArray?,
         dir: File,
         jpegQuality: Int = 0,
+        orientation: Int = 0,
     ): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
         var file: File? = null
         return try {
-            val source = ImageDecoder.createSource(ByteBuffer.wrap(src))
-            val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                // Stop at the header: the pixels would be thrown away.
-                if (toSdr && isHdrTransfer(info.colorSpace)) throw HdrWithoutToneMap()
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                when (colours) {
-                    "raw" -> {}
-                    // Converted after the decode (below), where the result's own
-                    // label can be checked; before Android 10 by the decoder.
-                    "srgb" -> if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                        decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
-                    }
-                    // sRGB and Display P3 are kept as they are (PngFile names
-                    // them); anything else goes to sRGB.
-                    else -> if (PngFile.cicpOf(info.colorSpace) == null) {
-                        decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
-                    }
-                }
-                if (maxEdge > 0) {
-                    val longEdge = maxOf(info.size.width, info.size.height)
-                    var sample = 1
-                    while (longEdge / (sample * 2) >= maxEdge) sample *= 2
-                    decoder.setTargetSampleSize(sample)
-                }
+            val decoded = if (isHeif(src)) {
+                decodeStoredHeif(src, maxEdge, colours, orientation) ?: return null
+            } else {
+                decodeUpright(src, toSdr, maxEdge, colours)
             }
             if (toSdr && isHdrTransfer(decoded.colorSpace)) {
                 decoded.recycle()
@@ -121,6 +115,96 @@ object PlatformDecoder {
             file?.delete()
             null
         }
+    }
+
+    /// Every format but HEIF: ImageDecoder, upright.
+    private fun decodeUpright(src: ByteArray, toSdr: Boolean, maxEdge: Int, colours: String): Bitmap {
+        val source = ImageDecoder.createSource(ByteBuffer.wrap(src))
+        val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            // Stop at the header: the pixels would be thrown away.
+            if (toSdr && isHdrTransfer(info.colorSpace)) throw HdrWithoutToneMap()
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            when (colours) {
+                "raw" -> {}
+                // Converted after the decode (below), where the result's own
+                // label can be checked; before Android 10 by the decoder.
+                "srgb" -> if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+                }
+                // sRGB and Display P3 are kept as they are (PngFile names
+                // them); anything else goes to sRGB.
+                else -> if (PngFile.cicpOf(info.colorSpace) == null) {
+                    decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+                }
+            }
+            if (maxEdge > 0) {
+                val longEdge = maxOf(info.size.width, info.size.height)
+                var sample = 1
+                while (longEdge / (sample * 2) >= maxEdge) sample *= 2
+                decoder.setTargetSampleSize(sample)
+            }
+        }
+        return decoded
+    }
+
+    /// A HEIF in its stored orientation, sampled for [maxEdge] as decodeUpright
+    /// does, then turned by [orientation]. Null when it cannot be read or the
+    /// orientation is unknown.
+    private fun decodeStoredHeif(src: ByteArray, maxEdge: Int, colours: String, orientation: Int): Bitmap? {
+        if (orientation !in 1..8) return null
+        val decoder = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            BitmapRegionDecoder.newInstance(src, 0, src.size)
+        } else {
+            @Suppress("DEPRECATION")
+            BitmapRegionDecoder.newInstance(src, 0, src.size, false)
+        }) ?: return null
+        try {
+            val opts = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+                if (colours == "srgb" && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
+                }
+                if (maxEdge > 0) {
+                    val longEdge = maxOf(decoder.width, decoder.height)
+                    var sample = 1
+                    while (longEdge / (sample * 2) >= maxEdge) sample *= 2
+                    inSampleSize = sample
+                }
+            }
+            var bitmap = decoder.decodeRegion(Rect(0, 0, decoder.width, decoder.height), opts)
+                ?: return null
+            // As decodeUpright: sRGB and Display P3 are kept, anything else
+            // goes to sRGB.
+            if (colours == "keep" && PngFile.cicpOf(bitmap.colorSpace) == null &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            ) {
+                bitmap = toSrgb(bitmap, null)
+            }
+            return RegionCrop.applyOrientation(bitmap, orientation)
+        } finally {
+            decoder.recycle()
+        }
+    }
+
+    /// ISOBMFF brands of HEIF still images (HEVC); AVIF stays with ImageDecoder.
+    private fun isHeif(src: ByteArray): Boolean {
+        if (src.size < 12 || String(src, 4, 4, Charsets.US_ASCII) != "ftyp") return false
+        val brand = String(src, 8, 4, Charsets.US_ASCII)
+        return brand in setOf("heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1") &&
+            !isAvifBrand(src)
+    }
+
+    /// mif1/msf1 are shared with AVIF: an `avif`/`avis` compatible brand wins.
+    private fun isAvifBrand(src: ByteArray): Boolean {
+        val size = ((src[0].toInt() and 0xff) shl 24) or ((src[1].toInt() and 0xff) shl 16) or
+            ((src[2].toInt() and 0xff) shl 8) or (src[3].toInt() and 0xff)
+        var i = 16
+        while (i + 4 <= minOf(size, src.size)) {
+            val b = String(src, i, 4, Charsets.US_ASCII)
+            if (b == "avif" || b == "avis") return true
+            i += 4
+        }
+        return String(src, 8, 4, Charsets.US_ASCII).let { it == "avif" || it == "avis" }
     }
 
     /// [bitmap] in sRGB. A HEIC comes from Android's decoder with its stored

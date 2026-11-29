@@ -5,7 +5,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 BUNDLE_ID="app.naqaa.hayn"
-# Another suite on the same throwaway device: integration_test/ios_region_test.dart.
+# Other suites on the same throwaway device: integration_test/ios_region_test.dart,
+# and integration_test/orientation_album_test.dart (needs the quadrant images in
+# build/orientation-quadrants/orientation-fixtures, docs/26-ORIENTATION-TESTS.md). HAYN_KEEP_SIMULATOR=1 leaves the device booted
+# afterwards so its Photos album can be looked at; delete it by hand then.
 TARGET="${1:-integration_test/ios_preservation_test.dart}"
 # Pick the latest standard iOS runtime (excluding device-specific runtimes such
 # as iOS-27-2-iPhone19-4 which reject general simulator device types).
@@ -24,14 +27,22 @@ UDID=$(xcrun simctl create "Hayn preservation tests" \
 cleanup() {
   local container
   container=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>/dev/null) || container=""
-  if [ -n "$container" ] && [ -d "$container/Documents/preservation-results" ]; then
-    local out="$ROOT/build/ios-preservation/$(date +%Y%m%d-%H%M%S)"
-    mkdir -p "$out"
-    if cp -R "$container/Documents/preservation-results/." "$out/"; then
-      echo "Synthetic test artifacts: $out"
-    else
-      echo "Failed to export simulator test artifacts." >&2
+  local stamp
+  stamp=$(date +%Y%m%d-%H%M%S)
+  for kind in preservation orientation; do
+    if [ -n "$container" ] && [ -d "$container/Documents/$kind-results" ]; then
+      local out="$ROOT/build/ios-$kind/$stamp"
+      mkdir -p "$out"
+      if cp -R "$container/Documents/$kind-results/." "$out/"; then
+        echo "Synthetic test artifacts: $out"
+      else
+        echo "Failed to export simulator test artifacts." >&2
+      fi
     fi
+  done
+  if [ "${HAYN_KEEP_SIMULATOR:-0}" = 1 ]; then
+    echo "Simulator kept for inspection: $UDID (xcrun simctl delete $UDID when done)"
+    return
   fi
   xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
   xcrun simctl delete "$UDID" >/dev/null 2>&1 || true
@@ -50,6 +61,10 @@ CONTAINER=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)
 mkdir -p "$CONTAINER/Documents/preservation-fixtures"
 cp native/darklib/tests/fixtures/*.avif "$CONTAINER/Documents/preservation-fixtures/"
 cp native/darklib/tests/fixtures/meta_*.{jpg,png} "$CONTAINER/Documents/preservation-fixtures/"
+# Orientation quadrant images, when made (orientation_album_test.dart).
+if [ -d build/orientation-quadrants/orientation-fixtures ]; then
+  cp -R build/orientation-quadrants/orientation-fixtures "$CONTAINER/Documents/"
+fi
 # The performance photo (tool/test_performance.sh fetches it), for the region suite.
 if [ -f build/perf-fixtures/photo-12mp.jpg ]; then
   cp build/perf-fixtures/photo-12mp.jpg "$CONTAINER/Documents/preservation-fixtures/"

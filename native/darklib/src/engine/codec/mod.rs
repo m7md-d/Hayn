@@ -115,10 +115,16 @@ fn check_decode_budget(bytes: &[u8]) -> Result<()> {
 /// is decoded first (then scaled), so the budget is on the source's size.
 pub fn decode(bytes: &[u8], max_edge: Option<u32>) -> Result<Decoded> {
     check_decode_budget(bytes)?;
-    // Unified orientation: bake the source's EXIF orientation into the pixels so
+    // Unified orientation: bake the source's orientation into the pixels so
     // every re-encode is upright (the encoders write no orientation tag),
     // preventing the classic flip. Single source of truth — never applied twice.
-    let orientation = crate::engine::metadata::extract(bytes).orientation;
+    // An AVIF/HEIF's orientation is its irot/imir, which the AVIF decode applies
+    // itself; readers ignore its EXIF tag (HEIF/MIAF, and ImageIO and Google
+    // Photos do), so the tag must not turn the pixels again (Hayn IMG-27).
+    let orientation = match crate::engine::format::detect(bytes) {
+        crate::engine::format::ImageFormat::Avif | crate::engine::format::ImageFormat::Heic => 1,
+        _ => crate::engine::metadata::extract(bytes).orientation,
+    };
 
     // WebP isn't enabled in the `image` crate (lossy encode needs libwebp
     // anyway), so route WebP through libwebp.
