@@ -81,6 +81,7 @@ class LibraryState {
     this.displayAssets = const [],
     this.entries = const [],
     this.selectedIds = const {},
+    this.selectionLockType,
     this.isSelecting = false,
     this.totalCount = 0,
     this.hasMore = false,
@@ -106,16 +107,17 @@ class LibraryState {
   final List<LibraryEntry> entries;
 
   final Set<String> selectedIds;
+  final AssetType? selectionLockType;
   final bool isSelecting;
   final int totalCount;
   final bool hasMore;
 
-  /// The type the current selection is "locked" to — the type of the first
-  /// selected item, or null when nothing is selected. Selections are
-  /// single-type (you can't batch photos and videos together), so tiles of the
-  /// other type are disabled while this is set.
+  /// The type the current selection is "locked" to — stored explicitly so
+  /// switching filters or albums mid-selection never allows mixing photos and
+  /// videos in the same batch.
   AssetType? get selectionType {
     if (selectedIds.isEmpty) return null;
+    if (selectionLockType != null) return selectionLockType;
     for (final e in entries) {
       if (selectedIds.contains(e.id)) return e.type;
     }
@@ -133,6 +135,7 @@ class LibraryState {
     List<AssetEntity>? displayAssets,
     List<LibraryEntry>? entries,
     Set<String>? selectedIds,
+    Object? selectionLockType = _absent,
     bool? isSelecting,
     int? totalCount,
     bool? hasMore,
@@ -154,6 +157,12 @@ class LibraryState {
         (identical(nextDisplay, this.displayAssets)
             ? this.entries
             : [for (final a in nextDisplay) LibraryEntry.fromAsset(a)]);
+    final nextSelected = selectedIds ?? this.selectedIds;
+    final nextLock = nextSelected.isEmpty
+        ? null
+        : (identical(selectionLockType, _absent)
+            ? this.selectionLockType
+            : selectionLockType as AssetType?);
     return LibraryState(
       permissionStatus: permissionStatus ?? this.permissionStatus,
       filter: filter ?? this.filter,
@@ -166,7 +175,8 @@ class LibraryState {
       assets: nextAssets,
       displayAssets: nextDisplay,
       entries: nextEntries,
-      selectedIds: selectedIds ?? this.selectedIds,
+      selectedIds: nextSelected,
+      selectionLockType: nextLock,
       isSelecting: isSelecting ?? this.isSelecting,
       totalCount: totalCount ?? this.totalCount,
       hasMore: hasMore ?? this.hasMore,
@@ -294,8 +304,25 @@ class LibraryNotifier extends Notifier<LibraryState> {
     return const LibraryState();
   }
 
+  bool _changeListening = false;
+
   Future<void> init() async {
     if (state.permissionStatus != LibraryPermissionStatus.unknown) return;
+    // Register lifecycle observer unconditionally so granting photo access in
+    // OS Settings and returning to Hayn automatically recovers without a kill.
+    if (_lifecycle == null) {
+      _lifecycle = _LifecycleObserver(_onAppResumed);
+      WidgetsBinding.instance.addObserver(_lifecycle!);
+      ref.onDispose(() {
+        _changeDebounce?.cancel();
+        if (_changeListening) {
+          PhotoManager.removeChangeCallback(_onLibraryChanged);
+          PhotoManager.stopChangeNotify();
+        }
+        final obs = _lifecycle;
+        if (obs != null) WidgetsBinding.instance.removeObserver(obs);
+      });
+    }
     state = state.copyWith(isLoading: true);
 
     final pmsState = await PhotoManager.requestPermissionExtend();
@@ -315,20 +342,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
     // Keep the index live: when the device library changes (a photo taken,
     // deleted, edited while the app is open), re-sync after a short debounce.
-    PhotoManager.addChangeCallback(_onLibraryChanged);
-    PhotoManager.startChangeNotify();
-    // And reconcile on resume — changes made in the Photos app while we were
-    // backgrounded never reach the in-app callback, so this is what keeps a
-    // deleted photo from lingering in the grid when the user comes back.
-    _lifecycle = _LifecycleObserver(_onAppResumed);
-    WidgetsBinding.instance.addObserver(_lifecycle!);
-    ref.onDispose(() {
-      _changeDebounce?.cancel();
-      PhotoManager.removeChangeCallback(_onLibraryChanged);
-      PhotoManager.stopChangeNotify();
-      final obs = _lifecycle;
-      if (obs != null) WidgetsBinding.instance.removeObserver(obs);
-    });
+    if (!_changeListening) {
+      PhotoManager.addChangeCallback(_onLibraryChanged);
+      PhotoManager.startChangeNotify();
+      _changeListening = true;
+    }
 
     // Load albums (for the strip) + an immediate first page so the grid is
     // never blank. If the index is already built, switch the grid to it now;
@@ -347,6 +365,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
   }
 
   void _onAppResumed() {
+    if (state.permissionStatus == LibraryPermissionStatus.denied) {
+      unawaited(requestPermissionAndRetry());
+      return;
+    }
     // A photo may have been deleted/edited in the Photos app while we were
     // away. Re-sync now (no debounce) and force-refresh the source handle so a
     // stale count can't hide the change. Cancel any pending change-debounce so
@@ -420,16 +442,28 @@ class LibraryNotifier extends Notifier<LibraryState> {
   }
 
   void enterSelectionMode([String? id]) {
+    AssetType? lock;
+    if (id != null) {
+      for (final e in state.entries) {
+        if (e.id == id) {
+          lock = e.type;
+          break;
+        }
+      }
+    }
     state = state.copyWith(
       isSelecting: true,
       selectedIds: id != null ? {id} : <String>{},
+      selectionLockType: lock,
     );
   }
 
   void toggleSelection(String id, AssetType type) {
     final updated = Set<String>.from(state.selectedIds);
+    AssetType? nextLock = state.selectionType;
     if (updated.contains(id)) {
       updated.remove(id);
+      if (updated.isEmpty) nextLock = null;
     } else {
       // Single-type lock: a selection can hold photos OR videos, not both.
       // Tapping a different type while one is locked is a no-op (the tile is
@@ -437,9 +471,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
       final lock = state.selectionType;
       if (lock != null && lock != type) return;
       updated.add(id);
+      nextLock ??= type;
     }
     state = state.copyWith(
       selectedIds: updated,
+      selectionLockType: nextLock,
       // Stay in selection mode even after the user deselects every item —
       // the cancel button in the AppBar is the only way out, so an empty
       // selection during browsing doesn't accidentally exit.
@@ -450,7 +486,22 @@ class LibraryNotifier extends Notifier<LibraryState> {
   /// Replace the whole selection set (used by drag-select, which computes the
   /// dragged-over run in the screen). Always keeps selection mode on.
   void setSelection(Set<String> ids) {
-    state = state.copyWith(selectedIds: ids, isSelecting: true);
+    AssetType? lock = state.selectionType;
+    if (ids.isEmpty) {
+      lock = null;
+    } else if (lock == null) {
+      for (final e in state.entries) {
+        if (ids.contains(e.id)) {
+          lock = e.type;
+          break;
+        }
+      }
+    }
+    state = state.copyWith(
+      selectedIds: ids,
+      selectionLockType: lock,
+      isSelecting: true,
+    );
   }
 
   Future<void> selectAll() async {
@@ -459,11 +510,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // "All"). Pulled from the index as ids only — no thumbnails load, so 10k+
     // won't blow up. Falls back to the loaded set inside an album / pre-index.
     final lock = state.selectionType;
-    final typeIdx = lock != null
-        ? lock.index
-        : (state.filter == MediaFilter.videos
-            ? AssetType.video.index
-            : AssetType.image.index);
+    final wantType = lock ??
+        (state.filter == MediaFilter.videos
+            ? AssetType.video
+            : AssetType.image);
+    final typeIdx = wantType.index;
     if (_indexReady && state.selectedAlbumId == null) {
       final q = queryParamsFor(state.filter, state.sortFilter);
       final ids = await ref.read(mediaIndexDatabaseProvider).matchingIds(
@@ -472,19 +523,30 @@ class LibraryNotifier extends Notifier<LibraryState> {
             maxSize: q.maxSize,
             formatNeedles: q.formatNeedles,
           );
-      state = state.copyWith(selectedIds: ids.toSet(), isSelecting: true);
+      state = state.copyWith(
+        selectedIds: ids.toSet(),
+        selectionLockType: ids.isEmpty ? null : wantType,
+        isSelecting: true,
+      );
       return;
     }
-    final wantType = AssetType.values[typeIdx];
     final ids = state.entries
         .where((e) => e.type == wantType)
         .map((e) => e.id)
         .toSet();
-    state = state.copyWith(selectedIds: ids, isSelecting: true);
+    state = state.copyWith(
+      selectedIds: ids,
+      selectionLockType: ids.isEmpty ? null : wantType,
+      isSelecting: true,
+    );
   }
 
   void clearSelection() {
-    state = state.copyWith(selectedIds: <String>{}, isSelecting: false);
+    state = state.copyWith(
+      selectedIds: <String>{},
+      selectionLockType: null,
+      isSelecting: false,
+    );
   }
 
   Future<void> setSortFilter(LibrarySortFilter sortFilter) async {

@@ -49,6 +49,23 @@ class HeavyWorkTicket {
   void Function()? _onWithdraw;
 
   bool get started => _started;
+  bool get withdrawn => _withdrawn;
+
+  /// Creates a fresh ticket for re-admission (e.g. after `_StreamDeclined`)
+  /// that automatically withdraws if this parent ticket is withdrawn.
+  HeavyWorkTicket child() {
+    final next = HeavyWorkTicket();
+    if (_withdrawn) {
+      next.withdraw();
+    } else {
+      final prev = _onWithdraw;
+      _onWithdraw = () {
+        prev?.call();
+        next.withdraw();
+      };
+    }
+    return next;
+  }
 
   /// Leaves the queue at once if not started; a started job runs on.
   void withdraw() {
@@ -100,6 +117,7 @@ class HeavyWork {
   final _waiting = Queue<_Job>();
   final _running = <_Job>{};
   bool _admitting = false;
+  Future<void> _growLock = Future<void>.value();
 
   /// Runs [body] once admitted. Throws [HeavyWorkWithdrawn] when [ticket] was
   /// withdrawn first, [InsufficientMemory] when it can never fit.
@@ -161,9 +179,23 @@ class HeavyWork {
 
   /// Raises the estimate of the running job [ticket] holds to [estimateBytes]
   /// when that fits now beside the others; false, unchanged, when it does
-  /// not. Never waits: a job waiting for room while holding its own could
-  /// wait on another doing the same. Unknown memory: true.
-  Future<bool> grow(HeavyWorkTicket ticket, int estimateBytes) async {
+  /// not. Never waits on other jobs to finish, but serialises concurrent grow
+  /// checks so two jobs cannot both grow into the same free room.
+  Future<bool> grow(HeavyWorkTicket ticket, int estimateBytes) {
+    final done = Completer<bool>();
+    final prev = _growLock;
+    _growLock = done.future.then((_) {}, onError: (_) {});
+    prev.whenComplete(() async {
+      try {
+        done.complete(await _growUnchecked(ticket, estimateBytes));
+      } catch (e, st) {
+        done.completeError(e, st);
+      }
+    });
+    return done.future;
+  }
+
+  Future<bool> _growUnchecked(HeavyWorkTicket ticket, int estimateBytes) async {
     final job = _running.where((j) => identical(j.ticket, ticket)).firstOrNull;
     if (job == null) return false;
     if (estimateBytes <= job.estimate) return true;

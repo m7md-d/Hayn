@@ -432,9 +432,9 @@ class HaynListCell extends StatelessWidget {
               Padding(
                 padding: const EdgeInsetsDirectional.only(start: AppSpacing.s2),
                 child: Icon(
-                  Directionality.of(context) == TextDirection.rtl
-                      ? Icons.chevron_left_rounded
-                      : Icons.chevron_right_rounded,
+                  // chevron_right_rounded sets matchTextDirection: true and
+                  // mirrors automatically in RTL.
+                  Icons.chevron_right_rounded,
                   size: 20,
                   color: hc.text3,
                 ),

@@ -51,7 +51,8 @@ class _SortFilterSheetBodyState extends State<_SortFilterSheetBody> {
     final l = AppLocalizations.of(context);
 
     return SafeArea(
-      child: Padding(
+      top: false,
+      child: SingleChildScrollView(
         padding: const EdgeInsets.only(bottom: AppSpacing.md),
         child: Column(
           mainAxisSize: MainAxisSize.min,

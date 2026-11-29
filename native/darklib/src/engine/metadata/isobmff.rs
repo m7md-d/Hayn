@@ -226,8 +226,10 @@ pub fn read_item_by_id(b: &[u8], id: u32) -> Option<Vec<u8>> {
             let idat = *mc.iter().find(|x| x.typ == *b"idat")?;
             let mut d = Vec::new();
             for e in &l.extents {
-                let off = idat.body.checked_add((l.base_offset + e.offset) as usize)?;
-                let end = off.checked_add(e.length as usize)?;
+                let rel = usize::try_from(l.base_offset.checked_add(e.offset)?).ok()?;
+                let off = idat.body.checked_add(rel)?;
+                let len = usize::try_from(e.length).ok()?;
+                let end = off.checked_add(len)?;
                 if end > idat.end {
                     return None;
                 }
@@ -1292,7 +1294,16 @@ fn parse_iloc(b: &[u8], iloc: Bx) -> Option<Iloc> {
         q += 4;
         c
     };
-    let mut items = Vec::with_capacity(item_count);
+    let min_entry = (if version < 2 { 2 } else { 4 })
+        + (if version == 1 || version == 2 { 2 } else { 0 })
+        + 2
+        + base_offset_size
+        + 2;
+    let avail = iloc.end.saturating_sub(q);
+    if item_count > avail / min_entry {
+        return None;
+    }
+    let mut items = Vec::with_capacity(item_count.min(4096));
     for _ in 0..item_count {
         let entry_start = q;
         let id = if version < 2 {
@@ -1317,7 +1328,16 @@ fn parse_iloc(b: &[u8], iloc: Bx) -> Option<Iloc> {
         q = nq;
         let extent_count = be_u16(b, q)? as usize;
         q += 2;
-        let mut extents = Vec::with_capacity(extent_count);
+        let ext_bytes = (if version == 1 || version == 2 {
+            index_size
+        } else {
+            0
+        }) + offset_size
+            + length_size;
+        if ext_bytes > 0 && extent_count > iloc.end.saturating_sub(q) / ext_bytes {
+            return None;
+        }
+        let mut extents = Vec::with_capacity(extent_count.min(64));
         for _ in 0..extent_count {
             if (version == 1 || version == 2) && index_size > 0 {
                 let (_idx, nq) = read_uint(b, q, index_size)?;
@@ -1364,8 +1384,9 @@ fn is_victim(it: &Item) -> bool {
 fn read_item(file: &[u8], it: &Loc) -> Option<Vec<u8>> {
     let mut d = Vec::new();
     for e in &it.extents {
-        let off = (it.base_offset + e.offset) as usize;
-        let end = off.checked_add(e.length as usize)?;
+        let off = usize::try_from(it.base_offset.checked_add(e.offset)?).ok()?;
+        let len = usize::try_from(e.length).ok()?;
+        let end = off.checked_add(len)?;
         d.extend_from_slice(file.get(off..end)?);
     }
     Some(d)
@@ -1597,8 +1618,9 @@ fn strip_compact(b: &[u8]) -> Option<Vec<u8>> {
         }
         let mut new_ext = Vec::with_capacity(it.extents.len());
         for e in &it.extents {
-            let src_off = (it.base_offset + e.offset) as usize;
-            let src_end = src_off.checked_add(e.length as usize)?;
+            let src_off = usize::try_from(it.base_offset.checked_add(e.offset)?).ok()?;
+            let src_len = usize::try_from(e.length).ok()?;
+            let src_end = src_off.checked_add(src_len)?;
             let data = b.get(src_off..src_end)?;
             let new_off = mdat_payload_start + new_mdat.len();
             new_mdat.extend_from_slice(data);
@@ -2056,7 +2078,24 @@ fn inject_inner(
         return Some(b.to_vec()); // nothing to add
     }
 
-    let mut next_id = loc.items.iter().map(|it| it.id).max().unwrap_or(0);
+    // Item IDs and entity group IDs share the same namespace in ISOBMFF (IMG-10).
+    let grpl_max = meta_children
+        .iter()
+        .find(|x| x.typ == *b"grpl")
+        .and_then(|g| boxes_in(b, g.body, g.end))
+        .into_iter()
+        .flatten()
+        .filter_map(|child| be_u32(b, child.body + 4))
+        .max()
+        .unwrap_or(0);
+    let mut next_id = loc
+        .items
+        .iter()
+        .map(|it| it.id)
+        .chain(items.iter().map(|(it, _)| it.id))
+        .chain(std::iter::once(grpl_max))
+        .max()
+        .unwrap_or(0);
     let mut new_infes: Vec<Vec<u8>> = Vec::new();
     let mut new_payloads: Vec<(u32, Vec<u8>)> = Vec::new();
     let mut new_refs: Vec<(u32, u32)> = Vec::new();
@@ -2193,8 +2232,9 @@ fn inject_inner(
         }
         let mut new_ext = Vec::with_capacity(it.extents.len());
         for e in &it.extents {
-            let src_off = (it.base_offset + e.offset) as usize;
-            let src_end = src_off.checked_add(e.length as usize)?;
+            let src_off = usize::try_from(it.base_offset.checked_add(e.offset)?).ok()?;
+            let src_len = usize::try_from(e.length).ok()?;
+            let src_end = src_off.checked_add(src_len)?;
             let data = b.get(src_off..src_end)?;
             let new_off = mdat_payload_start + new_mdat.len();
             new_mdat.extend_from_slice(data);

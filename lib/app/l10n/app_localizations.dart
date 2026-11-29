@@ -896,24 +896,6 @@ abstract class AppLocalizations {
   /// **'English'**
   String get settingsLangEnglish;
 
-  /// No description provided for @settingsNumerals.
-  ///
-  /// In en, this message translates to:
-  /// **'Numerals'**
-  String get settingsNumerals;
-
-  /// No description provided for @settingsNumeralsLatin.
-  ///
-  /// In en, this message translates to:
-  /// **'Latin (123)'**
-  String get settingsNumeralsLatin;
-
-  /// No description provided for @settingsNumeralsArabic.
-  ///
-  /// In en, this message translates to:
-  /// **'Arabic-Indic (١٢٣)'**
-  String get settingsNumeralsArabic;
-
   /// No description provided for @settingsDefaultFormat.
   ///
   /// In en, this message translates to:
@@ -1367,7 +1349,7 @@ abstract class AppLocalizations {
   /// No description provided for @deleteConfirmMessage.
   ///
   /// In en, this message translates to:
-  /// **'This removes it from your gallery. iOS keeps it in Recently Deleted for 30 days.'**
+  /// **'This removes it from your gallery. Your device may keep it in Recently Deleted for 30 days.'**
   String get deleteConfirmMessage;
 
   /// No description provided for @deleteDone.
@@ -1770,7 +1752,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'{count,plural, =1{Metadata removal queued} other{{count} metadata removals queued}}'**
-  String stripMetadataQueued(num count);
+  String stripMetadataQueued(int count);
 
   /// No description provided for @stripNothingFound.
   ///
@@ -1795,6 +1777,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Crop applied'**
   String get cropApplied;
+
+  /// No description provided for @cropExportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Save options'**
+  String get cropExportTitle;
+
+  /// No description provided for @cropSaveModeOriginal.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit original'**
+  String get cropSaveModeOriginal;
+
+  /// No description provided for @cropSaveModeCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Save as copy'**
+  String get cropSaveModeCopy;
+
+  /// No description provided for @cropReplaceOriginalIosHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates in place for JPEG & HEIC — reversible in Photos'**
+  String get cropReplaceOriginalIosHint;
+
+  /// No description provided for @cropReplaceOriginalAndroidHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates the original in place — a backup is kept in Trash'**
+  String get cropReplaceOriginalAndroidHint;
 
   /// No description provided for @cropRotateCw.
   ///
@@ -1901,7 +1913,7 @@ abstract class AppLocalizations {
   /// No description provided for @trashEmptyStateMessage.
   ///
   /// In en, this message translates to:
-  /// **'{days,plural, =1{Items replaced surgically live here for 1 day. Restore any time before they vanish.} other{Items replaced surgically live here for {days} days. Restore any time before they vanish.}}'**
+  /// **'{days,plural, =1{Backed-up originals stay here for 1 day. Restore any time before they vanish.} other{Backed-up originals stay here for {days} days. Restore any time before they vanish.}}'**
   String trashEmptyStateMessage(int days);
 
   /// No description provided for @trashRetentionBanner.

@@ -325,7 +325,10 @@ class AppLocalizationsAr extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count صور',
+      other: '$count صورة',
+      many: '$count صورة',
+      few: '$count صور',
+      two: 'صورتان',
       one: 'صورة واحدة',
     );
     return '$_temp0';
@@ -355,6 +358,9 @@ class AppLocalizationsAr extends AppLocalizations {
       count,
       locale: localeName,
       other: 'قبل $count دقيقة',
+      many: 'قبل $count دقيقة',
+      few: 'قبل $count دقائق',
+      two: 'قبل دقيقتين',
       one: 'قبل دقيقة',
     );
     return '$_temp0';
@@ -366,6 +372,9 @@ class AppLocalizationsAr extends AppLocalizations {
       count,
       locale: localeName,
       other: 'قبل $count ساعة',
+      many: 'قبل $count ساعة',
+      few: 'قبل $count ساعات',
+      two: 'قبل ساعتين',
       one: 'قبل ساعة',
     );
     return '$_temp0';
@@ -376,7 +385,10 @@ class AppLocalizationsAr extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'قبل $count يوم',
+      other: 'قبل $count يومًا',
+      many: 'قبل $count يومًا',
+      few: 'قبل $count أيام',
+      two: 'قبل يومين',
       one: 'قبل يوم',
     );
     return '$_temp0';
@@ -454,15 +466,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get settingsLangEnglish => 'الإنجليزية';
-
-  @override
-  String get settingsNumerals => 'شكل الأرقام';
-
-  @override
-  String get settingsNumeralsLatin => 'لاتينية (123)';
-
-  @override
-  String get settingsNumeralsArabic => 'عربية-هندية (١٢٣)';
 
   @override
   String get settingsDefaultFormat => 'الصيغة الافتراضية';
@@ -713,7 +716,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get deleteConfirmMessage =>
-      'سيُحذف من معرضك. يحتفظ به iOS في «المحذوفة مؤخرًا» لمدة ٣٠ يومًا.';
+      'سيُحذف من معرضك. قد يحتفظ به جهازك في «المحذوفة مؤخرًا» لمدة 30 يومًا.';
 
   @override
   String get deleteDone => 'تم الحذف';
@@ -952,11 +955,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get formatNoteNoAlphaNoHdr => 'بدون شفافية أو HDR';
 
   @override
-  String stripMetadataQueued(num count) {
+  String stripMetadataQueued(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
       other: 'أُدرجت إزالة البيانات الوصفية لـ $count صورة',
+      many: 'أُدرجت إزالة البيانات الوصفية لـ $count صورة',
+      few: 'أُدرجت إزالة البيانات الوصفية لـ $count صور',
+      two: 'أُدرجت إزالة البيانات الوصفية لصورتين',
       one: 'أُدرجت إزالة البيانات الوصفية',
     );
     return '$_temp0';
@@ -975,6 +981,23 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get cropApplied => 'تم القص';
+
+  @override
+  String get cropExportTitle => 'خيارات الحفظ';
+
+  @override
+  String get cropSaveModeOriginal => 'تعديل الأصل';
+
+  @override
+  String get cropSaveModeCopy => 'حفظ كنسخة';
+
+  @override
+  String get cropReplaceOriginalIosHint =>
+      'تعديل مباشر لصيغ JPEG وHEIC مع إمكانية الرجوع للأصل';
+
+  @override
+  String get cropReplaceOriginalAndroidHint =>
+      'يحدّث الأصل في مكانه مع حفظ نسخة احتياطية في سلة المهملات';
 
   @override
   String get cropRotateCw => 'تدوير يمين';
@@ -1034,15 +1057,14 @@ class AppLocalizationsAr extends AppLocalizations {
       days,
       locale: localeName,
       other:
-          'العناصر المستبدلة جراحيًا تبقى هنا لمدة $days يومًا. استعدها قبل أن تختفي.',
+          'النسخ الاحتياطية للأصول تبقى هنا لمدة $days يومًا. استعدها قبل أن تختفي.',
       many:
-          'العناصر المستبدلة جراحيًا تبقى هنا لمدة $days يومًا. استعدها قبل أن تختفي.',
+          'النسخ الاحتياطية للأصول تبقى هنا لمدة $days يومًا. استعدها قبل أن تختفي.',
       few:
-          'العناصر المستبدلة جراحيًا تبقى هنا لمدة $days أيام. استعدها قبل أن تختفي.',
-      two:
-          'العناصر المستبدلة جراحيًا تبقى هنا لمدة يومين. استعدها قبل أن تختفي.',
+          'النسخ الاحتياطية للأصول تبقى هنا لمدة $days أيام. استعدها قبل أن تختفي.',
+      two: 'النسخ الاحتياطية للأصول تبقى هنا لمدة يومين. استعدها قبل أن تختفي.',
       one:
-          'العناصر المستبدلة جراحيًا تبقى هنا لمدة يوم واحد. استعدها قبل أن تختفي.',
+          'النسخ الاحتياطية للأصول تبقى هنا لمدة يوم واحد. استعدها قبل أن تختفي.',
     );
     return '$_temp0';
   }

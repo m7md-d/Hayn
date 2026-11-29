@@ -183,7 +183,17 @@ impl AvifRegion {
             &mut |y0, band| {
                 let mut band = band.to_vec();
                 if let Some(a) = &alpha {
-                    merge_alpha(&mut band, &a[y0 * w as usize..]);
+                    let pixels = band.len() / 4;
+                    let start = y0
+                        .checked_mul(w as usize)
+                        .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
+                    let end = start
+                        .checked_add(pixels)
+                        .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
+                    let slice = a
+                        .get(start..end)
+                        .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
+                    merge_alpha(&mut band, slice);
                 }
                 if let Some(c) = to_srgb {
                     c.apply(&mut band);
@@ -707,41 +717,50 @@ impl PyramidWriter {
             let (pw, ph) = (prev.w as usize, prev.h as usize);
             let (nw, nh) = (pw.div_ceil(2), ph.div_ceil(2));
             let path = self.dir.join(format!("{}-{k}", self.stem));
-            let file = create(&path)?;
-            let mut out = BufWriter::with_capacity(1 << 20, file);
-            let mut pair = vec![0u8; pw * 2 * 4];
-            let mut next = vec![0u8; nw * 4];
-            for y in 0..nh {
-                let rows = if 2 * y + 1 < ph { 2 } else { 1 };
-                read_at(
-                    &prev.file,
-                    &mut pair[..pw * rows * 4],
-                    (2 * y * pw * 4) as u64,
-                )?;
-                for x in 0..nw {
-                    let cols = if 2 * x + 1 < pw { 2 } else { 1 };
-                    for c in 0..4 {
-                        let mut sum = 0u32;
-                        for dy in 0..rows {
-                            for dx in 0..cols {
-                                sum += pair[(dy * pw + 2 * x + dx) * 4 + c] as u32;
+            let build_level = || -> Result<Level> {
+                let file = create(&path)?;
+                let mut out = BufWriter::with_capacity(1 << 20, file);
+                let mut pair = vec![0u8; pw * 2 * 4];
+                let mut next = vec![0u8; nw * 4];
+                for y in 0..nh {
+                    let rows = if 2 * y + 1 < ph { 2 } else { 1 };
+                    read_at(
+                        &prev.file,
+                        &mut pair[..pw * rows * 4],
+                        (2 * y * pw * 4) as u64,
+                    )?;
+                    for x in 0..nw {
+                        let cols = if 2 * x + 1 < pw { 2 } else { 1 };
+                        for c in 0..4 {
+                            let mut sum = 0u32;
+                            for dy in 0..rows {
+                                for dx in 0..cols {
+                                    sum += pair[(dy * pw + 2 * x + dx) * 4 + c] as u32;
+                                }
                             }
+                            let n = (rows * cols) as u32;
+                            next[x * 4 + c] = ((sum + n / 2) / n) as u8;
                         }
-                        let n = (rows * cols) as u32;
-                        next[x * 4 + c] = ((sum + n / 2) / n) as u8;
                     }
+                    out.write_all(&next).map_err(io)?;
                 }
-                out.write_all(&next).map_err(io)?;
+                let file = out
+                    .into_inner()
+                    .map_err(|_| DarkError::Malformed("region: cache write"))?;
+                Ok(Level {
+                    path: path.clone(),
+                    file,
+                    w: nw as u32,
+                    h: nh as u32,
+                })
+            };
+            match build_level() {
+                Ok(level) => pyramid.levels.push(level),
+                Err(e) => {
+                    let _ = fs::remove_file(&path);
+                    return Err(e);
+                }
             }
-            let file = out
-                .into_inner()
-                .map_err(|_| DarkError::Malformed("region: cache write"))?;
-            pyramid.levels.push(Level {
-                path,
-                file,
-                w: nw as u32,
-                h: nh as u32,
-            });
         }
         Ok(pyramid)
     }

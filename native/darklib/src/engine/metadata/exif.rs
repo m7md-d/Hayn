@@ -266,11 +266,17 @@ pub fn without_thumbnail(tiff: &[u8]) -> Vec<u8> {
         }
     }
     // What the other IFDs use: Exif (0x8769), GPS (0x8825), Interop (0xA005).
+    // Track visited offsets to break cyclic sub-IFD pointers.
+    let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    seen.insert(ifd0);
     let mut pending: Vec<usize> = [0x8769, 0x8825]
         .iter()
         .filter_map(|&tag| value(&ifd0_entries, tag))
         .collect();
     while let Some(off) = pending.pop() {
+        if !seen.insert(off) || seen.len() > 64 {
+            continue;
+        }
         let Some((entries, ranges)) = ifd_ranges(&t, off) else {
             break;
         };

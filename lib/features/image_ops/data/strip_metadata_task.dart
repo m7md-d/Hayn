@@ -59,6 +59,9 @@ class StripMetadataTask extends MediaTask {
 
       final entity = await AssetEntity.fromId(assetId);
       final src = await entity?.originBytes;
+      if (done % 12 == 11) {
+        await PhotoManager.clearFileCache();
+      }
       if (_cancelled) return;
       if (entity == null || src == null) {
         done++;

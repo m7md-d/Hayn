@@ -255,6 +255,12 @@ unsafe fn picture_rows(
     if w <= 0 || h <= 0 {
         return Err(fail());
     }
+    if (w as u64)
+        .checked_mul(h as u64)
+        .is_none_or(|n| n > super::MAX_DECODE_PIXELS)
+    {
+        return Err(DarkError::TooLarge);
+    }
     let bpc = pic.p.bpc;
     if !(8..=12).contains(&bpc) {
         return Err(fail());

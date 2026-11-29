@@ -263,7 +263,7 @@ fn decode_iccp(data: &[u8]) -> Option<Vec<u8>> {
         return None; // only compression method 0 (zlib) is defined
     }
     let compressed = data.get(nul + 2..)?;
-    miniz_oxide::inflate::decompress_to_vec_zlib(compressed).ok()
+    miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(compressed, 64 << 20).ok()
 }
 
 #[cfg(test)]

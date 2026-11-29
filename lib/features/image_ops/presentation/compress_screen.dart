@@ -163,7 +163,11 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final gen = ++_loadGen;
     final id = _ids[_activeAssetIndex];
     final entity = await AssetEntityCache.load(id);
-    if (entity == null || !mounted) return;
+    if (!mounted || gen != _loadGen) return;
+    if (entity == null) {
+      setState(() => _encodeFailed = true);
+      return;
+    }
     // Only the dimmed backdrop while encoding: the library may give none
     // (UI-10: iOS Photos makes none for a 10-bit AVIF), which must not stop
     // the panes, which come from the original.
@@ -209,6 +213,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _beforeSize = origin?.length ?? 0;
       _facts = facts;
       _info = info;
+      _encodeFailed = origin == null;
     });
     _scheduleEncode();
   }
@@ -465,6 +470,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       choice: choice,
       hasAlpha: facts.alpha,
       caps: ref.read(formatCapabilitiesProvider),
+      giant: facts.giant,
     ).format;
     final lost = ImageFormatPolicy.losses(
       format: resolved,
@@ -539,6 +545,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   }
 
   void _apply() {
+    if (_ids.isEmpty) return;
     HapticFeedback.lightImpact();
     final l = AppLocalizations.of(context);
     final q = _quality.round();
@@ -683,9 +690,8 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
             child: HaynSegmentedPill<_Mode>(
               value: _mode,
               onChanged: (m) {
+                if (m == _mode) return;
                 setState(() => _mode = m);
-                _scheduleEncode();
-                _scheduleEstimate();
               },
               items: [
                 HaynSegmentItem(value: _Mode.auto, label: l.compressModeAuto),
@@ -764,6 +770,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                 if (_isSingle)
                   _RealResultCard(
                     encoding: _encoding,
+                    failed: _encodeFailed,
                     beforeBytes: _beforeSize,
                     encoded: _encoded,
                   )
@@ -795,10 +802,13 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                         color: hc.text3,
                       ),
                       const SizedBox(width: 4),
-                      Text(
-                        l.settingsPrivacy,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: hc.text3,
+                      Flexible(
+                        child: Text(
+                          l.settingsPrivacy,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: hc.text3,
+                          ),
                         ),
                       ),
                     ],
@@ -863,11 +873,13 @@ class _AssetSwitcherTile extends StatelessWidget {
 class _RealResultCard extends StatelessWidget {
   const _RealResultCard({
     required this.encoding,
+    required this.failed,
     required this.beforeBytes,
     required this.encoded,
   });
 
   final bool encoding;
+  final bool failed;
   final int beforeBytes;
   final EncodedImage? encoded;
 
@@ -877,7 +889,7 @@ class _RealResultCard extends StatelessWidget {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context);
 
-    final loading = encoding || encoded == null || beforeBytes == 0;
+    final loading = !failed && (encoding || encoded == null || beforeBytes == 0);
     final after = encoded?.bytes.length ?? 0;
     final grew = after > beforeBytes && beforeBytes > 0;
     final pct = beforeBytes == 0
@@ -890,10 +902,29 @@ class _RealResultCard extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
-            color: grew ? hc.surfaceSunken : hc.successSoft,
+            color: (failed || grew) ? hc.surfaceSunken : hc.successSoft,
             borderRadius: BorderRadius.circular(AppRadius.lg),
           ),
-          child: loading
+          child: failed
+              ? Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      size: 18,
+                      color: hc.text3,
+                    ),
+                    const SizedBox(width: AppSpacing.s3),
+                    Flexible(
+                      child: Text(
+                        l.compressPreviewFailed,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: hc.text2,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : loading
               ? Row(
                   children: [
                     SizedBox(
@@ -932,7 +963,11 @@ class _RealResultCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: AppSpacing.s2),
-                          Icon(Icons.east_rounded, size: 16, color: hc.text3),
+                          Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 16,
+                            color: hc.text3,
+                          ),
                           const SizedBox(width: AppSpacing.s2),
                           Flexible(
                             child: Text(

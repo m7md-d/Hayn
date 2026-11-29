@@ -443,9 +443,19 @@ object AvifHwEncoder {
                 ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
                 ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
                 ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    m.postRotate(90f)
+                    m.postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    m.postRotate(90f)
+                    m.postScale(1f, -1f)
+                }
                 else -> return bmp
             }
-            Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+            val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+            if (rotated !== bmp) bmp.recycle()
+            rotated
         } catch (_: Throwable) {
             bmp
         }

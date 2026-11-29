@@ -77,16 +77,27 @@ void main() {
     expect(calls, ['memoryInfo'], reason: 'no engine was asked');
   });
 
-  test('a 10-bit HEIC of an 8-bit source off Android is drawn at 16 bits', () {
-    int mb(int bitDepth) =>
+  test('a 10-bit HEIC of an 8-bit source off Android uses bounded tiles when opaque SDR, and 16-bit redraw when alpha/gain-map', () {
+    int mb(SourceFacts f, int bitDepth) =>
         ImageEncoder.memoryEstimate(
-          giant,
+          f,
           DefaultFormat.heic,
           0,
           bitDepth: bitDepth,
         ) >>
         20;
-    expect(mb(10), greaterThan(8 * mb(8)), reason: '8 bytes a pixel');
+    // Opaque SDR uses 512×512 VideoToolbox Main10 tiles (~2 B/px).
+    expect(mb(giant, 10), lessThanOrEqualTo(3 * mb(giant, 8)));
+    // Alpha or gain-map sources fall back to ImageIO's 16-bit full redraw (16 B/px).
+    const giantAlpha = SourceFacts(
+      alpha: true,
+      directHdr: false,
+      gainMap: false,
+      width: 16128,
+      height: 12096,
+    );
+    expect(mb(giantAlpha, 10), greaterThan(8 * mb(giantAlpha, 8)),
+        reason: 'transparent 10-bit HEIC falls back to 16-bit redraw');
   });
 
   test('estimates: HEIC in bands, the others whole', () {

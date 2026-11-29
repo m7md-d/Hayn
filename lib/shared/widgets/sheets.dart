@@ -92,9 +92,13 @@ class HaynSheetHeader extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md, AppSpacing.s2, AppSpacing.s2, AppSpacing.s3,
-      ),
+      padding: alignLeft
+          ? const EdgeInsets.fromLTRB(
+              AppSpacing.md, AppSpacing.s2, AppSpacing.s2, AppSpacing.s3,
+            )
+          : const EdgeInsetsDirectional.fromSTEB(
+              AppSpacing.md, AppSpacing.s2, AppSpacing.s2, AppSpacing.s3,
+            ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -216,7 +220,8 @@ class _PickerSheetBodyState<T> extends State<_PickerSheetBody<T>> {
     final theme = Theme.of(context);
 
     return SafeArea(
-      child: Padding(
+      top: false,
+      child: SingleChildScrollView(
         padding: const EdgeInsets.only(bottom: AppSpacing.s2),
         child: Column(
           mainAxisSize: MainAxisSize.min,

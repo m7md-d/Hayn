@@ -28,7 +28,6 @@ class SettingsScreen extends ConsumerWidget {
 
     final themeMode = ref.watch(themeProvider);
     final locale = ref.watch(localeProvider);
-    final numerals = ref.watch(numeralsProvider);
     final defaultFormat = ref.watch(defaultFormatProvider);
     final defaultQuality = ref.watch(defaultQualityProvider);
     final trashRetention = ref.watch(trashRetentionProvider);
@@ -88,12 +87,6 @@ class SettingsScreen extends ConsumerWidget {
                       label: l.settingsLanguage,
                       value: _languageLabel(locale, l),
                       onTap: () => _pickLanguage(context, ref, locale, l),
-                    ),
-                    HaynListCell(
-                      leadingIcon: Icons.tag_rounded,
-                      label: l.settingsNumerals,
-                      value: _numeralsLabel(numerals, l),
-                      onTap: () => _pickNumerals(context, ref, numerals, l),
                     ),
                   ],
                 ),
@@ -243,26 +236,6 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _pickNumerals(
-    BuildContext context,
-    WidgetRef ref,
-    NumeralsStyle current,
-    AppLocalizations l,
-  ) async {
-    await showHaynPickerSheet<NumeralsStyle>(
-      context: context,
-      title: l.settingsNumerals,
-      currentValue: current,
-      onChanged: (v) => ref.read(numeralsProvider.notifier).state = v,
-      options: [
-        HaynPickerOption(
-            value: NumeralsStyle.latin, label: l.settingsNumeralsLatin),
-        HaynPickerOption(
-            value: NumeralsStyle.arabicIndic, label: l.settingsNumeralsArabic),
-      ],
-    );
-  }
-
   Future<void> _pickFormat(
     BuildContext context,
     WidgetRef ref,
@@ -309,7 +282,7 @@ class SettingsScreen extends ConsumerWidget {
       context: context,
       title: l.settingsDefaultFormat,
       currentValue: current,
-      onChanged: (v) => ref.read(defaultFormatProvider.notifier).state = v,
+      onChanged: (v) => ref.read(defaultFormatProvider.notifier).setFormat(v),
       options: options,
     );
   }
@@ -324,7 +297,7 @@ class SettingsScreen extends ConsumerWidget {
       context: context,
       title: l.settingsDefaultQuality,
       currentValue: current,
-      onChanged: (v) => ref.read(defaultQualityProvider.notifier).state = v,
+      onChanged: (v) => ref.read(defaultQualityProvider.notifier).setQuality(v),
       options: [
         HaynPickerOption(
           value: DefaultQuality.lightning,
@@ -358,7 +331,8 @@ class SettingsScreen extends ConsumerWidget {
       context: context,
       title: l.settingsTrashRetention,
       currentValue: current,
-      onChanged: (v) => ref.read(trashRetentionProvider.notifier).state = v,
+      onChanged: (v) =>
+          ref.read(trashRetentionProvider.notifier).setRetention(v),
       options: [
         HaynPickerOption(value: 7, label: l.settingsTrashDays(7)),
         HaynPickerOption(value: 14, label: l.settingsTrashDays(14)),
@@ -388,11 +362,6 @@ class SettingsScreen extends ConsumerWidget {
       _ => locale.languageCode,
     };
   }
-
-  String _numeralsLabel(NumeralsStyle n, AppLocalizations l) => switch (n) {
-        NumeralsStyle.latin => l.settingsNumeralsLatin,
-        NumeralsStyle.arabicIndic => l.settingsNumeralsArabic,
-      };
 
   String _qualityLabel(DefaultQuality q, AppLocalizations l) => switch (q) {
         DefaultQuality.lightning => l.qualityLightning,

@@ -1,8 +1,84 @@
 # 16 — دليل استلام العمل وخطة الإصلاح
 
-آخر تحديث: **2026-10-02**. هذه نقطة البدء لجلسة جديدة دون حاجة إلى المحادثة، على الماك أو لينكس. تُسجل ما نعرفه وما نقترحه؛ **الخطة ليست دليل تنفيذ**. حالة كل عيب وسببه وملفاته ومعيار إغلاقه في [14-ISSUES](14-ISSUES.md).
+آخر تحديث: **2026-11-29**. هذه نقطة البدء لجلسة جديدة دون حاجة إلى المحادثة، على الماك أو لينكس. تُسجل ما نعرفه وما نقترحه؛ **الخطة ليست دليل تنفيذ**. حالة كل عيب وسببه وملفاته ومعيار إغلاقه في [14-ISSUES](14-ISSUES.md).
 
 > **تنبيه: Git يديره المستخدم وحده.** الـcommits والترقيم (staging) والفروع وتاريخ المستودع مسؤوليته، وهو يرفع الـcommits بعد الجلسة. الوكلاء لا يغيّرون حالة Git. لذلك لا تسجّل هذه الوثائق آخر commit، ولا ما دخل commit وما لم يدخل. **اختلاف `git status` أو `git log` عمّا تصفه الوثائق ليس دليلًا على أنها قديمة، ولا يُبلَّغ عنه.** أرقام الـcommits المذكورة هنا مراجع تاريخية لدفعات سابقة، لا وصف لحالة الشجرة الآن.
+
+---
+
+## نقطة التوقف الحالية والخطوة القادمة المعتمدة (2026-11-29 — اقرأ هذا القسم أولًا!)
+
+### أين وصل المشروع الآن؟
+- **الفيديو مؤجّل حاليًا** بقرار المستخدم (لا تبدأ به).
+- **كل ما يلي نُفّذ وتُحقّق منه عمليًا** (اختبارات الوحدة `265/265`، محاكي iOS `F2` `12/12` + `F3`، محاكي Android 15 `112` + `app-release.apk 51.1MB`، والآيفون الفعلي `Dark_Ghost` `iPhone 13 Pro` `iOS 18.7.2` مع `ios_region_test 11/11` و`200 MP` و`F4 8/8` ونسخة `release 66.5MB`):
+  1. إصلاحات التدقيق الشامل `AUD-01..04`، حفظ الإعدادات (`SharedPreferences`)، ترقية Android إلى Gradle 9.5.0 / AGP 9.3.1 / Kotlin 2.4.20 (`BUILD-05`) وإصلاح ثغرة PQ HDR على Android 15، ونقل بيانات iOS الوصفية إلى DarkLib (`IMG-26`).
+  2. **محرك البلاطات الكامل لصور 200 MP على iOS وAndroid:**
+     - قارئ بلاطات JPEG/HEIC على iOS (`RegionDecodersNative` في `ios/Runner/AppDelegate.swift` على قناة `hayn/region`؛ 200 MP عند ×8 في `372 ms` و`+18 MB` بدل `+732 MB`).
+     - مرمّز HEIC 10-بت بالبلاطات على iOS (`HeicTilesNative` عبر VideoToolbox Main10 P010؛ 200 MP تنجح في `3.25 s` و`+110 MB` بدل Jetsam).
+     - القص والتدوير بالبلاطات على المنصتين (`RegionCropperNative` على iOS، و`RegionCrop.kt` + `HeicTiles.kt` بـ`cropRect` على Android؛ 200 MP تدوير 90° كامل ينجح في `3.64 s` و`+173 MB` / `0.9 B/px` بدل Jetsam).
+  3. **مسار القص ← خيارات الحفظ + التعديل في المكان لأداة القص (`CropScreen` + `ImageCropTask`):**
+     - `CropScreen` لا تحفظ فوريًا؛ زر «متابعة» يفتح ورقة «خيارات الحفظ» (`_CropExportSheet`) مع خيار **«تعديل الأصل / حفظ كنسخة»**.
+     - الجسور الموجودة وجاهزة للاستخدام:
+       - `ios/Runner/AppDelegate.swift`: `InPlaceEditorNative` (`editAssetInPlace` عبر `PHContentEditingOutput` لـJPEG/HEIC، و`readCurrentAssetBytes` لقراءة `.fullSizePhoto` عند إعادة التعديل).
+       - `android/app/src/main/kotlin/app/naqaa/hayn/InPlaceWriter.kt` + `MainActivity.kt`: `editAssetInPlace` عبر `MediaStore.createWriteRequest` + `IS_PENDING = 1 → 0`.
+       - `lib/features/image_ops/data/native_in_place_editor.dart`: غلاف Dart الموحد.
+       - `lib/features/trash/data/trash_repository.dart`: سلة المهملات والنسخ الاحتياطي الآمن (`writeBackup` → `insertPending` → `markCommitted` / `drop`).
+
+### الخطوة القادمة المطلوبة والمعتمدة من المستخدم (2026-11-29)
+**المطلوب:** إضافة خيار **«استبدال الأصل لتوفير المساحة»** (`Replace original` / `استبدال الأصل`) مباشرةً داخل **شاشة الضغط (`CompressScreen`) ومهمة الضغط (`ImageCompressTask`)** ضمن خيارات الحفظ (بحيث لا يضطر المستخدم للدخول لأداة القص ليحصل على استبدال الأصل).
+
+### الدليل التنفيذي الدقيق + الفخاخ التي يُمنع الوقوع فيها (مُثبتة بالتجربة في [25-IN-PLACE-EDITING](25-IN-PLACE-EDITING.md))
+
+> **تحذير للوكيل القادم:** لا ترتجل ولا تخمّن سلوك PhotoKit أو MediaStore! كل نقطة أدناه جُرّبت عمليًا على محاكي iOS 27.2 ومحاكى Android 15، وأي اختصار فيها سيكسر المفضلة أو ترتيب الألبومات أو تاريخ الالتقاط.
+
+#### 1. مسار iOS لتوفير المساحة (`CompressScreen` ← `AppDelegate.swift`)
+- **فخ ممنوع #1 — لا تستخدم `PHContentEditingOutput` في شاشة الضغط لتوفير المساحة!**
+  - أثبتت التجربة (`25 §2`) أن `PHContentEditingOutput` يُبقي الأصل `.photo` مخزّنًا بجانب المعدّل `.fullSizePhoto` ولا يوفّر أي مساحة (هو مخصص للقص/التعديل غير الهدّام فقط).
+- **فخ ممنوع #2 — لا تستدعِ `PHAssetCollectionChangeRequest.replaceAssets` باستخدام `PHObjectPlaceholder` غير مُثبّت في نفس بلوك `performChanges`!**
+  - أثبتت التجربة (`25 §6`) أنه **يفشل صامتًا (`index = -1`)** ويُخرج الصورة من الألبوم المخصص!
+- **المعاملة الصحيحة المُثبتة على iOS (أضف method جديد `replaceAssetWithCompressed` أو خطوتين `saveCompressedLikeOriginal` + `deleteAssetsBatch` على قناة `hayn/metadata`):**
+  1. **التقاط حالة الأصل قبل أي كتابة:**
+     - اقرأ من `PHAsset` الأصلي: `creationDate`، `location`، `isFavorite`، `isHidden`.
+     - اجمع كل الألبومات المخصصة (`PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)`) التي تحوي الأصل، وسجّل لكل ألبوم `(albumLocalIdentifier, exactIndex)`.
+     - استثنِ `Live Photos` (`asset.mediaSubtypes.contains(.photoLive)`) في الإصدار الأول (أعد خطأ/تخطٍ واضح ولا تحذفها).
+  2. **البلوك 1 (`performChanges` — إنشاء النسخة المضغوطة):**
+     - `PHAssetCreationRequest.forAsset()` مع `addResource(with: .photo, data: compressedBytes, options: opts)` (حافظ على اسم الملف مع الامتداد الجديد عبر `PHAssetResourceCreationOptions.originalFilename`).
+     - اضبط: `req.creationDate = orig.creationDate`، و`req.location = orig.location`، و**`req.isFavorite = orig.isFavorite`** (هذا يحفظ المفضلة 100% وتظهر في ألبوم «المفضلة» كما في سناب شات).
+     - احفظ `newId = req.placeholderForCreatedAsset!.localIdentifier`.
+  3. **التحقق الإلزامي قبل حذف الأصل (قاعدة: سلامة الأصل قبل أي شيء):**
+     - اجلب `newAsset` بـ`newId` وتأكد أنه موجود و`pixelWidth > 0 && pixelHeight > 0`، ويفضل فحص `originBytes` / حجم الملف أنه فعليًا أصغر وسليم.
+     - إذا فشل التحقق: أوقف العملية للأصل ولا تحذف الأصل أبدًا.
+  4. **البلوك 2 (`performChanges` — إعادة الترتيب الدقيق داخل كل ألبوم مخصص):**
+     - لكل `(albumId, oldIdx)` من الخطوة 1: اجلب الألبوم و`assets = PHAsset.fetchAssets(in: album, options: nil)`، وأنشئ `PHAssetCollectionChangeRequest(for: album, assets: assets)`، ثم استدعِ:
+       `aReq.insertAssets([newAsset] as NSArray, at: IndexSet(integer: min(oldIdx, assets.count)))`
+       و`aReq.removeAssets([origAsset] as NSArray)`.
+     - **مثبت بالتجربة:** هذا يحفظ الترتيب `(0, 1, 2) → (0, 1, 2)` بالضبط!
+  5. **البلوك 3 (`performChanges` — حذف الأصول الأصلية دفعة واحدة):**
+     - في الضغط الفردي أو الدفعي: اجمع كل `origAsset` التي نجح حفظ بدائلها والتحقق منها، ثم استدعِ **`PHAssetChangeRequest.deleteAssets(verifiedOriginals as NSArray)` مرة واحدة فقط في نهاية الدفعة** حتى يظهر للمستخدم حوار تأكيد واحد من النظام بدل نافذة لكل صورة! (الأصل ينتقل لـ«المحذوفة مؤخرًا» 30 يومًا).
+  6. **ملاحظة صادقة للواجهة:** ألبوم «المحفوظة حديثًا / Recently Saved» على iOS يعتمد على `addedDate` الداخلي الذي تقفله Apple لأي `PHAsset` جديد (لا يوجد API لتعديله). لا تَعِد المستخدم ببقائه في نفس موضع «المحفوظة حديثًا» ولا تحاول استخدام KVC خاص.
+
+#### 2. مسار Android لتوفير المساحة (`CompressScreen` ← `InPlaceWriter.kt` الجاهز)
+- الجسر **`InPlaceWriter.kt`** جاهز ومُثبت على Android 15 (`25 §6`): يحفظ `_ID`، و**المفضلة (`IS_FAVORITE`)**، والترتيب الدقيق في الألبوم و«المحفوظة حديثًا» (`DATE_ADDED`)، ويوفّر المساحة فعليًا حتى مع `JPEG → HEIC` (`idx=(36,37,38)` دون تغيّر)!
+- **فخ ممنوع #3 — اختفاء `DATE_TAKEN` إلى `0`!**
+  - على Android 11–15 يرفض `MediaStore` تعديل `DATE_TAKEN` عبر `ContentValues` ويقرؤه من وسم `EXIF DateTimeOriginal` داخل الملف المكتوب. لذا عند «استبدال الأصل» على Android تأكد من حمل EXIF (أو `keepMetadata: true`) في البايتات المكتوبة قبل استدعاء `InPlaceWriter`.
+- **فخ ممنوع #4 — عدم النسخ الاحتياطي قبل الكتابة فوق الأصل!**
+  - الكتابة على Android هدّامة فورًا؛ يجب قبل استدعاء `InPlaceWriter` حفظ الأصل بايت-ببايت في `TrashRepository` (`writeBackup` → `insertPending` → تحقق أن الناتج أصغر وسليم → `editInPlace` → `markCommitted` أو `drop` عند الفشل/الرفض).
+- **تحسين الدفعات (Batch) على Android 11+:**
+  - أضف method `requestWritePermission(ids: List<String>)` في `MainActivity.kt` يستدعي `MediaStore.createWriteRequest(contentResolver, uris)` **مرة واحدة لكل الصور المحددة** قبل بدء حلقة الضغط، حتى يوافق المستخدم مرة واحدة بدل نافذة لكل صورة!
+
+#### 3. الواجهة (`CompressScreen` و`ImageCompressTask`)
+- أضف اختيار **«حفظ كنسخة / استبدال الأصل»** (`HaynSegmentedPill<bool>`) مباشرة في `CompressScreen` (متاح في الوضع التلقائي والمتقدم، دون إجبار المستخدم على دخول شاشة القص).
+- مرّر `replaceOriginal` و`TrashRepository` إلى `ImageCompressTask`.
+- أضف نصوص ARB في `app_en.arb` و`app_ar.arb` وشغّل `flutter gen-l10n`، والتزم بألوان الثيم (`context.hc`) وقاعدة النصوص البسيطة.
+
+#### 4. إعدادات البيئة المهمة على الماك (لا تغيّرها!)
+- دائمًا: `source ~/.config/hayn-development.zsh` (الأدوات على القرص الخارجي).
+- `DEVELOPMENT_TEAM = 8RUS8678US` في `ios/Runner.xcodeproj/project.pbxproj`، و`flutter config --enable-lldb-debugging` مفعّل.
+- قبل تشغيل `xcodebuild test` على محاكي iOS بعد أي بناء Android: شغّل `flutter build ios --simulator --debug --config-only` أولًا، ومرّر `-parallel-testing-enabled NO` لـ`xcodebuild test` حتى لا يستنسخ المحاكي ويفقد إذن الصور.
+- على الآيفون الفعلي (`Dark_Ghost`, UDID `00008110-0005548A3CB8801E`): دائمًا `--keep-app-running` واستعد نسخة `release` في النهاية، ولا تستخدمه إلا بطلب/إذن المستخدم.
+- **لا `git commit` ولا `git push` أبدًا** — Git بيد المستخدم وحده.
+
+---
 
 ## ابدأ من هنا
 
@@ -20,18 +96,18 @@
 - [20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md): من يعمل ماذا، والقيود التي لا تنطبق على لينكس، والتجهيز، والأوامر، وطريقة التسليم.
 - [21-MAC-TASKS](21-MAC-TASKS.md): قناة المهام. وكيل لينكس يسجل فيها ما يلزم تحققه على الماك، ووكيل الماك ينفذه ويكتب النتيجة.
 
-### الحالة الآن (2026-10-09)
+### الحالة الآن (2026-11-27)
 
 | الجانب | الحالة |
 |---|---|
-| Flutter | 254 ناجحًا والتحليل نظيف (لينكس، 2026-10-10، بعد الصيغة الوسيطة للبيانات؛ الماك آخر مرة 199) |
-| Rust | 174 ناجحًا على stable و1.88 و1.99 (إصدار CI)، وfmt وclippy (stable و1.99) بلا ملاحظات (لينكس، 2026-10-10، بعد الصيغة الوسيطة للبيانات؛ والماك 154 في M-08). و`cpu_paths` على الهاتف بـ`tool/test_darklib_on_phone.sh`. والبيانات الوصفية بقارئ مستقل: `test_native/check_metadata_model.py` (ExifTool) |
-| الجسر الحقيقي على المضيف | 18 ناجحة على لينكس (`.so`، 2026-10-10، بعد `Transcoded.dropped`)؛ وعلى الماك 16 (M-08) |
+| Flutter | **265 ناجحًا** و0 أخطاء/تحذيرات تحليل غير تنبيهات deprecation لـ`package:flutter/material.dart` على Flutter 3.50.1 (الماك، 2026-11-27، تشمل اختبارات القص بالبلاطات ومسار خيارات حفظ القص) |
+| Rust | **181 ناجحًا** (174 + 7 اختبارات hardening/xmp جديدة) على stable، وMSRV 1.88 (`cargo +1.88.0 check --locked --all-targets`)، وfmt وclippy بلا ملاحظات (الماك arm64 مع NEON asm، 2026-11-26) |
+| الجسر الحقيقي على المضيف | **18 ناجحة** على الماك (`.dylib`، 2026-11-26) |
+| محاكي iOS | **12 ناجحة** (`F2` على iOS 27.2، تشمل «ImageIO carries canonical metadata through DarkLib» لـExtended XMP وPNG→HEIC EXIF)، وموافقة القارئ المستقل (`F3` + ImageIO) (2026-11-27) |
+| iPhone 13 Pro (iOS 18.7.2) | **محرك البلاطات الكامل على iOS (2026-11-27):** `ios_region_test.dart` **11 من 11** (`RegionDecodersNative` لقراءة بلاطات JPEG/HEIC يطابق ImageIO بـ`mean 0.00 / max 0`، و`Viewer`/`Compare` بالبلاطات لـAVIF وJPEG معًا، و`HeicTilesNative` يكتب `photo-depth10.heic` بعمق 10 وDisplay P3 وEXIF بفارق `mean 1.18/255`). اختبار **200 MP** (`16128×12096`): قراءة بلاطات JPEG ×8 بدقة كاملة **`+18 MB` / `372 ms`** (`50/50` بلاطة)، وترميز **`heic10` ينجح بالحجم الكامل** في **`3.25 s`** بذروة **`+110 MB`** (`35.8 MB`) بدل Jetsam، وقص وتدوير 90° كامل **`crop200mp` ينجح بالحجم الكامل (`12096×16128`)** في **`3.64 s`** بذروة **`+173 MB`** (**`0.9 B/px`**) بدل Jetsam. و**F4: 8 من 8، 0 تجاوز للحدود** على مكتبة 25,916 عنصرًا؛ ونسخة `release` (**66.5MB**) مثبّتة على الهاتف |
+| Android (Gradle 9.5.0 / AGP 9.3.1 / Kotlin 2.4.20) | **BUILD-05 مغلق + قص بالبلاطات `RegionCrop.kt` (2026-11-27):** `app-release.apk` **51.0MB** (`arm64-v8a` وحدها). على محاكي Android 15 (`Pixel_API_35_arm64`): **112 نجاحًا** (تشمل كل اختبارات القص عبر `RegionCrop.kt` + `HeicTiles.kt`)، و`check_heic_tiles.swift` يوافق 12/12 + P3؛ والـ12 الفاشلة كلها بسبب غياب مفكك HEVC Main10 10-bit في المحاكي |
 | CI على GitHub | يعمل بلا مشاكل بعد إصلاح BUILD-01 (بلاغ المستخدم، 2026-10-02) |
-| iPhone 13 Pro | الأداء 8 من 8 وتجاوز الحدود 0، مرتين في 2026-10-02 (M-02 صباحًا، M-03 مساءً بعد دفعة لينكس). الأزمنة أبطأ من 30 سبتمبر بنحو 30%، والأرجح حالة الهاتف (لم يُقس باردًا). صورة 200 ميقابكسل: JPEG وHEIC وPNG وAVIF تنجح، وWebP يفشل (حد libwebp) بلا إنهاء للتطبيق (M-05، [18-PERFORMANCE](18-PERFORMANCE.md)). **2026-10-09 (M-07):** القياسات بلا تجاوز، لكن التشغيل خرج فاشلًا باستثناءات العارض من صور AVIF بعمق 10 في أعلى المكتبة (IMG-23 وUI-10). و`ios_region_test.dart` ‏7 من 8. **بعدها (M-08):** الأداء 8 من 8 بلا تجاوز ولا استثناء، وAVIF بعمق 10 في أعلى المكتبة. و200 ميقابكسل: JPEG بـImageIO ‏1.4 ثانية و+83MB، وWebP يُرفض بـ`insufficientMemory` فورًا. وF2 ‏11 على الآيفون. و`ios_region_test.dart` ‏7 من 9: HEIC بـ«10 بت» يخرج 8، وشاشة الضغط تتوقف بلا صورة مصغّرة |
-| محاكي iOS | 11 ناجحة وبناء iOS release نظيف (64.3MB) وموافقة القارئ المستقل بعد دفعة لينكس كلها: IMG-15 وIMG-20 وRUN-01 وتغيّر FFI (2026-10-03، M-03 وM-05). وبعد AVIF بالبلاطات وasm: 11 ناجحة، وiOS release ‏64.8MB، والجسر 14، وRust على الماك 136 (2026-10-09، M-07). وفي M-08 بناء release ‏65.4MB (مع mozjpeg-sys)، وF2 شُغّل على الآيفون بدل المحاكي بطلب المستخدم |
-| Galaxy S25 Edge | الصحة **124 من 124 بلا تخطٍّ** (2026-10-09، بعد المراجعة الخارجية، `android-device-review2-20261009.log`؛ وأول تشغيل بعدها 123 من 124: «an encoder without Main10» كشف `depthFor`)، ومنها التجربة الكاملة من المكتبة إلى الضغط، و`check_heic_tiles.py` يوافق. والأداء بلا تجاوز **مع التمرير** (611 عنصرًا، 118 إلى 120 إطارًا/ث). صورة 200 ميقابكسل: JPEG وHEIC (البلاطات، +127MB) وAVIF وPNG تنجح، وWebP يفشل ولا يُعرض للعملاقة (RUN-01). وعرضها مكبّرة بالبلاطات: ×8 في 0.8 ثانية بذروة +35MB (PERF-03) |
-| Android release | 51.5MB، arm64 وحدها (2026-10-09، لينكس، بعد المراجعة الخارجية؛ 50.4MB في 2026-10-02)، ومثبّت على S25 Edge |
+| Galaxy S25 Edge | الصحة **124 من 124 بلا تخطٍّ** (2026-10-09، بعد المراجعة الخارجية، `android-device-review2-20261009.log`)، والأداء بلا تجاوز مع التمرير (611 عنصرًا، 118 إلى 120 إطارًا/ث). صورة 200 ميقابكسل: JPEG وHEIC (البلاطات، +127MB) وAVIF وPNG تنجح، وعرضها مكبّرة بالبلاطات: ×8 في 0.8 ثانية بذروة +35MB (PERF-03) |
 
 **التحقق من لينكس (2026-10-02):** Flutter 3.47.2 / Dart 3.13.2 (checkout على الوسم 3.47.2)، `pub get --enforce-lockfile` ينجح، التحليل نظيف، 199 اختبار Flutter، Rust: fmt وclippy ونجاح 109 على stable وعلى 1.88، والجسر الحقيقي 10، وAPK release 50.4MB (arm64). تحتاج سكربتات العينات Pillow وpillow-heif في venv (`PATH=~/hayn-venv/bin:$PATH`). لم يُنفذ: codegen الروابط (غير مثبت)، ولا أي شيء يمس iOS.
 
@@ -49,7 +125,7 @@
 | RV-01 إلى RV-07 | **المراجعة الخارجية (24)، أُصلحت على لينكس (2026-10-09):** هوية المعاينة، والقص في قبول واحد (مقيس: 21 بايتًا للبكسل)، والبوابة تخصم المقبول وتنمو للبديل، وICC الكبير وتقرير ما لم يُحمل، والمكتبة بجيل، والموقع الصفري، ونسخ الدفعة الجزئية | iOS في M-09. وIMG-05/11 (منع الحفظ حين يفشل الحمل) بانتظار تصميم |
 | UI-10 | **نُفذ على لينكس (2026-10-09):** العارض والقص يصنعان نسخة العرض من الأصل حين تغيب الصورة المصغّرة، وشاشة الضغط لا تتوقف عليها. **وبعد M-08:** اللوحة تُبنى من الأصل (`_originShown ?? _previewBytes`) | **M-08:** العارض يعمل على الآيفون. شاشة الضغط في **M-09** |
 | IMG-24 | **نُفذ (2026-10-09، بلاغ المستخدم: انهيار عند الضغط):** JPEG وHEIC على Android بلا `flutter_image_compress` (RGB_565، وGPU ينهار بعرض فردي)، و`inject` يستبدل ولا يكرر | الأرقام في 14 و18 |
-| PERF-03 على iOS (ما سوى AVIF) | قارئ ImageIO خلف `RegionImage`: `cropping(to:)` على `CGImage` كسول لـJPEG وHEIC، و`SubsampleFactor` للمستويات الخشنة. الدراسة والأرقام في [23-LARGE-IMAGES](23-LARGE-IMAGES.md) §4 | الأرقام من الماك؛ الآيفون يقيسها بعد الجسر (مهمة ماك) |
+| PERF-03 على iOS (ما سوى AVIF) | **نُفذ وتُحقّق منه على iPhone 13 Pro (2026-11-27):** `RegionDecodersNative` في `AppDelegate.swift` عبر `hayn/region` لـJPEG وHEIC (`cropping(to:)` كسول + `SubsampleFactor` + تدوير الاتجاهات الثمانية). `ios_region_test.dart` **11/11** (`mean 0.00 / max 0`)، و200MP عند ×8: **`+18 MB` / `372 ms`** | مغلق لـJPEG/HEIC/AVIF على المنصتين |
 | IMG-15 (الحل الكامل) | **نُفذ (2026-10-02) بقرار المستخدم (الحل أ):** `heif_alpha` في DarkLib، و`HeifAlpha` في Dart عبر `FfmpegRunner`. البدائل المرفوضة: مفكك HEVC جديد في DarkLib (codec مكرر، القاعدة 9)، وMediaCodec مباشرة (فشل على S25 Edge)، وإعادة كتابة التيار إلى 4:2:0 (إعادة ترميز CABAC كاملة) | الشبكات بلا عينة بعد (M-04). الحالة والأرقام في 14 |
 | IMG-19 | HEIC شفاف من Android: مرمّز HEVC للألوان، والألفا صورة 4:2:0 ثانية، وحاوية من DarkLib | يحتاج دراسة وقارئ ImageIO (ماك) |
 | IMG-05 (المتبقي) | بقية حقائق المصدر (الأبعاد والاتجاه وICC والعمق)، وفحص decode للناتج قبل الحفظ، وخطأ typed بدل `preservation_required:`، وفحص HDR على Android | الخطة المفصلة أدناه. يمس Dart وRust، فيستدعي F1 وF2 على الماك |
@@ -108,6 +184,9 @@
 - **هاتف Android (2026-09-29):** المستخدم وصّل Galaxy S25 Edge وأذن بالتثبيت والتجربة عليه. IMG-13 يُصلح بجسر فك Android (قراره)، وعمق AVIF يبقى 10 بت: القياس مكلف والملفات صحيحة. فقد HDR والعمق في الجسر مشكلة تُسجل وتُدرس (IMG-14). العينات الناقصة يجلبها الوكيل من الإنترنت بنفسه مع المصدر والرخصة والبصمة (2026-09-30). الصور التي يضيفها الوكيل إلى المعرض للفحص (مثل `Pictures/HaynTest/`) لا يحذفها؛ يبلغ المستخدم بمكانها وهو يحذفها. لا تقرأ صور المستخدم نفسها ولا تصورها.
 - **IMG-15 بلا رفض (قرار المستخدم 2026-10-02):** الرفض ليس حلًا لـHEIC الشفاف على Android. اختار الحل (أ): DarkLib تتولى منطق الحاوية والدمج، وFFmpeg المشحون أصلًا يفك تيار الألفا وحده، فلا codec جديد. يقلقه الأداء، فيُقاس على الهاتف قبل عدّه منتهيًا.
 - **الصور العملاقة (قرار المستخدم 2026-10-02، RUN-01):** ضغط صورة بحجم 200 ميقابكسل إلى AVIF البرمجي ليس فكرة جيدة. الحجم الكامل للصور العملاقة يُحصر في JPEG وHEIF/HEIC، لأنهما يعملان على مرمّزات المنصة: HEIC عبر مرمّز HEVC العتادي، وJPEG عبر libjpeg-turbo (برمجي لكنه سريع، 1.8 ثانية لـ195 ميقابكسل على S25 Edge). **الحد (قرار المستخدم 2026-10-02): أكثر من 64 ميقابكسل** (2^26 بكسل، فكاميرا 64 ميقابكسل بـ9248×6936 تبقى تحته). الواجهة لا تعرض للصورة العملاقة غير JPEG وHEIC، بلا تحذير ولا شرح (flutter.md).
+- **تعديل/قص الصور بلا نسخ مكررة، ومسار القص إلى التصدير (قرار المستخدم 2026-11-27):**
+  1. **التعديل في المكان لأداة القص (نُفذ الخيار 1 في 2026-11-27، [25-IN-PLACE-EDITING](25-IN-PLACE-EDITING.md)):** أُضيف خيار «تعديل الأصل / حفظ كنسخة» في ورقة خيارات الحفظ بـ`CropScreen` مع الجسرين الأصليين: `InPlaceEditorNative` في `AppDelegate.swift` (`PHContentEditingOutput` لـJPEG/HEIC مع قراءة `.fullSizePhoto` عند إعادة التعديل)، و`InPlaceWriter.kt` + `MainActivity.kt` (`MediaStore.createWriteRequest` + `IS_PENDING` + نسخة احتياطية في `TrashRepository`). تحقّق: `265/265` اختبار وحدة، `12/12` محاكي iOS، و`app-release.apk` (`51.1 MB`). **مطلب المستخدم التالي:** استبدال الأصل بالصورة المضغوطة لتوفير المساحة (Android جاهز عبر `InPlaceWriter` + السلة؛ وiOS يحتاج مسار حفظ+تحقق+حذف الأصل لتوفير المساحة فعليًا، التفاصيل في `25 §6`).
+  2. **مسار القص إلى التصدير (نُفذ 2026-11-27):** أداة القص والتدوير (`CropScreen`) لم تعد تحفظ نسخةً فوريةً بإعدادات ثابتة؛ زر «متابعة» يفتح ورقة «خيارات الحفظ» (`_CropExportSheet` المبنية على `HaynAdvancedSettingsCard`) لاختيار الصيغة وجودة الضغط وعمق البت والبيانات الوصفية والوقت الأصلي، وإغلاق الورقة يعيد المستخدم إلى `CropScreen` محتفظًا بكامل تعديلاته. وتم تمرير الخيارات إلى `ImageCropTask` مع مسار القص بالبلاطات (`RegionCropperNative` / `RegionCrop.kt` + `HeicTiles`).
 - **العرض بالبلاطات (توجيه المستخدم 2026-10-03، PERF-03):** لا تُفك صورة كاملة لعرضها، ولا يُكتفى بحد ثابت كـ8192. من بعيد صورة بأبعاد الشاشة، وعند التكبير بلاطات المنطقة الظاهرة وحدها، كما تفعل البرامج الاحترافية.
 - **HEIC على Android (قرار المستخدم 2026-10-02):** `HeifWriter` للصور العادية لأنه أسرع، والبلاطات (`HeicTiles.kt`) للعملاقة وحدها، مع أن البلاطات أدق قليلًا بالحجم نفسه.
 - **قرارات 2026-10-02:** هاتف بترميز AV1 عتادي لن يتوفر، فلا تطلبه ولا تقترحه (DEV-01 وDEV-02 وT-09 وT-11 قيود موثقة لا مهام معلقة). اختبار التمرير على S25 Edge ليس مطلوبًا الآن. وCI يعمل بلا مشاكل بعد الإصلاح بحسب المستخدم.
@@ -132,6 +211,7 @@
 | [15-IOS-TESTING](15-IOS-TESTING.md) | إعادة اختبار المحاكي وتحقيق JPEG/AVIF ونتائج الجولات وحدودها |
 | [20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md) | العمل من لينكس: تقسيم العمل مع الماك، والقيود المرفوعة، والتجهيز والأوامر والتسليم |
 | [23-LARGE-IMAGES](23-LARGE-IMAGES.md) | الصور العملاقة (RUN-01): القياس والذاكرة والتصميم وما نُفذ |
+| [25-IN-PLACE-EDITING](25-IN-PLACE-EDITING.md) | دراسة وتجارب التعديل/الاستبدال في المكان (iOS وAndroid): المفضلة والترتيب والمحفوظة حديثًا وتوفير المساحة |
 | [21-MAC-TASKS](21-MAC-TASKS.md) | ما يطلبه وكيل لينكس من الماك (بناء iOS، المحاكي، الآيفون، قارئ ImageIO) ونتائجه |
 | هذا الملف | قرارات المستخدم وخطوات الاستلام والإصلاح المقترح وترتيبه وفحوصه |
 

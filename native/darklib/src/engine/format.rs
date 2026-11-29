@@ -47,18 +47,36 @@ pub fn detect(b: &[u8]) -> ImageFormat {
     if &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP" {
         return ImageFormat::Webp;
     }
-    // ISO-BMFF "ftyp" box at offset 4; brand at 8..12 distinguishes HEIC/AVIF.
+    // ISO-BMFF "ftyp" box at offset 4; major brand + compatible brands
+    // distinguish HEIC/AVIF (a MIAF AVIF often uses major brand "mif1" with
+    // compatible brand "avif"/"avis", matching Dart's ImageProbe.sniff).
     if &b[4..8] == b"ftyp" {
         let brand = &b[8..12];
         if brand == b"avif" || brand == b"avis" {
             return ImageFormat::Avif;
         }
-        if brand == b"heic"
-            || brand == b"heix"
-            || brand == b"mif1"
-            || brand == b"hevc"
-            || brand == b"msf1"
-        {
+        if brand == b"heic" || brand == b"heix" || brand == b"hevc" || brand == b"hevx" {
+            return ImageFormat::Heic;
+        }
+        let box_size = u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
+        let end = if box_size >= 16 {
+            box_size.min(b.len()).min(512)
+        } else {
+            b.len().min(512)
+        };
+        let mut saw_heic = brand == b"mif1" || brand == b"msf1";
+        let mut i = 16usize;
+        while i + 4 <= end {
+            let compat = &b[i..i + 4];
+            if compat == b"avif" || compat == b"avis" {
+                return ImageFormat::Avif;
+            }
+            if compat == b"heic" || compat == b"heix" || compat == b"hevc" || compat == b"hevx" {
+                saw_heic = true;
+            }
+            i += 4;
+        }
+        if saw_heic {
             return ImageFormat::Heic;
         }
     }

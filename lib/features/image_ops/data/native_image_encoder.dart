@@ -29,6 +29,7 @@ abstract final class NativeImageEncoder {
     bool keepOriginalTime = true,
     int bitDepth = 0,
     bool toSdr = false,
+    bool bakeOrientation = false,
   }) async {
     try {
       final res = await channel.invokeMethod<Uint8List>('encodeImage', {
@@ -39,6 +40,7 @@ abstract final class NativeImageEncoder {
         'keepOriginalTime': keepOriginalTime,
         'bitDepth': bitDepth,
         'toSdr': toSdr,
+        if (bakeOrientation) 'bakeOrientation': true,
       });
       if (res == null || res.isEmpty) {
         MediaDiagnostics.record(
@@ -255,12 +257,35 @@ abstract final class NativeImageEncoder {
     final backend = bakeBackend;
     try {
       final android = backend == MediaBackend.androidDecoder;
+      // Android has no verified PQ/HLG tone mapper (IMG-14). Some Android
+      // ImageDecoder builds (e.g. Android 15 AVIF) omit the PQ transfer from
+      // info.colorSpace, so refuse direct HDR via DarkLib's container header
+      // before calling the platform decoder. Gain-map sources have no HDR
+      // transfer on the base and continue to decode their SDR base.
+      if (android && toSdr) {
+        final inspected = await DarkLibCore.inspect(source);
+        if (inspected != null &&
+            (inspected.transfer == Transfer.pq ||
+                inspected.transfer == Transfer.hlg)) {
+          MediaDiagnostics.record(
+            backend,
+            MediaOperation.bake,
+            MediaDiagnosticCode.emptyOutput,
+          );
+          return null;
+        }
+      }
+      // On iOS, move non-SDR metadata carrying to DarkLib's canonical metadata
+      // model (IMG-26) when keepOriginalTime is on, matching Android so
+      // Extended XMP and IPTC→XMP are preserved into PNG outputs.
+      final iosCanonicalMeta =
+          !android && keepMetadata && keepOriginalTime && !toSdr;
       final space = android && colours == BakeColours.srgb
           ? await DarkLibCore.profileSpace(source)
           : null;
       final args = {
         'bytes': source,
-        'keepMetadata': keepMetadata,
+        'keepMetadata': iosCanonicalMeta ? false : keepMetadata,
         'keepOriginalTime': keepOriginalTime,
         'toSdr': toSdr,
         'maxEdge': maxEdge,
@@ -281,7 +306,20 @@ abstract final class NativeImageEncoder {
         );
         return null;
       }
-      if (!android) return res;
+      if (!android) {
+        if (!iosCanonicalMeta) return res;
+        final carried = await DarkLibCore.transplantMetadata(
+          source: source,
+          target: res,
+        );
+        if (carried != null && carried.isNotEmpty) return carried;
+        MediaDiagnostics.record(
+          MediaBackend.darklib,
+          MediaOperation.transplant,
+          MediaDiagnosticCode.preservationUnverified,
+        );
+        return res;
+      }
       final upright = await HeifAlpha.restore(source, res);
       // sRGB pixels need no profile, the source's would mislabel them; raw
       // ones get it from the caller.
@@ -316,6 +354,82 @@ abstract final class NativeImageEncoder {
         MediaOperation.bake,
         MediaDiagnosticCode.exception,
       );
+      return null;
+    }
+  }
+
+  /// Bounded-memory native crop + rotate + flip (RUN-01 / RV-02):
+  /// - On iOS (`cropImage`): lazy `CGImage.cropping(to:)` + `HeicTilesNative`
+  ///   for large/10-bit opaque HEIC, or ImageIO for JPEG/PNG/alpha crops.
+  /// - On Android (`cropImageFile`): `HeicTiles` banded crop for opaque HEIC,
+  ///   or `BitmapRegionDecoder.decodeRegion` for JPEG/PNG crops.
+  ///
+  /// Returns null when unavailable or unsupported so callers can fall back.
+  static Future<Uint8List?> cropImage({
+    required Uint8List source,
+    required int rotationQuarters,
+    required bool flipH,
+    required bool flipV,
+    required double fl,
+    required double ft,
+    required double fw,
+    required double fh,
+    required String format,
+    required int quality,
+    int bitDepth = 0,
+    bool toSdr = false,
+    int srcOrientation = 1,
+    bool hasAlpha = false,
+  }) async {
+    final backend = bakeBackend;
+    try {
+      final args = {
+        'bytes': source,
+        'rotationQuarters': rotationQuarters,
+        'flipH': flipH,
+        'flipV': flipV,
+        'fl': fl,
+        'ft': ft,
+        'fw': fw,
+        'fh': fh,
+        'format': format,
+        'quality': quality.clamp(1, 100),
+        'bitDepth': bitDepth,
+        'toSdr': toSdr,
+        'orientation': srcOrientation,
+        'hasAlpha': hasAlpha,
+      };
+      final out = onAndroid
+          ? await _readTemp(
+              await channel.invokeMethod<String>('cropImageFile', args),
+            )
+          : await channel.invokeMethod<Uint8List>('cropImage', args);
+      if (out == null || out.isEmpty) return null;
+      return out;
+    } on MissingPluginException {
+      return null;
+    } catch (_) {
+      MediaDiagnostics.record(
+        backend,
+        MediaOperation.encode,
+        MediaDiagnosticCode.exception,
+      );
+      return null;
+    }
+  }
+
+  /// iOS lossless removal of in-file date/time fields (EXIF/TIFF/GPS/IPTC)
+  /// without re-encoding pixels, keeping camera/GPS/ICC/orientation intact.
+  /// Returns null off-iOS or on failure.
+  static Future<Uint8List?> stripDates(Uint8List source) async {
+    if (onAndroid) return null;
+    try {
+      final out = await channel.invokeMethod<Uint8List>('stripDates', {
+        'bytes': source,
+      });
+      if (out == null || out.isEmpty) return null;
+      return out;
+    } catch (_) {
       return null;
     }
   }

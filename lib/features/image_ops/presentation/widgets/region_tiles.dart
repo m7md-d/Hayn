@@ -257,22 +257,38 @@ class _RegionTilesState extends State<RegionTiles> {
     setState(() {});
   }
 
-  /// Decodes the queue a row at a time: the first tile wanted and the other
-  /// wanted tiles of its row, in one call (see [RegionImage.tiles]).
+  /// Decodes the queue a contiguous column run at a time: the first tile
+  /// wanted and its contiguous uncached neighbours in the same row, in one
+  /// call (see [RegionImage.tiles]).
   void _pump() {
     while (_loading.length < _inFlight && _queue.isNotEmpty) {
       final (first, _) = _queue.first;
-      final row = [
+      final sameRow = [
         for (final item in _queue)
           if (item.$1.$1 == first.$1 && item.$1.$3 == first.$3) item,
       ]..sort((a, b) => a.$1.$2.compareTo(b.$1.$2));
+      // Keep only the contiguous column run containing `first`. Cached middle
+      // tiles are absent from `_queue`, so merging across a gap would decode
+      // cached pixels into an adjacent column and squash them on paint.
+      final idx = sameRow.indexWhere((item) => item.$1 == first);
+      var start = idx;
+      while (start > 0 &&
+          sameRow[start - 1].$1.$2 == sameRow[start].$1.$2 - 1) {
+        start--;
+      }
+      var end = idx;
+      while (end + 1 < sameRow.length &&
+          sameRow[end + 1].$1.$2 == sameRow[end].$1.$2 + 1) {
+        end++;
+      }
+      final row = sameRow.sublist(start, end + 1);
       _queue.removeWhere((item) => row.contains(item));
-      // The view is a rectangle, so a row's wanted tiles are contiguous.
       row.removeWhere((item) => !_wanted.contains(item.$1));
       if (row.isEmpty) continue;
+      final runKey = row.first.$1;
       final keys = [for (final item in row) item.$1];
-      _loading.add(first);
-      _rowLoading[first] = keys;
+      _loading.add(runKey);
+      _rowLoading[runKey] = keys;
       final region = widget.region;
       final rects = [for (final item in row) item.$2];
       region
@@ -284,11 +300,12 @@ class _RegionTilesState extends State<RegionTiles> {
               rects.first.bottom,
             ),
             [for (final r in rects.skip(1)) r.left],
-            first.$1,
+            runKey.$1,
           )
+          .then<List<ui.Image>?>((images) => images, onError: (_, __) => null)
           .then((images) {
-            _loading.remove(first);
-            _rowLoading.remove(first);
+            _loading.remove(runKey);
+            _rowLoading.remove(runKey);
             // Dropped when the image changed or the rendition took over again.
             if (!mounted ||
                 region != widget.region ||
