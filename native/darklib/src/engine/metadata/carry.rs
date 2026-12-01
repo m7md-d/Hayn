@@ -12,7 +12,7 @@
 //! - ICC as it is (a JPEG takes it in numbered chunks).
 
 use super::xmp_carry::Extended;
-use super::{exif, iptc, xmp_carry, Canonical, MetaKind};
+use super::{exif, iptc, xmp, xmp_carry, Canonical, MetaKind};
 
 /// An APPn payload's limit: the segment length (u16) counts itself.
 pub(crate) const APP_MAX: usize = 0xFFFF - 2;
@@ -42,6 +42,14 @@ pub(crate) fn for_target(meta: &Canonical, jpeg: bool) -> ForTarget {
         icc: meta.icc.clone(),
         ..Default::default()
     };
+    // Every output's pixels are RGB: a Gray or CMYK profile (an ICC header,
+    // `acsp` at 36, names the data colour space at 16..20) would be invalid on them, so it is
+    // left out and reported (Hayn IMG-36).
+    let not_rgb = |p: &[u8]| p.get(36..40) == Some(b"acsp") && p.get(16..20) != Some(b"RGB ");
+    if t.icc.as_deref().is_some_and(not_rgb) {
+        t.icc = None;
+        t.dropped.push(MetaKind::Icc);
+    }
     // One packet: the Extended XMP joined, or the main one alone if the two do
     // not parse together (reported).
     let mut xmp = meta.xmp.clone();
@@ -54,6 +62,36 @@ pub(crate) fn for_target(meta: &Canonical, jpeg: bool) -> ForTarget {
                 t.dropped.push(MetaKind::Xmp);
             }
         }
+    }
+    // These outputs carry no gain map image (an AVIF that keeps one describes
+    // it in `tmap`, not XMP), so the XMP naming one goes (Hayn IMG-34); a
+    // packet that does not parse goes whole rather than keep the claim.
+    let gain_map_xmp = meta.xmp.as_deref().is_some_and(xmp::mentions_gain_map)
+        || meta
+            .xmp_extended
+            .as_deref()
+            .is_some_and(xmp::mentions_gain_map);
+    if gain_map_xmp {
+        xmp = match xmp.as_deref().map(xmp::without_gain_map) {
+            Some(Some(p)) => Some(p),
+            Some(None) => {
+                t.dropped.push(MetaKind::Xmp);
+                None
+            }
+            None => None,
+        };
+    }
+    // New pixels are upright and may be resized: XMP's orientation and size
+    // go as EXIF's orientation becomes 1 (Hayn IMG-37).
+    let pixel_xmp = xmp.as_deref().is_some_and(xmp::mentions_pixel_props);
+    if pixel_xmp {
+        xmp = match xmp.as_deref().map(xmp::without_pixel_props) {
+            Some(Some(p)) => Some(p),
+            _ => {
+                t.dropped.push(MetaKind::Xmp);
+                None
+            }
+        };
     }
     if jpeg {
         if t.exif.as_ref().is_some_and(|e| e.len() + 6 > APP_MAX) {
@@ -70,7 +108,7 @@ pub(crate) fn for_target(meta: &Canonical, jpeg: bool) -> ForTarget {
         }
         // A main packet that fits, with its Extended XMP as it came; else the
         // joined packet split again. Do not carry unparseable Extended XMP verbatim.
-        let verbatim = (!extended_merge_failed)
+        let verbatim = (!extended_merge_failed && !gain_map_xmp && !pixel_xmp)
             .then(|| {
                 meta.xmp
                     .as_ref()

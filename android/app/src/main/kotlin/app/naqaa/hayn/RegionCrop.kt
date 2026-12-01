@@ -88,19 +88,19 @@ object RegionCrop {
         hasAlpha: Boolean,
         dir: File,
     ): String? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
-        if (toSdr) return null // Direct HDR has no verified Android tone mapper.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return decline("below Android 9")
+        if (toSdr) return decline("PQ/HLG") // Direct HDR has no verified Android tone mapper.
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(src, 0, src.size, bounds)
         val storedW = bounds.outWidth
         val storedH = bounds.outHeight
-        if (storedW <= 0 || storedH <= 0) return null
+        if (storedW <= 0 || storedH <= 0) return decline("no bounds")
 
         val mime = bounds.outMimeType ?: ""
         // Android's HEIF decoder drops the alpha plane (IMG-15); let Dart handle
         // transparent HEIF via HeifAlpha.restore.
-        if (hasAlpha && (mime == "image/heif" || mime == "image/heic")) return null
+        if (hasAlpha && (mime == "image/heif" || mime == "image/heic")) return decline("HEIF alpha")
 
         val combinedOri = composeOrientation(srcOrientation, rotationQuarters, flipH, flipV)
         val swapped = combinedOri in 5..8
@@ -113,7 +113,7 @@ object RegionCrop {
         val ch = (fh * dispH).roundToInt().coerceIn(1, dispH - ct)
         val sr = RegionDecoders.storedRect(combinedOri, storedW, storedH, cl, ct, cl + cw, ct + ch)
         val cropRect = Rect(sr[0], sr[1], sr[2], sr[3])
-        if (cropRect.width() < 1 || cropRect.height() < 1) return null
+        if (cropRect.width() < 1 || cropRect.height() < 1) return decline("empty crop")
 
         val fmt = format.lowercase()
         // Opaque HEIC output: banded tiled HEVC straight from stored cropRect.
@@ -130,11 +130,11 @@ object RegionCrop {
 
         // JPEG / PNG output via BitmapRegionDecoder so only the cropped pixels
         // are decoded into RAM.
-        if (fmt != "jpeg" && fmt != "jpg" && fmt != "png") return null
+        if (fmt != "jpeg" && fmt != "jpg" && fmt != "png") return decline("format $fmt")
         if (mime != "image/jpeg" && mime != "image/heif" && mime != "image/heic" &&
             mime != "image/png" && mime != "image/webp"
         ) {
-            return null
+            return decline("source $mime")
         }
 
         var decoder: BitmapRegionDecoder? = null
@@ -158,6 +158,13 @@ object RegionCrop {
             }
             try {
                 if (isHdrTransfer(bitmap.colorSpace)) return null
+                // A gain-map JPEG decodes to its SDR base, the SDR result; the
+                // region decoder may attach the map, which Bitmap.compress
+                // would write after a geometry change no one has verified
+                // (media rule). Dropped so the output is the base (RUN-06).
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && bitmap.hasGainmap()) {
+                    bitmap.gainmap = null
+                }
                 bitmap = applyOrientation(bitmap, combinedOri)
                 if (fmt == "jpeg" || fmt == "jpg") {
                     file = File.createTempFile("hayn-crop-", ".jpg", dir)
@@ -185,6 +192,12 @@ object RegionCrop {
 
     /// [bitmap] turned upright by the EXIF code [orientation]; shared with
     /// PlatformDecoder (IMG-28).
+    /** A classified decline (Hayn RUN-17): Dart falls back and records it. */
+    private fun decline(reason: String): String? {
+        Log.i("RegionCrop", "declined: $reason")
+        return null
+    }
+
     internal fun applyOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
         val m = Matrix()
         when (orientation) {

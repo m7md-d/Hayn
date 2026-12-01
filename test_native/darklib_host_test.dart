@@ -6,6 +6,7 @@ import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/core/diagnostics/media_diagnostics.dart';
 import 'package:hayn/features/image_ops/data/alpha_flatten.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
+import 'package:hayn/features/image_ops/data/metadata.dart';
 import 'package:hayn/features/image_ops/data/source_facts.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/src/rust/api/metadata.dart' as rust_meta;
@@ -616,4 +617,75 @@ void main() {
     expect(summary.orientation, 1, reason: 'the pixels are upright');
     expect(String.fromCharCodes(out.bytes).contains('IPTC headline'), isTrue);
   });
+
+  // IMG-46: package:exif read AVIF and XMP-only files as "nothing to remove".
+  test('the strip preview reads AVIF and XMP-only files', () async {
+    final fixtures = '${Directory.current.path}/native/darklib/tests/fixtures';
+    final avif = File('$fixtures/paris_icc_exif_xmp.avif').readAsBytesSync();
+    final avifSummary = await MetadataReader.read(avif);
+    expect(avifSummary, isNotNull);
+    expect(avifSummary!.isEmpty, isFalse, reason: 'AVIF EXIF/XMP seen');
+    final zxmp = File('$fixtures/meta_zxmp.png').readAsBytesSync();
+    expect((await MetadataReader.read(zxmp))!.isEmpty, isFalse);
+    final plain = img.encodePng(img.Image(width: 4, height: 4));
+    expect((await MetadataReader.read(plain))!.isEmpty, isTrue);
+  });
+
+  // EDIT-11 / IMG-33 through the real bridge.
+  test('capture date carried and dates stripped across the bridge', () async {
+    final fixtures = '${Directory.current.path}/native/darklib/tests/fixtures';
+    final rich = File('$fixtures/meta_rich.jpg').readAsBytesSync();
+    final webp = (await DarkLibCore.transcode(
+      rich,
+      format: DarkLibFormat.webp,
+      quality: 90,
+    ))!.bytes;
+    final undated = (await DarkLibCore.stripDates(webp))!;
+    final s = rust_meta.readMetadataSummary(bytes: undated);
+    expect((s.hasDate, s.hasGps, s.hasCamera), (false, true, true));
+    final bare = (await DarkLibCore.stripMetadata(
+      (await DarkLibCore.transcode(
+        rich,
+        format: DarkLibFormat.jpeg,
+        quality: 90,
+        keepMetadata: false,
+      ))!.bytes,
+    ))!;
+    final dated = (await DarkLibCore.carryCaptureDate(
+      source: rich,
+      target: bare,
+    ))!;
+    final d = rust_meta.readMetadataSummary(bytes: dated);
+    expect((d.hasDate, d.hasGps, d.hasCamera), (true, false, false));
+  });
+
+  // EDIT-15: "replace original" leaves a Motion Photo alone.
+  test('a Motion Photo is told apart across the bridge', () async {
+    final fixtures = '${Directory.current.path}/native/darklib/tests/fixtures';
+    final motion = File(
+      '$fixtures/exiftool_motion_photo.jpg',
+    ).readAsBytesSync();
+    final rich = File('$fixtures/meta_rich.jpg').readAsBytesSync();
+    expect(await DarkLibCore.hasMotionVideo(motion), isTrue);
+    expect(await DarkLibCore.hasMotionVideo(rich), isFalse);
+  });
+
+  // EDIT-16: the two forms of a HEIF's little-endian EXIF, across the bridge.
+  test(
+    'a little-endian HEIF EXIF goes to offset 0 across the bridge',
+    () async {
+      final fixtures =
+          '${Directory.current.path}/native/darklib/tests/fixtures';
+      final le = File('$fixtures/exiftool_le.jpg').readAsBytesSync();
+      final heic = File('$fixtures/libheif_p3_nclx.heic').readAsBytesSync();
+      final carried = (await rust_meta.transplantMetadata(
+        source: le,
+        target: heic,
+      )).bytes;
+      expect(await rust_meta.heifExifLittleEndian(bytes: carried), isTrue);
+      final zero = await rust_meta.heifExifOffsetZero(bytes: carried);
+      expect(rust_meta.readMetadataSummary(bytes: zero).hasCamera, isTrue);
+      expect(zero.length, carried.length - 6, reason: 'only the prefix went');
+    },
+  );
 }

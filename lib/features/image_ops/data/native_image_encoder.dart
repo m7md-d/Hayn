@@ -230,6 +230,20 @@ abstract final class NativeImageEncoder {
   /// Running on Android (flipped by tests through [onAndroid]).
   static bool get android => onAndroid;
 
+  /// Android: whether the platform decoder reads [bytes] to their end
+  /// (`PlatformDecoder.decodesFully`), the check before an in-place write
+  /// (EDIT-02). False when it cannot tell.
+  static Future<bool> decodesFully(Uint8List bytes) async {
+    try {
+      return await channel.invokeMethod<bool>('decodesFully', {
+            'bytes': bytes,
+          }) ==
+          true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Android: HEIC comes from [encodeHeicTiles] and JPEG from [encodeJpeg],
   /// neither writing a profile or EXIF.
   static bool get androidHeic => onAndroid;
@@ -417,7 +431,16 @@ abstract final class NativeImageEncoder {
               await channel.invokeMethod<String>('cropImageFile', args),
             )
           : await channel.invokeMethod<Uint8List>('cropImage', args);
-      if (out == null || out.isEmpty) return null;
+      if (out == null || out.isEmpty) {
+        // A native decline (format, HEIF alpha, PQ/HLG…): the caller falls
+        // back; recorded so the fallback is not silent (RUN-17).
+        MediaDiagnostics.record(
+          backend,
+          MediaOperation.encode,
+          MediaDiagnosticCode.unsupportedSource,
+        );
+        return null;
+      }
       return out;
     } on MissingPluginException {
       return null;
@@ -431,20 +454,30 @@ abstract final class NativeImageEncoder {
     }
   }
 
-  /// iOS lossless removal of in-file date/time fields (EXIF/TIFF/GPS/IPTC)
-  /// without re-encoding pixels, keeping camera/GPS/ICC/orientation intact.
-  /// Returns null off-iOS or on failure.
+  /// iOS lossless removal of in-file date/time fields (EXIF/TIFF/GPS/XMP)
+  /// without re-encoding pixels, keeping camera/GPS/ICC/orientation intact:
+  /// ImageIO for what it rewrites (JPEG, HEIC, PNG), DarkLib for the rest
+  /// (WebP, AVIF). Null off iOS or when neither could: the caller must fail,
+  /// not keep the dated bytes (IMG-33).
   static Future<Uint8List?> stripDates(Uint8List source) async {
     if (onAndroid) return null;
     try {
       final out = await channel.invokeMethod<Uint8List>('stripDates', {
         'bytes': source,
       });
-      if (out == null || out.isEmpty) return null;
-      return out;
+      if (out != null && out.isNotEmpty) return out;
     } catch (_) {
-      return null;
+      // ImageIO cannot write this container: DarkLib below.
     }
+    final out = await DarkLibCore.stripDates(source);
+    if (out == null) {
+      MediaDiagnostics.record(
+        MediaBackend.imageIO,
+        MediaOperation.strip,
+        MediaDiagnosticCode.exception,
+      );
+    }
+    return out;
   }
 }
 

@@ -70,6 +70,11 @@ object AvifHwEncoder {
             val h = bmp.height
             if (w < 2 || h < 2 || w % 2 != 0 || h % 2 != 0) return null
 
+            if (bmp.config != Bitmap.Config.ARGB_8888) {
+                val eight = bmp.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+                bmp.recycle()
+                bmp = eight
+            }
             val i420 = argbToI420(bmp, w, h)
             val coded = encodeAv1(encoderName, i420, w, h, quality) ?: return null
             val avif = muxAvif(coded.configObus, coded.frameObus, w, h) ?: return null
@@ -77,7 +82,7 @@ object AvifHwEncoder {
             // container is wrong → return null so Dart falls back to software
             // libaom. This makes the hardware path safe to use by default even
             // while the muxer is still being proven on real files.
-            if (decodesOk(avif)) avif else null
+            if (decodesOk(avif) && looksLike(avif, bmp)) avif else null
         } catch (_: Throwable) {
             null
         }
@@ -88,6 +93,41 @@ object AvifHwEncoder {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
         opts.outWidth > 0 && opts.outHeight > 0
+    } catch (_: Throwable) {
+        false
+    }
+
+    /**
+     * True if [avif] decodes to the colours of [src]: a small decode against
+     * [src] scaled to the same size, mean channel difference under 20 (Hayn
+     * IMG-39). Bounds alone pass an image with swapped chroma or skewed rows.
+     */
+    private fun looksLike(avif: ByteArray, src: Bitmap): Boolean = try {
+        var sample = 1
+        while (maxOf(src.width, src.height) / (sample * 2) >= 64) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val got = BitmapFactory.decodeByteArray(avif, 0, avif.size, opts)
+        if (got == null) {
+            false
+        } else {
+            val want = Bitmap.createScaledBitmap(src, got.width, got.height, true)
+            var diff = 0L
+            for (y in 0 until got.height) {
+                for (x in 0 until got.width) {
+                    val a = got.getPixel(x, y)
+                    val b = want.getPixel(x, y)
+                    for (shift in intArrayOf(16, 8, 0)) {
+                        diff += kotlin.math.abs((a shr shift and 0xFF) - (b shr shift and 0xFF))
+                    }
+                }
+            }
+            if (want !== src) want.recycle()
+            got.recycle()
+            diff / (3L * got.width * got.height) < 20
+        }
     } catch (_: Throwable) {
         false
     }
@@ -153,11 +193,15 @@ object AvifHwEncoder {
                 if (!inputDone) {
                     val inIx = codec.dequeueInputBuffer(10_000)
                     if (inIx >= 0) {
-                        val buf = codec.getInputBuffer(inIx)!!
-                        buf.clear()
-                        buf.put(i420)
+                        // The flexible format's layout is the codec's: its
+                        // Image planes and strides say where each sample goes
+                        // (NV12 or padded rows are common), as HeicTiles fills
+                        // them; tightly packed I420 was right only by chance
+                        // (Hayn IMG-39).
+                        val image = codec.getInputImage(inIx) ?: return null
+                        val size = fillPlanes(image, i420, w, h)
                         codec.queueInputBuffer(
-                            inIx, 0, i420.size, 0,
+                            inIx, 0, size, 0,
                             MediaCodec.BUFFER_FLAG_END_OF_STREAM,
                         )
                         inputDone = true
@@ -461,10 +505,44 @@ object AvifHwEncoder {
         }
     }
 
-    /** BT.601 limited-range ARGB → I420 (planar Y, U, V). */
+    /** Copies planar I420 [i420] into the codec's [image]; the bytes used. */
+    private fun fillPlanes(image: android.media.Image, i420: ByteArray, w: Int, h: Int): Int {
+        val cw = w / 2
+        val ch = h / 2
+        val offsets = intArrayOf(0, w * h, w * h + cw * ch)
+        var end = 0
+        for (p in 0 until 3) {
+            val plane = image.planes[p]
+            val buf = plane.buffer
+            val row = plane.rowStride
+            val pix = plane.pixelStride
+            val pw = if (p == 0) w else cw
+            val ph = if (p == 0) h else ch
+            for (y in 0 until ph) {
+                val src = offsets[p] + y * pw
+                if (pix == 1) {
+                    buf.position(y * row)
+                    buf.put(i420, src, pw)
+                } else {
+                    for (x in 0 until pw) buf.put(y * row + x * pix, i420[src + x])
+                }
+            }
+            end = maxOf(end, buf.limit())
+        }
+        return end
+    }
+
+    /**
+     * BT.601 limited-range RGB → I420 (planar Y, U, V), from the bitmap's own
+     * values in its own colour space (`copyPixelsToBuffer`, as PngFile does):
+     * the source's profile, carried after, then names them. `getPixels`
+     * converted to sRGB, under which a carried P3 profile over-saturated the
+     * picture (Hayn IMG-39).
+     */
     private fun argbToI420(bmp: Bitmap, w: Int, h: Int): ByteArray {
-        val argb = IntArray(w * h)
-        bmp.getPixels(argb, 0, w, 0, 0, w, h)
+        val rgba = java.nio.ByteBuffer.allocate(w * h * 4)
+        bmp.copyPixelsToBuffer(rgba)
+        val px = rgba.array()
         val ySize = w * h
         val cSize = (w / 2) * (h / 2)
         val out = ByteArray(ySize + cSize * 2)
@@ -472,10 +550,10 @@ object AvifHwEncoder {
         var vIx = ySize + cSize
         for (j in 0 until h) {
             for (i in 0 until w) {
-                val c = argb[j * w + i]
-                val r = (c shr 16) and 0xFF
-                val g = (c shr 8) and 0xFF
-                val b = c and 0xFF
+                val o = (j * w + i) * 4
+                val r = px[o].toInt() and 0xFF
+                val g = px[o + 1].toInt() and 0xFF
+                val b = px[o + 2].toInt() and 0xFF
                 val yv = (66 * r + 129 * g + 25 * b + 128 shr 8) + 16
                 out[j * w + i] = yv.coerceIn(16, 235).toByte()
                 if (j % 2 == 0 && i % 2 == 0) {

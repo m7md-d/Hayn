@@ -182,6 +182,11 @@ class TaskRunner extends Notifier<List<TaskState>> {
       error ??= streamError;
       status = TaskStatus.failed;
     }
+    // The producer ran to its next yield: if that replaced an original, the
+    // work is done and a late cancel must not report it undone (EDIT-05).
+    if (status == TaskStatus.cancelled && run.task.irreversibleDone) {
+      status = TaskStatus.completed;
+    }
     try {
       await run.task.cleanup();
     } catch (_) {

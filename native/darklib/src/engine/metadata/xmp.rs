@@ -34,6 +34,29 @@ fn is_hdr_name(name: &[u8]) -> bool {
 /// namespaces, or a prefixed name in an allow-listed namespace. Default
 /// `xmlns="..."` and unknown prefixes are dropped so privacy data cannot slip
 /// through unprefixed.
+/// The namespace each kept prefix must be bound to: a packet binding one to
+/// another URI is not the gain-map metadata it looks like (Hayn IMG-43).
+const KEEP_URIS: &[(&[u8], &[u8])] = &[
+    (b"x", b"adobe:ns:meta/"),
+    (b"rdf", b"http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
+    (b"hdrgm", b"http://ns.adobe.com/hdr-gain-map/1.0/"),
+    (b"Container", b"http://ns.google.com/photos/1.0/container/"),
+    (b"Item", b"http://ns.google.com/photos/1.0/container/item/"),
+];
+
+/// False when `e` binds a kept prefix to a URI that is not its own.
+fn bindings_ok(e: &BytesStart) -> bool {
+    e.attributes().flatten().all(|a| {
+        let Some(prefix) = a.key.as_ref().strip_prefix(b"xmlns:") else {
+            return true;
+        };
+        KEEP_URIS
+            .iter()
+            .find(|(p, _)| *p == prefix)
+            .is_none_or(|(_, uri)| a.value.as_ref() == *uri)
+    })
+}
+
 fn keep_attr(key: &[u8]) -> bool {
     if key == b"xmlns" {
         return false;
@@ -58,6 +81,9 @@ pub fn strip_privacy_keeping_hdr(packet: &[u8]) -> Option<Vec<u8>> {
     loop {
         match reader.read_event_into(&mut buf).ok()? {
             Event::Start(e) => {
+                if !bindings_ok(&e) {
+                    return None; // a forged binding: drop the packet
+                }
                 if skip_depth > 0 {
                     skip_depth += 1;
                 } else if keep_name(e.name().as_ref()) {
@@ -75,6 +101,9 @@ pub fn strip_privacy_keeping_hdr(packet: &[u8]) -> Option<Vec<u8>> {
                 }
             }
             Event::Empty(e) => {
+                if !bindings_ok(&e) {
+                    return None;
+                }
                 if skip_depth == 0 && keep_name(e.name().as_ref()) {
                     let filtered = filter_start(&e, &mut kept_hdr)?;
                     writer.write_event(Event::Empty(filtered)).ok()?;
@@ -115,6 +144,155 @@ fn filter_start(e: &BytesStart, kept_hdr: &mut bool) -> Option<BytesStart<'stati
         }
     }
     Some(out)
+}
+
+/// XMP date/time properties by their usual prefix (the namespaces' common
+/// prefixes; Hayn IMG-33).
+const DATE_PROPS: &[&[u8]] = &[
+    b"xmp:CreateDate",
+    b"xmp:ModifyDate",
+    b"xmp:MetadataDate",
+    b"exif:DateTimeOriginal",
+    b"exif:DateTimeDigitized",
+    b"exif:GPSTimeStamp",
+    b"exif:GPSDateStamp",
+    b"exif:SubSecTimeOriginal",
+    b"exif:SubSecTimeDigitized",
+    b"exifEX:OffsetTime",
+    b"exifEX:OffsetTimeOriginal",
+    b"exifEX:OffsetTimeDigitized",
+    b"tiff:DateTime",
+    b"photoshop:DateCreated",
+    b"photoshop:DateTime",
+];
+
+/// `packet` without its date and time properties, elements and attributes
+/// both; everything else is written back as read (attribute values raw, so
+/// nothing is escaped twice). `None` on a parse error: the caller must not
+/// treat the dates as removed.
+pub fn without_dates(packet: &[u8]) -> Option<Vec<u8>> {
+    without_props(packet, &|name: &[u8]| DATE_PROPS.contains(&name))
+}
+
+/// Namespaces that describe a gain map stored next to the image: Adobe's
+/// `hdrgm`, Google's `Container`/`Item` directory, Apple's `HDRGainMap`.
+const GAIN_MAP_PREFIXES: &[&[u8]] = &[b"hdrgm", b"Container", b"Item", b"HDRGainMap"];
+
+/// Whether `packet` names a gain map (a cheap byte search; the filter below
+/// parses).
+pub fn mentions_gain_map(packet: &[u8]) -> bool {
+    GAIN_MAP_PREFIXES.iter().any(|p| {
+        let mut n = p.to_vec();
+        n.push(b':');
+        packet.windows(n.len()).any(|w| w == n.as_slice())
+    })
+}
+
+/// `packet` without the properties that describe a gain map, for an output
+/// that carries no gain map image (Hayn IMG-34): readers would look for a
+/// map that is not there. Everything else as read; `None` on a parse error.
+pub fn without_gain_map(packet: &[u8]) -> Option<Vec<u8>> {
+    without_props(packet, &|name: &[u8]| {
+        // The properties and their namespace declarations both go.
+        let ns = name.strip_prefix(b"xmlns:");
+        ns.is_some_and(|p| GAIN_MAP_PREFIXES.contains(&p))
+            || prefix_of(name).is_some_and(|p| GAIN_MAP_PREFIXES.contains(&p))
+    })
+}
+
+/// Properties that describe the stored pixels (orientation and size), stale
+/// on new pixels (Hayn IMG-37).
+const PIXEL_PROPS: &[&[u8]] = &[
+    b"tiff:Orientation",
+    b"tiff:ImageWidth",
+    b"tiff:ImageLength",
+    b"exif:PixelXDimension",
+    b"exif:PixelYDimension",
+];
+
+/// Whether `packet` holds any of [`PIXEL_PROPS`] (a byte search).
+pub fn mentions_pixel_props(packet: &[u8]) -> bool {
+    PIXEL_PROPS
+        .iter()
+        .any(|n| packet.windows(n.len()).any(|w| w == *n))
+}
+
+/// `packet` without orientation and size properties, for new (upright,
+/// maybe resized) pixels, as EXIF gets orientation 1. `None` on a parse error.
+pub fn without_pixel_props(packet: &[u8]) -> Option<Vec<u8>> {
+    without_props(packet, &|name: &[u8]| PIXEL_PROPS.contains(&name))
+}
+
+/// Whether `packet` announces an appended Motion Photo / Micro Video.
+pub fn mentions_motion_photo(packet: &[u8]) -> bool {
+    [&b"GCamera:MotionPhoto"[..], b"GCamera:MicroVideo"]
+        .iter()
+        .any(|n| packet.windows(n.len()).any(|w| w == *n))
+}
+
+/// `packet` without the Google Camera properties that announce an appended
+/// video, for a file whose video was dropped (Hayn IMG-41). `None` on a parse
+/// error.
+pub fn without_motion_photo(packet: &[u8]) -> Option<Vec<u8>> {
+    without_props(packet, &|name: &[u8]| {
+        name.starts_with(b"GCamera:MotionPhoto") || name.starts_with(b"GCamera:MicroVideo")
+    })
+}
+
+/// `packet` without the elements (and their subtrees) and attributes whose
+/// name `drop` matches; attribute values raw, so nothing is escaped twice.
+fn without_props(packet: &[u8], drop: &dyn Fn(&[u8]) -> bool) -> Option<Vec<u8>> {
+    let is_date = drop;
+    let mut reader = Reader::from_reader(packet);
+    let mut writer = Writer::new(Vec::new());
+    let mut buf = Vec::new();
+    let mut skip_depth = 0u32;
+    let rebuild = |e: &BytesStart| -> Option<BytesStart<'static>> {
+        let mut out = BytesStart::new(String::from_utf8_lossy(e.name().as_ref()).into_owned());
+        for attr in e.attributes() {
+            let attr = attr.ok()?;
+            if !is_date(attr.key.as_ref()) {
+                out.push_attribute(quick_xml::events::attributes::Attribute {
+                    key: quick_xml::name::QName(attr.key.as_ref()),
+                    value: attr.value.clone(),
+                });
+            }
+        }
+        Some(out.into_owned())
+    };
+    loop {
+        match reader.read_event_into(&mut buf).ok()? {
+            Event::Start(e) => {
+                if skip_depth > 0 {
+                    skip_depth += 1;
+                } else if is_date(e.name().as_ref()) {
+                    skip_depth = 1;
+                } else {
+                    writer.write_event(Event::Start(rebuild(&e)?)).ok()?;
+                }
+            }
+            Event::End(e) => {
+                if skip_depth > 0 {
+                    skip_depth -= 1;
+                } else {
+                    writer.write_event(Event::End(e)).ok()?;
+                }
+            }
+            Event::Empty(e) => {
+                if skip_depth == 0 && !is_date(e.name().as_ref()) {
+                    writer.write_event(Event::Empty(rebuild(&e)?)).ok()?;
+                }
+            }
+            Event::Eof => break,
+            other => {
+                if skip_depth == 0 {
+                    writer.write_event(other).ok()?;
+                }
+            }
+        }
+        buf.clear();
+    }
+    Some(writer.into_inner())
 }
 
 #[cfg(test)]

@@ -30,3 +30,26 @@ allow_photos() {
     sleep 1
   done
 }
+
+# Taps "Allow" in MediaStore's modify prompt (createWriteRequest), which the
+# in-place test raises for a photo the app does not own (EDIT-14). Keeps
+# watching for the whole run; acts only while that dialog has focus.
+allow_modify() {
+  for _ in $(seq 1 1800); do
+    if ! "${ADB[@]}" shell dumpsys window 2>/dev/null \
+      | grep -qE 'mCurrentFocus=.*providers\.media'; then
+      sleep 1
+      continue
+    fi
+    local node
+    node=$("${ADB[@]}" exec-out uiautomator dump /dev/tty 2>/dev/null \
+      | tr '>' '\n' | grep -E 'resource-id="android:id/button1"' | head -1) || true
+    if [ -n "$node" ]; then
+      read -r x1 y1 x2 y2 < <(echo "$node" \
+        | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
+      "${ADB[@]}" shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+      echo "Tapped Allow in the modify prompt."
+    fi
+    sleep 2
+  done
+}

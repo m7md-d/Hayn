@@ -10,12 +10,13 @@ Future<void> main() async {
 
   // Pre-load onboarding flag so the first frame already knows whether to
   // show the welcome flow or jump straight to the app.
+  // Whether HEIC can be 10-bit here, for the bit-depth picker (IMG-23):
+  // asked first so the codec enumeration overlaps the preference read (RUN-11).
+  final tenBit = NativeImageEncoder.android
+      ? NativeImageEncoder.heicTenBit()
+      : null;
   final onboardingDone = await loadOnboardingCompleted();
-  // Whether HEIC can be 10-bit here, for the bit-depth picker (IMG-23).
-  if (NativeImageEncoder.android) {
-    FormatCapabilities.androidHeicTenBit =
-        await NativeImageEncoder.heicTenBit();
-  }
+  if (tenBit != null) FormatCapabilities.androidHeicTenBit = await tenBit;
 
   runApp(
     ProviderScope(

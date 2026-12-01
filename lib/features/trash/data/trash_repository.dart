@@ -68,14 +68,17 @@ class TrashDraft {
 }
 
 class TrashRepository {
-  TrashRepository(this._db);
+  TrashRepository(this._db, {Directory? backupRoot}) : _backupRoot = backupRoot;
   final MediaIndexDatabase _db;
+
+  /// Where backups go; the app support directory unless a test sets it.
+  final Directory? _backupRoot;
 
   static const _subdir = 'hayn_trash';
 
   /// App-private backup directory (never in the gallery). Created on demand.
   Future<Directory> _backupDir() async {
-    final base = await getApplicationSupportDirectory();
+    final base = _backupRoot ?? await getApplicationSupportDirectory();
     final dir = Directory(p.join(base.path, _subdir));
     if (!await dir.exists()) await dir.create(recursive: true);
     return dir;
@@ -183,6 +186,26 @@ class TrashRepository {
   Future<List<TrashEntry>> listPending() => (_db.select(_db.trashEntries)
         ..where((t) => t.state.equals(TrashState.pending.index)))
       .get();
+
+  /// Launch-time recovery of interrupted replacements (EDIT-03). A `pending`
+  /// row means the app stopped between backing the original up and learning
+  /// how the write ended, so the gallery file may be damaged and the backup
+  /// may be the only good copy. Each one with its backup on disk is committed
+  /// (shown in the trash, restorable, purged on schedule); a row whose backup
+  /// never landed is dropped. Run before anything else uses the trash.
+  /// Returns how many were committed.
+  Future<int> recoverPending() async {
+    var kept = 0;
+    for (final e in await listPending()) {
+      if (e.backupPath.isNotEmpty && await File(e.backupPath).exists()) {
+        await markCommitted(e.id, newAssetId: e.originalAssetId);
+        kept++;
+      } else {
+        await drop(e.id);
+      }
+    }
+    return kept;
+  }
 
   /// Delete committed entries whose retention window has lapsed (+ backups).
   Future<int> purgeExpired(int retentionDays) async {

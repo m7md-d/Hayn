@@ -142,6 +142,117 @@ pub fn orientation_only(orientation: u16) -> Option<Vec<u8>> {
     Some(t)
 }
 
+/// A photo's capture date as its EXIF holds it, each value ASCII without
+/// its NUL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaptureDate {
+    /// `DateTimeOriginal` (0x9003).
+    pub date: Vec<u8>,
+    /// `OffsetTimeOriginal` (0x9011).
+    pub offset: Option<Vec<u8>>,
+    /// `SubSecTimeOriginal` (0x9291): Android adds it to DATE_TAKEN, so a
+    /// carry without it moves the photo by up to a second (Hayn EDIT-16).
+    pub subsec: Option<Vec<u8>>,
+}
+
+/// The capture date of a TIFF/EXIF block. `None` when there is no
+/// DateTimeOriginal.
+pub fn capture_date(tiff: &[u8]) -> Option<CaptureDate> {
+    if tiff.len() < 8 {
+        return None;
+    }
+    let le = match &tiff[0..2] {
+        b"II" => true,
+        b"MM" => false,
+        _ => return None,
+    };
+    let t = Tiff { b: tiff, le };
+    if t.u16(2)? != 0x002A {
+        return None;
+    }
+    let ifd0 = read_ifd(&t, t.u32(4)? as usize)?;
+    let exif_off = ifd0
+        .iter()
+        .find(|e| e.0 == 0x8769)
+        .and_then(|e| t.u32(e.3))? as usize;
+    let sub = read_ifd(&t, exif_off)?;
+    let ascii = |tag: u16| -> Option<Vec<u8>> {
+        let &(_, typ, count, vpos) = sub.iter().find(|e| e.0 == tag)?;
+        if typ != 2 || count == 0 || count > 64 {
+            return None;
+        }
+        let n = count as usize;
+        let start = if n <= 4 { vpos } else { t.u32(vpos)? as usize };
+        let raw = tiff.get(start..start.checked_add(n)?)?;
+        let end = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+        (end > 0).then(|| raw[..end].to_vec())
+    };
+    Some(CaptureDate {
+        date: ascii(0x9003)?,
+        offset: ascii(0x9011),
+        subsec: ascii(0x9291),
+    })
+}
+
+/// A minimal big-endian TIFF/EXIF block holding only the capture date (an
+/// Exif IFD with DateTimeOriginal and, when given, OffsetTimeOriginal and
+/// SubSecTimeOriginal) and no Orientation tag, for an upright image whose
+/// other metadata was removed. Android's MediaStore takes DATE_TAKEN from
+/// DateTimeOriginal and sets 0 without it (docs/25 §3, Hayn EDIT-11).
+/// Big-endian (`MM`, as Apple writes it): Android 15 reads a HEIF's `ispe`
+/// in its EXIF's byte order, so a little-endian block there gave MediaStore
+/// a wrong width and height (Hayn EDIT-16).
+pub fn capture_date_only(when: &CaptureDate) -> Vec<u8> {
+    // Tags ascending, as an IFD requires.
+    let mut values: Vec<(u16, Vec<u8>)> = vec![(0x9003, nul(&when.date))];
+    if let Some(o) = &when.offset {
+        values.push((0x9011, nul(o)));
+    }
+    if let Some(s) = &when.subsec {
+        values.push((0x9291, nul(s)));
+    }
+    // Header (8) + IFD0 with one entry (2 + 12 + 4) = 26; the Exif IFD follows.
+    let exif_ifd = 26u32;
+    let entries = values.len() as u32;
+    let mut data_off = exif_ifd + 2 + 12 * entries + 4;
+    let mut t = b"MM\x00\x2a".to_vec();
+    t.extend_from_slice(&8u32.to_be_bytes());
+    t.extend_from_slice(&1u16.to_be_bytes());
+    t.extend_from_slice(&0x8769u16.to_be_bytes()); // Exif IFD pointer
+    t.extend_from_slice(&4u16.to_be_bytes()); // LONG
+    t.extend_from_slice(&1u32.to_be_bytes());
+    t.extend_from_slice(&exif_ifd.to_be_bytes());
+    t.extend_from_slice(&0u32.to_be_bytes());
+    t.extend_from_slice(&(entries as u16).to_be_bytes());
+    let mut data = Vec::new();
+    for (tag, v) in &values {
+        t.extend_from_slice(&tag.to_be_bytes());
+        t.extend_from_slice(&2u16.to_be_bytes()); // ASCII
+        t.extend_from_slice(&(v.len() as u32).to_be_bytes());
+        if v.len() <= 4 {
+            let mut field = v.clone();
+            field.resize(4, 0);
+            t.extend_from_slice(&field);
+        } else {
+            t.extend_from_slice(&data_off.to_be_bytes());
+            data.extend_from_slice(v);
+            if v.len() % 2 == 1 {
+                data.push(0);
+            }
+            data_off = exif_ifd + 2 + 12 * entries + 4 + data.len() as u32;
+        }
+    }
+    t.extend_from_slice(&0u32.to_be_bytes());
+    t.extend_from_slice(&data);
+    t
+}
+
+fn nul(v: &[u8]) -> Vec<u8> {
+    let mut out = v.to_vec();
+    out.push(0);
+    out
+}
+
 /// Return a copy of `tiff` with the Orientation tag forced to 1 (call after
 /// baking orientation into the pixels — single source of truth). No Orientation
 /// tag → returned unchanged (absence means upright). Bounds-safe; never panics.
@@ -307,6 +418,77 @@ pub fn without_thumbnail(tiff: &[u8]) -> Vec<u8> {
         out.truncate(gone_start.max(8));
     }
     out
+}
+
+/// Date/time tags by IFD: IFD0 DateTime; Exif IFD DateTimeOriginal,
+/// DateTimeDigitized, the three OffsetTime and three SubSecTime tags; GPS
+/// TimeStamp and DateStamp.
+const IFD0_DATES: &[u16] = &[0x0132];
+const EXIF_DATES: &[u16] = &[
+    0x9003, 0x9004, 0x9010, 0x9011, 0x9012, 0x9290, 0x9291, 0x9292,
+];
+const GPS_DATES: &[u16] = &[0x0007, 0x001D];
+
+/// A copy of `tiff` without its date and time tags (Hayn IMG-33), for a copy
+/// dated "now". Each tag's entry is taken out of its IFD (the later entries
+/// move up, the count drops, the next-IFD link follows them) and its value
+/// bytes are zeroed; nothing else moves, so every other offset stays valid.
+/// `None` for a block not read.
+pub fn without_dates(tiff: &[u8]) -> Option<Vec<u8>> {
+    let (le, ifd0) = header(tiff)?;
+    let t = Tiff { b: tiff, le };
+    let mut out = tiff.to_vec();
+    let ifd0_entries = read_ifd(&t, ifd0)?;
+    let sub = |tag: u16| {
+        ifd0_entries
+            .iter()
+            .find(|e| e.0 == tag)
+            .and_then(|e| t.u32(e.3))
+            .map(|v| v as usize)
+    };
+    let mut ifds = vec![(ifd0, IFD0_DATES)];
+    if let Some(off) = sub(0x8769) {
+        ifds.push((off, EXIF_DATES));
+    }
+    if let Some(off) = sub(0x8825) {
+        ifds.push((off, GPS_DATES));
+    }
+    let put16 = |out: &mut Vec<u8>, at: usize, v: u16| {
+        let b = if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        out[at..at + 2].copy_from_slice(&b);
+    };
+    for (off, dates) in ifds {
+        let entries = read_ifd(&t, off)?;
+        let next_at = off + 2 + 12 * entries.len();
+        let next = tiff.get(next_at..next_at + 4)?.to_vec();
+        let mut kept = Vec::with_capacity(entries.len());
+        for &(tag, typ, count, field) in &entries {
+            let raw = tiff.get(field - 8..field + 4)?.to_vec();
+            if !dates.contains(&tag) {
+                kept.push(raw);
+                continue;
+            }
+            let size = type_size(typ).checked_mul(count as usize)?;
+            if size > 4 {
+                let at = t.u32(field)? as usize;
+                if let Some(v) = out.get_mut(at..at.checked_add(size)?) {
+                    v.fill(0);
+                }
+            }
+        }
+        if kept.len() == entries.len() {
+            continue;
+        }
+        put16(&mut out, off, kept.len() as u16);
+        let mut p = off + 2;
+        for raw in &kept {
+            out[p..p + 12].copy_from_slice(raw);
+            p += 12;
+        }
+        out[p..p + 4].copy_from_slice(&next);
+        out[p + 4..next_at + 4].fill(0);
+    }
+    Some(out)
 }
 
 /// The byte order and IFD0 offset of a TIFF block.

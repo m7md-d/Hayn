@@ -78,8 +78,22 @@ fn present(meta: &Canonical) -> Vec<MetaKind> {
 /// surgery (which rebuilds `meta` + `mdat` with fresh offsets and
 /// self-validates). ICC is added as a `colr`/`prof` property.
 fn inject_isobmff(b: &[u8], meta: &Canonical) -> Option<Vec<u8>> {
+    use super::isobmff;
     let xmp = meta.xmp.as_ref().map(|x| xmp_packet(x).to_vec());
-    super::isobmff::try_inject(b, meta.exif.as_deref(), xmp.as_deref(), meta.icc.as_deref())
+    // The surgery only adds a kind the target lacks, so a kind the target
+    // already holds is taken out first: each kind carried replaces the
+    // target's own, and one `meta` lacks stays (as JPEG/PNG; Hayn IMG-35).
+    // The target's ICC stays: the encoder wrote it for these pixels.
+    let (own_exif, own_xmp) = isobmff::extract_exif_xmp(b);
+    let collides =
+        (meta.exif.is_some() && own_exif.is_some()) || (xmp.is_some() && own_xmp.is_some());
+    if !collides {
+        return isobmff::try_inject(b, meta.exif.as_deref(), xmp.as_deref(), meta.icc.as_deref());
+    }
+    let bare = isobmff::strip(b, super::StripPolicy::default()).ok()?;
+    let exif = meta.exif.clone().or(own_exif);
+    let xmp = xmp.or(own_xmp);
+    isobmff::try_inject(&bare, exif.as_deref(), xmp.as_deref(), meta.icc.as_deref())
 }
 
 /// An ICC chunk's limit: `ICC_PROFILE\0`, its number and the count go first.
@@ -293,9 +307,10 @@ fn crc32(data: &[u8]) -> u32 {
 // libwebp emits a SIMPLE file (`VP8 `/`VP8L`, or `VP8X`+`ALPH`+`VP8 ` for lossy
 // with alpha). To carry metadata we rebuild it as the EXTENDED form: a `VP8X`
 // header (canvas size + feature flags), then in spec order `ICCP` (before the
-// image), the coded image chunks verbatim, then `EXIF` and `XMP `. Assumes the
-// input is freshly encoded (no metadata chunks) — any existing EXIF/XMP/ICCP is
-// rewritten from `meta`. A malformed / unrecognised layout is returned as-is.
+// image), the coded image chunks verbatim, then `EXIF` and `XMP `. Each kind
+// `meta` carries replaces the target's own chunk; one it lacks keeps the
+// target's (the JPEG/PNG rule; Hayn IMG-42). A malformed / unrecognised
+// layout is returned as-is.
 const VP8X_ICC: u8 = 0x20;
 const VP8X_ALPHA: u8 = 0x10;
 const VP8X_EXIF: u8 = 0x08;
@@ -316,6 +331,9 @@ fn mux_webp(b: &[u8], meta: &Canonical) -> Option<Vec<u8>> {
     // Walk the chunks: keep the coded image (+ alpha/anim) verbatim, note the
     // canvas size + features, and drop any existing metadata chunk (re-injected).
     let mut image_chunks: Vec<&[u8]> = Vec::new();
+    let mut own_icc: Option<&[u8]> = None;
+    let mut own_exif: Option<&[u8]> = None;
+    let mut own_xmp: Option<&[u8]> = None;
     let mut canvas: Option<(u32, u32)> = None;
     let mut flags: u8 = 0;
     let mut i = 12usize;
@@ -338,7 +356,9 @@ fn mux_webp(b: &[u8], meta: &Canonical) -> Option<Vec<u8>> {
                     | u32::from(payload[9]) << 16;
                 canvas = Some((w + 1, h + 1));
             }
-            b"ICCP" | b"EXIF" | b"XMP " => {} // rewritten from `meta` below
+            b"ICCP" => own_icc = Some(payload),
+            b"EXIF" => own_exif = Some(payload),
+            b"XMP " => own_xmp = Some(payload),
             b"ALPH" => {
                 flags |= VP8X_ALPHA;
                 image_chunks.push(&b[i..chunk_end]);
@@ -367,13 +387,20 @@ fn mux_webp(b: &[u8], meta: &Canonical) -> Option<Vec<u8>> {
         return None; // out of the 24-bit VP8X canvas range
     }
 
-    if meta.icc.is_some() {
+    // `meta`'s kind, else the target's own chunk as it was.
+    let icc = meta.icc.as_deref().or(own_icc);
+    let exif = match &meta.exif {
+        Some(tiff) => Some(exif::with_orientation_1(tiff)), // pixels baked
+        None => own_exif.map(<[u8]>::to_vec),
+    };
+    let xmp = meta.xmp.as_deref().map(xmp_packet).or(own_xmp);
+    if icc.is_some() {
         flags |= VP8X_ICC;
     }
-    if meta.exif.is_some() {
+    if exif.is_some() {
         flags |= VP8X_EXIF;
     }
-    if meta.xmp.is_some() {
+    if xmp.is_some() {
         flags |= VP8X_XMP;
     }
 
@@ -385,18 +412,17 @@ fn mux_webp(b: &[u8], meta: &Canonical) -> Option<Vec<u8>> {
     vp8x.extend_from_slice(&(h - 1).to_le_bytes()[..3]); // 24-bit (canvas h - 1)
     riff_chunk(&mut body, b"VP8X", &vp8x);
 
-    if let Some(icc) = &meta.icc {
+    if let Some(icc) = icc {
         riff_chunk(&mut body, b"ICCP", icc); // must precede the image data
     }
     for c in &image_chunks {
         body.extend_from_slice(c);
     }
-    if let Some(tiff) = &meta.exif {
-        // WebP EXIF chunk is the raw TIFF; orientation normalised (pixels baked).
-        riff_chunk(&mut body, b"EXIF", &exif::with_orientation_1(tiff));
+    if let Some(tiff) = &exif {
+        riff_chunk(&mut body, b"EXIF", tiff); // the raw TIFF
     }
-    if let Some(xmp) = &meta.xmp {
-        riff_chunk(&mut body, b"XMP ", xmp_packet(xmp));
+    if let Some(xmp) = xmp {
+        riff_chunk(&mut body, b"XMP ", xmp);
     }
 
     let riff_size = (4 + body.len()) as u32; // 'WEBP' + chunks

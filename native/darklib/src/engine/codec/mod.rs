@@ -226,23 +226,30 @@ const AVIF_GRID_THRESHOLD_PX: u64 = 16 * 1024 * 1024;
 /// each tile encode stays small and fast.
 const AVIF_GRID_TILE: u32 = 1024;
 
+/// AVIF: huge opaque images as an ImageGrid, one tile at a time (peak memory
+/// ≈ source + one tile); images with transparency keep the single-item path
+/// (a grid alpha plane is a later step). A grid that fails is an error, not a
+/// silent single-item encode of the whole frame, which is the memory peak the
+/// grid exists to avoid (Hayn RUN-08).
+fn encode_avif(
+    img: &Decoded,
+    quality: u8,
+    depth: Option<u8>,
+    grid_above_px: u64,
+    tile: u32,
+) -> Result<Vec<u8>> {
+    let px = (img.width as u64) * (img.height as u64);
+    if px > grid_above_px && img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
+        return encode_avif_grid(img, quality, depth, tile);
+    }
+    encode_avif_single(img, quality, depth)
+}
+
 /// Encode a decoded image to `target`.
 pub fn encode(img: &Decoded, target: Target) -> Result<Vec<u8>> {
     match target {
         Target::Avif { quality, depth } => {
-            // Huge opaque images: encode as an ImageGrid, one tile at a time
-            // (peak memory ≈ source + one tile). Images with transparency keep
-            // the single-item path for now (a grid alpha plane is a later step);
-            // any grid failure falls back to the proven single-item encode.
-            let px = (img.width as u64) * (img.height as u64);
-            if px > AVIF_GRID_THRESHOLD_PX
-                && img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255)
-            {
-                if let Ok(out) = encode_avif_grid(img, quality, depth, AVIF_GRID_TILE) {
-                    return Ok(out);
-                }
-            }
-            encode_avif_single(img, quality, depth)
+            encode_avif(img, quality, depth, AVIF_GRID_THRESHOLD_PX, AVIF_GRID_TILE)
         }
         Target::Webp { quality, lossless } => {
             // `encode`/`encode_lossless` of the webp crate unwrap libwebp's
@@ -427,8 +434,11 @@ pub fn transcode(
     let mut hdr = HdrOutcome::None;
     if facts.gain_map == Presence::Present {
         // irot/imir or EXIF rotation would be baked into the base but not into
-        // the gain map, misaligning them.
+        // the gain map, misaligning them. The rebuilt container has no alpha
+        // item, so a transparent source keeps its alpha on the base path and
+        // drops the map instead (Hayn IMG-30).
         let keepable = max_edge.is_none()
+            && facts.alpha == Presence::Absent
             && crate::engine::format::detect(bytes) == crate::engine::format::ImageFormat::Avif
             && matches!(meta.orientation, 0 | 1)
             && isobmff::read_orientation(bytes).is_none();
@@ -497,6 +507,24 @@ fn transcode_hdr_avif(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RUN-08: above the threshold the grid is what comes out, and a grid
+    /// failure is an error, never the whole-frame single-item encode.
+    #[test]
+    fn large_avif_is_a_grid_and_a_failed_grid_is_an_error() {
+        let img = Decoded {
+            width: 40,
+            height: 36,
+            rgba: [90u8, 140, 200, 255].repeat(40 * 36),
+        };
+        let out = encode_avif(&img, 70, Some(8), 100, 16).unwrap();
+        let primary = crate::engine::metadata::isobmff::primary_item_id(&out).unwrap();
+        assert!(crate::engine::metadata::isobmff::read_grid(&out, primary).is_some());
+        assert!(
+            encode_avif(&img, 70, Some(8), 100, 0).is_err(),
+            "tile 0 fails"
+        );
+    }
 
     fn solid_png(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
         let img = image::RgbaImage::from_pixel(w, h, image::Rgba(rgba));

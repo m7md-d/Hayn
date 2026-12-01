@@ -281,6 +281,75 @@ void main() {
     }
   });
 
+  // IMG-33: ImageIO was handed property dictionaries as copy options, which
+  // it refuses, so "remove dates" kept the file's dates and the tiled 10-bit
+  // HEIC "+meta" path fell back to a full-frame redraw. The outputs are
+  // exported for ExifTool on the Mac.
+  testWidgets('Dates go and the rest stays (ImageIO and DarkLib)', (_) async {
+    final jpeg = await _fixture('meta_rich.jpg');
+    final webp = (await DarkLibCore.transcode(
+      jpeg,
+      format: DarkLibFormat.webp,
+      quality: 90,
+    ))!.bytes;
+    for (final (name, bytes) in [('jpg', jpeg), ('webp', webp)]) {
+      final before = rust_meta.readMetadataSummary(bytes: bytes);
+      expect(before.hasDate, isTrue, reason: name);
+      final out = await NativeImageEncoder.stripDates(bytes);
+      expect(out, isNotNull, reason: name);
+      await _artifact('strip-dates.$name', out!);
+      final after = rust_meta.readMetadataSummary(bytes: out);
+      expect(after.hasDate, isFalse, reason: '$name: dates removed');
+      expect(after.hasGps, isTrue, reason: '$name: GPS kept');
+      expect(after.hasCamera, isTrue, reason: '$name: camera kept');
+      expect(after.orientation, before.orientation, reason: name);
+    }
+  });
+
+  testWidgets('Tiled 10-bit HEIC carries the metadata, dates removed', (
+    _,
+  ) async {
+    final out = await NativeImageEncoder.encode(
+      source: await _fixture('meta_rich.jpg'),
+      format: 'heic',
+      quality: 80,
+      keepMetadata: true,
+      keepOriginalTime: false,
+      bitDepth: 10,
+    );
+    expect(out, isNotNull);
+    await _artifact('heic10-meta.heic', out!);
+    final s = rust_meta.readMetadataSummary(bytes: out);
+    expect(s.hasGps, isTrue);
+    expect(s.hasCamera, isTrue);
+    expect(s.hasDate, isFalse);
+  });
+
+  // IMG-47: the 10-bit tiled HEIC writes stored pixels plus irot/imir while
+  // the canonical-metadata route asks for baked pixels. The outputs go to the
+  // Mac for orientation_quadrants.swift check (docs/26).
+  testWidgets('10-bit HEIC from turned JPEGs, metadata kept', (_) async {
+    final documents = await getApplicationDocumentsDirectory();
+    final dir = Directory('${documents.path}/orientation-fixtures');
+    if (!dir.existsSync()) {
+      markTestSkipped('quadrant fixtures not copied (docs/26)');
+      return;
+    }
+    for (var o = 1; o <= 8; o++) {
+      final source = await File('${dir.path}/q-jpeg-o$o.jpg').readAsBytes();
+      final out = await ImageEncoder.encode(
+        source: source,
+        target: DefaultFormat.heic,
+        quality: 85,
+        facts: await SourceInspector.inspect(source),
+        keepMetadata: true,
+        bitDepth: 10,
+      );
+      expect(out.format, DefaultFormat.heic, reason: 'o$o');
+      await _artifact('heic10-q-jpeg-o$o.heic', out.bytes);
+    }
+  });
+
   // User decision 2026-09-29: JPEG for a transparent image drops the alpha,
   // composited onto white, the same on every platform.
   testWidgets('Forced JPEG flattens transparency onto white', (_) async {

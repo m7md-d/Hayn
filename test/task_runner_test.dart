@@ -45,6 +45,34 @@ class _OkTask extends MediaTask {
   Future<void> cleanup() async {}
 }
 
+// EDIT-05: replaces an original between two yields; the cancel lands while
+// the write is in flight.
+class _ReplaceTask extends MediaTask {
+  _ReplaceTask(this.id, this.write, {this.checkFirst = false});
+  @override
+  final String id;
+  final Completer<void> write;
+  final bool checkFirst;
+  final started = Completer<void>();
+  bool _cancelled = false;
+  @override
+  TaskType get type => TaskType.crop;
+  @override
+  Stream<TaskEvent> run() async* {
+    yield const TaskProgress(progress: 0, phase: '0/1');
+    started.complete();
+    await write.future;
+    if (checkFirst && _cancelled) return; // not touched yet: honour it
+    irreversibleDone = true; // the destructive step ran
+    yield const TaskSucceeded();
+  }
+
+  @override
+  Future<void> cancel() async => _cancelled = true;
+  @override
+  Future<void> cleanup() async {}
+}
+
 Future<TaskState> _settle(ProviderContainer c, String id) async {
   for (var i = 0; i < 200; i++) {
     final s = c.read(taskRunnerProvider).where((t) => t.task.id == id).first;
@@ -110,5 +138,38 @@ void main() {
     runner.remove('ok');
 
     expect(c.read(taskRunnerProvider), isEmpty);
+  });
+
+  test(
+    'a cancel during an irreversible step reports completed (EDIT-05)',
+    () async {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final write = Completer<void>();
+      final task = _ReplaceTask('r1', write);
+      final runner = c.read(taskRunnerProvider.notifier);
+      await runner.enqueue(task);
+      await task.started.future;
+      final cancelling = runner.cancel('r1');
+      write.complete();
+      await cancelling;
+      final s = await _settle(c, 'r1');
+      expect(s.status, TaskStatus.completed);
+    },
+  );
+
+  test('a cancel before the irreversible step still cancels', () async {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    final write = Completer<void>();
+    final task = _ReplaceTask('r2', write, checkFirst: true);
+    final runner = c.read(taskRunnerProvider.notifier);
+    await runner.enqueue(task);
+    await task.started.future;
+    final cancelling = runner.cancel('r2');
+    write.complete();
+    await cancelling;
+    final s = await _settle(c, 'r2');
+    expect(s.status, TaskStatus.cancelled);
   });
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:video_player/video_player.dart';
+import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
 
@@ -203,8 +204,8 @@ class _PlayerError extends StatelessWidget {
         children: [
           Icon(Icons.error_outline_rounded, color: hc.dangerColor),
           const SizedBox(width: AppSpacing.s2),
-          const Text('Playback unavailable',
-              style: TextStyle(color: Colors.white)),
+          Text(AppLocalizations.of(context).playbackUnavailable,
+              style: const TextStyle(color: Colors.white)),
         ],
       ),
     );

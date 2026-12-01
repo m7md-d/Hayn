@@ -530,9 +530,13 @@ impl Accumulator {
             for sx in ax0..ax1 {
                 let p = row + (sx - ox) as usize * 4;
                 let o = oyi * self.w + (sx / self.s - self.x) as usize;
-                for c in 0..4 {
-                    self.sum[o * 4 + c] += px[p + c] as u32;
+                // Colour weighted by alpha, so a transparent pixel's hidden
+                // colour does not bleed into a sampled edge (Hayn IMG-44).
+                let a = px[p + 3] as u32;
+                for c in 0..3 {
+                    self.sum[o * 4 + c] += px[p + c] as u32 * a;
                 }
+                self.sum[o * 4 + 3] += a;
                 self.count[o] += 1;
             }
         }
@@ -542,9 +546,11 @@ impl Accumulator {
         let mut out = vec![0u8; self.w * self.h * 4];
         for (o, &n) in self.count.iter().enumerate() {
             let n = n.max(1);
-            for c in 0..4 {
-                out[o * 4 + c] = ((self.sum[o * 4 + c] + n / 2) / n) as u8;
+            let a = self.sum[o * 4 + 3];
+            for c in 0..3 {
+                out[o * 4 + c] = (self.sum[o * 4 + c] + a / 2).checked_div(a).unwrap_or(0) as u8;
             }
+            out[o * 4 + 3] = ((a + n / 2) / n) as u8;
         }
         out
     }
@@ -731,16 +737,24 @@ impl PyramidWriter {
                     )?;
                     for x in 0..nw {
                         let cols = if 2 * x + 1 < pw { 2 } else { 1 };
-                        for c in 0..4 {
-                            let mut sum = 0u32;
-                            for dy in 0..rows {
-                                for dx in 0..cols {
-                                    sum += pair[(dy * pw + 2 * x + dx) * 4 + c] as u32;
+                        // Alpha-weighted, as the tile accumulator (IMG-44).
+                        let mut sum = [0u32; 4];
+                        for dy in 0..rows {
+                            for dx in 0..cols {
+                                let at = (dy * pw + 2 * x + dx) * 4;
+                                let a = pair[at + 3] as u32;
+                                for c in 0..3 {
+                                    sum[c] += pair[at + c] as u32 * a;
                                 }
+                                sum[3] += a;
                             }
-                            let n = (rows * cols) as u32;
-                            next[x * 4 + c] = ((sum + n / 2) / n) as u8;
                         }
+                        let n = (rows * cols) as u32;
+                        for c in 0..3 {
+                            next[x * 4 + c] =
+                                (sum[c] + sum[3] / 2).checked_div(sum[3]).unwrap_or(0) as u8;
+                        }
+                        next[x * 4 + 3] = ((sum[3] + n / 2) / n) as u8;
                     }
                     out.write_all(&next).map_err(io)?;
                 }

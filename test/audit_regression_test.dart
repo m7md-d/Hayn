@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -14,6 +15,7 @@ import 'package:hayn/core/isolates/heavy_work.dart';
 import 'package:hayn/core/isolates/media_task.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/features/image_ops/data/image_crop_task.dart';
+import 'package:hayn/features/image_ops/data/image_probe.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
 import 'package:hayn/features/image_ops/data/native_image_encoder.dart';
 import 'package:hayn/features/image_ops/data/native_in_place_editor.dart';
@@ -37,6 +39,7 @@ import 'support/encoded_headers.dart';
 
 class _TransplantDarkLib extends Fake implements DarkLibApi {
   int transplantCalls = 0;
+  bool failTransplant = false;
 
   @override
   Future<Facts> crateApiInspectInspectImage({
@@ -59,6 +62,7 @@ class _TransplantDarkLib extends Fake implements DarkLibApi {
     required List<int> target,
   }) async {
     transplantCalls++;
+    if (failTransplant) throw 'transplant failed';
     return Transplanted(
       bytes: Uint8List.fromList(target),
       dropped: const [],
@@ -413,6 +417,56 @@ void main() {
   final darkLibApi = _TransplantDarkLib();
   setUpAll(() => DarkLib.initMock(api: darkLibApi));
 
+  test('Android PNG crop for WebP fails when its colours cannot be carried '
+      '(IMG-45)', () async {
+    final prevAndroid = NativeImageEncoder.onAndroid;
+    NativeImageEncoder.onAndroid = true;
+    darkLibApi.failTransplant = true;
+    final dir = await Directory.systemTemp.createTemp('hayn-crop-');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('hayn/metadata');
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'cropImageFile') {
+        final f = File('${dir.path}/crop.png');
+        await f.writeAsBytes(img.encodePng(img.Image(width: 4, height: 4)));
+        return f.path;
+      }
+      return null;
+    });
+    addTearDown(() async {
+      NativeImageEncoder.onAndroid = prevAndroid;
+      darkLibApi.failTransplant = false;
+      messenger.setMockMethodCallHandler(channel, null);
+      await dir.delete(recursive: true);
+    });
+    await expectLater(
+      ImageCropTask.crop(
+        encodedHeader(DefaultFormat.jpeg),
+        rotationQuarters: 0,
+        flipH: false,
+        flipV: false,
+        cropFraction: const Rect.fromLTWH(0, 0, 0.5, 0.5),
+        format: DefaultFormat.webp,
+        quality: 80,
+        caps: const FormatCapabilities(
+          supportsAvifHardware: false,
+          supportsHeic: true,
+          supportsHeif: false,
+          supportsWebp: true,
+          heicTenBit: true,
+        ),
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('colours'),
+        ),
+      ),
+    );
+  });
+
   test(
     'iOS ImageIO routes non-gain-map metadata through DarkLib and keeps native copy for gain maps and stripped dates',
     () async {
@@ -527,6 +581,7 @@ void main() {
             40 << 20,
             format: DefaultFormat.auto,
             caps: caps,
+            source: SniffedFormat.jpeg,
           ) >>
           20;
       expect(heicEstMb, lessThan(600), reason: 'tiled 200 MP HEIC crop stays bounded');

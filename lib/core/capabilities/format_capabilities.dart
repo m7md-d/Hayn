@@ -96,5 +96,6 @@ class FormatCapabilities {
   }
 }
 
-final formatCapabilitiesProvider =
-    Provider<FormatCapabilities>((ref) => FormatCapabilities.detect());
+final formatCapabilitiesProvider = Provider<FormatCapabilities>(
+  (ref) => FormatCapabilities.detect(),
+);

@@ -22,6 +22,7 @@ import '../domain/image_format_policy.dart';
 import 'widgets/aspect_ratio_chips.dart';
 import 'widgets/crop_canvas.dart';
 import 'widgets/rotate_flip_bar.dart';
+import '../data/current_asset_bytes.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CropScreen — single-image crop + rotate + flip editor.
@@ -109,7 +110,7 @@ class _CropScreenState extends ConsumerState<CropScreen> {
         MediaOperation.display,
         MediaDiagnosticCode.unavailable,
       );
-      final origin = await a.originBytes;
+      final origin = await CurrentAssetBytes.read(a);
       data = origin == null
           ? null
           : await OriginalRendition.png(origin, maxEdge: 2048);
@@ -559,11 +560,10 @@ class _CropExportSheetState extends ConsumerState<_CropExportSheet> {
               autoResolved: autoResolved,
               quality: _quality,
               keepMetadata: _keepMetadata,
-              // On iOS, PHContentEditingOutput preserves creationDate natively.
-              keepOriginalTime:
-                  (_replaceOriginal && !NativeImageEncoder.android)
-                      ? null
-                      : _keepOriginalTime,
+              // An edited original keeps its capture time on both platforms:
+              // Photos keeps creationDate, and on Android the output carries
+              // DateTimeOriginal (EDIT-11). No toggle to ignore.
+              keepOriginalTime: _replaceOriginal ? null : _keepOriginalTime,
               bitDepth: _bitDepth,
               onFormatChanged: (v) {
                 setState(() => _format = v);
@@ -577,13 +577,12 @@ class _CropExportSheetState extends ConsumerState<_CropExportSheet> {
                 setState(() => _keepMetadata = v);
                 _notify();
               },
-              onKeepOriginalTimeChanged:
-                  (_replaceOriginal && !NativeImageEncoder.android)
-                      ? null
-                      : (v) {
-                          setState(() => _keepOriginalTime = v);
-                          _notify();
-                        },
+              onKeepOriginalTimeChanged: _replaceOriginal
+                  ? null
+                  : (v) {
+                      setState(() => _keepOriginalTime = v);
+                      _notify();
+                    },
               onBitDepthChanged: (v) {
                 setState(() => _bitDepth = v);
                 _notify();

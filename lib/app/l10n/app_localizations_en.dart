@@ -739,6 +739,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressModeAdvanced => 'Advanced';
 
   @override
+  String get compressSaveModeCopy => 'Save as copy';
+
+  @override
+  String get compressSaveModeReplace => 'Replace original';
+
+  @override
+  String get compressReplaceAndroidHint =>
+      'Frees the space — a backup is kept in Trash';
+
+  @override
+  String get compressReplaceIosHint =>
+      'Frees the space — the original goes to Recently Deleted';
+
+  @override
   String get compressFormat => 'Format';
 
   @override
@@ -953,7 +967,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get videoOneAtATime => 'Open one video at a time for this tool';
 
   @override
-  String get cropApplied => 'Crop applied';
+  String get playbackUnavailable => 'Playback unavailable';
+
+  @override
+  String get cropApplied => 'Saving the crop';
 
   @override
   String get cropExportTitle => 'Save options';

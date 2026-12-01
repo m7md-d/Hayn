@@ -83,18 +83,26 @@ fn box_average(img: &Decoded, s: u32) -> Vec<u8> {
     let (w, h) = (img.width, img.height);
     let (ow, oh) = (w.div_ceil(s), h.div_ceil(s));
     let mut out = vec![0u8; (ow * oh * 4) as usize];
+    // Colour weighted by alpha, alpha averaged (Hayn IMG-44).
     for oy in 0..oh {
         for ox in 0..ow {
-            for c in 0..4 {
-                let (mut sum, mut n) = (0u32, 0u32);
-                for y in oy * s..((oy + 1) * s).min(h) {
-                    for x in ox * s..((ox + 1) * s).min(w) {
-                        sum += img.rgba[((y * w + x) * 4) as usize + c] as u32;
-                        n += 1;
+            let (mut sum, mut n) = ([0u32; 4], 0u32);
+            for y in oy * s..((oy + 1) * s).min(h) {
+                for x in ox * s..((ox + 1) * s).min(w) {
+                    let p = ((y * w + x) * 4) as usize;
+                    let a = img.rgba[p + 3] as u32;
+                    for c in 0..3 {
+                        sum[c] += img.rgba[p + c] as u32 * a;
                     }
+                    sum[3] += a;
+                    n += 1;
                 }
-                out[((oy * ow + ox) * 4) as usize + c] = ((sum + n / 2) / n) as u8;
             }
+            let o = ((oy * ow + ox) * 4) as usize;
+            for c in 0..3 {
+                out[o + c] = (sum[c] + sum[3] / 2).checked_div(sum[3]).unwrap_or(0) as u8;
+            }
+            out[o + 3] = ((sum[3] + n / 2) / n) as u8;
         }
     }
     out

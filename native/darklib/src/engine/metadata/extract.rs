@@ -20,10 +20,15 @@ pub fn extract(b: &[u8]) -> Canonical {
             let (exif, xmp) = isobmff::extract_exif_xmp(b);
             // Prefer an embedded profile; otherwise synthesise one from the nclx
             // code points so a profile-less P3 HEIC keeps its gamut on convert.
-            let icc = isobmff::extract_icc(b).or_else(|| {
-                isobmff::extract_nclx(b)
-                    .and_then(|(p, t)| crate::engine::color::synthesize_from_cicp(p, t))
-            });
+            // The primary's own `colr` (Hayn IMG-40); the first in `ipco` only
+            // when the item graph cannot be read.
+            let icc = isobmff::primary_icc(b)
+                .unwrap_or_else(|| isobmff::extract_icc(b))
+                .or_else(|| {
+                    isobmff::primary_nclx(b)
+                        .unwrap_or_else(|| isobmff::extract_nclx(b))
+                        .and_then(|(p, t)| crate::engine::color::synthesize_from_cicp(p, t))
+                });
             Canonical {
                 exif,
                 xmp,

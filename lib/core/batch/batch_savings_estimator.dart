@@ -102,8 +102,9 @@ abstract final class BatchSavingsEstimator {
     }
 
     final saved = (totalOriginal - totalOutput).clamp(0, totalOriginal);
-    final savedPercent =
-        totalOriginal == 0 ? 0 : ((saved / totalOriginal) * 100).round();
+    final savedPercent = totalOriginal == 0
+        ? 0
+        : ((saved / totalOriginal) * 100).round();
 
     return BatchSavingsEstimate(
       totalOriginalBytes: totalOriginal,

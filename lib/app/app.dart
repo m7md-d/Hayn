@@ -24,7 +24,7 @@ class _HaynAppState extends ConsumerState<HaynApp> {
   @override
   void initState() {
     super.initState();
-    // Trash retention sweep, once at launch — wait for persisted retention
+    // Trash recovery and retention sweep, once at launch — wait for persisted retention
     // days before dropping backups so a longer user setting is honoured.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -33,6 +33,9 @@ class _HaynAppState extends ConsumerState<HaynApp> {
   }
 
   Future<void> _purgeExpiredTrash() async {
+    // First keep the backups of replacements a crash interrupted (EDIT-03):
+    // committed now, so the purge below dates them from today.
+    await ref.read(trashRepositoryProvider).recoverPending();
     final days = await ref.read(trashRetentionProvider.notifier).ensureLoaded();
     if (!mounted) return;
     await ref.read(trashRepositoryProvider).purgeExpired(days);

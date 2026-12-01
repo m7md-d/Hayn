@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/diagnostics/media_diagnostics.dart';
+import 'heif_exif_form.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GallerySaver — writes a processed image as a NEW asset in the device gallery
@@ -40,8 +41,10 @@ abstract final class GallerySaver {
     double? longitude,
   }) async {
     final at = location(latitude, longitude);
+    // A HEIF's EXIF in the form this device reads right (EDIT-16).
+    bytes = await HeifExifForm.instance.prepare(bytes);
     try {
-      return await PhotoManager.editor.saveImage(
+      final asset = await PhotoManager.editor.saveImage(
         bytes,
         filename: filename,
         title: filename,
@@ -49,6 +52,8 @@ abstract final class GallerySaver {
         latitude: at?.latitude,
         longitude: at?.longitude,
       );
+      await HeifExifForm.instance.afterSave(asset.id, bytes);
+      return asset;
     } catch (_) {
       MediaDiagnostics.record(
         MediaBackend.gallery,

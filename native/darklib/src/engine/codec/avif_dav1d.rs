@@ -33,18 +33,40 @@ fn fail() -> DarkError {
 pub fn decode(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
     let primary =
         isobmff::primary_item_id(bytes).ok_or(DarkError::Malformed("avif: no primary item"))?;
+    // A clean aperture crops the decoded image; applying it is not done here,
+    // so refuse rather than return the uncropped picture unsaid (as the HEIF
+    // alpha path does; Hayn IMG-38).
+    let has = |id: u32, typ: &[u8; 4]| {
+        isobmff::item_properties(bytes, id)
+            .is_some_and(|ps| ps.iter().any(|p| p.get(4..8) == Some(&typ[..])))
+    };
+    if has(primary, b"clap") {
+        return Err(DarkError::UnsupportedFormat);
+    }
     let (w, h, mut rgba) = decode_item(bytes, primary, 0)?;
+    // The declared size is what the budget was checked against: a stream that
+    // decodes to another size is refused (IMG-38).
+    if let Some(extent) = isobmff::primary_extent(bytes) {
+        if extent != (w, h) {
+            return Err(DarkError::Malformed("avif: decoded size differs from ispe"));
+        }
+    }
 
     // Transparency: AVIF stores alpha as a separate monochrome auxiliary image
     // for the primary (an av01 item, or a grid of them), or one per tile of a
     // grid primary. Its luma becomes the alpha channel. A declared alpha that
     // fails to decode or does not match the image is an error: returning the
     // image opaque would silently drop its transparency (Hayn IMG-02).
+    let mut alpha_ids = Vec::new();
     let alpha = match isobmff::primary_alpha(bytes) {
         None => return Err(DarkError::Malformed("avif: alpha references unreadable")),
         Some(PrimaryAlpha::None) => None,
-        Some(PrimaryAlpha::Item(id)) => Some(decode_item(bytes, id, 0)?),
+        Some(PrimaryAlpha::Item(id)) => {
+            alpha_ids.push(id);
+            Some(decode_item(bytes, id, 0)?)
+        }
         Some(PrimaryAlpha::Tiles(ids)) => {
+            alpha_ids.extend(ids.iter().copied());
             let grid = isobmff::read_grid(bytes, primary)
                 .ok_or(DarkError::Malformed("avif: per-tile alpha without a grid"))?;
             Some(assemble_grid(bytes, &grid, &ids)?)
@@ -56,8 +78,17 @@ pub fn decode(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
                 "avif: alpha size differs from the image",
             ));
         }
+        // `prem`: the colour was multiplied by alpha before coding (IMG-38).
+        let premultiplied = isobmff::iref_targets(bytes, b"prem", primary)
+            .is_some_and(|to| alpha_ids.iter().any(|id| to.contains(id)));
         for px in 0..(w as usize * h as usize) {
-            rgba[px * 4 + 3] = argba[px * 4]; // mono luma → alpha
+            let a = argba[px * 4]; // mono luma → alpha
+            if premultiplied && a > 0 && a < 255 {
+                for c in &mut rgba[px * 4..px * 4 + 3] {
+                    *c = ((*c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8;
+                }
+            }
+            rgba[px * 4 + 3] = a;
         }
     }
 

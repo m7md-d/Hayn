@@ -31,6 +31,9 @@ abstract final class ThumbnailCache {
 
   static Uint8List? get(String id) => _store[id];
 
+  /// Forget [id]'s thumbnail: its pixels changed (an in-place edit, EDIT-10).
+  static void evict(String id) => _store.remove(id);
+
   static void put(String id, Uint8List bytes) {
     _store.remove(id); // bump to most-recent
     _store[id] = bytes;
