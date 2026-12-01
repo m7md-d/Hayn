@@ -8,6 +8,7 @@ import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.os.Build
+import android.util.Log
 import androidx.annotation.RequiresApi
 import java.io.File
 import java.io.FileOutputStream
@@ -111,7 +112,9 @@ object PlatformDecoder {
             } finally {
                 if (!bitmap.isRecycled) bitmap.recycle()
             }
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            // Classified for the log (RUN-17); Dart records the null result.
+            Log.w("PlatformDecoder", "bakeUpright failed: ${e.javaClass.simpleName}")
             file?.delete()
             null
         }
@@ -263,5 +266,66 @@ object PlatformDecoder {
             }
         }
         return space is ColorSpace.Rgb && space.transferParameters == null
+    }
+
+    /**
+     * Whether [src] decodes to its end (Hayn EDIT-02, before an in-place
+     * write): bounds, then a small region at the top-left and the bottom-right
+     * corner, which lies in the last entropy-coded data of a JPEG and the last
+     * tile of a HEIF grid, so a truncated or corrupt file fails. Formats the
+     * region decoder cannot open (AVIF before it does) are decoded whole at a
+     * small target size, up to 50 MP; beyond that they are not verified (false).
+     */
+    fun decodesFully(src: ByteArray): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(src, 0, src.size, bounds)
+        val region = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                BitmapRegionDecoder.newInstance(src, 0, src.size)
+            } else {
+                @Suppress("DEPRECATION")
+                BitmapRegionDecoder.newInstance(src, 0, src.size, false)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+        if (region != null) {
+            try {
+                val w = region.width
+                val h = region.height
+                if (w <= 0 || h <= 0) return false
+                val edge = 16
+                for (r in listOf(
+                    Rect(0, 0, minOf(edge, w), minOf(edge, h)),
+                    Rect(maxOf(0, w - edge), maxOf(0, h - edge), w, h),
+                )) {
+                    val piece = region.decodeRegion(r, BitmapFactory.Options()) ?: return false
+                    piece.recycle()
+                }
+                return true
+            } catch (e: Throwable) {
+                Log.w("PlatformDecoder", "decodesFully: ${e.javaClass.simpleName}")
+                return false
+            } finally {
+                region.recycle()
+            }
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        return try {
+            val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(src))
+            val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val px = info.size.width.toLong() * info.size.height
+                // Abort before the pixels: a whole decode this large is not
+                // worth the memory just to verify.
+                if (px > 50_000_000L) throw IllegalStateException("too large to verify")
+                decoder.setTargetSize(minOf(64, info.size.width), minOf(64, info.size.height))
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            bitmap.recycle()
+            true
+        } catch (e: Throwable) {
+            Log.w("PlatformDecoder", "decodesFully whole: ${e.javaClass.simpleName}")
+            false
+        }
     }
 }

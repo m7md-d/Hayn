@@ -16,7 +16,7 @@ pub mod jpeg;
 mod md5;
 pub mod png;
 pub mod webp;
-mod xmp;
+pub mod xmp;
 mod xmp_carry;
 
 pub use extract::extract;

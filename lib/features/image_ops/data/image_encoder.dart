@@ -154,6 +154,7 @@ abstract final class ImageEncoder {
           source.length,
           jpegRoute: route,
           bitDepth: bitDepth,
+          source: ImageProbe.sniff(source),
         ),
         ticket: activeTicket,
         body: body,
@@ -297,6 +298,7 @@ abstract final class ImageEncoder {
           fmt,
           input.length,
           bitDepth: bitDepth,
+          source: ImageProbe.sniff(input),
         );
         if (!await HeavyWork.instance.grow(ticket, need)) {
           MediaDiagnostics.record(
@@ -406,6 +408,7 @@ abstract final class ImageEncoder {
     int sourceBytes, {
     JpegRoute jpegRoute = JpegRoute.platform,
     int bitDepth = 0,
+    SniffedFormat? source,
   }) {
     final w = facts.width, h = facts.height;
     if (w == null || h == null) return 0;
@@ -417,10 +420,16 @@ abstract final class ImageEncoder {
         (facts.bitDepth ?? 8) <= 8 &&
         !NativeImageEncoder.android) {
       // Opaque SDR 8-bit → 10-bit HEIC uses bounded-memory 512×512 VideoToolbox
-      // Main10 tiles (HeicTilesNative, ~100–150 MB even at 200 MP). Transparent
-      // or gain-map sources still fall back to ImageIO's full-frame 16-bit
-      // redraw (16 B/px, M-09).
-      if (facts.alpha != true && facts.gainMap != true) {
+      // Main10 tiles (HeicTilesNative, ~100–150 MB even at 200 MP) from a
+      // source that decodes by region (JPEG/HEIC, RUN-07). Transparent,
+      // gain-map or other sources still take ImageIO's full-frame 16-bit
+      // redraw (16 B/px, M-09). A source not given counts as region-capable,
+      // as the callers that know it pass it.
+      final byRegion =
+          source == null ||
+          source == SniffedFormat.jpeg ||
+          source == SniffedFormat.heic;
+      if (facts.alpha != true && facts.gainMap != true && byRegion) {
         return w * h * 2 + 2 * sourceBytes;
       }
       return w * h * 16 + 2 * sourceBytes;

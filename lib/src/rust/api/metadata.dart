@@ -22,6 +22,27 @@ FormatInfo describeFormat({required List<int> bytes}) =>
 bool canStripLossless({required List<int> bytes}) =>
     DarkLib.instance.api.crateApiMetadataCanStripLossless(bytes: bytes);
 
+/// Whether [bytes] carry a video next to the still: a Google / Samsung
+/// Motion Photo (XMP `GCamera:MotionPhoto` or `MicroVideo`, Samsung's
+/// `MotionPhoto_Data` trailer, or a top-level `mpvd` box in HEIF). A
+/// re-encode keeps only the still, so a replace in place would delete the
+/// video (Hayn EDIT-15). Scans the whole file, so off the Dart isolate.
+Future<bool> hasMotionVideo({required List<int> bytes}) =>
+    DarkLib.instance.api.crateApiMetadataHasMotionVideo(bytes: bytes);
+
+/// Whether `bytes` are a HEIF/AVIF with a little-endian EXIF: on some
+/// Android devices MediaStore then records wrong dimensions (Hayn EDIT-16),
+/// which Hayn checks once per device after a save.
+Future<bool> heifExifLittleEndian({required List<int> bytes}) =>
+    DarkLib.instance.api.crateApiMetadataHeifExifLittleEndian(bytes: bytes);
+
+/// `bytes` (a HEIF/AVIF) with its Exif item at offset 0, which Android skips:
+/// for a device that read the prefixed form's dimensions wrongly (EDIT-16).
+/// Everything else is kept. An error when there is nothing to rewrite or the
+/// surgery cannot be done safely.
+Future<Uint8List> heifExifOffsetZero({required List<int> bytes}) =>
+    DarkLib.instance.api.crateApiMetadataHeifExifOffsetZero(bytes: bytes);
+
 /// Strip metadata losslessly (no re-encode). `strip_icc` also removes the ICC
 /// colour profile (default false = colour-safe); the orientation tag is always
 /// kept so the image can't flip. Throws on an unsupported container. Runs off
@@ -33,6 +54,32 @@ Future<Uint8List> stripMetadata({
   bytes: bytes,
   stripIcc: stripIcc,
 );
+
+/// `target` with `source`'s capture date (DateTimeOriginal and its offset)
+/// as its only EXIF, for an in-place edit on Android with "keep info" off:
+/// MediaStore takes DATE_TAKEN from that tag and sets 0 without it, which
+/// moves the photo in the timeline (Hayn EDIT-11). `target` must already be
+/// stripped and upright: the injected EXIF has no Orientation, so a target
+/// that still shows an EXIF orientation is refused rather than turned.
+/// `target` unchanged when `source` has no capture date. Runs off the Dart
+/// isolate.
+Future<Uint8List> carryCaptureDate({
+  required List<int> source,
+  required List<int> target,
+}) => DarkLib.instance.api.crateApiMetadataCarryCaptureDate(
+  source: source,
+  target: target,
+);
+
+/// `bytes` without date and time tags (EXIF, GPS, XMP), pixels and every
+/// other tag kept, for a copy dated "now" (Hayn IMG-33): what ImageIO cannot
+/// rewrite (WebP, AVIF from DarkLib) comes here. Orientation stays: for
+/// JPEG/PNG/WebP the rewritten EXIF goes back through the container's inject,
+/// which writes EXIF for upright pixels, so a file still turned by its EXIF
+/// tag is refused. Bytes unchanged when there is no date. Runs off the Dart
+/// isolate.
+Future<Uint8List> stripDates({required List<int> bytes}) =>
+    DarkLib.instance.api.crateApiMetadataStripDates(bytes: bytes);
 
 /// Copy `source`'s metadata (EXIF/XMP/ICC/IPTC, kept verbatim) into the
 /// already-encoded `target` — e.g. carry camera metadata into a hardware

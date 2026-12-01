@@ -17,6 +17,7 @@ import '../theme/motion.dart';
 import '../../features/library/presentation/providers/library_provider.dart';
 import '../../features/library/presentation/widgets/selection_toolbar.dart';
 import '../../shared/widgets/widgets.dart';
+import '../../features/image_ops/data/current_asset_bytes.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AppShell — outer scaffold + animated bottom navigation. The bottom row
@@ -141,7 +142,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     final take = ids.take(shareCap).toList();
     final paths = <String>[];
     for (final id in take) {
-      final file = await (await AssetEntityCache.load(id))?.originFile;
+      final entity = await AssetEntityCache.load(id);
+      final file = entity == null ? null : await CurrentAssetBytes.file(entity);
       if (file != null) paths.add(file.path);
     }
     if (paths.isEmpty) {

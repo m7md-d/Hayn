@@ -55,7 +55,15 @@ fn strip_bytes(b: &[u8], policy: StripPolicy) -> Option<Vec<u8>> {
             let delta_scan = isize::try_from(out.len())
                 .ok()?
                 .checked_sub(isize::try_from(i).ok()?)?;
-            out.extend_from_slice(&b[i..]);
+            // Keep the primary up to its EOI and the images MPF lists; any
+            // other trailing bytes go (Hayn IMG-32): a Samsung SEFT trailer
+            // (capture time, country code) or an appended Motion Photo video
+            // with its own location is private data no index accounts for.
+            let mut keep_end = primary_end(b, i)?;
+            for (start, len) in mpf_secondaries(b) {
+                keep_end = keep_end.max(start.checked_add(len)?.min(b.len()));
+            }
+            out.extend_from_slice(&b[i..keep_end]);
             if let Some((old_tiff, new_tiff)) = mpf {
                 let delta_tiff = isize::try_from(new_tiff)
                     .ok()?
@@ -122,6 +130,45 @@ fn strip_bytes(b: &[u8], policy: StripPolicy) -> Option<Vec<u8>> {
         i = seg_end;
     }
     None
+}
+
+/// Where the image whose first scan starts at `sos` (its SOS marker) ends:
+/// just past its EOI. Walks every scan and the segments between scans of a
+/// progressive image; entropy-coded data holds 0xFF only as FF00 or RSTn.
+/// `None` when the stream ends before EOI or a segment runs past the end.
+pub(crate) fn primary_end(b: &[u8], sos: usize) -> Option<usize> {
+    let mut p = sos;
+    loop {
+        if *b.get(p)? != 0xFF {
+            return None;
+        }
+        let marker = *b.get(p + 1)?;
+        match marker {
+            0xD9 => return Some(p + 2),
+            0xFF => p += 1, // fill byte
+            0xD0..=0xD7 | 0x01 => p += 2,
+            _ => {
+                let len = u16::from_be_bytes([*b.get(p + 2)?, *b.get(p + 3)?]) as usize;
+                if len < 2 {
+                    return None;
+                }
+                p = p.checked_add(2 + len)?;
+                if marker == 0xDA {
+                    // Entropy-coded data up to the next real marker.
+                    loop {
+                        let q = p + b.get(p..)?.iter().position(|&c| c == 0xFF)?;
+                        let next = *b.get(q + 1)?;
+                        if next == 0x00 || (0xD0..=0xD7).contains(&next) {
+                            p = q + 2;
+                        } else {
+                            p = q;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Rewrite the MP Entry list (tag 0xB002) of the MPF index whose TIFF header

@@ -756,6 +756,20 @@ class AppLocalizationsAr extends AppLocalizations {
   String get compressModeAdvanced => 'متقدّم';
 
   @override
+  String get compressSaveModeCopy => 'حفظ كنسخة';
+
+  @override
+  String get compressSaveModeReplace => 'استبدال الأصل';
+
+  @override
+  String get compressReplaceAndroidHint =>
+      'يوفّر المساحة، ونسخة احتياطية في سلة المهملات';
+
+  @override
+  String get compressReplaceIosHint =>
+      'يوفّر المساحة، والأصل في «المحذوفة مؤخرًا»';
+
+  @override
   String get compressFormat => 'الصيغة';
 
   @override
@@ -980,7 +994,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoOneAtATime => 'افتح فيديو واحدًا لهذه الأداة حاليًا';
 
   @override
-  String get cropApplied => 'تم القص';
+  String get playbackUnavailable => 'تعذّر التشغيل';
+
+  @override
+  String get cropApplied => 'جاري حفظ القص';
 
   @override
   String get cropExportTitle => 'خيارات الحفظ';

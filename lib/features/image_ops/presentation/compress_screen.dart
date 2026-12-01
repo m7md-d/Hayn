@@ -18,10 +18,12 @@ import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
 import '../../settings/providers/preferences_providers.dart';
+import '../../trash/data/trash_repository.dart';
 import '../data/compress_estimate_controller.dart';
 import '../data/image_compress_task.dart';
 import '../data/image_encoder.dart';
 import '../data/image_probe.dart';
+import '../data/native_image_encoder.dart';
 import '../data/native_image_info.dart';
 import '../data/platform_pixels.dart';
 import '../data/region_image.dart';
@@ -31,6 +33,7 @@ import '../../library/presentation/full_res_image.dart';
 import 'preview_encodes.dart';
 import 'widgets/compress_estimate_card.dart';
 import 'widgets/region_tiles.dart';
+import '../data/current_asset_bytes.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CompressScreen — same philosophy as Surgical Arena: comparison preview on
@@ -66,6 +69,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   // Off by default: the copy gets the current time so it lands at the top of
   // the timeline. The user opts in to keep the original capture date.
   bool _keepOriginalTime = false;
+
+  /// The smaller encode replaces the original instead of a new copy
+  /// (EDIT-15). Off by default.
+  bool _replaceOriginal = false;
 
   // Work from ids only — `select all` can hand us thousands. The active
   // preview + estimate are resolved lazily by id; we never build an
@@ -186,7 +193,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
         MediaDiagnosticCode.unavailable,
       );
     }
-    final origin = await entity.originBytes;
+    final origin = await CurrentAssetBytes.read(entity);
     if (!mounted) return;
     final facts = origin == null ? null : await SourceInspector.inspect(origin);
     final info = origin == null ? null : await NativeImageProbe.probe(origin);
@@ -537,7 +544,8 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       format: _format,
       quality: _quality.round(),
       keepMetadata: _keepMetadata,
-      keepOriginalTime: _keepOriginalTime,
+      // A replaced original keeps its capture time.
+      keepOriginalTime: _replaceOriginal || _keepOriginalTime,
       bitDepth: _isSingle
           ? ImageFormatPolicy.depthFor(_bitDepth, resolved, caps)
           : 0,
@@ -573,10 +581,12 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
               bitDepth: request.bitDepth,
               precomputedId: reuse == null ? null : activeId,
               precomputed: reuse,
+              replaceOriginal: _replaceOriginal,
+              trash: ref.read(trashRepositoryProvider),
             ),
           ),
     );
-    HaynSnack.success(context, l.compressQueued(_ids.length));
+    HaynSnack.success(context, l.compressQueued(1));
     Navigator.of(context).pop();
   }
 
@@ -740,7 +750,11 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                           quality: _quality,
                           keepMetadata: _keepMetadata,
                           bitDepth: _isSingle ? _bitDepth : null,
-                          sourceBitDepth: _facts?.bitDepth ?? _info?.bitDepth,
+                          sourceBitDepth:
+                              _facts?.bitDepth ??
+                              ((_info?.bitDepth ?? 0) > 0
+                                  ? _info!.bitDepth
+                                  : null),
                           onBitDepthChanged: (v) {
                             setState(() => _bitDepth = v);
                             _scheduleEncode();
@@ -759,11 +773,47 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                             setState(() => _keepMetadata = v);
                             _scheduleEncode();
                           },
-                          keepOriginalTime: _keepOriginalTime,
-                          onKeepOriginalTimeChanged: (v) =>
-                              setState(() => _keepOriginalTime = v),
+                          // A replaced original keeps its capture time.
+                          keepOriginalTime: _replaceOriginal
+                              ? null
+                              : _keepOriginalTime,
+                          onKeepOriginalTimeChanged: _replaceOriginal
+                              ? null
+                              : (v) => setState(() => _keepOriginalTime = v),
                         ),
                 ),
+                const SizedBox(height: AppSpacing.md),
+
+                // ── Save mode: a new copy, or in the original's place ─────────
+                HaynSegmentedPill<bool>(
+                  value: _replaceOriginal,
+                  onChanged: (v) {
+                    if (v == _replaceOriginal) return;
+                    setState(() => _replaceOriginal = v);
+                    // The time baked into the preview's encode changes.
+                    if (!_keepOriginalTime) _scheduleEncode();
+                  },
+                  items: [
+                    HaynSegmentItem(
+                      value: false,
+                      label: l.compressSaveModeCopy,
+                    ),
+                    HaynSegmentItem(
+                      value: true,
+                      label: l.compressSaveModeReplace,
+                    ),
+                  ],
+                ),
+                if (_replaceOriginal) ...[
+                  const SizedBox(height: AppSpacing.s2),
+                  Text(
+                    NativeImageEncoder.android
+                        ? l.compressReplaceAndroidHint
+                        : l.compressReplaceIosHint,
+                    style: theme.textTheme.bodySmall?.copyWith(color: hc.text2),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.md),
 
                 // ── Result (single = real) / estimate (multi = heuristic) ──────

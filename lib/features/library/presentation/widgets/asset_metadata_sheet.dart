@@ -12,6 +12,7 @@ import '../../../../app/theme/design_tokens.dart';
 import '../../../../features/image_ops/data/native_image_info.dart';
 import '../../../../shared/widgets/widgets.dart';
 import '../../data/native_video_probe.dart';
+import '../../../image_ops/data/current_asset_bytes.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AssetMetadataSheet — read-only details shown from the (i) action in the Asset
@@ -56,7 +57,7 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
     VideoProbeInfo? video;
     if (asset.type == AssetType.image) {
       try {
-        final bytes = await asset.originBytes;
+        final bytes = await CurrentAssetBytes.read(asset);
         if (bytes != null) {
           size = bytes.length;
           exifFacts = await _readExifBytes(bytes);

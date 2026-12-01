@@ -17,6 +17,45 @@ import 'native_image_encoder.dart';
 //     original to TrashRepository before calling).
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// What happened to the original in an in-place edit (EDIT-01).
+enum InPlaceStatus {
+  /// Replaced with the new bytes.
+  ok,
+
+  /// Not touched: the platform refused (unsupported, not found, …).
+  refused,
+
+  /// Not touched: the user declined the system's modify prompt.
+  denied,
+
+  /// Touched, then the backup was written back: the original is intact.
+  restored,
+
+  /// Touched and possibly not intact: the backup is the only good copy.
+  damaged,
+}
+
+class InPlaceResult {
+  const InPlaceResult(this.status, [this.reason = '']);
+  final InPlaceStatus status;
+  final String reason;
+
+  /// `{status, reason}` from Kotlin/Swift; an older bool answer maps to
+  /// ok/refused.
+  factory InPlaceResult.fromChannel(Object? answer) {
+    if (answer == true) return const InPlaceResult(InPlaceStatus.ok);
+    if (answer is Map) {
+      final status = InPlaceStatus.values
+          .where((s) => s.name == answer['status'])
+          .firstOrNull;
+      if (status != null) {
+        return InPlaceResult(status, '${answer['reason'] ?? ''}');
+      }
+    }
+    return InPlaceResult(InPlaceStatus.refused, 'unexpected answer $answer');
+  }
+}
+
 abstract final class NativeInPlaceEditor {
   static MethodChannel get _channel => NativeImageEncoder.channel;
 
@@ -31,37 +70,139 @@ abstract final class NativeInPlaceEditor {
         format == DefaultFormat.heic;
   }
 
-  /// Overwrites/updates the gallery asset [assetId] in-place with [bytes] in
-  /// [format] ('jpeg' | 'heic' | 'png' | 'webp' | 'avif'). Returns true on
-  /// success; false if unsupported, denied by user, or failed. Never throws.
-  static Future<bool> editInPlace({
+  /// Overwrites/updates the gallery asset [assetId] in place with [bytes] in
+  /// [format] ('jpeg' | 'heic' | 'png' | 'webp' | 'avif'). Android writes the
+  /// original's backup at [backupPath] back if the write fails after the
+  /// original was truncated. Never throws: every failure is classified by what
+  /// happened to the original (EDIT-01).
+  static Future<InPlaceResult> editInPlace({
     required String assetId,
     required Uint8List bytes,
     required String format,
+    String? backupPath,
   }) async {
     try {
-      final ok = await _channel.invokeMethod<bool>('editAssetInPlace', {
+      final answer = await _channel.invokeMethod<Object?>('editAssetInPlace', {
         'id': assetId,
         'bytes': bytes,
         'format': format,
+        'backupPath': ?backupPath,
       });
-      return ok == true;
+      return InPlaceResult.fromChannel(answer);
     } on MissingPluginException {
-      return false;
-    } catch (_) {
+      return const InPlaceResult(InPlaceStatus.refused, 'no native editor');
+    } catch (e) {
       MediaDiagnostics.record(
         MediaBackend.gallery,
         MediaOperation.save,
         MediaDiagnosticCode.exception,
       );
+      // A channel error after the call reached native: the original's state
+      // is unknown, so treat it as touched.
+      return InPlaceResult(InPlaceStatus.damaged, 'channel error: $e');
+    }
+  }
+
+  /// iOS: whether [assetId] can be edited in place, and whether HEIC output
+  /// can be (iOS 17+), asked before encoding (EDIT-06/07). Android answers
+  /// supported: MediaStore takes every gallery format.
+  static Future<InPlaceSupport> support(String assetId) async {
+    if (NativeImageEncoder.android) {
+      return const InPlaceSupport(ok: true, heic: true);
+    }
+    try {
+      final answer = await _channel.invokeMapMethod<String, Object?>(
+        'inPlaceSupport',
+        {'id': assetId},
+      );
+      return InPlaceSupport(
+        ok: answer?['ok'] == true,
+        heic: answer?['heic'] == true,
+        reason: '${answer?['reason'] ?? ''}',
+      );
+    } on MissingPluginException {
+      return const InPlaceSupport(ok: false, heic: false, reason: 'no editor');
+    }
+  }
+
+  /// Android 11+: one system prompt to modify all of [assetIds] the app does
+  /// not own, before a batch replaces them in place (EDIT-15), instead of a
+  /// prompt per photo. True when granted or not needed; false when the user
+  /// declined. Elsewhere true: the per-photo path handles it.
+  static Future<bool> requestWriteAccess(List<String> assetIds) async {
+    if (!NativeImageEncoder.android || assetIds.isEmpty) return true;
+    // The prompt's intent carries every URI through Binder (1 MB): chunks.
+    const chunk = 500;
+    try {
+      for (var i = 0; i < assetIds.length; i += chunk) {
+        final ids = assetIds.sublist(
+          i,
+          i + chunk < assetIds.length ? i + chunk : assetIds.length,
+        );
+        final granted = await _channel.invokeMethod<bool>(
+          'requestWriteAccess',
+          {'ids': ids},
+        );
+        if (granted != true) return false;
+      }
+      return true;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
       return false;
     }
   }
 
-  /// On iOS, reads the current edited rendition (`.fullSizePhoto`) directly
-  /// when an asset has non-destructive adjustments, so re-editing starts from
-  /// the edited image instead of `photo_manager.originBytes` (the unedited
-  /// original). Returns null off-iOS or when the asset has no adjustments.
+  /// iOS "replace original" (docs/16 §1): [bytes] saved as a new photo that
+  /// stands in for [assetId] (capture date, favourite, hidden, and its place
+  /// in every album; the location when [keepLocation]). The original is not
+  /// deleted here: [deleteAssets] does that once for the batch.
+  static Future<CopyReplacement> replaceWithCopy({
+    required String assetId,
+    required Uint8List bytes,
+    required String filename,
+    required bool keepLocation,
+  }) async {
+    try {
+      final answer = await _channel
+          .invokeMapMethod<String, Object?>('replaceWithCopy', {
+            'id': assetId,
+            'bytes': bytes,
+            'filename': filename,
+            'keepLocation': keepLocation,
+          });
+      return CopyReplacement.fromChannel(answer);
+    } on MissingPluginException {
+      return const CopyReplacement(InPlaceStatus.refused, reason: 'no editor');
+    } on PlatformException catch (e) {
+      return CopyReplacement(InPlaceStatus.refused, reason: '${e.message}');
+    }
+  }
+
+  /// iOS: deletes [assetIds] in one change, so Photos asks once for the
+  /// batch; they go to Recently Deleted. ok, denied (the user kept them) or
+  /// refused.
+  static Future<InPlaceStatus> deleteAssets(List<String> assetIds) async {
+    if (assetIds.isEmpty) return InPlaceStatus.ok;
+    try {
+      final answer = await _channel.invokeMethod<String>('deleteAssets', {
+        'ids': assetIds,
+      });
+      return InPlaceStatus.values.where((s) => s.name == answer).firstOrNull ??
+          InPlaceStatus.refused;
+    } on MissingPluginException {
+      return InPlaceStatus.refused;
+    } on PlatformException {
+      return InPlaceStatus.refused;
+    }
+  }
+
+  /// iOS: the current edited rendition (`.fullSizePhoto`) when the asset has
+  /// non-destructive adjustments, so every reader starts from what Photos
+  /// shows rather than `photo_manager.originBytes` (the unedited original,
+  /// EDIT-08). Null off iOS or when the asset has no adjustments. Throws
+  /// [StateError] when an edited rendition exists but cannot be read: the
+  /// unedited original is never a silent stand-in (EDIT-09).
   static Future<Uint8List?> readCurrentBytes(String assetId) async {
     if (!Platform.isIOS) return null;
     try {
@@ -71,8 +212,50 @@ abstract final class NativeInPlaceEditor {
       );
       if (res == null || res.isEmpty) return null;
       return res;
-    } catch (_) {
+    } on MissingPluginException {
       return null;
+    } on PlatformException catch (e) {
+      MediaDiagnostics.record(
+        MediaBackend.gallery,
+        MediaOperation.read,
+        MediaDiagnosticCode.unavailable,
+      );
+      throw StateError('Edited photo unavailable: ${e.message}');
     }
+  }
+}
+
+class InPlaceSupport {
+  const InPlaceSupport({
+    required this.ok,
+    required this.heic,
+    this.reason = '',
+  });
+  final bool ok;
+  final bool heic;
+  final String reason;
+}
+
+/// The iOS copy that stands in for an original (EDIT-15). [newId] is set
+/// whenever a copy was created, also when a later step failed: the caller
+/// then removes that copy instead of the original.
+class CopyReplacement {
+  const CopyReplacement(this.status, {this.newId, this.reason = ''});
+  final InPlaceStatus status;
+  final String? newId;
+  final String reason;
+
+  factory CopyReplacement.fromChannel(Map<String, Object?>? answer) {
+    final status = InPlaceStatus.values
+        .where((s) => s.name == answer?['status'])
+        .firstOrNull;
+    final id = answer?['newId'];
+    return CopyReplacement(
+      status ?? InPlaceStatus.refused,
+      newId: id is String && id.isNotEmpty ? id : null,
+      reason: status == null
+          ? 'unexpected answer $answer'
+          : '${answer?['reason'] ?? ''}',
+    );
   }
 }

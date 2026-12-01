@@ -1,8 +1,17 @@
 import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/index/media_index_database.dart';
 import '../../image_ops/data/gallery_saver.dart';
+import '../../image_ops/data/image_probe.dart';
+import '../../image_ops/data/in_place_replacer.dart';
+import '../../image_ops/data/native_image_encoder.dart';
+import '../../image_ops/data/native_in_place_editor.dart';
+import '../../library/presentation/providers/asset_entity_cache.dart';
+import '../../library/presentation/providers/thumbnail_cache.dart';
 import '../data/trash_repository.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -59,10 +68,12 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
     state = [for (final e in entries) _toItem(e)];
   }
 
-  /// Re-create the trashed original in the gallery from its byte-for-byte
-  /// backup (the un-delete for the future compress "delete original" option),
-  /// then drop the entry. Returns false if the backup was gone or the save was
-  /// refused (the entry stays so it isn't lost).
+  /// Bring the trashed original back from its byte-for-byte backup, then drop
+  /// the entry. An original replaced in place (`newAssetId` is the original's
+  /// own id) is written back into that same asset, keeping its id, album and
+  /// favourite, instead of adding a second photo next to the edited one
+  /// (EDIT-12); if that asset is gone it is re-created. Returns false when the
+  /// backup was gone or the gallery refused (the entry stays so it isn't lost).
   Future<bool> restore(String id) async {
     final repo = ref.read(trashRepositoryProvider);
     final entry = await repo.byId(id);
@@ -73,16 +84,42 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
     final bytes = await repo.readBackup(entry.backupPath);
     var ok = false;
     if (bytes != null) {
-      final asset = await GallerySaver.saveImage(
-        bytes,
-        filename: entry.filename.isEmpty ? 'restored' : entry.filename,
-        creationDate: entry.createdDateMs > 0
-            ? DateTime.fromMillisecondsSinceEpoch(entry.createdDateMs)
-            : null,
-        latitude: entry.latitude,
-        longitude: entry.longitude,
-      );
-      if (asset != null) {
+      final inPlace =
+          NativeImageEncoder.android &&
+          entry.newAssetId != null &&
+          entry.newAssetId == entry.originalAssetId;
+      var restored = false;
+      var gone = !inPlace;
+      if (inPlace) {
+        final result = await _writeBack(
+          assetId: entry.originalAssetId,
+          bytes: bytes,
+          format: _formatOf(bytes),
+          backupPath: entry.backupPath,
+        );
+        restored = result.status == InPlaceStatus.ok;
+        if (restored) {
+          // Same id, the old pixels back: drop what was cached of the edit.
+          AssetEntityCache.evict(entry.originalAssetId);
+          ThumbnailCache.evict(entry.originalAssetId);
+        }
+        gone =
+            result.status == InPlaceStatus.refused &&
+            result.reason == 'asset not found';
+      }
+      if (!restored && gone) {
+        final asset = await GallerySaver.saveImage(
+          bytes,
+          filename: entry.filename.isEmpty ? 'restored' : entry.filename,
+          creationDate: entry.createdDateMs > 0
+              ? DateTime.fromMillisecondsSinceEpoch(entry.createdDateMs)
+              : null,
+          latitude: entry.latitude,
+          longitude: entry.longitude,
+        );
+        restored = asset != null;
+      }
+      if (restored) {
         await repo.drop(id);
         ok = true;
       }
@@ -90,6 +127,21 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
     await _load();
     return ok;
   }
+
+  /// The in-place writer; tests replace it.
+  @visibleForTesting
+  static InPlaceWrite writeBack = NativeInPlaceEditor.editInPlace;
+  InPlaceWrite get _writeBack => writeBack;
+
+  /// The format name the in-place writer takes, from the backup's bytes.
+  static String _formatOf(Uint8List b) => switch (ImageProbe.sniff(b)) {
+    SniffedFormat.jpeg => 'jpeg',
+    SniffedFormat.png => 'png',
+    SniffedFormat.webp => 'webp',
+    SniffedFormat.avif => 'avif',
+    SniffedFormat.heic => 'heic',
+    _ => 'jpeg',
+  };
 
   /// Purge the entry + its backup file permanently.
   Future<void> deleteForever(String id) async {

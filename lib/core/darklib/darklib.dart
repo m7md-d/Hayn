@@ -260,6 +260,36 @@ abstract final class DarkLibCore {
     return out?.bytes;
   }
 
+  /// [target] (stripped, upright) with [source]'s capture date as its only
+  /// EXIF, for an Android in-place edit with "keep info" off (EDIT-11).
+  /// [target] as it was when [source] has none; null when the date cannot be
+  /// carried (the caller must not write a file that zeroes DATE_TAKEN).
+  static Future<Uint8List?> carryCaptureDate({
+    required Uint8List source,
+    required Uint8List target,
+  }) => _call(
+    MediaOperation.transplant,
+    () => rust.carryCaptureDate(source: source, target: target),
+    isEmpty: (b) => b.isEmpty,
+  );
+
+  /// Whether [bytes] carry a Motion Photo video next to the still (EDIT-15).
+  /// True when DarkLib cannot tell: a replace must not risk the video.
+  static Future<bool> hasMotionVideo(Uint8List bytes) async =>
+      await _call(
+        MediaOperation.probe,
+        () => rust.hasMotionVideo(bytes: bytes),
+      ) ??
+      true;
+
+  /// [bytes] without date and time tags (EXIF, GPS, XMP), every other tag and
+  /// the pixels kept (IMG-33). Null when it cannot be done safely.
+  static Future<Uint8List?> stripDates(Uint8List bytes) => _call(
+    MediaOperation.strip,
+    () => rust.stripDates(bytes: bytes),
+    isEmpty: (b) => b.isEmpty,
+  );
+
   /// What the output's container could not take at all, one record a kind
   /// (RV-04; the metadata model carries the rest).
   static void _recordDropped(List<MetaKind>? dropped) {

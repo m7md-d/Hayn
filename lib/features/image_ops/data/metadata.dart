@@ -1,14 +1,14 @@
 import 'dart:typed_data';
 
-import 'package:exif/exif.dart';
-
+import '../../../core/darklib/darklib.dart';
+import '../../../src/rust/api/metadata.dart' as rust;
 import 'image_probe.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Metadata read + strip.
 //
-// Reading (for "here's what will be removed"): a header parse via package:exif,
-// so it works even for HEIC (where a full pixel decode isn't available).
+// Reading (for "here's what will be removed"): DarkLib's container scan, so it
+// works for every container the strip handles (HEIC and AVIF included).
 //
 // Stripping is LOSSLESS-ONLY and lives in DarkLib (`DarkLibCore.stripMetadata`,
 // every platform) with the iOS native writer as a HEIC/AVIF fallback. It keeps
@@ -49,20 +49,24 @@ class MetadataSummary {
 }
 
 abstract final class MetadataReader {
-  static Future<MetadataSummary> read(Uint8List bytes) async {
+  /// What [bytes] carry, read by DarkLib from the container itself (EXIF and
+  /// XMP in JPEG, PNG, WebP, HEIC and AVIF; package:exif missed AVIF and
+  /// XMP-only files, IMG-46). Null when it cannot be read: unknown, never
+  /// "nothing to remove".
+  static Future<MetadataSummary?> read(Uint8List bytes) async {
+    if (!await DarkLibCore.ensureReady()) return null;
     try {
-      final tags = await readExifFromBytes(bytes);
-      if (tags.isEmpty) return MetadataSummary.empty;
-      bool any(bool Function(String) p) => tags.keys.any(p);
+      final s = rust.readMetadataSummary(bytes: bytes);
+      final private = s.hasExif || s.hasXmp;
       return MetadataSummary(
-        hasGps: any((k) => k.startsWith('GPS')),
-        hasDate: any((k) => k.contains('DateTime')),
-        hasCamera:
-            tags.containsKey('Image Make') || tags.containsKey('Image Model'),
-        tagCount: tags.length,
+        hasGps: s.hasGps,
+        hasDate: s.hasDate,
+        hasCamera: s.hasCamera,
+        // XMP with no EXIF tags still has something to remove.
+        tagCount: private ? (s.tagCount == 0 ? 1 : s.tagCount) : 0,
       );
     } catch (_) {
-      return MetadataSummary.empty;
+      return null;
     }
   }
 }

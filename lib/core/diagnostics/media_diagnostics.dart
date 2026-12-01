@@ -32,6 +32,9 @@ enum MediaOperation {
   cancel,
   cleanup,
   save,
+
+  /// Reading an asset's bytes from the gallery.
+  read,
   thumbnail,
   display,
 }
@@ -84,6 +87,27 @@ enum MediaDiagnosticCode {
   /// (a JPEG segment past 64 KB, IPTC outside JPEG): the rest was carried
   /// (RV-04).
   metadataDropped,
+
+  /// An in-place output that did not read back at the expected size or did
+  /// not decode: refused before the original was touched (EDIT-02).
+  verificationFailed,
+
+  /// An in-place edit the platform cannot take for this asset (a Live Photo,
+  /// HEIC before iOS 17): saved as a new copy instead (EDIT-06/07).
+  inPlaceUnsupported,
+
+  /// "Replace original" kept the original: the new encode was not smaller
+  /// (EDIT-15).
+  notSmaller,
+
+  /// "Replace original" left a photo as it was: a Live Photo or Motion Photo
+  /// whose video a still would drop (EDIT-15).
+  replaceSkipped,
+
+  /// This Android device recorded a HEIF's prefixed little-endian EXIF with
+  /// wrong dimensions: that photo was rewritten with its Exif item at offset
+  /// 0, and later ones are written so (EDIT-16).
+  exifFormAdjusted,
 }
 
 /// Codes only: never retain media, paths, asset IDs, metadata or raw exceptions.

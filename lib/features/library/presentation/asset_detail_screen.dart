@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -30,6 +31,7 @@ import 'full_res_image.dart';
 import 'widgets/asset_filmstrip.dart';
 import 'widgets/asset_metadata_sheet.dart';
 import 'widgets/asset_video_player.dart';
+import '../../image_ops/data/current_asset_bytes.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AssetDetailScreen — full-screen photo/video viewer with horizontal swipe
@@ -138,6 +140,14 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   }
 
   void _onPageChanged(int i) {
+    // A tick for each photo a swipe lands on. Only for the user's own drag
+    // and its fling: a filmstrip scrub, which ticks itself, and the jumps
+    // that follow a changed library stay silent.
+    final position = _ctrl?.hasClients == true ? _ctrl!.position : null;
+    if (position != null &&
+        position.userScrollDirection != ScrollDirection.idle) {
+      HapticFeedback.selectionClick();
+    }
     setState(() {
       _currentIndex = i;
       if (i >= 0 && i < _entries.length) {
@@ -185,7 +195,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   Future<void> _share() async {
     final l = AppLocalizations.of(context);
     final entity = await AssetEntityCache.load(_curId);
-    final file = await entity?.originFile;
+    final file = entity == null ? null : await CurrentAssetBytes.file(entity);
     if (!mounted) return;
     if (file == null) {
       HaynSnack.info(context, l.actionFailed);
@@ -216,7 +226,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
         );
       }
     } else {
-      final bytes = await entity.originBytes;
+      final bytes = await CurrentAssetBytes.read(entity);
       if (bytes != null) {
         saved = await GallerySaver.saveImage(
           bytes,
@@ -249,7 +259,10 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   /// can't silently delete photos), so we don't stack a second confirmation —
   /// that system prompt IS the clear confirm. On confirm the file lands in
   /// Recently Deleted. We then drop it from the library immediately (no waiting
-  /// for the debounced device-change sync) and leave the viewer.
+  /// for the debounced device-change sync) and stay in the viewer on the photo
+  /// that takes its place (the next one, or the previous when it was the
+  /// last; build follows the shrunk spine). Only the last photo, or a
+  /// standalone viewer, closes it.
   Future<void> _delete() async {
     final l = AppLocalizations.of(context);
     final id = _curId;
@@ -261,9 +274,14 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     }
     if (!mounted) return;
     if (deleted.isEmpty) return; // user cancelled iOS's dialog — nothing to do
+    final stays = !_standalone && _entries.length > 1;
     await ref.read(libraryProvider.notifier).removeAssets({id});
     if (!mounted) return;
     HaynSnack.success(context, l.deleteDone);
+    if (stays) {
+      HapticFeedback.lightImpact();
+      return;
+    }
     if (Navigator.of(context).canPop()) Navigator.of(context).pop();
   }
 
@@ -310,7 +328,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     // Peek at what's actually there — skip the whole flow if there's nothing
     // to remove (no pointless clean-copy).
     final entity = await AssetEntityCache.load(id);
-    final bytes = await entity?.originBytes;
+    final bytes = entity == null ? null : await CurrentAssetBytes.read(entity);
     if (!mounted) return;
     if (bytes != null) {
       // HEIC & co. have no lossless pure-Dart stripper — tell the user up front
@@ -321,7 +339,8 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       }
       final summary = await MetadataReader.read(bytes);
       if (!mounted) return;
-      if (summary.isEmpty) {
+      // Unknown (null) goes on to the confirmation: the strip decides.
+      if (summary != null && summary.isEmpty) {
         HaynSnack.info(context, l.stripNothingFound);
         return;
       }
@@ -822,7 +841,7 @@ class _AssetPageState extends State<_AssetPage>
     _loadingFull = true;
     final id = widget.entry.id;
     try {
-      final origin = await _entity!.originBytes;
+      final origin = await CurrentAssetBytes.read(_entity!);
       if (origin == null || origin.isEmpty) return;
       final region = await RegionImage.open(origin);
       if (region != null) {

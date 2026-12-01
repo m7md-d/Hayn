@@ -65,7 +65,14 @@ cp native/darklib/tests/fixtures/meta_*.{jpg,png} "$CONTAINER/Documents/preserva
 if [ -d build/orientation-quadrants/orientation-fixtures ]; then
   cp -R build/orientation-quadrants/orientation-fixtures "$CONTAINER/Documents/"
 fi
-# The performance photo (tool/test_performance.sh fetches it), for the region suite.
+# A Live Photo's still and paired video, when made (ios_in_place_test.dart;
+# tool/make_live_video.swift makes the video from a still with Apple's
+# ContentIdentifier, docs/17-TODO T-18).
+if [ -d build/live-photo ]; then
+  cp -R build/live-photo "$CONTAINER/Documents/"
+fi
+# The performance photo (tool/test_performance.sh fetches it), for the region
+# suite and the replace-original case of ios_in_place_test.dart.
 if [ -f build/perf-fixtures/photo-12mp.jpg ]; then
   cp build/perf-fixtures/photo-12mp.jpg "$CONTAINER/Documents/preservation-fixtures/"
 fi

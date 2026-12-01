@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Runs an integration test on a connected iPhone (T-18), as
+# tool/test_performance.sh does: the fixtures go into the app's Documents
+# (preservation-fixtures, and orientation-fixtures when made, docs/26), the
+# test runs in profile mode with the app kept, its result folders come back to
+# build/ios-device/<stamp>/, and a normal release build is installed over the
+# test build afterwards (HAYN_RESTORE_APP=0 skips that).
+# The orientation and preservation tests save images to the phone's Photos
+# library and leave them there (the "Hayn Orientation" album groups them).
+# Photos access must already be granted to the app (or answered on the phone).
+# Usage: tool/test_ios_device.sh <integration_test/x.dart> [device-udid]
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+BUNDLE_ID="app.naqaa.hayn"
+TARGET="${1:?integration test path}"
+DEVICE="${2:-$(xcrun devicectl list devices 2>/dev/null \
+  | awk '/available \(paired\)/ && /physical/' \
+  | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}|[0-9A-F-]{36}' | head -1)}"
+if [ -z "$DEVICE" ]; then
+  echo "Connect and pair an iPhone first." >&2
+  exit 1
+fi
+OUT="$ROOT/build/ios-device/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$OUT"
+
+installed() {
+  xcrun devicectl device info apps --device "$DEVICE" --bundle-id "$BUNDLE_ID" \
+    2>/dev/null | grep -q "$BUNDLE_ID"
+}
+# Files go into an existing app container, so install first when missing.
+if ! installed; then
+  flutter build ios --profile --no-pub
+  xcrun devicectl device install app --device "$DEVICE" build/ios/iphoneos/Runner.app
+fi
+copy_dir() {
+  local src="$1" dest="$2"
+  for f in "$src"/*; do
+    xcrun devicectl device copy to --device "$DEVICE" \
+      --domain-type appDataContainer --domain-identifier "$BUNDLE_ID" \
+      --source "$f" --destination "Documents/$dest/$(basename "$f")" >/dev/null
+  done
+}
+STAGE="$OUT/preservation-fixtures"
+mkdir -p "$STAGE"
+cp native/darklib/tests/fixtures/*.avif native/darklib/tests/fixtures/meta_*.{jpg,png} "$STAGE/"
+# The performance photo (tool/test_performance.sh fetches it), for the
+# replace-original case in ios_in_place_test.dart.
+if [ -f build/perf-fixtures/photo-12mp.jpg ]; then
+  cp build/perf-fixtures/photo-12mp.jpg "$STAGE/"
+fi
+copy_dir "$STAGE" preservation-fixtures
+if [ -d build/orientation-quadrants/orientation-fixtures ]; then
+  copy_dir build/orientation-quadrants/orientation-fixtures orientation-fixtures
+fi
+if [ -d build/live-photo ]; then
+  copy_dir build/live-photo live-photo
+fi
+
+cleanup() {
+  local status=$?
+  for kind in preservation orientation; do
+    xcrun devicectl device copy from --device "$DEVICE" \
+      --domain-type appDataContainer --domain-identifier "$BUNDLE_ID" \
+      --source "Documents/$kind-results" --destination "$OUT/$kind-results" \
+      >/dev/null 2>&1 && echo "Artifacts: $OUT/$kind-results" || true
+  done
+  if [ "${HAYN_RESTORE_APP:-1}" = 1 ]; then
+    echo "Installing a normal release build over the test build..."
+    flutter build ios --release --no-pub >/dev/null \
+      && xcrun devicectl device install app --device "$DEVICE" build/ios/iphoneos/Runner.app >/dev/null \
+      || echo "Could not reinstall the release build." >&2
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+echo "Running $TARGET on $DEVICE"
+flutter drive --profile --no-pub --keep-app-running -d "$DEVICE" \
+  --driver test_driver/integration_test.dart --target "$TARGET"

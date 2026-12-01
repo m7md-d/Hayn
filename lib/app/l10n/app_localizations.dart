@@ -1418,6 +1418,30 @@ abstract class AppLocalizations {
   /// **'Advanced'**
   String get compressModeAdvanced;
 
+  /// No description provided for @compressSaveModeCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Save as copy'**
+  String get compressSaveModeCopy;
+
+  /// No description provided for @compressSaveModeReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace original'**
+  String get compressSaveModeReplace;
+
+  /// No description provided for @compressReplaceAndroidHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Frees the space — a backup is kept in Trash'**
+  String get compressReplaceAndroidHint;
+
+  /// No description provided for @compressReplaceIosHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Frees the space — the original goes to Recently Deleted'**
+  String get compressReplaceIosHint;
+
   /// No description provided for @compressFormat.
   ///
   /// In en, this message translates to:
@@ -1772,10 +1796,16 @@ abstract class AppLocalizations {
   /// **'Open one video at a time for this tool'**
   String get videoOneAtATime;
 
+  /// No description provided for @playbackUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback unavailable'**
+  String get playbackUnavailable;
+
   /// No description provided for @cropApplied.
   ///
   /// In en, this message translates to:
-  /// **'Crop applied'**
+  /// **'Saving the crop'**
   String get cropApplied;
 
   /// No description provided for @cropExportTitle.

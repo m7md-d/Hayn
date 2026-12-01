@@ -151,13 +151,16 @@ import VideoToolbox
           let quality = (args?["quality"] as? NSNumber)?.intValue ?? 90
           let bitDepth = (args?["bitDepth"] as? NSNumber)?.intValue ?? 0
           let toSdr = (args?["toSdr"] as? Bool) ?? false
+          // Dart's alpha fact (the container's alpha item), for sources whose
+          // ImageIO properties do not say HasAlpha (Hayn IMG-49).
+          let hasAlpha = (args?["hasAlpha"] as? Bool) ?? false
           let data = typed.data
           DispatchQueue.global(qos: .userInitiated).async {
             let out = RegionCropperNative.crop(
               data, rotationQuarters: rot, flipH: flipH, flipV: flipV,
               fl: fl, ft: ft, fw: fw, fh: fh,
               format: format, quality: quality,
-              targetDepth: bitDepth, toSdr: toSdr)
+              targetDepth: bitDepth, toSdr: toSdr, knownAlpha: hasAlpha)
             DispatchQueue.main.async {
               result(out.map { FlutterStandardTypedData(bytes: $0) })
             }
@@ -178,20 +181,102 @@ import VideoToolbox
           guard let id = args?["id"] as? String,
                 let typed = args?["bytes"] as? FlutterStandardTypedData,
                 let format = args?["format"] as? String else {
+            result(["status": "refused", "reason": "missing arguments"])
+            return
+          }
+          InPlaceEditorNative.edit(id: id, bytes: typed.data, format: format) { answer in
+            DispatchQueue.main.async { result(answer) }
+          }
+        case "inPlaceSupport":
+          guard let id = args?["id"] as? String else {
+            result(["ok": false, "reason": "missing id"])
+            return
+          }
+          result(InPlaceEditorNative.support(id: id))
+        case "replaceWithCopy":
+          guard let id = args?["id"] as? String,
+                let typed = args?["bytes"] as? FlutterStandardTypedData,
+                let filename = args?["filename"] as? String else {
+            result(["status": "refused", "reason": "missing arguments"])
+            return
+          }
+          let keepLocation = args?["keepLocation"] as? Bool ?? false
+          OriginalReplacerNative.replaceWithCopy(
+            id: id, bytes: typed.data, filename: filename, keepLocation: keepLocation
+          ) { answer in
+            DispatchQueue.main.async { result(answer) }
+          }
+        case "deleteAssets":
+          guard let ids = args?["ids"] as? [String] else {
+            result("refused")
+            return
+          }
+          OriginalReplacerNative.delete(ids: ids) { answer in
+            DispatchQueue.main.async { result(answer) }
+          }
+        // Test only (ios_in_place_test.dart): a Live Photo from a still and
+        // its paired video, so the Live Photo path runs on a real asset.
+        case "debugSaveLivePhoto":
+          guard let photo = args?["photo"] as? String,
+                let video = args?["video"] as? String else {
+            result(nil)
+            return
+          }
+          InPlaceEditorNative.debugSaveLivePhoto(photo: photo, video: video) { answer in
+            DispatchQueue.main.async { result(answer) }
+          }
+        // Test only (EDIT-15): an album of [ids] in order, a favourite, and
+        // an album's order as Photos holds it.
+        case "debugMakeAlbum":
+          guard let title = args?["title"] as? String,
+                let ids = args?["ids"] as? [String] else {
+            result(nil)
+            return
+          }
+          InPlaceEditorNative.debugMakeAlbum(title: title, ids: ids) { id in
+            DispatchQueue.main.async { result(id) }
+          }
+        case "debugAlbumOrder":
+          guard let id = args?["id"] as? String,
+                let album = PHAssetCollection.fetchAssetCollections(
+                  withLocalIdentifiers: [id], options: nil).firstObject else {
+            result(nil)
+            return
+          }
+          var ids: [String] = []
+          PHAsset.fetchAssets(in: album, options: nil).enumerateObjects { a, _, _ in
+            ids.append(a.localIdentifier)
+          }
+          result(ids)
+        case "debugSetFavorite":
+          guard let id = args?["id"] as? String,
+                let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
             result(false)
             return
           }
-          InPlaceEditorNative.edit(id: id, bytes: typed.data, format: format) { ok in
-            DispatchQueue.main.async { result(ok) }
+          PHPhotoLibrary.shared().performChanges({
+            PHAssetChangeRequest(for: asset).isFavorite = true
+          }) { ok, _ in DispatchQueue.main.async { result(ok) } }
+        case "debugAssetState":
+          guard let id = args?["id"] as? String else {
+            result(nil)
+            return
           }
+          result(InPlaceEditorNative.debugAssetState(id: id))
         case "readCurrentAssetBytes":
           guard let id = args?["id"] as? String else {
             result(nil)
             return
           }
-          InPlaceEditorNative.readCurrentBytes(id: id) { data in
+          InPlaceEditorNative.readCurrentBytes(id: id) { data, failure in
             DispatchQueue.main.async {
-              result(data.map { FlutterStandardTypedData(bytes: $0) })
+              if let failure = failure {
+                // An edited rendition exists but cannot be read: never fall
+                // back to the unedited original (EDIT-09).
+                result(FlutterError(code: "unavailable", message: failure, details: nil))
+              } else {
+                result(data.map { FlutterStandardTypedData(bytes: $0) })
+              }
             }
           }
         // Memory for the heavy-work gate (RUN-02): what the app can still
@@ -343,10 +428,20 @@ private enum VideoProbe {
 
     let options = PHVideoRequestOptions()
     options.isNetworkAccessAllowed = false // offline only (no iCloud pull)
-    options.deliveryMode = .fastFormat
+    // The original's track, not a fast derivative whose codec and frame rate
+    // may differ (Hayn RUN-14); a local original is a file, not a transcode.
+    options.version = .original
+    options.deliveryMode = .highQualityFormat
 
+    // The handler may run after the wait timed out: the result is published
+    // under a lock, and nothing is written once the caller has left (RUN-14).
+    final class Box {
+      let lock = NSLock()
+      var value: [String: Any]?
+      var closed = false
+    }
+    let box = Box()
     let semaphore = DispatchSemaphore(value: 0)
-    var out: [String: Any]?
     PHImageManager.default().requestAVAsset(forVideo: asset, options: options) {
       avAsset, _, _ in
       defer { semaphore.signal() }
@@ -359,10 +454,16 @@ private enum VideoProbe {
         let subType = CMFormatDescriptionGetMediaSubType(desc as! CMFormatDescription)
         codec = VideoProbe.fourCC(subType)
       }
-      out = ["codec": codec, "fps": fps, "frames": frames]
+      box.lock.lock()
+      if !box.closed { box.value = ["codec": codec, "fps": fps, "frames": frames] }
+      box.lock.unlock()
     }
     // Bounded wait so a stuck request can't hang the worker forever.
     _ = semaphore.wait(timeout: .now() + 8)
+    box.lock.lock()
+    box.closed = true
+    let out = box.value
+    box.lock.unlock()
     return out
   }
 
@@ -529,8 +630,12 @@ private enum ImageEncoderNative {
           source, 0, kCGImageAuxiliaryDataTypeISOGainMap) != nil
       }
     }
+    // Tiles redraw a crop of the source per tile: only JPEG and HEIC decode
+    // just that region (M-07); a PNG or WebP would decode whole per tile or be
+    // cached whole, outside the bounded estimate (Hayn RUN-07).
     let wantTiledHeic10 = targetDepth == 10 && format.lowercased() == "heic"
       && image.bitsPerComponent <= 8 && !hasAlpha0 && !hasGainMap0
+      && ImageEncoderNative.decodesByRegion(source)
     if wantTiledHeic10 {
       let srcOri =
         (srcProps?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
@@ -544,15 +649,22 @@ private enum ImageEncoderNative {
           return tiled
         }
         if let withMeta = Self.copyMetadataLossless(
-          from: srcProps, onto: tiled, keepOriginalTime: keepOriginalTime
+          from: source, onto: tiled, keepOriginalTime: keepOriginalTime
         ) {
           NSLog("hayn/encode: tiled-heic10+meta q\(quality) ori\(srcOri) "
             + "keepTime:\(keepOriginalTime) \(data.count) → \(withMeta.count)")
           return withMeta
         }
       }
-      // If VideoToolbox Main10 failed (e.g. unsupported runtime), fall back
-      // to ImageIO redraw16Bit below.
+      // VideoToolbox Main10 failed (e.g. unsupported runtime): ImageIO's
+      // redraw16Bit below holds the whole frame at 16 bytes a pixel, which the
+      // memory gate did not admit; past 50 MP that is refused rather than
+      // risked (RUN-07).
+      if image.width * image.height > 50_000_000 {
+        NSLog("hayn/encode: tiled-heic10 failed at \(image.width)x\(image.height); no full-frame fallback")
+        return nil
+      }
+      NSLog("hayn/encode: tiled-heic10 failed; full-frame redraw")
     }
 
     // When DarkLib will carry canonical metadata afterwards, pixels must be
@@ -679,61 +791,83 @@ private enum ImageEncoderNative {
     return props
   }
 
-  /// Losslessly copies EXIF/GPS/TIFF/IPTC properties from [srcProps] onto an
-  /// already-encoded image container (e.g. tiled HEIC) without re-encoding pixels.
+  /// Losslessly copies the source image's metadata (EXIF, GPS, TIFF, IPTC,
+  /// XMP) onto an already-encoded container (the tiled HEIC) without
+  /// re-encoding pixels. Its orientation is set to 1 (the container's
+  /// irot/imir carries it), and its dates go when [keepOriginalTime] is off.
+  /// Uses the CGImageMetadata API: `CGImageDestinationCopyImageSource` takes
+  /// only `kCGImageDestinationMetadata` and a few keys as options, so the
+  /// property dictionaries passed before were refused and the "+meta" output
+  /// fell back to the full-frame redraw (Hayn IMG-33).
   static func copyMetadataLossless(
-    from srcProps: [CFString: Any]?, onto target: Data, keepOriginalTime: Bool
+    from source: CGImageSource, onto target: Data, keepOriginalTime: Bool
   ) -> Data? {
-    guard let src = srcProps,
-          let targetSrc = CGImageSourceCreateWithData(target as CFData, nil),
-          let uti = CGImageSourceGetType(targetSrc) else { return nil }
+    guard let meta = CGImageSourceCopyMetadataAtIndex(source, 0, nil),
+          let mutable = CGImageMetadataCreateMutableCopy(meta) else { return nil }
+    for path in ["tiff:Orientation", "exif:PixelXDimension", "exif:PixelYDimension",
+                 "tiff:ImageWidth", "tiff:ImageLength"] {
+      CGImageMetadataRemoveTagWithPath(mutable, nil, path as CFString)
+    }
+    if !keepOriginalTime { Self.removeDateTags(mutable) }
+    return Self.rewriteMetadata(of: target, with: mutable)
+  }
+
+  /// Losslessly removes in-file date/time fields from an encoded image while
+  /// leaving pixels, colour profile, camera info, GPS and orientation intact
+  /// (Hayn IMG-33: ExifTool reads no date in the output).
+  static func stripDatesLossless(_ data: Data) -> Data? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let meta = CGImageSourceCopyMetadataAtIndex(source, 0, nil),
+          let mutable = CGImageMetadataCreateMutableCopy(meta) else {
+      return nil
+    }
+    Self.removeDateTags(mutable)
+    return Self.rewriteMetadata(of: data, with: mutable)
+  }
+
+  /// Whether ImageIO decodes just a region of this source (JPEG and HEIC,
+  /// measured in M-07), which the per-tile crops of HeicTilesNative need.
+  static func decodesByRegion(_ source: CGImageSource) -> Bool {
+    guard let uti = CGImageSourceGetType(source) as String? else { return false }
+    return uti == "public.jpeg" || uti == "public.heic" || uti == "public.heif"
+  }
+
+  /// [data] with exactly [metadata] (not merged), pixels copied untouched.
+  static func rewriteMetadata(of data: Data, with metadata: CGImageMetadata) -> Data? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let uti = CGImageSourceGetType(source) else { return nil }
     let out = NSMutableData()
     guard let dest = CGImageDestinationCreateWithData(out as CFMutableData, uti, 1, nil) else {
       return nil
     }
-    var props: [CFString: Any] = [kCGImageDestinationMergeMetadata: true]
-    for (k, v) in src {
-      // Never overwrite dimensions, orientation (already encoded via irot), or colour profile.
-      if k == kCGImagePropertyPixelWidth || k == kCGImagePropertyPixelHeight ||
-         k == kCGImagePropertyOrientation || k == kCGImagePropertyProfileName ||
-         k == kCGImagePropertyDepth || k == kCGImagePropertyHasAlpha {
-        continue
-      }
-      props[k] = v
-    }
-    if var tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
-      tiff[kCGImagePropertyTIFFOrientation] = 1
-      props[kCGImagePropertyTIFFDictionary] = tiff
-    }
-    if !keepOriginalTime { Self.removeDateTags(&props) }
+    let options: [CFString: Any] = [
+      kCGImageDestinationMetadata: metadata,
+      kCGImageDestinationMergeMetadata: false,
+    ]
     var err: Unmanaged<CFError>?
-    guard CGImageDestinationCopyImageSource(dest, targetSrc, props as CFDictionary, &err) else {
+    guard CGImageDestinationCopyImageSource(dest, source, options as CFDictionary, &err) else {
+      NSLog("hayn/metadata: copy refused: %@", String(describing: err?.takeRetainedValue()))
       return nil
     }
     let result = out as Data
     return result.isEmpty ? nil : result
   }
 
-  /// Losslessly removes in-file date/time fields from an encoded image while
-  /// leaving pixels, colour profile, camera info, GPS and orientation intact.
-  static func stripDatesLossless(_ data: Data) -> Data? {
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-          let uti = CGImageSourceGetType(source),
-          var props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
-      return nil
+  /// The capture and edit date/time tags, by their CGImageMetadata path (EXIF,
+  /// TIFF, GPS, XMP and the IPTC dates Photoshop's XMP mirrors).
+  static let datePaths = [
+    "exif:DateTimeOriginal", "exif:DateTimeDigitized", "exif:SubsecTime",
+    "exif:SubsecTimeOriginal", "exif:SubsecTimeDigitized", "exif:OffsetTime",
+    "exif:OffsetTimeOriginal", "exif:OffsetTimeDigitized", "exifEX:OffsetTime",
+    "exifEX:OffsetTimeOriginal", "exifEX:OffsetTimeDigitized", "exif:GPSDateStamp",
+    "exif:GPSTimeStamp", "exif:GPSDateTime", "tiff:DateTime", "xmp:CreateDate",
+    "xmp:ModifyDate", "xmp:MetadataDate", "photoshop:DateCreated",
+  ]
+
+  static func removeDateTags(_ metadata: CGMutableImageMetadata) {
+    for path in datePaths {
+      CGImageMetadataRemoveTagWithPath(metadata, nil, path as CFString)
     }
-    Self.removeDateTags(&props)
-    props[kCGImageDestinationMergeMetadata] = true
-    let out = NSMutableData()
-    guard let dest = CGImageDestinationCreateWithData(out as CFMutableData, uti, 1, nil) else {
-      return nil
-    }
-    var err: Unmanaged<CFError>?
-    guard CGImageDestinationCopyImageSource(dest, source, props as CFDictionary, &err) else {
-      return nil
-    }
-    let result = out as Data
-    return result.isEmpty ? nil : result
   }
 
   /// Strip in-file capture date/time fields across EXIF, TIFF, GPS, and IPTC
@@ -976,7 +1110,8 @@ private enum ImageProbeNative {
       NSLog("hayn/probe: read failed")
       return nil
     }
-    let depth = (props[kCGImagePropertyDepth] as? NSNumber)?.intValue ?? 8
+    // 0 = not reported: unknown is not 8 (media rule; Hayn IMG-49).
+    let depth = (props[kCGImagePropertyDepth] as? NSNumber)?.intValue ?? 0
     let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil)
     // Some opaque files omit HasAlpha. A decoded image can establish absence;
     // a missing property plus a failed decode must stay unknown.
@@ -1038,7 +1173,11 @@ private enum MediaSizeResolver {
         $0.type == .photo || $0.type == .video || $0.type == .audio
       } ?? resources.first
 
+      // KVC on a key Apple could remove raises NSUnknownKeyException, which
+      // Swift cannot catch: ask first, and a missing size is just unknown
+      // (Hayn RUN-12).
       guard let resource = primary,
+            resource.responds(to: NSSelectorFromString("fileSize")),
             let value = resource.value(forKey: "fileSize") as? NSNumber else {
         return
       }
@@ -1167,6 +1306,9 @@ private enum RegionDecodersNative {
     var fullDraws = 0
     var subsampled: [Int: CGImage] = [:]
     var closed = false
+    // Draws in flight outside decodeLock: the backing file goes only when
+    // none is reading it (Hayn RUN-15).
+    var drawing = 0
 
     init(path: String, source: CGImageSource, isHeic: Bool,
          storedW: Int, storedH: Int, orientation: Int) {
@@ -1197,8 +1339,12 @@ private enum RegionDecodersNative {
     func lazySubsampled(_ factor: Int) -> CGImage? {
       let f = factor >= 8 ? 8 : (factor >= 4 ? 4 : 2)
       if let cached = subsampled[f] { return cached }
+      // A sampled level is drawn once per row: uncached, each draw decoded
+      // the whole level again. Factors 4 and 8 are small enough to keep
+      // (≤ 50 MB at 200 MP); factor 2 (about 200 MB) is not (RUN-15).
       let opts: [CFString: Any] = [
-        kCGImageSourceShouldCache: false,
+        kCGImageSourceShouldCache: f >= 4,
+        kCGImageSourceShouldCacheImmediately: f >= 4,
         kCGImageSourceSubsampleFactor: f,
       ]
       guard let img = CGImageSourceCreateImageAtIndex(source, 0, opts as CFDictionary) else {
@@ -1213,8 +1359,18 @@ private enum RegionDecodersNative {
       closed = true
       fullImage = nil
       subsampled.removeAll()
+      let idle = drawing == 0
       decodeLock.unlock()
-      try? FileManager.default.removeItem(atPath: path)
+      if idle { try? FileManager.default.removeItem(atPath: path) }
+    }
+
+    /// A draw ended; the last one out after a close removes the file.
+    func endDraw() {
+      decodeLock.lock()
+      drawing -= 1
+      let remove = closed && drawing == 0
+      decodeLock.unlock()
+      if remove { try? FileManager.default.removeItem(atPath: path) }
     }
   }
 
@@ -1312,9 +1468,11 @@ private enum RegionDecodersNative {
     } else {
       cropped = nil
     }
+    if cropped != nil { entry.drawing += 1 }
     entry.decodeLock.unlock()
 
     guard let piece = cropped else { return nil }
+    defer { entry.endDraw() }
     let outW = max(1, (r - l) / s)
     let outH = max(1, (b - t) / s)
     guard let srgb = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
@@ -1467,8 +1625,15 @@ private enum HeicTilesNative {
       ? kVTProfileLevel_HEVC_Main10_AutoLevel
       : kVTProfileLevel_HEVC_Main_AutoLevel
     let q = max(0.05, min(1.0, Double(quality) / 100.0))
-    VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: profile)
-    VTSessionSetProperty(session, key: kVTCompressionPropertyKey_Quality, value: NSNumber(value: q))
+    // The profile decides the depth the container claims: a rejected Main10
+    // (or quality) is a failed encode, not an 8-bit stream labelled 10-bit
+    // (Hayn IMG-48).
+    guard VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: profile) == noErr,
+          VTSessionSetProperty(session, key: kVTCompressionPropertyKey_Quality, value: NSNumber(value: q)) == noErr
+    else {
+      NSLog("hayn/heic-tiles: profile or quality refused (tenBit \(tenBit))")
+      return nil
+    }
     VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: 1))
     VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
     VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ColorPrimaries, value: kCVImageBufferColorPrimaries_ITU_R_709_2)
@@ -1542,13 +1707,18 @@ private enum HeicTilesNative {
           defer { sema.signal() }
           guard status == noErr, let sb = sampleBuffer,
                 let block = CMSampleBufferGetDataBuffer(sb) else { return }
-          var len = 0
-          var ptr: UnsafeMutablePointer<Int8>?
-          if CMBlockBufferGetDataPointer(
-            block, atOffset: 0, lengthAtOffsetOut: nil,
-            totalLengthOut: &len, dataPointerOut: &ptr
-          ) == noErr, let p = ptr {
-            encoded = Data(bytes: p, count: len)
+          // A block buffer need not be contiguous: copy through CoreMedia,
+          // which walks its segments, rather than read `totalLength` bytes
+          // from the first one (Hayn RUN-13).
+          let len = CMBlockBufferGetDataLength(block)
+          var bytes = Data(count: len)
+          let status = bytes.withUnsafeMutableBytes { raw -> OSStatus in
+            guard let base = raw.baseAddress else { return -1 }
+            return CMBlockBufferCopyDataBytes(
+              block, atOffset: 0, dataLength: len, destination: base)
+          }
+          if status == kCMBlockBufferNoErr, len > 0 {
+            encoded = bytes
           }
           if hvccData == nil,
              let fmt = CMSampleBufferGetFormatDescription(sb),
@@ -1571,6 +1741,12 @@ private enum HeicTilesNative {
     }
 
     guard let hvcc = hvccData else { return nil }
+    // hvcC byte 17: bitDepthLumaMinus8 in its low 3 bits. The stream's depth
+    // must be the one `pixi` will claim (IMG-48).
+    guard hvcc.count > 17, Int(hvcc[hvcc.startIndex + 17] & 0x07) + 8 == (tenBit ? 10 : 8) else {
+      NSLog("hayn/heic-tiles: stream depth differs from the requested \(tenBit ? 10 : 8)")
+      return nil
+    }
     return assembleGridHeic(
       tiles: tiles, hvcc: hvcc, width: w, height: h,
       rows: rows, cols: cols, bitDepth: tenBit ? 10 : 8,
@@ -1892,7 +2068,7 @@ private enum RegionCropperNative {
     _ data: Data,
     rotationQuarters: Int, flipH: Bool, flipV: Bool,
     fl: Double, ft: Double, fw: Double, fh: Double,
-    format: String, quality: Int, targetDepth: Int, toSdr: Bool
+    format: String, quality: Int, targetDepth: Int, toSdr: Bool, knownAlpha: Bool = false
   ) -> Data? {
     let lazyOpts: [CFString: Any] = [
       kCGImageSourceShouldCache: false,
@@ -1924,12 +2100,13 @@ private enum RegionCropperNative {
     let outPixels = cw * ch
 
     let fmt = format.lowercased()
-    let hasAlphaProp = (props[kCGImagePropertyHasAlpha] as? NSNumber)?.boolValue ?? false
+    let hasAlphaProp = ((props[kCGImagePropertyHasAlpha] as? NSNumber)?.boolValue ?? false) || knownAlpha
 
     // Giant opaque HEIC (or any opaque 10-bit HEIC crop): tile-encode directly
     // from stored pixels with VideoToolbox + irot/mirror — bounded memory even
     // for a full-frame 200 MP 90° rotation!
-    if fmt == "heic" && !hasAlphaProp && !toSdr && (outPixels > 16_000_000 || targetDepth == 10) {
+    if fmt == "heic" && !hasAlphaProp && !toSdr && (outPixels > 16_000_000 || targetDepth == 10)
+      && ImageEncoderNative.decodesByRegion(source) {
       let srcDepth = (props[kCGImagePropertyDepth] as? NSNumber)?.intValue ?? 8
       let tenBit = targetDepth == 10 || (targetDepth == 0 && srcDepth > 8)
       if let tiled = HeicTilesNative.encode(
@@ -1939,6 +2116,12 @@ private enum RegionCropperNative {
         NSLog("hayn/crop: tiled-heic \(cw)x\(ch) depth:\(tenBit ? 10 : 8) ori:\(combinedOri) → \(tiled.count)")
         return tiled
       }
+      // The full decode below was not admitted for this size (RUN-07).
+      if outPixels > 50_000_000 {
+        NSLog("hayn/crop: tiled-heic failed at \(cw)x\(ch); no full-frame fallback")
+        return nil
+      }
+      NSLog("hayn/crop: tiled-heic failed; full decode")
     }
 
     guard let base = SdrDecode.primary(source, toSdr: toSdr),
@@ -2008,9 +2191,34 @@ private enum RegionCropperNative {
 // Rejects Live Photos and unsupported formats (PNG/WebP/AVIF) cleanly.
 // ─────────────────────────────────────────────────────────────────────────────
 private enum InPlaceEditorNative {
+  /// Whether [id] can be edited in place, checked before encoding so the
+  /// caller saves a copy instead (EDIT-06/07): a Live Photo is refused
+  /// (docs/25 §2.3: its paired video would no longer match), and HEIC output
+  /// needs iOS 17 (`renderedContentURL(for:)`).
+  static func support(id: String) -> [String: Any] {
+    var heic = false
+    if #available(iOS 17.0, *) { heic = true }
+    guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
+    else { return ["ok": false, "reason": "not found", "heic": heic] }
+    if asset.mediaSubtypes.contains(.photoLive) {
+      return ["ok": false, "reason": "live photo", "heic": heic]
+    }
+    if !asset.canPerform(.content) {
+      return ["ok": false, "reason": "not editable", "heic": heic]
+    }
+    return ["ok": true, "reason": "", "heic": heic]
+  }
+
+  /// Answers `{status, reason}` like Android (EDIT-01). Photos keeps the
+  /// original (Revert to Original), so nothing is ever damaged here:
+  /// ok, refused (not attempted or failed), or denied (the user declined).
   static func edit(
-    id: String, bytes: Data, format: String, completion: @escaping (Bool) -> Void
+    id: String, bytes: Data, format: String, completion: @escaping ([String: String]) -> Void
   ) {
+    func refuse(_ reason: String) {
+      NSLog("hayn/inplace: %@", reason)
+      completion(["status": "refused", "reason": reason])
+    }
     let fmt = format.lowercased()
     let targetType: UTType
     switch fmt {
@@ -2020,35 +2228,27 @@ private enum InPlaceEditorNative {
       if #available(iOS 17.0, *) {
         targetType = .heic
       } else {
-        NSLog("hayn/inplace: HEIC in-place requires iOS 17+")
-        completion(false)
-        return
+        return refuse("HEIC in place needs iOS 17")
       }
     default:
-      NSLog("hayn/inplace: unsupported UTType for format \(fmt)")
-      completion(false)
-      return
+      return refuse("unsupported format \(fmt)")
     }
 
     guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
-      NSLog("hayn/inplace: asset not found \(id)")
-      completion(false)
-      return
+      return refuse("asset not found")
     }
     if asset.mediaSubtypes.contains(.photoLive) {
-      NSLog("hayn/inplace: Live Photo in-place edit skipped")
-      completion(false)
-      return
+      return refuse("live photo")
     }
 
     let opts = PHContentEditingInputRequestOptions()
-    opts.isNetworkAccessAllowed = false
+    // An "Optimize iPhone Storage" original is fetched rather than failing
+    // after the whole encode (EDIT-06).
+    opts.isNetworkAccessAllowed = true
     opts.canHandleAdjustmentData = { _ in true }
     asset.requestContentEditingInput(with: opts) { input, _ in
       guard let input = input else {
-        NSLog("hayn/inplace: nil PHContentEditingInput")
-        completion(false)
-        return
+        return refuse("no content editing input")
       }
       DispatchQueue.global(qos: .userInitiated).async {
         let output = PHContentEditingOutput(contentEditingInput: input)
@@ -2067,39 +2267,93 @@ private enum InPlaceEditorNative {
           }
           try bytes.write(to: destUrl, options: .atomic)
         } catch {
-          NSLog("hayn/inplace: write failed: \(error)")
-          completion(false)
-          return
+          return refuse("write failed: \(error.localizedDescription)")
         }
         PHPhotoLibrary.shared().performChanges({
           let req = PHAssetChangeRequest(for: asset)
           req.contentEditingOutput = output
         }) { ok, err in
-          if !ok {
-            NSLog("hayn/inplace: performChanges failed: \(String(describing: err))")
+          if ok {
+            completion(["status": "ok"])
+          } else if let err = err as NSError?, err.domain == PHPhotosErrorDomain,
+                    err.code == PHPhotosError.userCancelled.rawValue {
+            completion(["status": "denied"])
+          } else {
+            refuse("performChanges failed: \(err?.localizedDescription ?? "unknown")")
           }
-          completion(ok)
         }
       }
     }
   }
 
-  /// Reads the current edited rendition (`.fullSizePhoto`) directly when an
-  /// asset has non-destructive adjustments, so re-editing starts from the
-  /// edited bytes rather than the unedited original (`photo_manager.originBytes`).
-  /// Returns nil when the asset has no `.fullSizePhoto` (unedited).
-  static func readCurrentBytes(id: String, completion: @escaping (Data?) -> Void) {
+  /// Test only: saves [photo] with [video] as its paired video and answers
+  /// `{id, live}`, live being whether Photos made it a Live Photo.
+  static func debugSaveLivePhoto(
+    photo: String, video: String, completion: @escaping ([String: Any]?) -> Void
+  ) {
+    var placeholder: PHObjectPlaceholder?
+    PHPhotoLibrary.shared().performChanges({
+      let req = PHAssetCreationRequest.forAsset()
+      req.addResource(with: .photo, fileURL: URL(fileURLWithPath: photo), options: nil)
+      req.addResource(with: .pairedVideo, fileURL: URL(fileURLWithPath: video), options: nil)
+      placeholder = req.placeholderForCreatedAsset
+    }) { ok, err in
+      guard ok, let id = placeholder?.localIdentifier else {
+        NSLog("hayn/test: live photo not saved: %@", err?.localizedDescription ?? "unknown")
+        return completion(nil)
+      }
+      completion(["id": id, "live": debugAssetState(id: id)?["live"] ?? false])
+    }
+  }
+
+  /// Test only: a new album holding [ids] in that order; answers its id.
+  static func debugMakeAlbum(title: String, ids: [String], completion: @escaping (String?) -> Void) {
+    let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+    var ordered: [PHAsset] = []
+    for id in ids {
+      assets.enumerateObjects { a, _, stop in
+        if a.localIdentifier == id { ordered.append(a); stop.pointee = true }
+      }
+    }
+    var placeholder: PHObjectPlaceholder?
+    PHPhotoLibrary.shared().performChanges({
+      let req = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: title)
+      req.addAssets(ordered as NSArray)
+      placeholder = req.placeholderForCreatedAssetCollection
+    }) { ok, _ in completion(ok ? placeholder?.localIdentifier : nil) }
+  }
+
+  /// Test only: what Photos holds for [id] (`{live, edited, resources}`).
+  static func debugAssetState(id: String) -> [String: Any]? {
+    guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
+    else { return nil }
+    let resources = PHAssetResource.assetResources(for: asset)
+    return [
+      "favorite": asset.isFavorite,
+      "created": Int((asset.creationDate?.timeIntervalSince1970 ?? 0) * 1000),
+      "live": asset.mediaSubtypes.contains(.photoLive),
+      "edited": resources.contains { $0.type == .fullSizePhoto },
+      "resources": resources.map { "\($0.type.rawValue)" },
+    ]
+  }
+
+  /// The current edited rendition (`.fullSizePhoto`) when the asset has
+  /// non-destructive adjustments, so every reader sees what Photos shows
+  /// (EDIT-08). (nil, nil) when it has none; (nil, reason) when it has one
+  /// that cannot be read, which the caller must not answer with the unedited
+  /// original (EDIT-09).
+  static func readCurrentBytes(id: String, completion: @escaping (Data?, String?) -> Void) {
     guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
-      completion(nil)
+      completion(nil, "asset not found")
       return
     }
     let resources = PHAssetResource.assetResources(for: asset)
     guard let edited = resources.first(where: { $0.type == .fullSizePhoto }) else {
-      completion(nil)
+      completion(nil, nil)
       return
     }
     let opts = PHAssetResourceRequestOptions()
-    opts.isNetworkAccessAllowed = false
+    opts.isNetworkAccessAllowed = true
     let buf = NSMutableData()
     PHAssetResourceManager.default().requestData(
       for: edited,
@@ -2107,13 +2361,118 @@ private enum InPlaceEditorNative {
       dataReceivedHandler: { chunk in buf.append(chunk) },
       completionHandler: { err in
         if let err = err {
-          NSLog("hayn/inplace: readCurrentBytes failed: \(err)")
-          completion(nil)
+          completion(nil, "edited rendition unreadable: \(err.localizedDescription)")
           return
         }
         let data = buf as Data
-        completion(data.isEmpty ? nil : data)
+        completion(data.isEmpty ? nil : data, data.isEmpty ? "edited rendition empty" : nil)
       }
     )
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// OriginalReplacerNative — "replace original" in the compress screen
+// (Hayn EDIT-15, docs/16 §1, docs/25 §6). Photos keeps the original next to a
+// PHContentEditingOutput edit, which saves no space, so the smaller encode is
+// saved as a new asset that stands in for the original: capture date,
+// favourite, hidden state and its index in every album it is in (location
+// when asked). The original is deleted later, with the rest of the batch, in
+// one change (one prompt; Recently Deleted keeps it 30 days). Recently Saved
+// order cannot be kept: Photos sets addedDate on every new asset.
+// ─────────────────────────────────────────────────────────────────────────────
+private enum OriginalReplacerNative {
+  /// Answers `{status, newId?, reason}`: ok (the copy stands in), denied (the
+  /// user declined), refused (not done; newId set when a copy was created
+  /// but could not take the original's place, so the caller removes it).
+  static func replaceWithCopy(
+    id: String, bytes: Data, filename: String, keepLocation: Bool,
+    completion: @escaping ([String: Any]) -> Void
+  ) {
+    func refuse(_ reason: String, newId: String? = nil) {
+      NSLog("hayn/replace: %@", reason)
+      var answer: [String: Any] = ["status": "refused", "reason": reason]
+      if let newId { answer["newId"] = newId }
+      completion(answer)
+    }
+    guard let original = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
+    else { return refuse("asset not found") }
+    if original.mediaSubtypes.contains(.photoLive) { return refuse("live photo") }
+    guard original.canPerform(.delete) else { return refuse("original cannot be deleted") }
+
+    // Where the original sits, read before anything changes.
+    var places: [(PHAssetCollection, Int)] = []
+    let albums = PHAssetCollection.fetchAssetCollectionsContaining(original, with: .album, options: nil)
+    albums.enumerateObjects { album, _, _ in
+      guard album.canPerform(.addContent), album.canPerform(.removeContent) else { return }
+      let index = PHAsset.fetchAssets(in: album, options: nil).index(of: original)
+      if index != NSNotFound { places.append((album, index)) }
+    }
+
+    var placeholder: PHObjectPlaceholder?
+    PHPhotoLibrary.shared().performChanges({
+      let req = PHAssetCreationRequest.forAsset()
+      let opts = PHAssetResourceCreationOptions()
+      opts.originalFilename = filename
+      req.addResource(with: .photo, data: bytes, options: opts)
+      req.creationDate = original.creationDate
+      if keepLocation { req.location = original.location }
+      req.isFavorite = original.isFavorite
+      req.isHidden = original.isHidden
+      placeholder = req.placeholderForCreatedAsset
+    }) { ok, err in
+      if let err = err as NSError?, err.domain == PHPhotosErrorDomain,
+         err.code == PHPhotosError.userCancelled.rawValue {
+        return completion(["status": "denied"])
+      }
+      guard ok, let newId = placeholder?.localIdentifier else {
+        return refuse("copy not saved: \(err?.localizedDescription ?? "unknown")")
+      }
+      // The copy must be a readable photo before it stands in for anything.
+      guard let copy = PHAsset.fetchAssets(withLocalIdentifiers: [newId], options: nil).firstObject,
+            copy.pixelWidth > 0, copy.pixelHeight > 0,
+            PHAssetResource.assetResources(for: copy).contains(where: { $0.type == .photo })
+      else { return refuse("copy unreadable", newId: newId) }
+      if places.isEmpty { return completion(["status": "ok", "newId": newId]) }
+
+      // Insert before removing in one change per album: the index holds
+      // (docs/25 §6: (0,1,2) → (0,1,2)). A placeholder here would fail.
+      PHPhotoLibrary.shared().performChanges({
+        for (album, index) in places {
+          let assets = PHAsset.fetchAssets(in: album, options: nil)
+          guard let req = PHAssetCollectionChangeRequest(for: album, assets: assets) else { continue }
+          req.insertAssets([copy] as NSArray, at: IndexSet(integer: min(index, assets.count)))
+          req.removeAssets([original] as NSArray)
+        }
+      }) { ok, err in
+        if ok {
+          completion(["status": "ok", "newId": newId])
+        } else {
+          refuse("albums not updated: \(err?.localizedDescription ?? "unknown")", newId: newId)
+        }
+      }
+    }
+  }
+
+  /// Deletes [ids] in one change: "ok", "denied" (the user kept them) or
+  /// "refused".
+  static func delete(ids: [String], completion: @escaping (String) -> Void) {
+    let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+    if assets.count == 0 { return completion("ok") }
+    PHPhotoLibrary.shared().performChanges({
+      PHAssetChangeRequest.deleteAssets(assets)
+    }) { ok, err in
+      if ok { return completion("ok") }
+      if let err = err as NSError?, err.domain == PHPhotosErrorDomain,
+         err.code == PHPhotosError.userCancelled.rawValue {
+        return completion("denied")
+      }
+      // A declined delete can also come as Cocoa error 3072 (cancelled).
+      if let err = err as NSError?, err.domain == NSCocoaErrorDomain, err.code == 3072 {
+        return completion("denied")
+      }
+      NSLog("hayn/replace: delete failed: %@", err?.localizedDescription ?? "unknown")
+      completion("refused")
+    }
   }
 }

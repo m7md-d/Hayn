@@ -115,6 +115,34 @@ P3 بـICC وحده بلا وسم لون آخر موجود في `apple_gainmap_*
 | `meta_rich.jpg` | 7173 | `d59e09c1d4e523512b4857229d2244ecb1d4822ca8950fc5cde7a445708d5556` |
 | `meta_extended_xmp.jpg` | 80559 | `8126bf89443ea21599413fac080994888603ee3fd54a562ec3479e972ffbb5cd` |
 | `meta_zxmp.png` | 1133 | `11d49d5de94332a7360ded6f42c206bda48a80f991bf7b03fa12e1bc6fed6ebd` |
+| `libavif_alpha_gainmap_sdr.avif` | 1229 | `25b089b29eee4a3ffac2724cc7c321116cfb335bf63aa904306a1b4504dcb7ca` |
+| `libavif_sequence_3frames.avif` | 4393 | `d9a49fa35e395b87902d752e91ae381d41ed79e227c0a8deb63b6db2408e3f4f` |
+| `imageio_gray_icc.jpg` | 5034 | `e81b2a1ccb64ff1c619567d899c941ff4cc83c0cd83fd46ca1133617bebeaf39` |
+| `exiftool_xmp_orientation.jpg` | 7596 | `9d05c037661dcb2d464bd14a1422c7f0b7eba521e388c3c72387fccd7989b38f` |
+| `libavif_premultiplied.avif` | 494 | `db9556aa8aef451f6057cb72162baa6fab2f26a0167549f422b5049069908d9e` |
+| `libavif_clap.avif` | 544 | `29b5bef317fdb427d3ecd8083bcab81d60736bdc938440a06502a2d2aa122623` |
+| `derived_colr_order.avif` | 129773 | `3fd76fe31cf2b5c1a7c274f0958174d64f1940957a683a4f586d41495d582051` |
+| `exiftool_motion_photo.jpg` | 7486 | `fe78c7e89732f59a70ed42a401239b1dbb69ca6d1c91468bed9d9cbffd59403f` |
+| `exiftool_subsec.jpg` | 7185 | `cb65a22bc05b27baf5378f3c71651b34e4b0c06fc0c34d6c430ec970fccf2e06` |
+| `exiftool_le.jpg` | 2749 | `e977544b8a52eeb59bbfcc27180a7faa46c269c071c850e64ce2140170c1889c` |
+
+`libavif_alpha_gainmap_sdr.avif` (2026-11-29): كتبه `avifgainmaputil combine` من libavif 1.4.2 (Homebrew، مرمّز aom) من صورتين اصطناعيتين 64×64: أساس SDR بألفا (`--cicp-base 1/13/1`) وبديل PQ بعمق 16 (`--cicp-alternate 9/16/9`). أول عينة بألفا وgain map وأساس SDR معًا؛ عينة libavif الأخرى (`color_grid_alpha_grid_gainmap_nogrid.avif`) أساسها HDR فترفضها DarkLib قبل مسار الحفظ (IMG-30).
+
+`libavif_sequence_3frames.avif` (2026-11-29): سلسلة AVIF بثلاثة إطارات 32×32 كتبها `avifenc --fps 2` (libavif 1.4.2)، ثم أضاف ExifTool 13 إليها Artist وGPS وXMP Creator، فوضعها في `moov/udta` وصندوق `uuid` علوي لا في عناصر `meta` (IMG-31).
+
+`imageio_gray_icc.jpg` (2026-11-29): JPEG رمادي 32×24 بمكوّن واحد وملف «Generic Gray Gamma 2.2»، كتبه ImageIO على macOS 27 (IMG-36).
+
+`exiftool_xmp_orientation.jpg` (2026-11-29): `meta_rich.jpg` بعد أن أضاف ExifTool 13 إلى XMP ‏`tiff:Orientation=6` وأبعادًا قديمة (`exif:PixelX/YDimension` و`tiff:ImageWidth/Length`) (IMG-37).
+
+`libavif_premultiplied.avif` و`libavif_clap.avif` (2026-11-29): كتبهما avifenc 1.4.2: الأول `--premultiply` للون (200,100,50) بألفا 128 على 32×32، والثاني 64×48 بـ`--clap 32,1,24,1,0,1,0,1` (IMG-38).
+
+`derived_colr_order.avif` (2026-11-29): مشتق من `seine_sdr_gainmap_srgb.avif` ببايتات قليلة: أول `nclx` في `ipco` صار 9/16 (BT.2020/PQ)، و`ipma` للعنصر الأساسي يشير إلى الثالث (1/13)، والعكس لعنصر tmap (IMG-40).
+
+`exiftool_motion_photo.jpg` (2026-11-29): `meta_rich.jpg` مع XMP ‏`GCamera:MotionPhoto` و`MicroVideoOffset` كتبه ExifTool 13، وذيل MP4 مصطنع (40 بايتًا) بعد EOI بلا MPF (IMG-41).
+
+`exiftool_subsec.jpg` (2026-12-01): `meta_rich.jpg` مع `SubSecTimeOriginal=361` كتبه ExifTool 13 (EDIT-16: كسور الثانية تُحمل مع تاريخ الالتقاط).
+
+`exiftool_le.jpg` (2026-12-01): بكسلات `meta_rich.jpg` وEXIF نفسه (التاريخ والإزاحة والكاميرا وGPS والاتجاه 6) بترتيب البايتات الصغير `II`، كتبه ExifTool 13 بلا ICC (EDIT-16: كيف يقرأ معرض Android ‏HEIF بـEXIF ‏`II`).
 
 ## الاستخدام الحالي
 

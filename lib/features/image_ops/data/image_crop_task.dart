@@ -9,6 +9,7 @@ import 'package:image/image.dart' as img;
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/capabilities/format_capabilities.dart';
+import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/media_task.dart';
@@ -16,9 +17,11 @@ import '../../../core/isolates/task_progress.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../../trash/data/trash_repository.dart';
 import '../domain/image_format_policy.dart';
+import 'current_asset_bytes.dart';
 import 'gallery_saver.dart';
 import 'image_encoder.dart';
 import 'image_probe.dart';
+import 'in_place_replacer.dart';
 import 'native_image_encoder.dart';
 import 'native_in_place_editor.dart';
 import 'output_name.dart';
@@ -52,8 +55,10 @@ class ImageCropTask extends MediaTask {
     this.replaceOriginal = false,
     TrashRepository? trash,
     FormatCapabilities? caps,
+    InPlaceReplacer? replacer,
   }) : id = 'crop-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}',
        _trash = trash,
+       _replacer = replacer,
        _caps = caps ?? FormatCapabilities.detect();
 
   final String assetId;
@@ -69,6 +74,8 @@ class ImageCropTask extends MediaTask {
   final bool replaceOriginal;
   final TrashRepository? _trash;
   final FormatCapabilities _caps;
+  final InPlaceReplacer? _replacer;
+
 
   @override
   final String id;
@@ -87,12 +94,10 @@ class ImageCropTask extends MediaTask {
     yield const TaskProgress(progress: 0, phase: '0/1');
 
     final entity = await AssetEntity.fromId(assetId);
-    // On iOS, if the asset already has non-destructive PHContentEditingOutput
-    // edits, read its current edited rendition (.fullSizePhoto) so re-cropping
-    // starts from what the user sees rather than the unedited original.
-    final src =
-        (await NativeInPlaceEditor.readCurrentBytes(assetId)) ??
-        await entity?.originBytes;
+    // What the gallery shows now: on iOS an earlier in-place edit's rendition
+    // (EDIT-08); an unreadable rendition throws rather than crop the unedited
+    // original (EDIT-09).
+    final src = entity == null ? null : await CurrentAssetBytes.read(entity);
     if (Platform.isIOS) {
       unawaited(PhotoManager.clearFileCache());
     }
@@ -100,6 +105,31 @@ class ImageCropTask extends MediaTask {
       throw StateError('Crop source unavailable');
     }
     if (_cancelled) return;
+
+    // iOS cannot edit a Live Photo in place, nor write HEIC before iOS 17:
+    // asked before the encode, so the photo is saved as a copy (EDIT-06) or
+    // encoded as JPEG (EDIT-07) instead of failing after the whole encode.
+    var inPlace = replaceOriginal;
+    var target = format;
+    if (inPlace) {
+      final support = await NativeInPlaceEditor.support(assetId);
+      if (!support.ok) {
+        inPlace = false;
+        MediaDiagnostics.record(
+          MediaBackend.gallery,
+          MediaOperation.save,
+          MediaDiagnosticCode.inPlaceUnsupported,
+        );
+      } else if (!support.heic &&
+          (format == DefaultFormat.auto || format == DefaultFormat.heic)) {
+        target = DefaultFormat.jpeg;
+        MediaDiagnostics.record(
+          MediaBackend.gallery,
+          MediaOperation.save,
+          MediaDiagnosticCode.inPlaceUnsupported,
+        );
+      }
+    }
 
     final EncodedImage? encoded;
     try {
@@ -109,7 +139,7 @@ class ImageCropTask extends MediaTask {
         flipH: flipH,
         flipV: flipV,
         cropFraction: cropFraction,
-        format: format,
+        format: target,
         quality: quality,
         keepMetadata: keepMetadata,
         keepOriginalTime: keepOriginalTime,
@@ -117,70 +147,76 @@ class ImageCropTask extends MediaTask {
         caps: _caps,
         ticket: _ticket = HeavyWorkTicket(),
         cancelled: () => _cancelled,
+        // An in-place edit keeps the original's format family: no silent
+        // fall back to another format (EDIT-13).
+        allowFormatFallback: !inPlace,
       );
     } on HeavyWorkWithdrawn {
       return; // cancelled while it waited its turn
     }
     if (encoded == null || _cancelled) return;
+    var output = encoded;
 
-    if (replaceOriginal) {
-      // On Android, overwriting via MediaStore is destructive, so back up the
-      // original byte-for-byte to TrashRepository before touching the file.
-      // On iOS, PHContentEditingOutput is non-destructive (Photos retains the
-      // original natively for Revert to Original).
-      String? trashEntryId;
-      if (Platform.isAndroid && _trash != null) {
-        final tid = TrashRepository.newId();
-        final ext = (await entity.titleAsync).split('.').lastOrNull ?? 'bin';
-        final backupPath = await _trash.writeBackup(tid, src, ext: ext);
-        await _trash.insertPending(
-          TrashDraft(
-            id: tid,
-            originalAssetId: assetId,
-            filename: await entity.titleAsync,
-            backupPath: backupPath,
-            createdDateMs: entity.createDateTime.millisecondsSinceEpoch,
-            modifiedDateMs: entity.modifiedDateTime.millisecondsSinceEpoch,
-            latitude: entity.latitude,
-            longitude: entity.longitude,
-            mimeType: entity.mimeType,
-            width: entity.width,
-            height: entity.height,
-            originalBytes: src.length,
-            newBytes: encoded.bytes.length,
-          ),
-        );
-        trashEntryId = tid;
-      }
-
-      final ok = await NativeInPlaceEditor.editInPlace(
-        assetId: assetId,
-        bytes: encoded.bytes,
-        format: encoded.format.name,
+    // Android re-derives DATE_TAKEN from the written file's DateTimeOriginal
+    // and sets 0 without it, so a stripped in-place output keeps the capture
+    // date or the photo jumps in the timeline (EDIT-11). With "keep info" on
+    // the whole EXIF was carried already.
+    if (inPlace && Platform.isAndroid && !keepMetadata) {
+      final dated = await DarkLibCore.carryCaptureDate(
+        source: src,
+        target: encoded.bytes,
       );
-      if (!ok) {
-        if (trashEntryId != null && _trash != null) {
-          await _trash.drop(trashEntryId);
-        }
-        throw StateError('In-place crop edit failed');
+      if (dated == null) throw StateError('Capture date could not be kept');
+      output = EncodedImage(
+        dated,
+        encoded.format,
+        backend: encoded.backend,
+        requestedFormat: encoded.requestedFormat,
+        diagnostics: encoded.diagnostics,
+        hdr: encoded.hdr,
+      );
+    }
+
+    if (inPlace) {
+      final facts = await SourceInspector.inspect(src);
+      final replaced = await (_replacer ?? InPlaceReplacer(trash: _trash))
+          .replace(
+            original: InPlaceOriginal(
+              assetId: assetId,
+              filename: await entity.titleAsync,
+              createdDateMs: entity.createDateTime.millisecondsSinceEpoch,
+              modifiedDateMs: entity.modifiedDateTime.millisecondsSinceEpoch,
+              latitude: entity.latitude,
+              longitude: entity.longitude,
+              mimeType: entity.mimeType,
+              width: entity.width,
+              height: entity.height,
+            ),
+            originalBytes: src,
+            encoded: output,
+            expectedSize: InPlaceReplacer.expectedCrop(
+              facts,
+              rotationQuarters: rotationQuarters,
+              fw: cropFraction.width,
+              fh: cropFraction.height,
+            ),
+            cancelled: () => _cancelled,
+          );
+      if (!replaced) {
+        // Not touched: cancelled first, or the user declined the prompt.
+        yield const TaskCancelled();
+        return;
       }
-      if (trashEntryId != null && _trash != null) {
-        await _trash.markCommitted(
-          trashEntryId,
-          newAssetId: assetId,
-          newBytes: encoded.bytes.length,
-        );
-      }
+      irreversibleDone = true;
       outputAssetIds.add(assetId);
-      if (_cancelled) return;
       yield const TaskProgress(progress: 1, phase: '1/1');
       yield const TaskSucceeded();
       return;
     }
 
     final saved = await GallerySaver.saveImage(
-      encoded.bytes,
-      filename: await outputFilename(entity, encoded.extension, suffix: 'crop'),
+      output.bytes,
+      filename: await outputFilename(entity, output.extension, suffix: 'crop'),
       creationDate: keepOriginalTime ? entity.createDateTime : DateTime.now(),
       latitude: keepMetadata ? entity.latitude : null,
       longitude: keepMetadata ? entity.longitude : null,
@@ -215,6 +251,7 @@ class ImageCropTask extends MediaTask {
     required FormatCapabilities caps,
     HeavyWorkTicket? ticket,
     bool Function()? cancelled,
+    bool allowFormatFallback = true,
   }) async {
     bool stop() => cancelled?.call() ?? false;
     final facts = await SourceInspector.inspect(src);
@@ -224,6 +261,7 @@ class ImageCropTask extends MediaTask {
         estimateBytes: memoryEstimate(
           facts,
           src.length,
+          source: ImageProbe.sniff(src),
           format: format,
           cropFraction: cropFraction,
           caps: caps,
@@ -244,6 +282,7 @@ class ImageCropTask extends MediaTask {
           bitDepth: bitDepth,
           caps: caps,
           stop: stop,
+          allowFormatFallback: allowFormatFallback,
         ),
       );
     } on InsufficientMemory {
@@ -256,22 +295,33 @@ class ImageCropTask extends MediaTask {
     }
   }
 
-  /// Peak memory of [crop] for a source with [facts], for [HeavyWork]:
-  /// bounded-memory native tiled HEIC crop on both iOS and Android needs ~2 B/px
-  /// plus twice the source bytes; smaller region crops scale with the cropped
-  /// pixel area; the fallback full-RGBA isolate path budgets 21 B/px (measured
-  /// at +3853 MB on 195 MP before native region cropping, docs/18-PERFORMANCE.md).
+  /// Peak memory of [crop] for a source with [facts], for [HeavyWork], by the
+  /// path that will run (RUN-06):
+  ///  * opaque HEIC (not PQ/HLG) streams 512×512 tiles: ~2 B/px of the crop,
+  ///    when the source decodes by region (JPEG/HEIC); any other source is
+  ///    first decoded whole at 4 B/px (Android `HeicTiles.Whole`, iOS's lazy
+  ///    CGImage of a PNG/WebP);
+  ///  * JPEG/PNG decode only the crop (~10 B/px of it) from a JPEG/HEIC/PNG/
+  ///    WebP source on Android (`RegionCrop`) or a JPEG/HEIC one on iOS;
+  ///  * everything else is the full-RGBA path, 21 B/px of the whole source
+  ///    (measured at +3853 MB on 195 MP, docs/18-PERFORMANCE.md).
+  /// An unknown [source] counts as not decodable by region.
   static int memoryEstimate(
     SourceFacts facts,
     int sourceBytes, {
     DefaultFormat format = DefaultFormat.auto,
     Rect cropFraction = const Rect.fromLTRB(0, 0, 1, 1),
     FormatCapabilities? caps,
+    SniffedFormat source = SniffedFormat.unknown,
+    bool? android,
   }) {
     final w = facts.width, h = facts.height;
     if (w == null || h == null) return 0;
+    final onAndroid =
+        android ?? NativeImageEncoder.bakeBackend == MediaBackend.androidDecoder;
     final areaFrac = (cropFraction.width * cropFraction.height).clamp(0.01, 1.0);
     final outPixels = (w * h * areaFrac).round();
+    final wholePixels = w * h;
     final effectiveCaps = caps ?? FormatCapabilities.detect();
     final resolved = ImageFormatPolicy.resolve(
       choice: format,
@@ -279,18 +329,26 @@ class ImageCropTask extends MediaTask {
       caps: effectiveCaps,
       giant: outPixels >= ImageFormatPolicy.giantPixels,
     ).format;
-    // Opaque SDR HEIC crops stream in 512×512 tiles on both iOS (VideoToolbox)
-    // and Android (HeicTiles MediaCodec): bounded memory at any resolution.
+    final byRegion =
+        source == SniffedFormat.jpeg || source == SniffedFormat.heic;
+    final full = wholePixels * _bytesPerPixel + 2 * sourceBytes;
     if (resolved == DefaultFormat.heic &&
         facts.alpha != true &&
         facts.directHdr != true) {
-      return outPixels * 2 + 2 * sourceBytes;
+      return byRegion
+          ? outPixels * 2 + 2 * sourceBytes
+          : wholePixels * 4 + outPixels * 2 + 2 * sourceBytes;
     }
-    // Region-decoded JPEG/PNG crops allocate only the cropped pixels (~10 B/px).
-    if (resolved == DefaultFormat.jpeg || resolved == DefaultFormat.png) {
-      return outPixels * 10 + 2 * sourceBytes;
+    if ((resolved == DefaultFormat.jpeg || resolved == DefaultFormat.png) &&
+        !(onAndroid && facts.directHdr == true)) {
+      final regionCrop = onAndroid
+          ? byRegion ||
+                source == SniffedFormat.png ||
+                source == SniffedFormat.webp
+          : byRegion;
+      return regionCrop ? outPixels * 10 + 2 * sourceBytes : full;
     }
-    return w * h * _bytesPerPixel + 2 * sourceBytes;
+    return full;
   }
 
   static const _bytesPerPixel = 21;
@@ -310,6 +368,7 @@ class ImageCropTask extends MediaTask {
     required int bitDepth,
     required FormatCapabilities caps,
     required bool Function() stop,
+    required bool allowFormatFallback,
   }) async {
     final android =
         NativeImageEncoder.bakeBackend == MediaBackend.androidDecoder;
@@ -363,7 +422,10 @@ class ImageCropTask extends MediaTask {
         format: directFormat,
         quality: quality,
         bitDepth: target.format == DefaultFormat.heic ? depth : 0,
-        toSdr: facts.hasHdr,
+        // A gain-map source decodes its SDR base, which is the SDR
+        // result; only PQ/HLG needs the tone-mapped rendition, and asking for
+        // it sent every Ultra HDR photo off the bounded paths (RUN-06).
+        toSdr: facts.directHdr == true,
         srcOrientation: facts.orientation,
         hasAlpha: facts.alpha == true,
       );
@@ -404,7 +466,9 @@ class ImageCropTask extends MediaTask {
           }
           if (!android && keepMetadata && !keepOriginalTime) {
             final undated = await NativeImageEncoder.stripDates(bytes);
-            if (undated != null && undated.isNotEmpty) bytes = undated;
+            // The dates are what the user chose to leave out (IMG-33).
+            if (undated == null) throw StateError('Dates could not be removed');
+            bytes = undated;
           }
           if (facts.hasHdr) {
             MediaDiagnostics.record(
@@ -441,7 +505,10 @@ class ImageCropTask extends MediaTask {
         fh: cropFraction.height,
         format: 'png',
         quality: 100,
-        toSdr: facts.hasHdr,
+        // A gain-map source decodes its SDR base, which is the SDR
+        // result; only PQ/HLG needs the tone-mapped rendition, and asking for
+        // it sent every Ultra HDR photo off the bounded paths (RUN-06).
+        toSdr: facts.directHdr == true,
         srcOrientation: facts.orientation,
         hasAlpha: facts.alpha == true,
       );
@@ -454,13 +521,24 @@ class ImageCropTask extends MediaTask {
             named,
             keepMetadata: keepMetadata,
           );
+          // Android's PNG holds raw values with no profile: without the carry
+          // a P3 photo would be read as sRGB (IMG-45), as the other paths say.
+          if ((carried == null || carried.isEmpty) && android) {
+            MediaDiagnostics.record(
+              MediaBackend.darklib,
+              MediaOperation.transplant,
+              MediaDiagnosticCode.preservationUnverified,
+            );
+            throw StateError('Crop could not keep its colours');
+          }
           if (carried != null && carried.isNotEmpty) named = carried;
         }
         final hasAlpha = await ImageProbe.hasAlpha(named);
         final out = await ImageEncoder.encode(
           source: named,
           target: target.format,
-          allowFormatFallback: format == DefaultFormat.auto,
+          allowFormatFallback:
+              allowFormatFallback && format == DefaultFormat.auto,
           quality: quality,
           facts: SourceFacts.sdr(
             alpha: hasAlpha,
@@ -475,16 +553,15 @@ class ImageCropTask extends MediaTask {
         );
         if (!android && keepMetadata && !keepOriginalTime) {
           final undated = await NativeImageEncoder.stripDates(out.bytes);
-          if (undated != null && undated.isNotEmpty) {
-            return EncodedImage(
-              undated,
-              out.format,
-              backend: out.backend,
-              requestedFormat: out.requestedFormat,
-              diagnostics: out.diagnostics,
-              hdr: out.hdr,
-            );
-          }
+          if (undated == null) throw StateError('Dates could not be removed');
+          return EncodedImage(
+            undated,
+            out.format,
+            backend: out.backend,
+            requestedFormat: out.requestedFormat,
+            diagnostics: out.diagnostics,
+            hdr: out.hdr,
+          );
         }
         return out;
       }
@@ -496,6 +573,16 @@ class ImageCropTask extends MediaTask {
     // refused; a gain map without it decodes its SDR base below. On Android,
     // AVIF/HEIC always take the platform bridge: Flutter misreads their 10-bit
     // pixels (IMG-13). Not surfaced to the user.
+    // The admission may have counted a bounded native path that declined:
+    // this one holds the whole source as RGBA, so its budget is asked for
+    // before any of it is allocated (RUN-06).
+    final storedW = facts.width, storedH = facts.height;
+    if (storedW != null && storedH != null) {
+      final need = storedW * storedH * _bytesPerPixel + 2 * src.length;
+      if (!await HeavyWork.instance.grow(admission, need)) {
+        throw InsufficientMemory(need, 0);
+      }
+    }
     var pixels = src;
     var rawValues = false;
     if (android || facts.hasHdr || PlatformPixels.needsBridge(src)) {
@@ -589,7 +676,7 @@ class ImageCropTask extends MediaTask {
     return ImageEncoder.encode(
       source: named,
       target: resolvedTarget.format,
-      allowFormatFallback: format == DefaultFormat.auto,
+      allowFormatFallback: allowFormatFallback && format == DefaultFormat.auto,
       quality: quality,
       facts: SourceFacts.sdr(
         alpha: hasAlpha,

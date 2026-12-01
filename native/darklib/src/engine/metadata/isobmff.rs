@@ -25,7 +25,50 @@ use crate::engine::error::{DarkError, Result};
 /// Strip EXIF + XMP items. `policy` is accepted for interface symmetry but ICC/
 /// orientation don't apply to item-level surgery (see module docs).
 pub fn strip(b: &[u8], _policy: StripPolicy) -> Result<Vec<u8>> {
+    if !items_only(b) {
+        return Err(DarkError::UnsupportedFormat);
+    }
     strip_inner(b).ok_or(DarkError::UnsupportedFormat)
+}
+
+/// Whether every top-level box is one item surgery accounts for (`ftyp`,
+/// `meta`, `mdat`, `free`, `skip`). A sequence's `moov` holds absolute sample
+/// offsets and its own `udta` metadata, and a top-level `uuid` can carry XMP
+/// (ExifTool writes GPS there): rebuilding `meta`/`mdat` would leave that
+/// metadata behind or the samples misplaced, so such files are not stripped
+/// (Hayn IMG-31). Malformed box sizes also answer false.
+pub fn items_only(b: &[u8]) -> bool {
+    let mut i = 0usize;
+    while i < b.len() {
+        let Some(head) = b.get(i..i + 8) else {
+            return false;
+        };
+        let size32 = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let size = match size32 {
+            0 => b.len() - i,
+            1 => match b.get(i + 8..i + 16) {
+                Some(s) => {
+                    match usize::try_from(u64::from_be_bytes(s.try_into().unwrap_or([0; 8]))) {
+                        Ok(v) => v,
+                        Err(_) => return false,
+                    }
+                }
+                None => return false,
+            },
+            n => n,
+        };
+        if size < 8 {
+            return false;
+        }
+        if !matches!(&head[4..8], b"ftyp" | b"meta" | b"mdat" | b"free" | b"skip") {
+            return false;
+        }
+        match i.checked_add(size) {
+            Some(n) if n <= b.len() => i = n,
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// Raw EXIF (TIFF block) + XMP packet extracted from an ISOBMFF image.
@@ -34,6 +77,85 @@ type ExifXmp = (Option<Vec<u8>>, Option<Vec<u8>>);
 /// Extract the raw EXIF (TIFF block) and XMP packet, if present. Reuses the box
 /// parser; best-effort and bounds-safe (returns `(None, None)` on anything it
 /// can't read).
+/// Whether a top-level box of type `typ` is present (a walk that stops at
+/// the first malformed size).
+pub fn has_top_level(b: &[u8], typ: &[u8; 4]) -> bool {
+    let mut i = 0usize;
+    while let Some(head) = b.get(i..i + 8) {
+        if &head[4..8] == typ {
+            return true;
+        }
+        let size = match u32::from_be_bytes([head[0], head[1], head[2], head[3]]) {
+            0 => return false,
+            1 => match b.get(i + 8..i + 16).and_then(|s| s.try_into().ok()) {
+                Some(s) => match usize::try_from(u64::from_be_bytes(s)) {
+                    Ok(v) => v,
+                    Err(_) => return false,
+                },
+                None => return false,
+            },
+            n => n as usize,
+        };
+        if size < 8 {
+            return false;
+        }
+        match i.checked_add(size) {
+            Some(n) => i = n,
+            None => return false,
+        }
+    }
+    false
+}
+
+/// How an Exif item holds its TIFF block (Hayn EDIT-16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExifForm {
+    /// exif_tiff_header_offset 6, then `Exif\0\0`, then the TIFF block, as
+    /// Apple ImageIO and libheif write it. Android's HEIF extractor reads no
+    /// EXIF from offset 0, so this is the form MediaStore takes a DATE_TAKEN
+    /// from.
+    Prefixed,
+    /// exif_tiff_header_offset 0, the TIFF block right after: Android skips
+    /// it. For a device whose MediaProvider, once it reads a HEIF's EXIF,
+    /// reads `ispe` in that EXIF's byte order: a little-endian block gave
+    /// 49167×53259 for 4032×3024 on the Android 15 emulator, while Android 17
+    /// (Galaxy S25 Edge) read the same file right (2026-12-01). Hayn finds out
+    /// per device (`HeifExifForm`).
+    OffsetZero,
+}
+
+/// An Exif item's data for the TIFF block `tiff` in `form`.
+pub fn exif_item_payload(tiff: &[u8], form: ExifForm) -> Vec<u8> {
+    let mut p = Vec::with_capacity(10 + tiff.len());
+    match form {
+        ExifForm::Prefixed => {
+            p.extend_from_slice(&6u32.to_be_bytes());
+            p.extend_from_slice(b"Exif\0\0");
+        }
+        ExifForm::OffsetZero => p.extend_from_slice(&0u32.to_be_bytes()),
+    }
+    p.extend_from_slice(tiff);
+    p
+}
+
+/// Whether `b` is a HEIF/AVIF whose EXIF is little-endian (`II`): the case a
+/// device may read wrongly once its Exif item is prefixed (EDIT-16).
+pub fn exif_little_endian(b: &[u8]) -> bool {
+    extract_exif_xmp(b)
+        .0
+        .is_some_and(|tiff| tiff.starts_with(b"II"))
+}
+
+/// `b` with its Exif item rewritten in `form`, everything else kept (the
+/// XMP and ICC re-injected as they were). `None` when `b` has no EXIF or the
+/// surgery is outside the supported subset.
+pub fn with_exif_form(b: &[u8], form: ExifForm) -> Option<Vec<u8>> {
+    let (exif, xmp) = extract_exif_xmp(b);
+    let exif = exif?;
+    let bare = strip(b, super::StripPolicy::default()).ok()?;
+    inject_inner(&bare, Some(&exif), xmp.as_deref(), None, form)
+}
+
 pub fn extract_exif_xmp(b: &[u8]) -> ExifXmp {
     extract_inner(b).unwrap_or((None, None))
 }
@@ -152,6 +274,30 @@ pub fn primary_nclx(b: &[u8]) -> Option<Option<(u16, u16)>> {
         None if item_type(b, primary) == Some(*b"grid") => {
             let first_tile = *dimg_targets(b, primary)?.first()?;
             nclx_of(first_tile)
+        }
+        None => Some(None),
+    }
+}
+
+/// The ICC profile (`colr` `prof`/`rICC`) associated with the PRIMARY item
+/// (a grid falls back to its first tile), like [`primary_nclx`]: a profile on
+/// a gain-map or `tmap` item is never taken for the base's (Hayn IMG-40).
+/// Outer `None`: the item graph could not be read.
+pub fn primary_icc(b: &[u8]) -> Option<Option<Vec<u8>>> {
+    let primary = primary_item_id(b)?;
+    let icc_of = |id: u32| -> Option<Option<Vec<u8>>> {
+        let props = item_properties(b, id)?;
+        Some(props.into_iter().find_map(|p| {
+            let ct = p.get(8..12)?;
+            (p.get(4..8) == Some(b"colr") && (ct == b"prof" || ct == b"rICC"))
+                .then(|| p[12..].to_vec())
+        }))
+    };
+    match icc_of(primary)? {
+        Some(found) => Some(Some(found)),
+        None if item_type(b, primary) == Some(*b"grid") => {
+            let first_tile = *dimg_targets(b, primary)?.first()?;
+            icc_of(first_tile)
         }
         None => Some(None),
     }
@@ -622,11 +768,10 @@ pub fn build_hdr_avif(
 
     // Items 1..=3 fixed; EXIF/XMP get the next ids. Payload order in mdat:
     // base, gainmap, tmap, exif?, xmp?.
-    let exif_payload = meta.exif.as_ref().map(|t| {
-        let mut p = 0u32.to_be_bytes().to_vec(); // exif_tiff_header_offset
-        p.extend_from_slice(t);
-        p
-    });
+    let exif_payload = meta
+        .exif
+        .as_deref()
+        .map(|t| exif_item_payload(t, ExifForm::Prefixed));
     let mut mdat_items: Vec<(u32, &[u8])> =
         vec![(1, &base.payload), (2, &gainmap.payload), (3, tmap_payload)];
     let mut next_id = 4u32;
@@ -1854,7 +1999,7 @@ pub fn try_inject(
     if exif.is_none() && xmp.is_none() && icc.is_none() {
         return Some(b.to_vec());
     }
-    inject_inner(b, exif, xmp, icc)
+    inject_inner(b, exif, xmp, icc, ExifForm::Prefixed)
 }
 
 fn parse_pitm(b: &[u8], pitm: Bx) -> Option<u32> {
@@ -2028,6 +2173,7 @@ fn inject_inner(
     exif: Option<&[u8]>,
     xmp: Option<&[u8]>,
     icc: Option<&[u8]>,
+    form: ExifForm,
 ) -> Option<Vec<u8>> {
     let top = boxes_in(b, 0, b.len())?;
     if top.iter().filter(|x| x.typ == *b"mdat").count() != 1 {
@@ -2103,9 +2249,7 @@ fn inject_inner(
     if let Some(tiff) = add_exif {
         next_id += 1;
         new_infes.push(build_infe(next_id, b"Exif", None)?);
-        let mut payload = vec![0u8, 0, 0, 0]; // exif_tiff_header_offset = 0
-        payload.extend_from_slice(tiff);
-        new_payloads.push((next_id, payload));
+        new_payloads.push((next_id, exif_item_payload(tiff, form)));
         new_refs.push((next_id, primary));
     }
     if let Some(packet) = add_xmp {

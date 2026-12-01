@@ -398,6 +398,28 @@ unsafe fn code_unwinding(
     Ok(std::mem::take(&mut dest.out))
 }
 
+/// An APP1 XMP segment rewritten without its Motion Photo properties; `None`
+/// for any other segment, one that names no motion photo, or a packet that
+/// does not parse (kept as it was).
+fn without_motion_photo_segment(seg: &[u8]) -> Option<Vec<u8>> {
+    const SIG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+    if seg.get(..2) != Some(&[0xFF, 0xE1]) {
+        return None;
+    }
+    let packet = seg.get(4..)?.strip_prefix(SIG)?;
+    if !crate::engine::metadata::xmp::mentions_motion_photo(packet) {
+        return None;
+    }
+    let filtered = crate::engine::metadata::xmp::without_motion_photo(packet)?;
+    let len = SIG.len() + filtered.len() + 2;
+    let len = u16::try_from(len).ok()?;
+    let mut out = vec![0xFF, 0xE1];
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(SIG);
+    out.extend_from_slice(&filtered);
+    Some(out)
+}
+
 /// `coded` with the source's carried segments after its JFIF, then the MPF
 /// images, their index moved to where they now are.
 fn assemble(src: &[u8], s: &Layout, coded: &[u8]) -> Result<Vec<u8>> {
@@ -424,6 +446,13 @@ fn assemble(src: &[u8], s: &Layout, coded: &[u8]) -> Result<Vec<u8>> {
                 mpf_at = Some((out.len() + (tiff - a), tiff));
             }
             _ => {}
+        }
+        // A dropped tail takes the XMP announcing its video along (IMG-41).
+        if mpf.is_none() && !tail.is_empty() {
+            if let Some(seg) = without_motion_photo_segment(&src[a..b]) {
+                out.extend_from_slice(&seg);
+                continue;
+            }
         }
         out.extend_from_slice(&src[a..b]);
     }

@@ -12,6 +12,7 @@ import 'image_probe.dart';
 import 'metadata.dart';
 import 'native_image_stripper.dart';
 import 'output_name.dart';
+import 'current_asset_bytes.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // StripMetadataTask — saves a metadata-free copy of each selected image
@@ -58,7 +59,7 @@ class StripMetadataTask extends MediaTask {
       yield TaskProgress(progress: done / total, phase: '$done/$total');
 
       final entity = await AssetEntity.fromId(assetId);
-      final src = await entity?.originBytes;
+      final src = entity == null ? null : await CurrentAssetBytes.read(entity);
       if (done % 12 == 11) {
         await PhotoManager.clearFileCache();
       }

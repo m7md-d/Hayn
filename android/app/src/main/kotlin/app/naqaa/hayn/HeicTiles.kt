@@ -49,6 +49,9 @@ import java.nio.ByteOrder
 // ─────────────────────────────────────────────────────────────────────────────
 
 object HeicTiles {
+    /** Encoders measured to honour KEY_VIDEO_QP_I_MIN/MAX (docs/18). */
+    private val QP_MEASURED = setOf("c2.qti.hevc.encoder", "c2.android.hevc.encoder")
+
     private const val TILE = 512
     private const val HEVC = MediaFormat.MIMETYPE_VIDEO_HEVC
 
@@ -299,8 +302,17 @@ object HeicTiles {
             val video = codec.codecInfo.getCapabilitiesForType(HEVC).videoCapabilities
             // A fixed QP per tile follows the content, as constant quality
             // does; this encoder (c2.qti.hevc.encoder) offers no CQ mode.
+            // QP bounds are optional (FEATURE_QpBounds): an encoder that
+            // ignores them spends the ceiling bitrate on every tile, many
+            // times the original's size (Hayn RUN-09). Qualcomm's and Google's
+            // encoders honour them without advertising it (measured on the
+            // Galaxy S25 Edge, docs/18): those keep QP, whose table is
+            // calibrated; any other needs the flag.
+            val qpBounds = codec.codecInfo.getCapabilitiesForType(HEVC)
+                .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_QpBounds) ||
+                name in QP_MEASURED
             val mode = forcedMode ?: when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> "qp"
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && qpBounds -> "qp"
                 caps.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CQ) -> "cq"
                 else -> "vbr"
             }

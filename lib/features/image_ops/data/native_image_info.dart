@@ -18,7 +18,8 @@ class NativeImageInfo {
     required this.colorModel,
   });
 
-  /// Bits per colour component (8 = SDR, 10/16 = deep / HDR-capable).
+  /// Bits per colour component (8 = SDR, 10/16 = deep / HDR-capable); 0 when
+  /// ImageIO does not report it (unknown, never taken for 8; IMG-49).
   final int bitDepth;
 
   /// A real alpha channel is present (from ImageIO, not the container type).
@@ -61,11 +62,9 @@ abstract final class NativeImageProbe {
     final depth = res?['bitDepth'];
     final alpha = res?['hasAlpha'];
     final hdr = res?['isHdr'];
-    if (depth is! num || depth <= 0 || alpha is! bool || hdr is! bool) {
-      return null;
-    }
+    if (alpha is! bool || hdr is! bool) return null;
     return NativeImageInfo(
-      bitDepth: depth.toInt(),
+      bitDepth: depth is num && depth > 0 ? depth.toInt() : 0,
       hasAlpha: alpha,
       isHdr: hdr,
       colorModel: res?['colorModel'] as String? ?? '',

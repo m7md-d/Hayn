@@ -18,6 +18,7 @@ import '../../domain/entities/library_sort_filter.dart';
 import '../../domain/entities/media_filter.dart';
 import 'asset_entity_cache.dart';
 import 'asset_size_cache.dart';
+import 'thumbnail_cache.dart';
 
 enum LibraryPermissionStatus { unknown, granted, limited, denied }
 
@@ -508,7 +509,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // Selections are single-type, so select-all picks ONE type: an existing
     // lock if there is one, else the filter's type (defaulting to photos under
     // "All"). Pulled from the index as ids only — no thumbnails load, so 10k+
-    // won't blow up. Falls back to the loaded set inside an album / pre-index.
+    // won't blow up. Inside an album (or before the index is ready) the whole
+    // album is read in pages, not only the grid's loaded pages.
     final lock = state.selectionType;
     final wantType = lock ??
         (state.filter == MediaFilter.videos
@@ -530,15 +532,65 @@ class LibraryNotifier extends Notifier<LibraryState> {
       );
       return;
     }
-    final ids = state.entries
-        .where((e) => e.type == wantType)
-        .map((e) => e.id)
-        .toSet();
+    final path = _currentPath;
+    if (path == null) return;
+    final gen = _loadGen;
+    // The size/format filters come from the index (as the grid's badges do);
+    // without it they cannot be told, and the album's type alone decides.
+    Set<String>? allowed;
+    if (_indexReady && state.sortFilter.hasAnyActive) {
+      final q = queryParamsFor(state.filter, state.sortFilter);
+      allowed =
+          (await ref
+                  .read(mediaIndexDatabaseProvider)
+                  .matchingIds(
+                    typeFilter: typeIdx,
+                    minSize: q.minSize,
+                    maxSize: q.maxSize,
+                    formatNeedles: q.formatNeedles,
+                  ))
+              .toSet();
+    }
+    final ids = await albumSelection(
+      total: await path.assetCountAsync,
+      page: (start, end) async => [
+        for (final a in await path.getAssetListRange(start: start, end: end))
+          (a.id, a.type),
+      ],
+      type: wantType,
+      allowed: allowed,
+    );
+    // Another album or filter was opened meanwhile: not its selection.
+    if (gen != _loadGen) return;
     state = state.copyWith(
       selectedIds: ids,
       selectionLockType: ids.isEmpty ? null : wantType,
       isSelecting: true,
     );
+  }
+
+  /// Every id of [type] among [total] album items read through [page]
+  /// (start, end) in pages of [pageSize], kept to [allowed] when given.
+  @visibleForTesting
+  static Future<Set<String>> albumSelection({
+    required int total,
+    required Future<List<(String, AssetType)>> Function(int start, int end)
+    page,
+    required AssetType type,
+    Set<String>? allowed,
+    int pageSize = 1000,
+  }) async {
+    final ids = <String>{};
+    for (var start = 0; start < total; start += pageSize) {
+      final items = await page(start, min(total, start + pageSize));
+      if (items.isEmpty) break;
+      for (final (id, t) in items) {
+        if (t == type && (allowed == null || allowed.contains(id))) {
+          ids.add(id);
+        }
+      }
+    }
+    return ids;
   }
 
   void clearSelection() {
@@ -590,6 +642,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
     if (ids.isEmpty) return;
     final entities = <AssetEntity>[];
     for (final id in ids) {
+      // An output can be an original edited in place (same id, new pixels and
+      // dimensions): drop what was cached of the old one (EDIT-10).
+      AssetEntityCache.evict(id);
+      ThumbnailCache.evict(id);
       final e = await AssetEntity.fromId(id);
       if (e != null) entities.add(e);
     }

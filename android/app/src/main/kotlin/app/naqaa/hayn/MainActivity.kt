@@ -18,42 +18,67 @@ class MainActivity : FlutterActivity() {
         val id: String,
         val bytes: ByteArray,
         val format: String,
+        val backupPath: String?,
         val result: MethodChannel.Result,
     )
 
     private var pendingInPlace: PendingInPlace? = null
+    // The batch modify prompt's answer (EDIT-15): true when granted.
+    private var pendingWriteAccess: MethodChannel.Result? = null
 
     private val sizeExecutor = Executors.newSingleThreadExecutor()
     private val avifExecutor = Executors.newSingleThreadExecutor()
     private val decodeExecutor = Executors.newSingleThreadExecutor()
+    // Display-sized decodes (a maxEdge) for the viewer and previews: their own
+    // thread, so they do not wait behind a 200 MP crop or an in-place write on
+    // decodeExecutor (Hayn RUN-10). Bounded by maxEdge, so two at once fit.
+    private val previewExecutor = Executors.newSingleThreadExecutor()
     // Two threads: the compare screen's two images decode side by side; one
     // decoder serialises its own regions anyway.
     private val regionExecutor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onDestroy() {
-        pendingInPlace?.result?.success(false)
+        pendingInPlace?.result?.success(
+            InPlaceWriter.Outcome.Refused("activity destroyed").toMap(),
+        )
         pendingInPlace = null
+        pendingWriteAccess?.success(false)
+        pendingWriteAccess = null
         sizeExecutor.shutdown()
         avifExecutor.shutdown()
         decodeExecutor.shutdown()
+        previewExecutor.shutdown()
         regionExecutor.shutdown()
         super.onDestroy()
     }
 
     @Deprecated("Required for IntentSender write-permission callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_WRITE_ACCESS) {
+            pendingWriteAccess?.success(resultCode == Activity.RESULT_OK)
+            pendingWriteAccess = null
+            return
+        }
         if (requestCode == REQ_WRITE_IN_PLACE) {
             val req = pendingInPlace
             pendingInPlace = null
             if (req != null) {
                 if (resultCode == Activity.RESULT_OK) {
                     decodeExecutor.execute {
-                        val outcome = InPlaceWriter.write(applicationContext, req.id, req.bytes, req.format)
-                        mainHandler.post { req.result.success(outcome is InPlaceWriter.Outcome.Success) }
+                        val outcome = InPlaceWriter.write(
+                            applicationContext, req.id, req.bytes, req.format, req.backupPath,
+                        )
+                        // A second permission request after a grant is a refusal.
+                        val answer = if (outcome is InPlaceWriter.Outcome.NeedsPermission) {
+                            InPlaceWriter.Outcome.Refused("still no write permission").toMap()
+                        } else {
+                            outcome.toMap()
+                        }
+                        mainHandler.post { req.result.success(answer) }
                     }
                 } else {
-                    req.result.success(false)
+                    req.result.success(mapOf("status" to "denied"))
                 }
             }
             return
@@ -112,7 +137,11 @@ class MainActivity : FlutterActivity() {
                     // Memory for the heavy-work gate (RUN-02): what can be
                     // allocated before the system reclaims, and its threshold.
                     // Whether HEIC can be written at 10 bits (IMG-23).
-                    "heicTenBit" -> result.success(HeicTiles.tenBitAvailable())
+                    // Codec enumeration off the platform thread (RUN-11).
+                    "heicTenBit" -> sizeExecutor.execute {
+                        val available = runCatching { HeicTiles.tenBitAvailable() }.getOrDefault(false)
+                        mainHandler.post { result.success(available) }
+                    }
                     "memoryInfo" -> {
                         val info = ActivityManager.MemoryInfo()
                         (getSystemService(ACTIVITY_SERVICE) as ActivityManager)
@@ -132,7 +161,8 @@ class MainActivity : FlutterActivity() {
                         if (bytes == null) {
                             result.success(null)
                         } else {
-                            decodeExecutor.execute {
+                            val executor = if (maxEdge > 0 && jpegQuality == 0) previewExecutor else decodeExecutor
+                            executor.execute {
                                 val out = PlatformDecoder.bakeUprightToFile(
                                     bytes, toSdr, maxEdge, colours, space, cacheDir,
                                     jpegQuality, orientation,
@@ -202,43 +232,113 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    // EDIT-16: the dimensions the gallery recorded for a saved photo.
+                    "recordedSize" -> {
+                        val id = call.argument<String>("id")
+                        if (id == null) {
+                            result.success(null)
+                        } else {
+                            sizeExecutor.execute {
+                                val size = InPlaceWriter.recordedSize(applicationContext, id)
+                                mainHandler.post {
+                                    result.success(size?.let { listOf(it.first, it.second) })
+                                }
+                            }
+                        }
+                    }
+                    // One prompt for a batch of in-place replaces (EDIT-15).
+                    "requestWriteAccess" -> {
+                        val ids = call.argument<List<String>>("ids") ?: emptyList()
+                        if (pendingWriteAccess != null || pendingInPlace != null) {
+                            result.success(false)
+                        } else {
+                            sizeExecutor.execute {
+                                val intent = runCatching {
+                                    InPlaceWriter.batchWriteRequest(applicationContext, ids)
+                                }.getOrNull()
+                                mainHandler.post {
+                                    if (intent == null) {
+                                        result.success(true)
+                                    } else {
+                                        pendingWriteAccess = result
+                                        try {
+                                            @Suppress("DEPRECATION")
+                                            startIntentSenderForResult(
+                                                intent.intentSender, REQ_WRITE_ACCESS, null, 0, 0, 0,
+                                            )
+                                        } catch (_: IntentSender.SendIntentException) {
+                                            pendingWriteAccess = null
+                                            result.success(false)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // In-place overwrite via MediaStore (docs/25-IN-PLACE-EDITING.md):
                     // writes directly if owned, or prompts once via createWriteRequest.
                     "editAssetInPlace" -> {
                         val id = call.argument<String>("id")
                         val bytes = call.argument<ByteArray>("bytes")
                         val format = call.argument<String>("format")
+                        val backupPath = call.argument<String>("backupPath")
                         if (id == null || bytes == null || format == null) {
-                            result.success(false)
+                            result.success(InPlaceWriter.Outcome.Refused("missing arguments").toMap())
                         } else {
                             decodeExecutor.execute {
-                                when (val outcome = InPlaceWriter.write(applicationContext, id, bytes, format)) {
-                                    is InPlaceWriter.Outcome.Success ->
-                                        mainHandler.post { result.success(true) }
-                                    is InPlaceWriter.Outcome.NeedsPermission ->
-                                        mainHandler.post {
-                                            if (pendingInPlace != null) {
-                                                result.success(false)
-                                            } else {
-                                                pendingInPlace = PendingInPlace(id, bytes, format, result)
-                                                try {
-                                                    @Suppress("DEPRECATION")
-                                                    startIntentSenderForResult(
-                                                        outcome.pendingIntent.intentSender,
-                                                        REQ_WRITE_IN_PLACE,
-                                                        null, 0, 0, 0,
-                                                    )
-                                                } catch (_: IntentSender.SendIntentException) {
-                                                    pendingInPlace = null
-                                                    result.success(false)
-                                                }
-                                            }
+                                val outcome = InPlaceWriter.write(applicationContext, id, bytes, format, backupPath)
+                                mainHandler.post {
+                                    if (outcome !is InPlaceWriter.Outcome.NeedsPermission) {
+                                        result.success(outcome.toMap())
+                                    } else if (pendingInPlace != null) {
+                                        result.success(InPlaceWriter.Outcome.Refused("another request is open").toMap())
+                                    } else {
+                                        pendingInPlace = PendingInPlace(id, bytes, format, backupPath, result)
+                                        try {
+                                            @Suppress("DEPRECATION")
+                                            startIntentSenderForResult(
+                                                outcome.pendingIntent.intentSender,
+                                                REQ_WRITE_IN_PLACE,
+                                                null, 0, 0, 0,
+                                            )
+                                        } catch (_: IntentSender.SendIntentException) {
+                                            pendingInPlace = null
+                                            result.success(InPlaceWriter.Outcome.Refused("permission dialog failed").toMap())
                                         }
-                                    is InPlaceWriter.Outcome.Failed ->
-                                        mainHandler.post { result.success(false) }
+                                    }
                                 }
                             }
                         }
+                    }
+                    // Integration tests only (EDIT-01): fail the next in-place
+                    // write after truncation ("write") or its restore too.
+                    "decodesFully" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        if (bytes == null) {
+                            result.success(false)
+                        } else {
+                            decodeExecutor.execute {
+                                val ok = PlatformDecoder.decodesFully(bytes)
+                                mainHandler.post { result.success(ok) }
+                            }
+                        }
+                    }
+                    // Integration tests only: the MediaStore row as the
+                    // gallery holds it (EDIT-03/04/11/14 checks).
+                    "debugMediaRow" -> {
+                        val id = call.argument<String>("id")?.toLongOrNull()
+                        if (id == null) {
+                            result.success(null)
+                        } else {
+                            sizeExecutor.execute {
+                                val row = runCatching { mediaRow(id) }.getOrNull()
+                                mainHandler.post { result.success(row) }
+                            }
+                        }
+                    }
+                    "debugInjectInPlaceFailure" -> {
+                        InPlaceWriter.injectFailure = call.argument<String>("mode")
+                        result.success(true)
                     }
                     else -> result.notImplemented()
                 }
@@ -337,11 +437,42 @@ class MainActivity : FlutterActivity() {
         return out
     }
 
+    private fun mediaRow(id: Long): Map<String, Any?>? {
+        val uri = android.content.ContentUris.withAppendedId(
+            android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id,
+        )
+        val cols = mutableListOf(
+            android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+            android.provider.MediaStore.MediaColumns.MIME_TYPE,
+            android.provider.MediaStore.MediaColumns.SIZE,
+            android.provider.MediaStore.MediaColumns.WIDTH,
+            android.provider.MediaStore.MediaColumns.HEIGHT,
+            android.provider.MediaStore.Images.ImageColumns.DATE_TAKEN,
+            android.provider.MediaStore.MediaColumns.DATE_ADDED,
+        )
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            cols += android.provider.MediaStore.MediaColumns.IS_PENDING
+            cols += android.provider.MediaStore.MediaColumns.OWNER_PACKAGE_NAME
+        }
+        val qargs = android.os.Bundle()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            qargs.putInt(
+                android.provider.MediaStore.QUERY_ARG_MATCH_PENDING,
+                android.provider.MediaStore.MATCH_INCLUDE,
+            )
+        }
+        return contentResolver.query(uri, cols.toTypedArray(), qargs, null)?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            cols.mapIndexed { i, name -> name to c.getString(i) }.toMap()
+        }
+    }
+
     private companion object {
         const val SIZE_CHANNEL = "hayn/media_size"
         const val AVIF_CHANNEL = "hayn/avif"
         const val IMAGE_CHANNEL = "hayn/metadata"
         const val REGION_CHANNEL = "hayn/region"
         const val REQ_WRITE_IN_PLACE = 9411
+        const val REQ_WRITE_ACCESS = 9412
     }
 }

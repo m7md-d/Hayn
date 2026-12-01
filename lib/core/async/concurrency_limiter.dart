@@ -18,7 +18,7 @@ import 'dart:collection';
 
 class ConcurrencyLimiter {
   ConcurrencyLimiter(this.maxConcurrent, {this.lifo = true})
-      : assert(maxConcurrent > 0, 'maxConcurrent must be > 0');
+    : assert(maxConcurrent > 0, 'maxConcurrent must be > 0');
 
   final int maxConcurrent;
   final bool lifo;

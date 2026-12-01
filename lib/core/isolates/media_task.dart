@@ -36,6 +36,11 @@ abstract class MediaTask {
   /// task fills it in; read by the UI once completed.
   final List<String> outputAssetIds = <String>[];
 
+  /// Set once the task has done work that cannot be undone (an original
+  /// replaced in place, EDIT-05). A cancel that arrives after it still lets
+  /// the producer finish and reports the task completed, not cancelled.
+  bool irreversibleDone = false;
+
   /// Emits progress followed by one terminal event. Closing is not success.
   /// Throwing also fails the task. The runner owns cancellation and cleanup.
   Stream<TaskEvent> run();

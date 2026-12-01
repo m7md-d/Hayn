@@ -48,12 +48,13 @@ SERVER=$!
 cleanup() {
   kill "$SERVER" 2>/dev/null || true
   [ -n "${WATCHER:-}" ] && kill "$WATCHER" 2>/dev/null || true
+  [ -n "${MODIFY_WATCHER:-}" ] && kill "$MODIFY_WATCHER" 2>/dev/null || true
   "${ADB[@]}" reverse --remove "tcp:$PORT" 2>/dev/null || true
   local report="$ROOT/build/integration_response_data.json"
   if [ -f "$report" ]; then
     python3 - "$report" "$OUT/results" <<'EOF'
 import base64, json, os, sys
-data = json.load(open(sys.argv[1]))
+data = json.load(open(sys.argv[1])) or {}  # a test with no reportData writes null
 out = sys.argv[2]
 for name, b64 in data.pop("artifacts", {}).items():
     path = os.path.join(out, name)
@@ -74,5 +75,27 @@ echo "Running on $SERIAL: $("${ADB[@]}" shell getprop ro.product.model)," \
   "Android $("${ADB[@]}" shell getprop ro.build.version.release)"
 allow_photos &
 WATCHER=$!
+if [[ "$TARGET" == *in_place_test* ]]; then
+  # A photo the app does not own (EDIT-14): pushed over adb and scanned, so
+  # MediaStore records no owner. Left in the gallery like the other test files.
+  FOREIGN="/sdcard/Pictures/hayn-inplace-foreign-$(date +%s).jpg"
+  "${ADB[@]}" push native/darklib/tests/fixtures/meta_rich.jpg "$FOREIGN" >/dev/null
+  "${ADB[@]}" shell content call --uri content://media --method scan_volume \
+    --arg external_primary >/dev/null 2>&1 || true
+  "${ADB[@]}" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+    -d "file://$FOREIGN" >/dev/null 2>&1 || true
+  # A 12 MP camera photo for "replace original" (EDIT-15), from
+  # tool/test_performance.sh: served, and pushed once more as a foreign file.
+  if [ -f build/perf-fixtures/photo-12mp.jpg ]; then
+    cp build/perf-fixtures/photo-12mp.jpg "$STAGE/"
+    "${ADB[@]}" push build/perf-fixtures/photo-12mp.jpg \
+      "/sdcard/Pictures/hayn-replace-foreign-$(date +%s).jpg" >/dev/null
+    "${ADB[@]}" shell content call --uri content://media --method scan_volume \
+      --arg external_primary >/dev/null 2>&1 || true
+  fi
+  sleep 3
+  allow_modify &
+  MODIFY_WATCHER=$!
+fi
 flutter drive --profile --no-pub -d "$SERIAL" \
   --driver test_driver/integration_test.dart --target "$TARGET" "${DEFINES[@]}"
