@@ -2336,24 +2336,6 @@ abstract class AppLocalizations {
   /// **'Free'**
   String get videoEditorAspectFree;
 
-  /// No description provided for @videoEditorTrimLossless.
-  ///
-  /// In en, this message translates to:
-  /// **'Lossless trim — handles snap to keyframes. Instant + zero quality loss.'**
-  String get videoEditorTrimLossless;
-
-  /// No description provided for @videoEditorTrimSmart.
-  ///
-  /// In en, this message translates to:
-  /// **'Smart cut — chosen edges need a brief one-pass re-encode for accuracy.'**
-  String get videoEditorTrimSmart;
-
-  /// No description provided for @videoEditorCropWarning.
-  ///
-  /// In en, this message translates to:
-  /// **'Cropping requires a one-time re-encode.'**
-  String get videoEditorCropWarning;
-
   /// No description provided for @videoEditorRemoveLossless.
   ///
   /// In en, this message translates to:
@@ -2383,6 +2365,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Saved {saved} of {total}. Some items could not be completed; saved results are still available.'**
   String taskIncompleteBatch(int saved, int total);
+
+  /// No description provided for @videoQualityHigh.
+  ///
+  /// In en, this message translates to:
+  /// **'High'**
+  String get videoQualityHigh;
+
+  /// No description provided for @videoQualityMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
+  String get videoQualityMedium;
+
+  /// No description provided for @videoQualityLow.
+  ///
+  /// In en, this message translates to:
+  /// **'Low'**
+  String get videoQualityLow;
+
+  /// No description provided for @videoBitrate.
+  ///
+  /// In en, this message translates to:
+  /// **'Bit rate'**
+  String get videoBitrate;
+
+  /// No description provided for @videoResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolution'**
+  String get videoResolution;
+
+  /// No description provided for @videoFrameRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rate'**
+  String get videoFrameRate;
+
+  /// No description provided for @videoCompressUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This video can\'t be compressed here'**
+  String get videoCompressUnavailable;
+
+  /// No description provided for @videoCompressUnavailableDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone has no hardware encoder for it, or the file couldn\'t be read.'**
+  String get videoCompressUnavailableDesc;
+
+  /// No description provided for @videoAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio'**
+  String get videoAudio;
 }
 
 class _AppLocalizationsDelegate

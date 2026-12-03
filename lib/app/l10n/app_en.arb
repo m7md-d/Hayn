@@ -440,9 +440,6 @@
   "videoEditorEnd": "End",
   "videoEditorAspectRatio": "Aspect ratio",
   "videoEditorAspectFree": "Free",
-  "videoEditorTrimLossless": "Lossless trim — handles snap to keyframes. Instant + zero quality loss.",
-  "videoEditorTrimSmart": "Smart cut — chosen edges need a brief one-pass re-encode for accuracy.",
-  "videoEditorCropWarning": "Cropping requires a one-time re-encode.",
   "videoEditorRemoveLossless": "Removing sound is lossless — the video stream is copied untouched.",
   "videoEditorCodec": "Codec",
   "videoEditorResolution": "Resolution",
@@ -458,5 +455,14 @@
         "type": "int"
       }
     }
-  }
+  },
+  "videoQualityHigh": "High",
+  "videoQualityMedium": "Medium",
+  "videoQualityLow": "Low",
+  "videoBitrate": "Bit rate",
+  "videoResolution": "Resolution",
+  "videoFrameRate": "Frame rate",
+  "videoCompressUnavailable": "This video can't be compressed here",
+  "videoCompressUnavailableDesc": "This phone has no hardware encoder for it, or the file couldn't be read.",
+  "videoAudio": "Audio"
 }

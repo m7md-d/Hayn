@@ -1,0 +1,319 @@
+//! FFI surface for DarkVid, the lossless video editor (`native/darkvid`,
+//! docs/27-VIDEO-RESEARCH.md §4). Video work lives in DarkVid, not DarkLib
+//! (docs/10-DARKLIB.md); this file only passes calls through the one native
+//! library the app loads. Files by path: a video is too large to pass
+//! as bytes. The edit runs on the FRB worker pool; its progress and
+//! cancellation go through a job id the caller picks, polled from Dart.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{BufReader, BufWriter};
+use std::sync::{Mutex, OnceLock};
+
+use darkvid::{self as video, CropMethod, CropRequest, EditPlan};
+
+/// What a video file allows, for the trim and crop screens.
+pub struct VideoFacts {
+    pub duration_us: i64,
+    /// Displayed size (rotation and any existing crop applied).
+    pub width: u32,
+    pub height: u32,
+    pub rotation: u32,
+    pub codec: String,
+    pub tracks: u32,
+    pub has_audio: bool,
+    /// Pixel step of a parameter-set crop.
+    pub crop_step: u32,
+    pub frame_us: i64,
+    pub fps: f64,
+    /// Average stored bit rates, bits per second.
+    pub video_bitrate: u64,
+    pub audio_bitrate: u64,
+    /// CICP transfer (16 PQ, 18 HLG, 0 unknown).
+    pub transfer: u8,
+    pub dolby_vision: bool,
+    pub ten_bit: bool,
+}
+
+/// The device's hardware video encoders, as the platform reports them.
+pub struct VideoEncoders {
+    pub hevc: bool,
+    pub avc: bool,
+    pub hevc_10bit: bool,
+}
+
+pub enum VideoCodec {
+    Hevc,
+    Avc,
+}
+
+pub enum VideoQuality {
+    High,
+    Medium,
+    Low,
+}
+
+/// What the compress screen offers for a file on this device.
+pub struct VideoCompressOptions {
+    pub codecs: Vec<VideoCodec>,
+    pub short_sides: Vec<u32>,
+    pub frame_rates: Vec<u32>,
+    pub advanced_frame_rates: Vec<u32>,
+    /// AAC bit rates offered for re-encoding the audio (advanced).
+    pub audio_bitrates: Vec<u64>,
+}
+
+pub struct VideoCompressRequest {
+    pub codec: VideoCodec,
+    /// 0 = original size.
+    pub short_side: u32,
+    /// 0 = original frame rate.
+    pub fps: u32,
+    /// 0 = the quality's preset.
+    pub video_bitrate: u64,
+    pub quality: VideoQuality,
+    /// 0 = copy the audio.
+    pub audio_bitrate: u64,
+}
+
+pub struct VideoCompressPlan {
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    pub video_bitrate: u64,
+    pub audio_bitrate: u64,
+    pub copy_audio: bool,
+    pub hdr: bool,
+    /// High, medium, low.
+    pub presets: Vec<u64>,
+    pub min_bitrate: u64,
+    pub max_bitrate: u64,
+    pub estimated_bytes: u64,
+}
+
+/// How the crop is written: the clean aperture on the iPhone, the
+/// parameter-set window elsewhere (user decision 2026-12-02).
+pub enum VideoCropMethod {
+    CleanAperture,
+    ParameterSets,
+}
+
+pub struct VideoCrop {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+    pub method: VideoCropMethod,
+}
+
+pub struct VideoEditResult {
+    pub start_us: i64,
+    pub end_us: i64,
+    pub width: u32,
+    pub height: u32,
+    /// Applied crop in displayed pixels: x, y, w, h (empty when none).
+    pub crop: Vec<u32>,
+    pub dropped_tracks: u32,
+    /// A cover was embedded (VID-02).
+    pub cover: bool,
+    pub bytes: u64,
+}
+
+fn info_of(path: &str) -> Result<video::VideoInfo, String> {
+    let f = File::open(path).map_err(|_| "unsupported:unreadable file".to_string())?;
+    video::inspect(&mut BufReader::new(f)).map_err(error)
+}
+
+fn encoders_of(e: &VideoEncoders) -> video::compress::Encoders {
+    video::compress::Encoders {
+        hevc: e.hevc,
+        avc: e.avc,
+        hevc_10bit: e.hevc_10bit,
+    }
+}
+
+fn codec_of(c: &VideoCodec) -> video::compress::VideoCodec {
+    match c {
+        VideoCodec::Hevc => video::compress::VideoCodec::Hevc,
+        VideoCodec::Avc => video::compress::VideoCodec::Avc,
+    }
+}
+
+/// Compression choices for `path` with these encoders (DarkVid plan).
+pub fn video_compress_options(
+    path: String,
+    encoders: VideoEncoders,
+) -> Result<VideoCompressOptions, String> {
+    let info = info_of(&path)?;
+    let o = video::compress::options(&info, &encoders_of(&encoders)).map_err(error)?;
+    Ok(VideoCompressOptions {
+        codecs: o
+            .codecs
+            .iter()
+            .map(|c| match c {
+                video::compress::VideoCodec::Hevc => VideoCodec::Hevc,
+                video::compress::VideoCodec::Avc => VideoCodec::Avc,
+            })
+            .collect(),
+        short_sides: o.short_sides,
+        frame_rates: o.frame_rates,
+        advanced_frame_rates: o.advanced_frame_rates,
+        audio_bitrates: o.audio_bitrates,
+    })
+}
+
+/// The numbers for one compress request: size, frame rate, bit rates, the
+/// presets and slider range, and the estimated file size.
+pub fn video_compress_plan(
+    path: String,
+    encoders: VideoEncoders,
+    request: VideoCompressRequest,
+) -> Result<VideoCompressPlan, String> {
+    let info = info_of(&path)?;
+    let nz = |v: u64| (v > 0).then_some(v);
+    let req = video::compress::Request {
+        codec: codec_of(&request.codec),
+        short_side: (request.short_side > 0).then_some(request.short_side),
+        fps: (request.fps > 0).then_some(request.fps),
+        video_bitrate: nz(request.video_bitrate),
+        quality: match request.quality {
+            VideoQuality::High => video::compress::Quality::High,
+            VideoQuality::Medium => video::compress::Quality::Medium,
+            VideoQuality::Low => video::compress::Quality::Low,
+        },
+        audio_bitrate: nz(request.audio_bitrate),
+    };
+    let p = video::compress::plan(&info, &encoders_of(&encoders), &req).map_err(error)?;
+    Ok(VideoCompressPlan {
+        width: p.width,
+        height: p.height,
+        fps: p.fps,
+        video_bitrate: p.video_bitrate,
+        audio_bitrate: p.audio_bitrate,
+        copy_audio: p.copy_audio,
+        hdr: p.hdr,
+        presets: p.presets.to_vec(),
+        min_bitrate: p.min_bitrate,
+        max_bitrate: p.max_bitrate,
+        estimated_bytes: p.estimated_bytes,
+    })
+}
+
+/// Job id → (progress 0..1, cancel requested).
+fn jobs() -> &'static Mutex<HashMap<String, (f64, bool)>> {
+    static JOBS: OnceLock<Mutex<HashMap<String, (f64, bool)>>> = OnceLock::new();
+    JOBS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn error(e: video::Error) -> String {
+    e.to_string()
+}
+
+/// Reads what the editor needs; throws `unsupported:…` for a file it cannot
+/// edit and `malformed …` for a broken one.
+pub fn video_facts(path: String) -> Result<VideoFacts, String> {
+    let f = File::open(&path).map_err(|_| "unsupported:unreadable file".to_string())?;
+    let i = video::inspect(&mut BufReader::new(f)).map_err(error)?;
+    Ok(VideoFacts {
+        duration_us: i.duration_us,
+        width: i.width,
+        height: i.height,
+        rotation: i.rotation,
+        codec: i.codec,
+        tracks: i.tracks,
+        has_audio: i.has_audio,
+        crop_step: i.crop_step,
+        frame_us: i.frame_us,
+        fps: i.fps,
+        video_bitrate: i.video_bitrate,
+        audio_bitrate: i.audio_bitrate,
+        transfer: i.transfer,
+        dolby_vision: i.dolby_vision,
+        ten_bit: i.ten_bit,
+    })
+}
+
+/// Trims (`start_us`..`end_us`, both 0 for no trim) and/or crops `input` into
+/// a new file at `output`. A failed or cancelled edit deletes `output` and
+/// throws (`cancelled` when cancelled).
+pub fn video_edit(
+    job: String,
+    input: String,
+    output: String,
+    start_us: i64,
+    end_us: i64,
+    crop: Option<VideoCrop>,
+    cover: Option<Vec<u8>>,
+) -> Result<VideoEditResult, String> {
+    jobs().lock().unwrap().insert(job.clone(), (0.0, false));
+    let plan = EditPlan {
+        trim: (end_us > 0).then_some((start_us, end_us)),
+        crop: crop.map(|c| CropRequest {
+            x: c.x,
+            y: c.y,
+            w: c.w,
+            h: c.h,
+            method: match c.method {
+                VideoCropMethod::CleanAperture => CropMethod::CleanAperture,
+                VideoCropMethod::ParameterSets => CropMethod::ParameterSets,
+            },
+        }),
+        cover,
+    };
+    let result = (|| {
+        let src = File::open(&input).map_err(|_| "unsupported:unreadable file".to_string())?;
+        let dst =
+            File::create(&output).map_err(|_| "unsupported:cannot write output".to_string())?;
+        let mut w = BufWriter::with_capacity(1 << 20, dst);
+        let report = video::edit(&mut BufReader::new(src), &mut w, &plan, &mut |p| {
+            let mut j = jobs().lock().unwrap();
+            match j.get_mut(&job) {
+                Some(e) => {
+                    e.0 = p;
+                    !e.1
+                }
+                None => false,
+            }
+        })
+        .map_err(error)?;
+        w.into_inner()
+            .map_err(|_| "unsupported:cannot write output".to_string())?
+            .sync_all()
+            .map_err(|_| "unsupported:cannot write output".to_string())?;
+        Ok(report)
+    })();
+    jobs().lock().unwrap().remove(&job);
+    match result {
+        Ok(r) => Ok(VideoEditResult {
+            start_us: r.start_us,
+            end_us: r.end_us,
+            width: r.width,
+            height: r.height,
+            crop: r
+                .crop
+                .map(|(x, y, w, h)| vec![x, y, w, h])
+                .unwrap_or_default(),
+            dropped_tracks: r.dropped_tracks,
+            cover: r.cover,
+            bytes: r.bytes,
+        }),
+        Err(e) => {
+            let _ = std::fs::remove_file(&output);
+            Err(e)
+        }
+    }
+}
+
+/// Copied fraction of a running edit (0 when it has not started or ended).
+#[flutter_rust_bridge::frb(sync)]
+pub fn video_edit_progress(job: String) -> f64 {
+    jobs().lock().unwrap().get(&job).map_or(0.0, |e| e.0)
+}
+
+/// Asks a running edit to stop; it throws `cancelled` at its next chunk.
+#[flutter_rust_bridge::frb(sync)]
+pub fn video_edit_cancel(job: String) {
+    if let Some(e) = jobs().lock().unwrap().get_mut(&job) {
+        e.1 = true;
+    }
+}

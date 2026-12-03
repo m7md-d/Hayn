@@ -1,0 +1,670 @@
+//! Lossless video trim and crop (docs/27-VIDEO-RESEARCH.md). The fixtures
+//! are frame-numbered videos made by tool/video_research/make_fixtures.sh;
+//! what independent players show of the outputs is checked by
+//! tool/video_research/check_edit.sh (ffmpeg and AVFoundation), not here.
+
+use std::io::Cursor;
+
+use darkvid::boxes::{u32_at, Node};
+use darkvid::sps::{self, Codec};
+use darkvid::tables;
+use darkvid::Error;
+use darkvid::{edit, inspect, CropMethod, CropRequest, EditPlan};
+
+fn fixture(name: &str) -> Vec<u8> {
+    std::fs::read(format!(
+        "{}/tests/fixtures/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+fn run(src: &[u8], plan: &EditPlan) -> (Vec<u8>, darkvid::EditReport) {
+    let mut out = Vec::new();
+    let report = edit(&mut Cursor::new(src), &mut out, plan, &mut |_| true).unwrap();
+    assert_eq!(report.bytes, out.len() as u64);
+    (out, report)
+}
+
+/// Top-level boxes: (type, offset, size).
+fn top(b: &[u8]) -> Vec<([u8; 4], usize, usize)> {
+    let mut v = Vec::new();
+    let mut p = 0;
+    while p < b.len() {
+        let (t, _, s) = darkvid::boxes::header(b, p).unwrap();
+        v.push((t, p, s));
+        p += s;
+    }
+    v
+}
+
+fn moov(b: &[u8]) -> Node {
+    let (_, p, s) = top(b).into_iter().find(|t| &t.0 == b"moov").unwrap();
+    Node::parse_box(&b[p..p + s]).unwrap()
+}
+
+fn traks(m: &Node) -> Vec<&Node> {
+    m.children().iter().filter(|c| &c.typ == b"trak").collect()
+}
+
+fn handler(t: &Node) -> [u8; 4] {
+    t.path(&[b"mdia", b"hdlr"]).unwrap().payload().unwrap()[8..12]
+        .try_into()
+        .unwrap()
+}
+
+fn video(m: &Node) -> &Node {
+    traks(m)
+        .into_iter()
+        .find(|t| &handler(t) == b"vide")
+        .unwrap()
+}
+
+fn samples(t: &Node) -> tables::Tables {
+    tables::read(t.path(&[b"mdia", b"minf", b"stbl"]).unwrap()).unwrap()
+}
+
+fn sample_bytes<'a>(file: &'a [u8], s: &tables::Sample) -> &'a [u8] {
+    &file[s.offset as usize..s.offset as usize + s.size as usize]
+}
+
+/// (segment, media_time) entries of a track's edit list.
+fn elst(t: &Node) -> Vec<(i64, i64)> {
+    let p = t.path(&[b"edts", b"elst"]).unwrap().payload().unwrap();
+    assert_eq!(p[0], 0, "version 0 for small values");
+    (0..u32_at(p, 4).unwrap() as usize)
+        .map(|i| {
+            (
+                u32_at(p, 8 + i * 12).unwrap() as i64,
+                u32_at(p, 12 + i * 12).unwrap() as i32 as i64,
+            )
+        })
+        .collect()
+}
+
+fn timescale(b: &[u8]) -> u32 {
+    if b[0] == 1 {
+        u32_at(b, 20).unwrap()
+    } else {
+        u32_at(b, 12).unwrap()
+    }
+}
+
+fn mdhd_ts(t: &Node) -> u32 {
+    timescale(t.path(&[b"mdia", b"mdhd"]).unwrap().payload().unwrap())
+}
+
+#[test]
+fn inspect_reports_the_picture_as_shown() {
+    let x = inspect(&mut Cursor::new(fixture("video_x264_bf.mp4"))).unwrap();
+    assert_eq!((x.width, x.height, x.rotation), (320, 240, 0));
+    assert_eq!(x.codec, "avc1");
+    assert!(x.has_audio);
+    assert_eq!(x.crop_step, 2);
+    assert_eq!(x.frame_us, 33_333);
+    assert!((x.fps - 30.0).abs() < 0.01, "{}", x.fps);
+    assert!(
+        x.video_bitrate > 1_000 && (20_000..48_000).contains(&x.audio_bitrate),
+        "{} {}",
+        x.video_bitrate,
+        x.audio_bitrate
+    );
+    assert!(!x.ten_bit && !x.dolby_vision);
+    assert!(
+        (x.duration_us - 3_000_000).abs() < 30_000,
+        "{}",
+        x.duration_us
+    );
+
+    let h = inspect(&mut Cursor::new(fixture("video_vt_hevc_rot90.mov"))).unwrap();
+    assert_eq!((h.width, h.height), (240, 320), "portrait as shown");
+    assert_eq!(h.rotation, 90);
+    assert_eq!(h.codec, "hvc1");
+}
+
+#[test]
+fn trim_keeps_the_gop_and_hides_it_with_the_edit_list() {
+    let src = fixture("video_x264_bf.mp4");
+    let plan = EditPlan {
+        trim: Some((1_250_000, 2_000_000)),
+        crop: None,
+        cover: None,
+    };
+    let (out, report) = run(&src, &plan);
+    assert_eq!((report.start_us, report.end_us), (1_250_000, 2_000_000));
+    assert_eq!(report.dropped_tracks, 0);
+
+    // moov before mdat, and the result is itself editable.
+    let order: Vec<[u8; 4]> = top(&out).iter().map(|t| t.0).collect();
+    assert_eq!(order, vec![*b"ftyp", *b"moov", *b"mdat"]);
+    let again = inspect(&mut Cursor::new(&out)).unwrap();
+    assert!(
+        (again.duration_us - 750_000).abs() <= 1_000,
+        "{}",
+        again.duration_us
+    );
+
+    let (m_in, m_out) = (moov(&src), moov(&out));
+    let (v_in, v_out) = (video(&m_in), video(&m_out));
+    let (t_in, t_out) = (samples(v_in), samples(v_out));
+    // The kept video starts at the keyframe before 1.25 s (frame 30, the
+    // keyframe at 1.0 s), so it decodes; every byte is the source's.
+    assert!(t_out.samples[0].sync);
+    let first_in = t_in
+        .samples
+        .iter()
+        .position(|s| sample_bytes(&src, s) == sample_bytes(&out, &t_out.samples[0]))
+        .unwrap();
+    assert_eq!(first_in, 30);
+    for (i, s) in t_out.samples.iter().enumerate() {
+        assert_eq!(
+            sample_bytes(&out, s),
+            sample_bytes(&src, &t_in.samples[first_in + i])
+        );
+        assert_eq!(
+            s.cto,
+            t_in.samples[first_in + i].cto,
+            "composition offsets kept"
+        );
+    }
+    // Frames 37..59 are shown (1.25 s = frame 37.5 → the frame at 1.233 s is
+    // still on screen); the edit list starts at 1.25 s exactly.
+    let ts = mdhd_ts(v_out) as i64;
+    let mvhd = m_out.child(b"mvhd").unwrap().payload().unwrap();
+    let movie_ts = timescale(mvhd) as i64;
+    let e = elst(v_out);
+    assert_eq!(e.len(), 1);
+    assert_eq!(e[0].0, movie_ts * 3 / 4, "750 ms shown");
+    // The edit starts at the source's media time for 1.25 s, rebased to
+    // the first kept sample.
+    let src_media_start = elst(v_in)[0].1;
+    assert_eq!(e[0].1 + t_in.samples[30].dts, src_media_start + ts * 5 / 4);
+
+    // Audio: the packets around the interval and one before, shown from 1.25 s.
+    let a_out = traks(&m_out)
+        .into_iter()
+        .find(|t| &handler(t) == b"soun")
+        .unwrap();
+    let a = samples(a_out);
+    let ae = elst(a_out);
+    let ats = mdhd_ts(a_out) as i64;
+    assert_eq!(ae.len(), 1);
+    assert_eq!(ae[0].0, movie_ts * 3 / 4);
+    let covered = a.samples.iter().map(|s| s.dur as i64).sum::<i64>() - ae[0].1;
+    assert!(covered >= ats * 3 / 4, "audio covers the interval");
+    assert!(
+        ae[0].1 >= 1024,
+        "a packet of pre-roll is kept before the start"
+    );
+}
+
+#[test]
+fn trim_end_is_exact_and_durations_match() {
+    let src = fixture("video_x264_bf.mp4");
+    let (out, report) = run(
+        &src,
+        &EditPlan {
+            trim: Some((0, 1_500_000)),
+            crop: None,
+            cover: None,
+        },
+    );
+    assert_eq!((report.start_us, report.end_us), (0, 1_500_000));
+    let m = moov(&out);
+    let movie_ts = timescale(m.child(b"mvhd").unwrap().payload().unwrap()) as i64;
+    for t in traks(&m) {
+        let e = elst(t);
+        assert_eq!(e.last().unwrap().0, movie_ts * 3 / 2);
+    }
+    // B-frames: the samples needed to show 1.5 s go past frame 45 in decode
+    // order; nothing after the next keyframe's group is kept.
+    let n = samples(video(&m)).samples.len();
+    assert!((45..60).contains(&n), "{n}");
+}
+
+#[test]
+fn trim_past_the_end_is_clamped_and_outside_is_refused() {
+    let src = fixture("video_x264_bf.mp4");
+    let (_, report) = run(
+        &src,
+        &EditPlan {
+            trim: Some((2_000_000, 60_000_000)),
+            crop: None,
+            cover: None,
+        },
+    );
+    assert_eq!(report.start_us, 2_000_000);
+    assert!((report.end_us - 3_000_000).abs() < 30_000);
+    let err = edit(
+        &mut Cursor::new(&src),
+        &mut Vec::new(),
+        &EditPlan {
+            trim: Some((10_000_000, 11_000_000)),
+            crop: None,
+            cover: None,
+        },
+        &mut |_| true,
+    );
+    assert!(matches!(err, Err(Error::Unsupported(_))), "{err:?}");
+}
+
+#[test]
+fn clean_aperture_crop_leaves_the_stream_alone() {
+    let src = fixture("video_x264_bf.mp4");
+    let crop = CropRequest {
+        x: 100,
+        y: 20,
+        w: 160,
+        h: 120,
+        method: CropMethod::CleanAperture,
+    };
+    let (out, report) = run(
+        &src,
+        &EditPlan {
+            trim: None,
+            crop: Some(crop),
+            cover: None,
+        },
+    );
+    assert_eq!(report.crop, Some((100, 20, 160, 120)));
+    assert_eq!((report.width, report.height), (160, 120));
+    let m = moov(&out);
+    let v = video(&m);
+    let stsd = v
+        .path(&[b"mdia", b"minf", b"stbl", b"stsd"])
+        .unwrap()
+        .payload()
+        .unwrap();
+    let entry = &stsd[8 + 8..];
+    let kids = Node::parse_all(&entry[78..]).unwrap();
+    let clap = kids
+        .iter()
+        .find(|k| &k.typ == b"clap")
+        .unwrap()
+        .payload()
+        .unwrap();
+    let f = |i: usize| {
+        (
+            u32_at(clap, i * 8).unwrap() as i32,
+            u32_at(clap, i * 8 + 4).unwrap() as i32,
+        )
+    };
+    assert_eq!(f(0), (160, 1));
+    assert_eq!(f(1), (120, 1));
+    // Centre offsets: (100 + 80) - 160 = 20 and (20 + 60) - 120 = -40.
+    assert_eq!(f(2), (40, 2));
+    assert_eq!(f(3), (-80, 2));
+    // The SPS window is untouched (no double crop).
+    let avcc = kids
+        .iter()
+        .find(|k| &k.typ == b"avcC")
+        .unwrap()
+        .payload()
+        .unwrap();
+    let n = u16::from_be_bytes([avcc[6], avcc[7]]) as usize;
+    let w = sps::read_window(Codec::Avc, &avcc[8..8 + n]).unwrap();
+    assert_eq!((w.width(), w.height()), (320, 240));
+    // Track size follows the aperture; every sample byte is the source's.
+    let tk = v.child(b"tkhd").unwrap().payload().unwrap();
+    assert_eq!(
+        (u32_at(tk, 76).unwrap() >> 16, u32_at(tk, 80).unwrap() >> 16),
+        (160, 120)
+    );
+    let (a, b) = (samples(video(&moov(&src))), samples(v));
+    assert_eq!(a.samples.len(), b.samples.len());
+    for (x, y) in a.samples.iter().zip(&b.samples) {
+        assert_eq!(sample_bytes(&src, x), sample_bytes(&out, y));
+    }
+    // Cropping the crop composes.
+    let again = CropRequest {
+        x: 10,
+        y: 10,
+        w: 100,
+        h: 80,
+        method: CropMethod::CleanAperture,
+    };
+    let (out2, r2) = run(
+        &out,
+        &EditPlan {
+            trim: None,
+            crop: Some(again),
+            cover: None,
+        },
+    );
+    assert_eq!((r2.width, r2.height), (100, 80));
+    let i2 = inspect(&mut Cursor::new(&out2)).unwrap();
+    assert_eq!((i2.width, i2.height), (100, 80));
+}
+
+#[test]
+fn parameter_set_crop_on_a_rotated_movie() {
+    let src = fixture("video_vt_hevc_rot90.mov");
+    // Displayed 240x320 (portrait): keep the left 120 columns and the top
+    // 200 rows. Stored 320x240 turned 90° clockwise, so displayed x is
+    // stored y measured from the bottom... the engine maps it; the result
+    // must show 120x200 and the window must cut the stored picture.
+    let crop = CropRequest {
+        x: 0,
+        y: 0,
+        w: 120,
+        h: 200,
+        method: CropMethod::ParameterSets,
+    };
+    let (out, report) = run(
+        &src,
+        &EditPlan {
+            trim: None,
+            crop: Some(crop),
+            cover: None,
+        },
+    );
+    assert_eq!(report.crop, Some((0, 0, 120, 200)));
+    let info = inspect(&mut Cursor::new(&out)).unwrap();
+    assert_eq!((info.width, info.height, info.rotation), (120, 200, 90));
+
+    let m = moov(&out);
+    let v = video(&m);
+    let stsd = v
+        .path(&[b"mdia", b"minf", b"stbl", b"stsd"])
+        .unwrap()
+        .payload()
+        .unwrap();
+    let entry = &stsd[16..];
+    // The container takes the cropped (stored) size: Android's MediaStore
+    // and gallery size the video from the entry, and stretched the crop
+    // when it kept the full size (VID-01).
+    assert_eq!(
+        (
+            u16::from_be_bytes([entry[24], entry[25]]),
+            u16::from_be_bytes([entry[26], entry[27]])
+        ),
+        (200, 120)
+    );
+    let kids = Node::parse_all(&entry[78..]).unwrap();
+    assert!(
+        kids.iter().all(|k| &k.typ != b"clap"),
+        "no clean aperture with a window"
+    );
+    let hvcc = kids
+        .iter()
+        .find(|k| &k.typ == b"hvcC")
+        .unwrap()
+        .payload()
+        .unwrap();
+    let mut p = 23;
+    let mut window = None;
+    for _ in 0..hvcc[22] {
+        let typ = hvcc[p] & 0x3f;
+        let n = u16::from_be_bytes([hvcc[p + 1], hvcc[p + 2]]);
+        p += 3;
+        for _ in 0..n {
+            let l = u16::from_be_bytes([hvcc[p], hvcc[p + 1]]) as usize;
+            if typ == 33 {
+                window = Some(sps::read_window(Codec::Hevc, &hvcc[p + 2..p + 2 + l]).unwrap());
+            }
+            p += 2 + l;
+        }
+    }
+    let w = window.unwrap();
+    assert_eq!((w.width(), w.height()), (200, 120));
+    // Turned 90° clockwise, the displayed top-left is the stored bottom-left:
+    // the left 120 displayed columns are the bottom 120 stored rows, the top
+    // 200 displayed rows the left 200 stored columns.
+    assert_eq!((w.left, w.top, w.right, w.bottom), (0, 120, 120, 0));
+    // Track header: the cropped stored size, and the rotation's translation
+    // follows the new stored height when the source had one.
+    let tk = v.child(b"tkhd").unwrap().payload().unwrap();
+    assert_eq!(
+        (u32_at(tk, 76).unwrap() >> 16, u32_at(tk, 80).unwrap() >> 16),
+        (200, 120)
+    );
+    let tx_in = u32_at(
+        video(&moov(&src))
+            .child(b"tkhd")
+            .unwrap()
+            .payload()
+            .unwrap(),
+        64,
+    )
+    .unwrap() as i32
+        >> 16;
+    let tx = u32_at(tk, 64).unwrap() as i32 >> 16;
+    if tx_in != 0 {
+        assert_eq!(tx, 120);
+    }
+    // Cropping again composes inside the window.
+    let again = CropRequest {
+        x: 20,
+        y: 0,
+        w: 100,
+        h: 100,
+        method: CropMethod::ParameterSets,
+    };
+    let (out2, _) = run(
+        &out,
+        &EditPlan {
+            trim: None,
+            crop: Some(again),
+            cover: None,
+        },
+    );
+    let i2 = inspect(&mut Cursor::new(&out2)).unwrap();
+    assert_eq!((i2.width, i2.height), (100, 100));
+    // A clean aperture on top of a window is refused (one method per file).
+    let clap = CropRequest {
+        x: 0,
+        y: 0,
+        w: 50,
+        h: 50,
+        method: CropMethod::CleanAperture,
+    };
+    assert!(edit(
+        &mut Cursor::new(&out),
+        &mut Vec::new(),
+        &EditPlan {
+            trim: None,
+            crop: Some(clap),
+            cover: None
+        },
+        &mut |_| true
+    )
+    .is_err());
+}
+
+#[test]
+fn parameter_set_crop_snaps_to_the_chroma_step() {
+    let src = fixture("video_x264_bf.mp4");
+    let crop = CropRequest {
+        x: 3,
+        y: 5,
+        w: 101,
+        h: 77,
+        method: CropMethod::ParameterSets,
+    };
+    let (_, report) = run(
+        &src,
+        &EditPlan {
+            trim: None,
+            crop: Some(crop),
+            cover: None,
+        },
+    );
+    // Inward to even edges: 4..104 and 6..82.
+    assert_eq!(report.crop, Some((4, 6, 100, 76)));
+}
+
+#[test]
+fn trim_and_crop_together() {
+    let src = fixture("video_vt_hevc_rot90.mov");
+    let crop = CropRequest {
+        x: 20,
+        y: 40,
+        w: 200,
+        h: 200,
+        method: CropMethod::CleanAperture,
+    };
+    let (out, report) = run(
+        &src,
+        &EditPlan {
+            trim: Some((500_000, 2_500_000)),
+            crop: Some(crop),
+            cover: None,
+        },
+    );
+    assert_eq!((report.width, report.height), (200, 200));
+    let info = inspect(&mut Cursor::new(&out)).unwrap();
+    assert_eq!((info.width, info.height), (200, 200));
+    assert!((info.duration_us - 2_000_000).abs() <= 1_000);
+}
+
+#[test]
+fn cancel_and_bad_requests() {
+    let src = fixture("video_x264_bf.mp4");
+    let cancelled = edit(
+        &mut Cursor::new(&src),
+        &mut Vec::new(),
+        &EditPlan {
+            trim: Some((0, 1_000_000)),
+            crop: None,
+            cover: None,
+        },
+        &mut |_| false,
+    );
+    assert_eq!(cancelled.unwrap_err(), Error::Cancelled);
+    let outside = CropRequest {
+        x: 300,
+        y: 0,
+        w: 100,
+        h: 100,
+        method: CropMethod::CleanAperture,
+    };
+    assert!(edit(
+        &mut Cursor::new(&src),
+        &mut Vec::new(),
+        &EditPlan {
+            trim: None,
+            crop: Some(outside),
+            cover: None
+        },
+        &mut |_| true
+    )
+    .is_err());
+    assert!(edit(
+        &mut Cursor::new(&src),
+        &mut Vec::new(),
+        &EditPlan::default(),
+        &mut |_| true
+    )
+    .is_err());
+    // Not an MP4.
+    assert!(inspect(&mut Cursor::new(b"\xff\xd8\xff\xe0 not a video".to_vec())).is_err());
+}
+
+#[test]
+fn parameter_set_crop_states_square_pixels() {
+    // A Samsung camera file has no `pasp`; without one Android's
+    // MediaMetadataRetriever sizes the frame from the full-width `tkhd` and
+    // stretches the crop (VID-01). Stand-in: the fixture with its `pasp`
+    // turned into `free`.
+    let mut src = fixture("video_x264_bf.mp4");
+    let at = src.windows(4).position(|w| w == b"pasp").unwrap();
+    src[at..at + 4].copy_from_slice(b"free");
+    let crop = CropRequest {
+        x: 80,
+        y: 0,
+        w: 160,
+        h: 240,
+        method: CropMethod::ParameterSets,
+    };
+    let (out, _) = run(
+        &src,
+        &EditPlan {
+            trim: None,
+            crop: Some(crop),
+            cover: None,
+        },
+    );
+    let m = moov(&out);
+    let stsd = video(&m)
+        .path(&[b"mdia", b"minf", b"stbl", b"stsd"])
+        .unwrap()
+        .payload()
+        .unwrap();
+    let kids = Node::parse_all(&stsd[16 + 78..]).unwrap();
+    let pasp = kids.iter().find(|k| &k.typ == b"pasp").expect("pasp added");
+    assert_eq!(pasp.payload().unwrap(), &[0, 0, 0, 1, 0, 0, 0, 1]);
+    // A clean-aperture crop leaves the entry's boxes as they were.
+    let clap = CropRequest {
+        method: CropMethod::CleanAperture,
+        ..crop
+    };
+    let (out, _) = run(
+        &src,
+        &EditPlan {
+            trim: None,
+            crop: Some(clap),
+            cover: None,
+        },
+    );
+    let m = moov(&out);
+    let stsd = video(&m)
+        .path(&[b"mdia", b"minf", b"stbl", b"stsd"])
+        .unwrap()
+        .payload()
+        .unwrap();
+    let kids = Node::parse_all(&stsd[16 + 78..]).unwrap();
+    assert!(kids.iter().all(|k| &k.typ != b"pasp"));
+}
+
+#[test]
+fn cover_is_embedded_and_replaced() {
+    // VID-02: Samsung Gallery takes an embedded cover as the thumbnail.
+    let src = fixture("video_x264_bf.mp4");
+    let jpeg = vec![0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9];
+    let plan = EditPlan {
+        trim: Some((0, 1_000_000)),
+        crop: None,
+        cover: Some(jpeg.clone()),
+    };
+    let (out, report) = run(&src, &plan);
+    assert!(report.cover);
+    let covers = |b: &[u8]| -> Vec<Vec<u8>> {
+        let m = moov(b);
+        let udta = Node::parse_all(m.child(b"udta").unwrap().payload().unwrap()).unwrap();
+        let meta = udta.iter().find(|k| &k.typ == b"meta").unwrap();
+        let p = meta.payload().unwrap();
+        let kids = Node::parse_all(&p[4..]).unwrap();
+        let hdlr = kids.iter().find(|k| &k.typ == b"hdlr").unwrap();
+        assert_eq!(&hdlr.payload().unwrap()[8..12], b"mdir");
+        let ilst = kids.iter().find(|k| &k.typ == b"ilst").unwrap();
+        Node::parse_all(ilst.payload().unwrap())
+            .unwrap()
+            .iter()
+            .filter(|i| &i.typ == b"covr")
+            .map(|c| {
+                let data = Node::parse_all(c.payload().unwrap()).unwrap();
+                let d = data[0].payload().unwrap();
+                assert_eq!(&d[..4], &[0, 0, 0, 13], "JPEG type");
+                d[8..].to_vec()
+            })
+            .collect()
+    };
+    assert_eq!(covers(&out), vec![jpeg]);
+    // Editing again with another cover replaces it, not adds a second.
+    let other = vec![0xff, 0xd8, 9, 9, 0xff, 0xd9];
+    let (out2, _) = run(
+        &out,
+        &EditPlan {
+            trim: None,
+            crop: Some(CropRequest {
+                x: 0,
+                y: 0,
+                w: 160,
+                h: 240,
+                method: CropMethod::ParameterSets,
+            }),
+            cover: Some(other.clone()),
+        },
+    );
+    assert_eq!(covers(&out2), vec![other]);
+}

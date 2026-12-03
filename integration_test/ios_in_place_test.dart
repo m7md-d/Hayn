@@ -85,7 +85,8 @@ void main() {
     ))!;
     expect(shared, (w1, h1), reason: 'share hands over the cropped picture');
     // What photo_manager's originBytes gives after the edit, recorded rather
-    // than assumed: on iOS 27 it is already the edited rendition (the review
+    // than assumed: on the iOS 27.2 simulator and on iOS 18.7.2 (iPhone 13 Pro)
+    // it is already the edited rendition (the review
     // took it for the unedited original, EDIT-08).
     final origin = (await InPlaceReplacer.uprightSize(
       (await edited.originBytes)!,

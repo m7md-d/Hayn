@@ -90,6 +90,64 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        // Video compression with the hardware encoders (VideoCompressor). The
+        // export runs on the main looper (Media3); its result answers the call.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hayn/video")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "encoders" -> result.success(VideoCompressor.encoders())
+                    "compress" -> {
+                        val id = call.argument<String>("id")
+                        val input = call.argument<String>("input")
+                        val output = call.argument<String>("output")
+                        if (id == null || input == null || output == null) {
+                            result.error("args", "missing arguments", null)
+                        } else {
+                            runCatching {
+                                VideoCompressor.start(
+                                    this, id, input, output,
+                                    hevc = call.argument<Boolean>("hevc") ?: true,
+                                    bitrate = (call.argument<Number>("bitrate") ?: 0).toInt(),
+                                    shortSide = call.argument<Int>("shortSide") ?: 0,
+                                    fps = call.argument<Int>("fps") ?: 0,
+                                    keepHdr = call.argument<Boolean>("keepHdr") ?: false,
+                                    audioBitrate = (call.argument<Number>("audioBitrate") ?: 0).toInt(),
+                                ) { out, error ->
+                                    if (error == null) result.success(out) else result.error("export", error, null)
+                                }
+                            }.onFailure { result.error("export", it.javaClass.simpleName, null) }
+                        }
+                    }
+                    "coverFrame" -> {
+                        val path = call.argument<String>("path")
+                        if (path == null) {
+                            result.success(null)
+                        } else {
+                            decodeExecutor.execute {
+                                val jpeg = VideoCompressor.coverFrame(
+                                    path,
+                                    (call.argument<Number>("timeUs") ?: 0).toLong(),
+                                    call.argument<Int>("x") ?: 0,
+                                    call.argument<Int>("y") ?: 0,
+                                    call.argument<Int>("w") ?: 0,
+                                    call.argument<Int>("h") ?: 0,
+                                    call.argument<Int>("shownW") ?: 0,
+                                    call.argument<Int>("shownH") ?: 0,
+                                    call.argument<Int>("edge") ?: 960,
+                                )
+                                mainHandler.post { result.success(jpeg) }
+                            }
+                        }
+                    }
+                    "progress" -> result.success(VideoCompressor.progress(call.argument<String>("id") ?: ""))
+                    "cancel" -> {
+                        VideoCompressor.cancel(call.argument<String>("id") ?: "")
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SIZE_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -325,6 +383,21 @@ class MainActivity : FlutterActivity() {
                     }
                     // Integration tests only: the MediaStore row as the
                     // gallery holds it (EDIT-03/04/11/14 checks).
+                    // Test only (docs/27): how Android's readers see a
+                    // research video, and the device's video encoders.
+                    "debugVideoProbe" -> {
+                        val path = call.argument<String>("path")
+                        val times = call.argument<List<Number>>("timesUs")?.map { it.toLong() } ?: emptyList()
+                        if (path == null) {
+                            result.success(null)
+                        } else {
+                            decodeExecutor.execute {
+                                val probe = VideoProbe.probe(path, times)
+                                mainHandler.post { result.success(probe) }
+                            }
+                        }
+                    }
+                    "debugVideoEncoders" -> result.success(VideoProbe.encoders())
                     "debugMediaRow" -> {
                         val id = call.argument<String>("id")?.toLongOrNull()
                         if (id == null) {

@@ -131,7 +131,10 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
           // ── Mode tabs ─────────────────────────────────────────────────
           Padding(
             padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md, AppSpacing.md, AppSpacing.md, AppSpacing.s3,
+              AppSpacing.md,
+              AppSpacing.md,
+              AppSpacing.md,
+              AppSpacing.s3,
             ),
             child: HaynSegmentedPill<_Mode>(
               value: _mode,
@@ -139,7 +142,10 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
               items: [
                 HaynSegmentItem(value: _Mode.trim, label: l.toolTrim),
                 HaynSegmentItem(value: _Mode.crop, label: l.toolCropVideo),
-                HaynSegmentItem(value: _Mode.compress, label: l.toolCompressVideo),
+                HaynSegmentItem(
+                  value: _Mode.compress,
+                  label: l.toolCompressVideo,
+                ),
                 HaynSegmentItem(value: _Mode.audio, label: l.toolRemoveAudio),
               ],
               height: 40,
@@ -157,7 +163,10 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
                 key: ValueKey(_mode),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md, 0, AppSpacing.md, AppSpacing.md,
+                    AppSpacing.md,
+                    0,
+                    AppSpacing.md,
+                    AppSpacing.md,
                   ),
                   child: _buildPanel(hc),
                 ),
@@ -213,13 +222,18 @@ class _PlayButtonOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 72, height: 72,
+      width: 72,
+      height: 72,
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.45),
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
-      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 40),
+      child: const Icon(
+        Icons.play_arrow_rounded,
+        color: Colors.white,
+        size: 40,
+      ),
     );
   }
 }
@@ -239,11 +253,6 @@ class _TrimPanel extends StatelessWidget {
   final double end;
   final void Function(double, double) onChanged;
 
-  bool get _isLossless {
-    // Stub heuristic: if start ≈ 0 and end ≈ duration, treat as lossless.
-    return start < 0.2 && (duration - end) < 0.2;
-  }
-
   @override
   Widget build(BuildContext context) {
     final hc = context.hc;
@@ -254,28 +263,12 @@ class _TrimPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Mode indicator: lossless / smart cut
-        HaynInlineBanner(
-          tone: _isLossless ? HaynBannerTone.success : HaynBannerTone.warning,
-          icon: _isLossless
-              ? Icons.flash_on_rounded
-              : Icons.science_outlined,
-          message: _isLossless
-              ? l.videoEditorTrimLossless
-              : l.videoEditorTrimSmart,
-        ),
-        const SizedBox(height: AppSpacing.md),
-
         // Timeline scrubber
         VideoTimeline(
           duration: duration,
           start: start,
           end: end,
           onChanged: onChanged,
-          keyframeSecs: List.generate(
-            (duration / 2).floor(),
-            (i) => i * 2.0,
-          ),
         ),
 
         const SizedBox(height: AppSpacing.s2),
@@ -283,7 +276,11 @@ class _TrimPanel extends StatelessWidget {
         // Time labels
         Row(
           children: [
-            _TimeChip(label: l.videoEditorStart, value: _format(start), color: hc.text2),
+            _TimeChip(
+              label: l.videoEditorStart,
+              value: _format(start),
+              color: hc.text2,
+            ),
             const Spacer(),
             Text(
               _format(trimmed),
@@ -293,7 +290,11 @@ class _TrimPanel extends StatelessWidget {
               ),
             ),
             const Spacer(),
-            _TimeChip(label: l.videoEditorEnd, value: _format(end), color: hc.text2),
+            _TimeChip(
+              label: l.videoEditorEnd,
+              value: _format(end),
+              color: hc.text2,
+            ),
           ],
         ),
       ],
@@ -309,7 +310,11 @@ class _TrimPanel extends StatelessWidget {
 }
 
 class _TimeChip extends StatelessWidget {
-  const _TimeChip({required this.label, required this.value, required this.color});
+  const _TimeChip({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
   final String label;
   final String value;
   final Color color;
@@ -358,14 +363,10 @@ class _CropPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        HaynInlineBanner(
-          tone: HaynBannerTone.warning,
-          icon: Icons.warning_amber_rounded,
-          message: l.videoEditorCropWarning,
+        Text(
+          l.videoEditorAspectRatio,
+          style: theme.textTheme.bodyMedium?.copyWith(color: hc.text2),
         ),
-        const SizedBox(height: AppSpacing.md),
-        Text(l.videoEditorAspectRatio,
-            style: theme.textTheme.bodyMedium?.copyWith(color: hc.text2)),
         const SizedBox(height: AppSpacing.s2),
         Wrap(
           spacing: AppSpacing.s2,
@@ -387,10 +388,7 @@ class _CropPanel extends StatelessWidget {
               onPressed: () {},
               icon: const Icon(Icons.rotate_90_degrees_ccw_rounded),
             ),
-            IconButton(
-              onPressed: () {},
-              icon: const Icon(Icons.flip_rounded),
-            ),
+            IconButton(onPressed: () {}, icon: const Icon(Icons.flip_rounded)),
           ],
         ),
       ],
@@ -420,7 +418,9 @@ class _AspectChip extends StatelessWidget {
       child: AnimatedContainer(
         duration: AppDuration.fast,
         padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.s3, vertical: AppSpacing.s2),
+          horizontal: AppSpacing.s3,
+          vertical: AppSpacing.s2,
+        ),
         decoration: BoxDecoration(
           color: selected ? hc.accent : hc.surface2,
           borderRadius: BorderRadius.circular(AppRadius.full),
@@ -476,7 +476,12 @@ class _CompressVideoPanel extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Expanded(child: Text(l.videoEditorCodec, style: theme.textTheme.bodyMedium)),
+                  Expanded(
+                    child: Text(
+                      l.videoEditorCodec,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
                   for (final c in const ['H.264', 'H.265', 'AV1'])
                     Padding(
                       padding: const EdgeInsetsDirectional.only(start: 4),
@@ -493,7 +498,8 @@ class _CompressVideoPanel extends StatelessWidget {
                 label: l.compressQuality,
                 valueLabel: '${quality.round()}',
                 value: quality,
-                min: 30, max: 100,
+                min: 30,
+                max: 100,
                 divisions: 14,
                 onChanged: onQuality,
               ),
@@ -501,12 +507,18 @@ class _CompressVideoPanel extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                      child: Text(l.videoEditorResolution, style: theme.textTheme.bodyMedium)),
+                    child: Text(
+                      l.videoEditorResolution,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
                   for (final r in const ['original', '1080p', '720p'])
                     Padding(
                       padding: const EdgeInsetsDirectional.only(start: 4),
                       child: _AspectChip(
-                        label: r == 'original' ? l.videoEditorResolutionOriginal : r,
+                        label: r == 'original'
+                            ? l.videoEditorResolutionOriginal
+                            : r,
                         selected: resolution == r,
                         onTap: () => onResolution(r),
                       ),
@@ -567,7 +579,9 @@ class _AudioPanel extends StatelessWidget {
                   // iOS asset ids contain '/', which would split into extra path
                   // segments and miss the ':id' route — encode it like every
                   // other nav does (go_router decodes it back).
-                  context.push('/audio-separate/${Uri.encodeComponent(assetId)}');
+                  context.push(
+                    '/audio-separate/${Uri.encodeComponent(assetId)}',
+                  );
                 },
               ),
             ],

@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 2034558641;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1283898811;
 
 // Section: executor
 
@@ -976,6 +976,224 @@ fn wire__crate__api__metadata__transplant_metadata_impl(
         },
     )
 }
+fn wire__crate__api__video__video_compress_options_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "video_compress_options",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_encoders = <crate::api::video::VideoEncoders>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::video::video_compress_options(api_path, api_encoders)?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__video__video_compress_plan_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "video_compress_plan",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_encoders = <crate::api::video::VideoEncoders>::sse_decode(&mut deserializer);
+            let api_request =
+                <crate::api::video::VideoCompressRequest>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::video::video_compress_plan(
+                        api_path,
+                        api_encoders,
+                        api_request,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__video__video_edit_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "video_edit",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_job = <String>::sse_decode(&mut deserializer);
+            let api_input = <String>::sse_decode(&mut deserializer);
+            let api_output = <String>::sse_decode(&mut deserializer);
+            let api_start_us = <i64>::sse_decode(&mut deserializer);
+            let api_end_us = <i64>::sse_decode(&mut deserializer);
+            let api_crop = <Option<crate::api::video::VideoCrop>>::sse_decode(&mut deserializer);
+            let api_cover = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::video::video_edit(
+                        api_job,
+                        api_input,
+                        api_output,
+                        api_start_us,
+                        api_end_us,
+                        api_crop,
+                        api_cover,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__video__video_edit_cancel_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "video_edit_cancel",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_job = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Result::<_, ()>::Ok({
+                    crate::api::video::video_edit_cancel(api_job);
+                })?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__video__video_edit_progress_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "video_edit_progress",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_job = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Result::<_, ()>::Ok(crate::api::video::video_edit_progress(api_job))?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__video__video_facts_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "video_facts",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::video::video_facts(api_path)?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 
 // Section: related_funcs
 
@@ -1072,6 +1290,13 @@ impl SseDecode for f32 {
     }
 }
 
+impl SseDecode for f64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_f64::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for crate::engine::inspect::Facts {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1137,6 +1362,13 @@ impl SseDecode for i32 {
     }
 }
 
+impl SseDecode for i64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_i64::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for crate::engine::format::ImageFormat {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1194,6 +1426,18 @@ impl SseDecode for Vec<u32> {
     }
 }
 
+impl SseDecode for Vec<u64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<u64>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1213,6 +1457,18 @@ impl SseDecode for Vec<crate::api::region::RegionTile> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::region::RegionTile>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::video::VideoCodec> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::video::VideoCodec>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -1276,6 +1532,28 @@ impl SseDecode for Option<crate::api::inspect::ProfileSpace> {
             return Some(<crate::api::inspect::ProfileSpace>::sse_decode(
                 deserializer,
             ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::video::VideoCrop> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::video::VideoCrop>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<Vec<u8>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<u8>>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -1375,6 +1653,13 @@ impl SseDecode for u32 {
     }
 }
 
+impl SseDecode for u64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_u64::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for u8 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1391,6 +1676,205 @@ impl SseDecode for usize {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         deserializer.cursor.read_u64::<NativeEndian>().unwrap() as _
+    }
+}
+
+impl SseDecode for crate::api::video::VideoCodec {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::video::VideoCodec::Hevc,
+            1 => crate::api::video::VideoCodec::Avc,
+            _ => unreachable!("Invalid variant for VideoCodec: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::video::VideoCompressOptions {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_codecs = <Vec<crate::api::video::VideoCodec>>::sse_decode(deserializer);
+        let mut var_shortSides = <Vec<u32>>::sse_decode(deserializer);
+        let mut var_frameRates = <Vec<u32>>::sse_decode(deserializer);
+        let mut var_advancedFrameRates = <Vec<u32>>::sse_decode(deserializer);
+        let mut var_audioBitrates = <Vec<u64>>::sse_decode(deserializer);
+        return crate::api::video::VideoCompressOptions {
+            codecs: var_codecs,
+            short_sides: var_shortSides,
+            frame_rates: var_frameRates,
+            advanced_frame_rates: var_advancedFrameRates,
+            audio_bitrates: var_audioBitrates,
+        };
+    }
+}
+
+impl SseDecode for crate::api::video::VideoCompressPlan {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_width = <u32>::sse_decode(deserializer);
+        let mut var_height = <u32>::sse_decode(deserializer);
+        let mut var_fps = <f64>::sse_decode(deserializer);
+        let mut var_videoBitrate = <u64>::sse_decode(deserializer);
+        let mut var_audioBitrate = <u64>::sse_decode(deserializer);
+        let mut var_copyAudio = <bool>::sse_decode(deserializer);
+        let mut var_hdr = <bool>::sse_decode(deserializer);
+        let mut var_presets = <Vec<u64>>::sse_decode(deserializer);
+        let mut var_minBitrate = <u64>::sse_decode(deserializer);
+        let mut var_maxBitrate = <u64>::sse_decode(deserializer);
+        let mut var_estimatedBytes = <u64>::sse_decode(deserializer);
+        return crate::api::video::VideoCompressPlan {
+            width: var_width,
+            height: var_height,
+            fps: var_fps,
+            video_bitrate: var_videoBitrate,
+            audio_bitrate: var_audioBitrate,
+            copy_audio: var_copyAudio,
+            hdr: var_hdr,
+            presets: var_presets,
+            min_bitrate: var_minBitrate,
+            max_bitrate: var_maxBitrate,
+            estimated_bytes: var_estimatedBytes,
+        };
+    }
+}
+
+impl SseDecode for crate::api::video::VideoCompressRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_codec = <crate::api::video::VideoCodec>::sse_decode(deserializer);
+        let mut var_shortSide = <u32>::sse_decode(deserializer);
+        let mut var_fps = <u32>::sse_decode(deserializer);
+        let mut var_videoBitrate = <u64>::sse_decode(deserializer);
+        let mut var_quality = <crate::api::video::VideoQuality>::sse_decode(deserializer);
+        let mut var_audioBitrate = <u64>::sse_decode(deserializer);
+        return crate::api::video::VideoCompressRequest {
+            codec: var_codec,
+            short_side: var_shortSide,
+            fps: var_fps,
+            video_bitrate: var_videoBitrate,
+            quality: var_quality,
+            audio_bitrate: var_audioBitrate,
+        };
+    }
+}
+
+impl SseDecode for crate::api::video::VideoCrop {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_x = <u32>::sse_decode(deserializer);
+        let mut var_y = <u32>::sse_decode(deserializer);
+        let mut var_w = <u32>::sse_decode(deserializer);
+        let mut var_h = <u32>::sse_decode(deserializer);
+        let mut var_method = <crate::api::video::VideoCropMethod>::sse_decode(deserializer);
+        return crate::api::video::VideoCrop {
+            x: var_x,
+            y: var_y,
+            w: var_w,
+            h: var_h,
+            method: var_method,
+        };
+    }
+}
+
+impl SseDecode for crate::api::video::VideoCropMethod {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::video::VideoCropMethod::CleanAperture,
+            1 => crate::api::video::VideoCropMethod::ParameterSets,
+            _ => unreachable!("Invalid variant for VideoCropMethod: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::video::VideoEditResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_startUs = <i64>::sse_decode(deserializer);
+        let mut var_endUs = <i64>::sse_decode(deserializer);
+        let mut var_width = <u32>::sse_decode(deserializer);
+        let mut var_height = <u32>::sse_decode(deserializer);
+        let mut var_crop = <Vec<u32>>::sse_decode(deserializer);
+        let mut var_droppedTracks = <u32>::sse_decode(deserializer);
+        let mut var_cover = <bool>::sse_decode(deserializer);
+        let mut var_bytes = <u64>::sse_decode(deserializer);
+        return crate::api::video::VideoEditResult {
+            start_us: var_startUs,
+            end_us: var_endUs,
+            width: var_width,
+            height: var_height,
+            crop: var_crop,
+            dropped_tracks: var_droppedTracks,
+            cover: var_cover,
+            bytes: var_bytes,
+        };
+    }
+}
+
+impl SseDecode for crate::api::video::VideoEncoders {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_hevc = <bool>::sse_decode(deserializer);
+        let mut var_avc = <bool>::sse_decode(deserializer);
+        let mut var_hevc10Bit = <bool>::sse_decode(deserializer);
+        return crate::api::video::VideoEncoders {
+            hevc: var_hevc,
+            avc: var_avc,
+            hevc_10bit: var_hevc10Bit,
+        };
+    }
+}
+
+impl SseDecode for crate::api::video::VideoFacts {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_durationUs = <i64>::sse_decode(deserializer);
+        let mut var_width = <u32>::sse_decode(deserializer);
+        let mut var_height = <u32>::sse_decode(deserializer);
+        let mut var_rotation = <u32>::sse_decode(deserializer);
+        let mut var_codec = <String>::sse_decode(deserializer);
+        let mut var_tracks = <u32>::sse_decode(deserializer);
+        let mut var_hasAudio = <bool>::sse_decode(deserializer);
+        let mut var_cropStep = <u32>::sse_decode(deserializer);
+        let mut var_frameUs = <i64>::sse_decode(deserializer);
+        let mut var_fps = <f64>::sse_decode(deserializer);
+        let mut var_videoBitrate = <u64>::sse_decode(deserializer);
+        let mut var_audioBitrate = <u64>::sse_decode(deserializer);
+        let mut var_transfer = <u8>::sse_decode(deserializer);
+        let mut var_dolbyVision = <bool>::sse_decode(deserializer);
+        let mut var_tenBit = <bool>::sse_decode(deserializer);
+        return crate::api::video::VideoFacts {
+            duration_us: var_durationUs,
+            width: var_width,
+            height: var_height,
+            rotation: var_rotation,
+            codec: var_codec,
+            tracks: var_tracks,
+            has_audio: var_hasAudio,
+            crop_step: var_cropStep,
+            frame_us: var_frameUs,
+            fps: var_fps,
+            video_bitrate: var_videoBitrate,
+            audio_bitrate: var_audioBitrate,
+            transfer: var_transfer,
+            dolby_vision: var_dolbyVision,
+            ten_bit: var_tenBit,
+        };
+    }
+}
+
+impl SseDecode for crate::api::video::VideoQuality {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::video::VideoQuality::High,
+            1 => crate::api::video::VideoQuality::Medium,
+            2 => crate::api::video::VideoQuality::Low,
+            _ => unreachable!("Invalid variant for VideoQuality: {}", inner),
+        };
     }
 }
 
@@ -1433,6 +1917,12 @@ fn pde_ffi_dispatcher_primary_impl(
         26 => {
             wire__crate__api__metadata__transplant_metadata_impl(port, ptr, rust_vec_len, data_len)
         }
+        27 => {
+            wire__crate__api__video__video_compress_options_impl(port, ptr, rust_vec_len, data_len)
+        }
+        28 => wire__crate__api__video__video_compress_plan_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__video__video_edit_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__video__video_facts_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1453,6 +1943,8 @@ fn pde_ffi_dispatcher_sync_impl(
         10 => wire__crate__api__metadata__detect_format_impl(ptr, rust_vec_len, data_len),
         12 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
         22 => wire__crate__api__metadata__read_metadata_summary_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__video__video_edit_cancel_impl(ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__video__video_edit_progress_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1825,6 +2317,247 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::metadata::Transplanted>
         self
     }
 }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::video::VideoCodec {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Hevc => 0.into_dart(),
+            Self::Avc => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::video::VideoCodec {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::video::VideoCodec>
+    for crate::api::video::VideoCodec
+{
+    fn into_into_dart(self) -> crate::api::video::VideoCodec {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::video::VideoCompressOptions {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.codecs.into_into_dart().into_dart(),
+            self.short_sides.into_into_dart().into_dart(),
+            self.frame_rates.into_into_dart().into_dart(),
+            self.advanced_frame_rates.into_into_dart().into_dart(),
+            self.audio_bitrates.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::video::VideoCompressOptions
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::video::VideoCompressOptions>
+    for crate::api::video::VideoCompressOptions
+{
+    fn into_into_dart(self) -> crate::api::video::VideoCompressOptions {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::video::VideoCompressPlan {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+            self.fps.into_into_dart().into_dart(),
+            self.video_bitrate.into_into_dart().into_dart(),
+            self.audio_bitrate.into_into_dart().into_dart(),
+            self.copy_audio.into_into_dart().into_dart(),
+            self.hdr.into_into_dart().into_dart(),
+            self.presets.into_into_dart().into_dart(),
+            self.min_bitrate.into_into_dart().into_dart(),
+            self.max_bitrate.into_into_dart().into_dart(),
+            self.estimated_bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::video::VideoCompressPlan
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::video::VideoCompressPlan>
+    for crate::api::video::VideoCompressPlan
+{
+    fn into_into_dart(self) -> crate::api::video::VideoCompressPlan {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::video::VideoCompressRequest {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.codec.into_into_dart().into_dart(),
+            self.short_side.into_into_dart().into_dart(),
+            self.fps.into_into_dart().into_dart(),
+            self.video_bitrate.into_into_dart().into_dart(),
+            self.quality.into_into_dart().into_dart(),
+            self.audio_bitrate.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::video::VideoCompressRequest
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::video::VideoCompressRequest>
+    for crate::api::video::VideoCompressRequest
+{
+    fn into_into_dart(self) -> crate::api::video::VideoCompressRequest {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::video::VideoCrop {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.x.into_into_dart().into_dart(),
+            self.y.into_into_dart().into_dart(),
+            self.w.into_into_dart().into_dart(),
+            self.h.into_into_dart().into_dart(),
+            self.method.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::video::VideoCrop {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::video::VideoCrop>
+    for crate::api::video::VideoCrop
+{
+    fn into_into_dart(self) -> crate::api::video::VideoCrop {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::video::VideoCropMethod {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::CleanAperture => 0.into_dart(),
+            Self::ParameterSets => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::video::VideoCropMethod
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::video::VideoCropMethod>
+    for crate::api::video::VideoCropMethod
+{
+    fn into_into_dart(self) -> crate::api::video::VideoCropMethod {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::video::VideoEditResult {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.start_us.into_into_dart().into_dart(),
+            self.end_us.into_into_dart().into_dart(),
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+            self.crop.into_into_dart().into_dart(),
+            self.dropped_tracks.into_into_dart().into_dart(),
+            self.cover.into_into_dart().into_dart(),
+            self.bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::video::VideoEditResult
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::video::VideoEditResult>
+    for crate::api::video::VideoEditResult
+{
+    fn into_into_dart(self) -> crate::api::video::VideoEditResult {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::video::VideoEncoders {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.hevc.into_into_dart().into_dart(),
+            self.avc.into_into_dart().into_dart(),
+            self.hevc_10bit.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::video::VideoEncoders
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::video::VideoEncoders>
+    for crate::api::video::VideoEncoders
+{
+    fn into_into_dart(self) -> crate::api::video::VideoEncoders {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::video::VideoFacts {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.duration_us.into_into_dart().into_dart(),
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+            self.rotation.into_into_dart().into_dart(),
+            self.codec.into_into_dart().into_dart(),
+            self.tracks.into_into_dart().into_dart(),
+            self.has_audio.into_into_dart().into_dart(),
+            self.crop_step.into_into_dart().into_dart(),
+            self.frame_us.into_into_dart().into_dart(),
+            self.fps.into_into_dart().into_dart(),
+            self.video_bitrate.into_into_dart().into_dart(),
+            self.audio_bitrate.into_into_dart().into_dart(),
+            self.transfer.into_into_dart().into_dart(),
+            self.dolby_vision.into_into_dart().into_dart(),
+            self.ten_bit.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::video::VideoFacts {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::video::VideoFacts>
+    for crate::api::video::VideoFacts
+{
+    fn into_into_dart(self) -> crate::api::video::VideoFacts {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::video::VideoQuality {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::High => 0.into_dart(),
+            Self::Medium => 1.into_dart(),
+            Self::Low => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::video::VideoQuality
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::video::VideoQuality>
+    for crate::api::video::VideoQuality
+{
+    fn into_into_dart(self) -> crate::api::video::VideoQuality {
+        self
+    }
+}
 
 impl SseEncode for RegionReader {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -1912,6 +2645,13 @@ impl SseEncode for f32 {
     }
 }
 
+impl SseEncode for f64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_f64::<NativeEndian>(self).unwrap();
+    }
+}
+
 impl SseEncode for crate::engine::inspect::Facts {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1960,6 +2700,13 @@ impl SseEncode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_i32::<NativeEndian>(self).unwrap();
+    }
+}
+
+impl SseEncode for i64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_i64::<NativeEndian>(self).unwrap();
     }
 }
 
@@ -2016,6 +2763,16 @@ impl SseEncode for Vec<u32> {
     }
 }
 
+impl SseEncode for Vec<u64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <u64>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2032,6 +2789,16 @@ impl SseEncode for Vec<crate::api::region::RegionTile> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::region::RegionTile>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::video::VideoCodec> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::video::VideoCodec>::sse_encode(item, serializer);
         }
     }
 }
@@ -2084,6 +2851,26 @@ impl SseEncode for Option<crate::api::inspect::ProfileSpace> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::inspect::ProfileSpace>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::video::VideoCrop> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::video::VideoCrop>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<Vec<u8>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<u8>>::sse_encode(value, serializer);
         }
     }
 }
@@ -2171,6 +2958,13 @@ impl SseEncode for u32 {
     }
 }
 
+impl SseEncode for u64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_u64::<NativeEndian>(self).unwrap();
+    }
+}
+
 impl SseEncode for u8 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2190,6 +2984,150 @@ impl SseEncode for usize {
             .cursor
             .write_u64::<NativeEndian>(self as _)
             .unwrap();
+    }
+}
+
+impl SseEncode for crate::api::video::VideoCodec {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::video::VideoCodec::Hevc => 0,
+                crate::api::video::VideoCodec::Avc => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::video::VideoCompressOptions {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::video::VideoCodec>>::sse_encode(self.codecs, serializer);
+        <Vec<u32>>::sse_encode(self.short_sides, serializer);
+        <Vec<u32>>::sse_encode(self.frame_rates, serializer);
+        <Vec<u32>>::sse_encode(self.advanced_frame_rates, serializer);
+        <Vec<u64>>::sse_encode(self.audio_bitrates, serializer);
+    }
+}
+
+impl SseEncode for crate::api::video::VideoCompressPlan {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.height, serializer);
+        <f64>::sse_encode(self.fps, serializer);
+        <u64>::sse_encode(self.video_bitrate, serializer);
+        <u64>::sse_encode(self.audio_bitrate, serializer);
+        <bool>::sse_encode(self.copy_audio, serializer);
+        <bool>::sse_encode(self.hdr, serializer);
+        <Vec<u64>>::sse_encode(self.presets, serializer);
+        <u64>::sse_encode(self.min_bitrate, serializer);
+        <u64>::sse_encode(self.max_bitrate, serializer);
+        <u64>::sse_encode(self.estimated_bytes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::video::VideoCompressRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::video::VideoCodec>::sse_encode(self.codec, serializer);
+        <u32>::sse_encode(self.short_side, serializer);
+        <u32>::sse_encode(self.fps, serializer);
+        <u64>::sse_encode(self.video_bitrate, serializer);
+        <crate::api::video::VideoQuality>::sse_encode(self.quality, serializer);
+        <u64>::sse_encode(self.audio_bitrate, serializer);
+    }
+}
+
+impl SseEncode for crate::api::video::VideoCrop {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.x, serializer);
+        <u32>::sse_encode(self.y, serializer);
+        <u32>::sse_encode(self.w, serializer);
+        <u32>::sse_encode(self.h, serializer);
+        <crate::api::video::VideoCropMethod>::sse_encode(self.method, serializer);
+    }
+}
+
+impl SseEncode for crate::api::video::VideoCropMethod {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::video::VideoCropMethod::CleanAperture => 0,
+                crate::api::video::VideoCropMethod::ParameterSets => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::video::VideoEditResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.start_us, serializer);
+        <i64>::sse_encode(self.end_us, serializer);
+        <u32>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.height, serializer);
+        <Vec<u32>>::sse_encode(self.crop, serializer);
+        <u32>::sse_encode(self.dropped_tracks, serializer);
+        <bool>::sse_encode(self.cover, serializer);
+        <u64>::sse_encode(self.bytes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::video::VideoEncoders {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.hevc, serializer);
+        <bool>::sse_encode(self.avc, serializer);
+        <bool>::sse_encode(self.hevc_10bit, serializer);
+    }
+}
+
+impl SseEncode for crate::api::video::VideoFacts {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.duration_us, serializer);
+        <u32>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.height, serializer);
+        <u32>::sse_encode(self.rotation, serializer);
+        <String>::sse_encode(self.codec, serializer);
+        <u32>::sse_encode(self.tracks, serializer);
+        <bool>::sse_encode(self.has_audio, serializer);
+        <u32>::sse_encode(self.crop_step, serializer);
+        <i64>::sse_encode(self.frame_us, serializer);
+        <f64>::sse_encode(self.fps, serializer);
+        <u64>::sse_encode(self.video_bitrate, serializer);
+        <u64>::sse_encode(self.audio_bitrate, serializer);
+        <u8>::sse_encode(self.transfer, serializer);
+        <bool>::sse_encode(self.dolby_vision, serializer);
+        <bool>::sse_encode(self.ten_bit, serializer);
+    }
+}
+
+impl SseEncode for crate::api::video::VideoQuality {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::video::VideoQuality::High => 0,
+                crate::api::video::VideoQuality::Medium => 1,
+                crate::api::video::VideoQuality::Low => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

@@ -60,4 +60,9 @@ dependencies {
     // Read EXIF orientation so the hardware AVIF encoder bakes upright pixels
     // (BitmapFactory ignores orientation). androidx works on all minSdk levels.
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    // Video compression with the hardware encoders (VideoCompressor, docs/27
+    // §5). Same version as the ExoPlayer video_player_android ships (1.9.2),
+    // which is why it adds only ~138 KB; keep them in step.
+    implementation("androidx.media3:media3-transformer:1.9.2")
+    implementation("androidx.media3:media3-effect:1.9.2")
 }

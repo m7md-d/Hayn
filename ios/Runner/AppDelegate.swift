@@ -56,6 +56,56 @@ import VideoToolbox
       }
     }
 
+    // Video channel: the asset probe, and compression with the hardware
+    // encoders (VideoCompressorNative, docs/27 §5); an export answers the call
+    // when it ends.
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HaynVideo") {
+      let channel = FlutterMethodChannel(name: "hayn/video", binaryMessenger: registrar.messenger())
+      channel.setMethodCallHandler { call, result in
+        let args = call.arguments as? [String: Any]
+        switch call.method {
+        case "probe":
+          // Read-only technical probe for a video asset (codec / fps / frame
+          // count), which photo_manager doesn't expose. Offline only: never
+          // pulls from iCloud; nil for non-videos or anything not local.
+          let id = args?["id"] as? String ?? ""
+          DispatchQueue.global(qos: .userInitiated).async {
+            let info = VideoProbe.probe(id)
+            DispatchQueue.main.async { result(info) }
+          }
+        case "encoders":
+          result(VideoCompressorNative.encoders())
+        case "compress":
+          guard let id = args?["id"] as? String, let input = args?["input"] as? String,
+                let output = args?["output"] as? String else {
+            result(FlutterError(code: "args", message: "missing arguments", details: nil))
+            return
+          }
+          VideoCompressorNative.start(
+            id: id, input: input, output: output,
+            hevc: args?["hevc"] as? Bool ?? true,
+            bitrate: (args?["bitrate"] as? NSNumber)?.intValue ?? 0,
+            width: (args?["width"] as? NSNumber)?.intValue ?? 0,
+            height: (args?["height"] as? NSNumber)?.intValue ?? 0,
+            fps: (args?["fps"] as? NSNumber)?.intValue ?? 0,
+            keepHdr: args?["keepHdr"] as? Bool ?? false,
+            audioBitrate: (args?["audioBitrate"] as? NSNumber)?.intValue ?? 0
+          ) { out, error in
+            DispatchQueue.main.async {
+              if let error { result(FlutterError(code: "export", message: error, details: nil)) } else { result(out) }
+            }
+          }
+        case "progress":
+          result(VideoCompressorNative.progress(args?["id"] as? String ?? ""))
+        case "cancel":
+          VideoCompressorNative.cancel(args?["id"] as? String ?? "")
+          result(nil)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
+    }
+
     // ImageIO image channel:
     //   • stripLossless: drop EXIF/GPS from HEIC/AVIF WITHOUT re-encoding
     //     (CGImageDestinationAddImageFromSource copies the coded image as-is).
@@ -257,6 +307,24 @@ import VideoToolbox
           PHPhotoLibrary.shared().performChanges({
             PHAssetChangeRequest(for: asset).isFavorite = true
           }) { ok, _ in DispatchQueue.main.async { result(ok) } }
+        // Test only (docs/27): how AVFoundation sees a research video, and
+        // the device's VideoToolbox encoders.
+        case "debugVideoProbe":
+          guard let path = args?["path"] as? String else {
+            result(nil)
+            return
+          }
+          let times = (args?["timesUs"] as? [NSNumber])?.map { $0.int64Value } ?? []
+          // AVAssetImageGenerator.image(at:) needs iOS 16 (test only).
+          guard #available(iOS 16.0, *) else {
+            result(nil)
+            return
+          }
+          VideoResearchNative.probe(path: path, timesUs: times) { answer in
+            DispatchQueue.main.async { result(answer) }
+          }
+        case "debugVideoEncoders":
+          result(VideoResearchNative.encoders())
         case "debugAssetState":
           guard let id = args?["id"] as? String else {
             result(nil)
@@ -381,27 +449,6 @@ import VideoToolbox
           result(nil)
         default:
           result(FlutterMethodNotImplemented)
-        }
-      }
-    }
-
-    // Read-only technical probe for a video asset (codec / fps / frame count),
-    // which photo_manager doesn't expose. Offline only — never pulls from
-    // iCloud. Returns nil for non-videos or anything not locally available.
-    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HaynVideoProbe") {
-      let channel = FlutterMethodChannel(
-        name: "hayn/video",
-        binaryMessenger: registrar.messenger()
-      )
-      channel.setMethodCallHandler { call, result in
-        guard call.method == "probe" else {
-          result(FlutterMethodNotImplemented)
-          return
-        }
-        let id = (call.arguments as? [String: Any])?["id"] as? String ?? ""
-        DispatchQueue.global(qos: .userInitiated).async {
-          let info = VideoProbe.probe(id)
-          DispatchQueue.main.async { result(info) }
         }
       }
     }
@@ -2474,5 +2521,393 @@ private enum OriginalReplacerNative {
       NSLog("hayn/replace: delete failed: %@", err?.localizedDescription ?? "unknown")
       completion("refused")
     }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VideoResearchNative — test only (docs/27-VIDEO-RESEARCH.md). AVFoundation's
+// view of the frame-numbered research videos: duration, natural size, and at
+// each time (zero tolerance) the frame number and the halves' boundary; and
+// the VideoToolbox encoders with their hardware flag.
+// Frame number: left half (n % 16) * 12 + 22, right half (n / 16) * 12 + 22.
+// ─────────────────────────────────────────────────────────────────────────────
+private enum VideoResearchNative {
+  @available(iOS 16.0, *)
+  static func probe(path: String, timesUs: [Int64], completion: @escaping ([String: Any]) -> Void) {
+    let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+    Task {
+      var out: [String: Any] = [:]
+      do {
+        let duration = try await asset.load(.duration)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+          return completion(["error": "no video track"])
+        }
+        let size = try await track.load(.naturalSize)
+        out["durationMs"] = Int((duration.seconds * 1000).rounded())
+        out["naturalSize"] = "\(Int(size.width))x\(Int(size.height))"
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.requestedTimeToleranceBefore = .zero
+        gen.requestedTimeToleranceAfter = .zero
+        var frames: [String] = []
+        for t in timesUs {
+          let (img, actual) = try await gen.image(at: CMTime(value: t, timescale: 1_000_000))
+          frames.append("n=\(index(img)) \(img.width)x\(img.height) split=\(split(img)) @\(Int((actual.seconds * 1000).rounded()))ms")
+        }
+        out["frames"] = frames
+      } catch {
+        out["error"] = error.localizedDescription
+      }
+      completion(out)
+    }
+  }
+
+  private static func channelSkip(_ img: CGImage) -> Int {
+    switch img.alphaInfo {
+    case .first, .premultipliedFirst, .noneSkipFirst: return 1
+    default: return 0
+    }
+  }
+
+  private static func value(_ img: CGImage, _ data: Data, _ x: Int) -> Int {
+    Int(data[(img.height / 2) * img.bytesPerRow + x * (img.bitsPerPixel / 8) + channelSkip(img)])
+  }
+
+  private static func index(_ img: CGImage) -> Int {
+    let data = img.dataProvider!.data! as Data
+    func step(_ x: Int) -> Int {
+      let tv = Double(value(img, data, x)) * 219 / 255 + 16
+      return Int(((tv - 22) / 12).rounded())
+    }
+    return step(img.width / 4) + 16 * step(3 * img.width / 4)
+  }
+
+  private static func split(_ img: CGImage) -> Int {
+    let data = img.dataProvider!.data! as Data
+    for x in 1..<img.width where abs(value(img, data, x) - value(img, data, x - 1)) > 20 {
+      return x
+    }
+    return -1
+  }
+
+  static func encoders() -> [String] {
+    var list: CFArray?
+    VTCopyVideoEncoderList(nil, &list)
+    return ((list as? [Any]) ?? []).compactMap { item in
+      guard let e = item as? [String: Any] else { return nil }
+      let name = e[kVTVideoEncoderList_EncoderName as String] as? String ?? "?"
+      let codec = (e[kVTVideoEncoderList_CodecType as String] as? NSNumber)?.uint32Value ?? 0
+      let fourcc = String(bytes: withUnsafeBytes(of: codec.bigEndian) { Array($0) }, encoding: .ascii) ?? "?"
+      let hw = e[kVTVideoEncoderList_IsHardwareAccelerated as String] as? Bool ?? false
+      var line = "\(fourcc) hw=\(hw) \(name)"
+      if hw, fourcc == "avc1" || fourcc == "hvc1" {
+        if #available(iOS 17.4, *) {
+          line += " " + controls(codec: codec)
+        }
+      }
+      return line
+    }
+  }
+
+  /// What a hardware H.264/HEVC encoder lets the caller control (quality
+  /// target, bit rates, 10-bit profiles), at 1080p and 4K. Test only.
+  @available(iOS 17.4, *)
+  private static func controls(codec: UInt32) -> String {
+    var parts: [String] = []
+    for (w, h) in [(1920, 1080), (3840, 2160)] {
+      var dict: CFDictionary?
+      var id: CFString?
+      let spec = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true] as CFDictionary
+      let st = VTCopySupportedPropertyDictionaryForEncoder(
+        width: Int32(w), height: Int32(h), codecType: codec,
+        encoderSpecification: spec, encoderIDOut: &id, supportedPropertiesOut: &dict)
+      guard st == noErr, let props = dict as? [String: Any] else {
+        parts.append("\(w)x\(h)=unsupported(\(st))")
+        continue
+      }
+      let keys: [(String, CFString)] = [
+        ("quality", kVTCompressionPropertyKey_Quality),
+        ("avgBitRate", kVTCompressionPropertyKey_AverageBitRate),
+        ("cbr", kVTCompressionPropertyKey_ConstantBitRate),
+        ("dataRateLimits", kVTCompressionPropertyKey_DataRateLimits),
+        ("speedOverQuality", kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality),
+        ("maxFrameDelay", kVTCompressionPropertyKey_MaxFrameDelayCount),
+      ]
+      let have = keys.filter { props[$0.1 as String] != nil }.map { $0.0 }
+      var profiles = ""
+      if let pl = props[kVTCompressionPropertyKey_ProfileLevel as String] as? [String: Any],
+         let values = pl[kVTPropertySupportedValueListKey as String] as? [String] {
+        profiles = " profiles=" + values.map { $0.replacingOccurrences(of: "_AutoLevel", with: "") }
+          .joined(separator: ",")
+      }
+      parts.append("\(w)x\(h)=[\(have.joined(separator: ","))]\(profiles)")
+    }
+    return parts.joined(separator: " ")
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VideoCompressorNative — re-encodes a video smaller with VideoToolbox (the
+// iPhone's H.264/HEVC encoders are hardware), through AVAssetReader and
+// AVAssetWriter (docs/27 §5). DarkVid plans the numbers; this runs them:
+//   • H.265 or H.264 at the planned average bit rate;
+//   • the planned size (shown orientation; the writer scales, and the track
+//     keeps its rotation matrix);
+//   • frames dropped down to a lower frame rate when asked;
+//   • HDR kept as HEVC Main10 with the source's colour, or turned into SDR
+//     BT.709 by a video composition (H.264, image policy 2026-09-28);
+//   • audio copied as it is, or re-encoded to AAC at a chosen bit rate.
+// Progress and cancellation by job id; the result answers on completion.
+// ─────────────────────────────────────────────────────────────────────────────
+enum VideoCompressorNative {
+  final class Job {
+    var progress = 0.0
+    var cancelled = false
+    var reader: AVAssetReader?
+    var writer: AVAssetWriter?
+  }
+
+  private static let lock = NSLock()
+  private static var jobs: [String: Job] = [:]
+
+  static func encoders() -> [String: Bool] {
+    var list: CFArray?
+    VTCopyVideoEncoderList(nil, &list)
+    var hevc = false, avc = false
+    for item in (list as? [[String: Any]]) ?? [] {
+      guard item[kVTVideoEncoderList_IsHardwareAccelerated as String] as? Bool == true,
+            let type = (item[kVTVideoEncoderList_CodecType as String] as? NSNumber)?.uint32Value
+      else { continue }
+      if type == kCMVideoCodecType_HEVC { hevc = true }
+      if type == kCMVideoCodecType_H264 { avc = true }
+    }
+    // Every iPhone with a hardware HEVC encoder (A10 and later) encodes Main10
+    // (measured on iPhone 13 Pro: docs/27 §5).
+    return ["hevc": hevc, "avc": avc, "hevc10bit": hevc]
+  }
+
+  static func progress(_ id: String) -> Double {
+    lock.lock(); defer { lock.unlock() }
+    return jobs[id]?.progress ?? -1
+  }
+
+  static func cancel(_ id: String) {
+    lock.lock(); let job = jobs[id]; lock.unlock()
+    guard let job else { return }
+    job.cancelled = true
+    job.reader?.cancelReading()
+    job.writer?.cancelWriting()
+  }
+
+  private static func finish(_ id: String) {
+    lock.lock(); jobs[id] = nil; lock.unlock()
+  }
+
+  static func start(
+    id: String, input: String, output: String, hevc: Bool, bitrate: Int,
+    width: Int, height: Int, fps: Int, keepHdr: Bool, audioBitrate: Int,
+    done: @escaping ([String: Any]?, String?) -> Void
+  ) {
+    let job = Job()
+    lock.lock(); jobs[id] = job; lock.unlock()
+    Task {
+      do {
+        let out = try await run(job: job, input: input, output: output, hevc: hevc,
+                                bitrate: bitrate, width: width, height: height,
+                                fps: fps, keepHdr: keepHdr, audioBitrate: audioBitrate)
+        finish(id)
+        done(out, nil)
+      } catch {
+        finish(id)
+        try? FileManager.default.removeItem(atPath: output)
+        done(nil, job.cancelled ? "cancelled" : "export:\((error as NSError).domain):\((error as NSError).code)")
+      }
+    }
+  }
+
+  private struct Failure: Error { let why: String }
+
+  private static func run(
+    job: Job, input: String, output: String, hevc: Bool, bitrate: Int,
+    width: Int, height: Int, fps: Int, keepHdr: Bool, audioBitrate: Int
+  ) async throws -> [String: Any] {
+    let asset = AVURLAsset(url: URL(fileURLWithPath: input))
+    guard let video = try await asset.loadTracks(withMediaType: .video).first else {
+      throw Failure(why: "no video track")
+    }
+    let audio = try await asset.loadTracks(withMediaType: .audio).first
+    let duration = try await asset.load(.duration)
+    let transform = try await video.load(.preferredTransform)
+    let formats = try await video.load(.formatDescriptions)
+    let transfer = formats.first.flatMap {
+      CMFormatDescriptionGetExtension($0, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
+    }
+    let sourceHdr = transfer == (kCVImageBufferTransferFunction_ITU_R_2100_HLG as String)
+      || transfer == (kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String)
+    let toSdr = sourceHdr && !keepHdr
+    let hdr = sourceHdr && keepHdr && hevc
+
+    let reader = try AVAssetReader(asset: asset)
+    let ext = (output as NSString).pathExtension.lowercased()
+    let writer = try AVAssetWriter(outputURL: URL(fileURLWithPath: output),
+                                   fileType: ext == "mov" ? .mov : .mp4)
+    job.reader = reader
+    job.writer = writer
+
+    // Stored orientation of the planned (shown) size.
+    let swaps = abs(transform.b) > 0.5
+    let (w, h) = (toSdr || !swaps) ? (width, height) : (height, width)
+
+    let videoOut: AVAssetReaderOutput
+    if toSdr {
+      // A video composition renders upright BT.709 frames from HDR.
+      let comp = AVMutableVideoComposition(propertiesOf: asset)
+      comp.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+      comp.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+      comp.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+      if fps > 0 { comp.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps)) }
+      let o = AVAssetReaderVideoCompositionOutput(
+        videoTracks: [video],
+        videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+      o.videoComposition = comp
+      videoOut = o
+    } else {
+      videoOut = AVAssetReaderTrackOutput(track: video, outputSettings: [
+        kCVPixelBufferPixelFormatTypeKey as String: hdr
+          ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+          : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+      ])
+    }
+    videoOut.alwaysCopiesSampleData = false
+    guard reader.canAdd(videoOut) else { throw Failure(why: "reader video") }
+    reader.add(videoOut)
+
+    var compression: [String: Any] = [
+      AVVideoAverageBitRateKey: bitrate,
+      AVVideoAllowFrameReorderingKey: true,
+    ]
+    if fps > 0 { compression[AVVideoExpectedSourceFrameRateKey] = fps }
+    if hevc {
+      compression[AVVideoProfileLevelKey] = hdr
+        ? kVTProfileLevel_HEVC_Main10_AutoLevel as String
+        : kVTProfileLevel_HEVC_Main_AutoLevel as String
+    } else {
+      compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+    }
+    var settings: [String: Any] = [
+      AVVideoCodecKey: hevc ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
+      AVVideoWidthKey: w,
+      AVVideoHeightKey: h,
+      AVVideoScalingModeKey: AVVideoScalingModeResizeAspect,
+      AVVideoCompressionPropertiesKey: compression,
+    ]
+    if hdr {
+      let pq = transfer == (kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String)
+      settings[AVVideoColorPropertiesKey] = [
+        AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
+        AVVideoTransferFunctionKey: pq ? AVVideoTransferFunction_SMPTE_ST_2084_PQ : AVVideoTransferFunction_ITU_R_2100_HLG,
+        AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
+      ]
+    } else {
+      settings[AVVideoColorPropertiesKey] = [
+        AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+        AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+        AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+      ]
+    }
+    let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+    videoIn.expectsMediaDataInRealTime = false
+    if !toSdr { videoIn.transform = transform }
+    guard writer.canAdd(videoIn) else { throw Failure(why: "writer video") }
+    writer.add(videoIn)
+
+    var audioPair: (AVAssetReaderTrackOutput, AVAssetWriterInput)?
+    if let audio {
+      let fmt = try await audio.load(.formatDescriptions).first
+      let o: AVAssetReaderTrackOutput
+      let i: AVAssetWriterInput
+      if audioBitrate > 0 {
+        // Re-encode to AAC at the chosen rate (advanced setting): decode to
+        // PCM, keep the source's sample rate and up to two channels.
+        let asbd = fmt.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee }
+        let rate = asbd.map { $0.mSampleRate } ?? 48000
+        let channels = min(Int(asbd?.mChannelsPerFrame ?? 2), 2)
+        o = AVAssetReaderTrackOutput(track: audio, outputSettings: [
+          AVFormatIDKey: kAudioFormatLinearPCM,
+          AVNumberOfChannelsKey: channels,
+        ])
+        i = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+          AVFormatIDKey: kAudioFormatMPEG4AAC,
+          AVSampleRateKey: rate,
+          AVNumberOfChannelsKey: channels,
+          AVEncoderBitRateKey: audioBitrate,
+          // Constant: the rate the user picked, not a ceiling (measured: the
+          // default spent 38 kbps of 64 on a test tone, docs/27 §5).
+          AVEncoderBitRateStrategyKey: AVAudioBitRateStrategy_Constant,
+        ])
+      } else {
+        o = AVAssetReaderTrackOutput(track: audio, outputSettings: nil)
+        i = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: fmt)
+      }
+      i.expectsMediaDataInRealTime = false
+      if reader.canAdd(o), writer.canAdd(i) {
+        reader.add(o)
+        writer.add(i)
+        audioPair = (o, i)
+      }
+    }
+
+    guard reader.startReading() else { throw reader.error ?? Failure(why: "start reading") }
+    guard writer.startWriting() else { throw writer.error ?? Failure(why: "start writing") }
+    writer.startSession(atSourceTime: .zero)
+
+    let total = max(duration.seconds, 0.001)
+    let step = (fps > 0 && !toSdr) ? 1.0 / Double(fps) : 0
+    let group = DispatchGroup()
+    let videoQueue = DispatchQueue(label: "hayn.video.compress.v")
+    let audioQueue = DispatchQueue(label: "hayn.video.compress.a")
+
+    group.enter()
+    var next = -Double.infinity
+    videoIn.requestMediaDataWhenReady(on: videoQueue) {
+      while videoIn.isReadyForMoreMediaData {
+        if job.cancelled { videoIn.markAsFinished(); group.leave(); return }
+        guard let sample = videoOut.copyNextSampleBuffer() else {
+          videoIn.markAsFinished(); group.leave(); return
+        }
+        let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+        if step > 0 {
+          // Drop frames down to the target rate: keep one per step.
+          if t + 1e-3 < next { continue }
+          next = t + step
+        }
+        if !videoIn.append(sample) {
+          videoIn.markAsFinished(); group.leave(); return
+        }
+        job.progress = min(t / total, 1)
+      }
+    }
+    if let (o, i) = audioPair {
+      group.enter()
+      i.requestMediaDataWhenReady(on: audioQueue) {
+        while i.isReadyForMoreMediaData {
+          guard !job.cancelled, let sample = o.copyNextSampleBuffer(), i.append(sample) else {
+            i.markAsFinished(); group.leave(); return
+          }
+        }
+      }
+    }
+    await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+      group.notify(queue: .global()) { c.resume() }
+    }
+    if job.cancelled {
+      reader.cancelReading()
+      writer.cancelWriting()
+      throw Failure(why: "cancelled")
+    }
+    if reader.status == .failed { throw reader.error ?? Failure(why: "read") }
+    await writer.finishWriting()
+    if writer.status != .completed { throw writer.error ?? Failure(why: "write") }
+    let size = (try? FileManager.default.attributesOfItem(atPath: output)[.size] as? NSNumber)?.intValue ?? 0
+    return ["bytes": size, "width": width, "height": height, "hdr": hdr]
   }
 }

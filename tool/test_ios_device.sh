@@ -14,9 +14,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 BUNDLE_ID="app.naqaa.hayn"
 TARGET="${1:?integration test path}"
+# A paired iPhone shows as "available (paired)" or, once in use, "connected".
 DEVICE="${2:-$(xcrun devicectl list devices 2>/dev/null \
-  | awk '/available \(paired\)/ && /physical/' \
-  | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}|[0-9A-F-]{36}' | head -1)}"
+  | awk '(/available \(paired\)/ || /connected/) && /physical/ && /iPhone|iPad/' \
+  | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}|[0-9A-F-]{36}' | head -1 || true)}"
 if [ -z "$DEVICE" ]; then
   echo "Connect and pair an iPhone first." >&2
   exit 1
@@ -55,6 +56,15 @@ if [ -d build/orientation-quadrants/orientation-fixtures ]; then
 fi
 if [ -d build/live-photo ]; then
   copy_dir build/live-photo live-photo
+fi
+# A real iPhone video the user provided for testing (docs/17 T-19), when
+# placed there; never committed.
+if [ -d build/video-real-ios ]; then
+  copy_dir build/video-real-ios video-real
+fi
+# The frame-numbered research videos, when made (docs/27).
+if [ -d build/video-research ]; then
+  copy_dir build/video-research video-research
 fi
 
 cleanup() {

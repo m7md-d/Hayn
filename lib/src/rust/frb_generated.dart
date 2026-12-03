@@ -9,6 +9,7 @@ import 'api/metadata.dart';
 import 'api/region.dart';
 import 'api/simple.dart';
 import 'api/verify.dart';
+import 'api/video.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'engine/codec.dart';
@@ -77,7 +78,7 @@ class DarkLib extends BaseEntrypoint<DarkLibApi, DarkLibApiImpl, DarkLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => 2034558641;
+  int get rustContentHash => 1283898811;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -178,6 +179,33 @@ abstract class DarkLibApi extends BaseApi {
     required List<int> source,
     required List<int> target,
   });
+
+  Future<VideoCompressOptions> crateApiVideoVideoCompressOptions({
+    required String path,
+    required VideoEncoders encoders,
+  });
+
+  Future<VideoCompressPlan> crateApiVideoVideoCompressPlan({
+    required String path,
+    required VideoEncoders encoders,
+    required VideoCompressRequest request,
+  });
+
+  Future<VideoEditResult> crateApiVideoVideoEdit({
+    required String job,
+    required String input,
+    required String output,
+    required PlatformInt64 startUs,
+    required PlatformInt64 endUs,
+    VideoCrop? crop,
+    Uint8List? cover,
+  });
+
+  void crateApiVideoVideoEditCancel({required String job});
+
+  double crateApiVideoVideoEditProgress({required String job});
+
+  Future<VideoFacts> crateApiVideoVideoFacts({required String path});
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_RegionReader;
@@ -992,6 +1020,196 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
         argNames: ["source", "target"],
       );
 
+  @override
+  Future<VideoCompressOptions> crateApiVideoVideoCompressOptions({
+    required String path,
+    required VideoEncoders encoders,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          sse_encode_box_autoadd_video_encoders(encoders, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 27,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_video_compress_options,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiVideoVideoCompressOptionsConstMeta,
+        argValues: [path, encoders],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVideoVideoCompressOptionsConstMeta =>
+      const TaskConstMeta(
+        debugName: "video_compress_options",
+        argNames: ["path", "encoders"],
+      );
+
+  @override
+  Future<VideoCompressPlan> crateApiVideoVideoCompressPlan({
+    required String path,
+    required VideoEncoders encoders,
+    required VideoCompressRequest request,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          sse_encode_box_autoadd_video_encoders(encoders, serializer);
+          sse_encode_box_autoadd_video_compress_request(request, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 28,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_video_compress_plan,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiVideoVideoCompressPlanConstMeta,
+        argValues: [path, encoders, request],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVideoVideoCompressPlanConstMeta =>
+      const TaskConstMeta(
+        debugName: "video_compress_plan",
+        argNames: ["path", "encoders", "request"],
+      );
+
+  @override
+  Future<VideoEditResult> crateApiVideoVideoEdit({
+    required String job,
+    required String input,
+    required String output,
+    required PlatformInt64 startUs,
+    required PlatformInt64 endUs,
+    VideoCrop? crop,
+    Uint8List? cover,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(job, serializer);
+          sse_encode_String(input, serializer);
+          sse_encode_String(output, serializer);
+          sse_encode_i_64(startUs, serializer);
+          sse_encode_i_64(endUs, serializer);
+          sse_encode_opt_box_autoadd_video_crop(crop, serializer);
+          sse_encode_opt_list_prim_u_8_strict(cover, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_video_edit_result,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiVideoVideoEditConstMeta,
+        argValues: [job, input, output, startUs, endUs, crop, cover],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVideoVideoEditConstMeta => const TaskConstMeta(
+    debugName: "video_edit",
+    argNames: ["job", "input", "output", "startUs", "endUs", "crop", "cover"],
+  );
+
+  @override
+  void crateApiVideoVideoEditCancel({required String job}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(job, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiVideoVideoEditCancelConstMeta,
+        argValues: [job],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVideoVideoEditCancelConstMeta =>
+      const TaskConstMeta(debugName: "video_edit_cancel", argNames: ["job"]);
+
+  @override
+  double crateApiVideoVideoEditProgress({required String job}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(job, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_f_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiVideoVideoEditProgressConstMeta,
+        argValues: [job],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVideoVideoEditProgressConstMeta =>
+      const TaskConstMeta(debugName: "video_edit_progress", argNames: ["job"]);
+
+  @override
+  Future<VideoFacts> crateApiVideoVideoFacts({required String path}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 32,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_video_facts,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiVideoVideoFactsConstMeta,
+        argValues: [path],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVideoVideoFactsConstMeta =>
+      const TaskConstMeta(debugName: "video_facts", argNames: ["path"]);
+
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_RegionReader => wire
       .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader;
@@ -1072,6 +1290,26 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  VideoCompressRequest dco_decode_box_autoadd_video_compress_request(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_video_compress_request(raw);
+  }
+
+  @protected
+  VideoCrop dco_decode_box_autoadd_video_crop(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_video_crop(raw);
+  }
+
+  @protected
+  VideoEncoders dco_decode_box_autoadd_video_encoders(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_video_encoders(raw);
+  }
+
+  @protected
   CodecFormat dco_decode_codec_format(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return CodecFormat.values[raw as int];
@@ -1079,6 +1317,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
 
   @protected
   double dco_decode_f_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as double;
+  }
+
+  @protected
+  double dco_decode_f_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as double;
   }
@@ -1130,6 +1374,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeI64(raw);
+  }
+
+  @protected
   ImageFormat dco_decode_image_format(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return ImageFormat.values[raw as int];
@@ -1160,6 +1410,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  Uint64List dco_decode_list_prim_u_64_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeUint64List(raw);
+  }
+
+  @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as List<int>;
@@ -1175,6 +1431,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   List<RegionTile> dco_decode_list_region_tile(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_region_tile).toList();
+  }
+
+  @protected
+  List<VideoCodec> dco_decode_list_video_codec(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_video_codec).toList();
   }
 
   @protected
@@ -1211,6 +1473,18 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   ProfileSpace? dco_decode_opt_box_autoadd_profile_space(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_profile_space(raw);
+  }
+
+  @protected
+  VideoCrop? dco_decode_opt_box_autoadd_video_crop(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_video_crop(raw);
+  }
+
+  @protected
+  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_list_prim_u_8_strict(raw);
   }
 
   @protected
@@ -1288,6 +1562,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  BigInt dco_decode_u_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeU64(raw);
+  }
+
+  @protected
   int dco_decode_u_8(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -1303,6 +1583,147 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   BigInt dco_decode_usize(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dcoDecodeU64(raw);
+  }
+
+  @protected
+  VideoCodec dco_decode_video_codec(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return VideoCodec.values[raw as int];
+  }
+
+  @protected
+  VideoCompressOptions dco_decode_video_compress_options(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return VideoCompressOptions(
+      codecs: dco_decode_list_video_codec(arr[0]),
+      shortSides: dco_decode_list_prim_u_32_strict(arr[1]),
+      frameRates: dco_decode_list_prim_u_32_strict(arr[2]),
+      advancedFrameRates: dco_decode_list_prim_u_32_strict(arr[3]),
+      audioBitrates: dco_decode_list_prim_u_64_strict(arr[4]),
+    );
+  }
+
+  @protected
+  VideoCompressPlan dco_decode_video_compress_plan(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return VideoCompressPlan(
+      width: dco_decode_u_32(arr[0]),
+      height: dco_decode_u_32(arr[1]),
+      fps: dco_decode_f_64(arr[2]),
+      videoBitrate: dco_decode_u_64(arr[3]),
+      audioBitrate: dco_decode_u_64(arr[4]),
+      copyAudio: dco_decode_bool(arr[5]),
+      hdr: dco_decode_bool(arr[6]),
+      presets: dco_decode_list_prim_u_64_strict(arr[7]),
+      minBitrate: dco_decode_u_64(arr[8]),
+      maxBitrate: dco_decode_u_64(arr[9]),
+      estimatedBytes: dco_decode_u_64(arr[10]),
+    );
+  }
+
+  @protected
+  VideoCompressRequest dco_decode_video_compress_request(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return VideoCompressRequest(
+      codec: dco_decode_video_codec(arr[0]),
+      shortSide: dco_decode_u_32(arr[1]),
+      fps: dco_decode_u_32(arr[2]),
+      videoBitrate: dco_decode_u_64(arr[3]),
+      quality: dco_decode_video_quality(arr[4]),
+      audioBitrate: dco_decode_u_64(arr[5]),
+    );
+  }
+
+  @protected
+  VideoCrop dco_decode_video_crop(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return VideoCrop(
+      x: dco_decode_u_32(arr[0]),
+      y: dco_decode_u_32(arr[1]),
+      w: dco_decode_u_32(arr[2]),
+      h: dco_decode_u_32(arr[3]),
+      method: dco_decode_video_crop_method(arr[4]),
+    );
+  }
+
+  @protected
+  VideoCropMethod dco_decode_video_crop_method(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return VideoCropMethod.values[raw as int];
+  }
+
+  @protected
+  VideoEditResult dco_decode_video_edit_result(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return VideoEditResult(
+      startUs: dco_decode_i_64(arr[0]),
+      endUs: dco_decode_i_64(arr[1]),
+      width: dco_decode_u_32(arr[2]),
+      height: dco_decode_u_32(arr[3]),
+      crop: dco_decode_list_prim_u_32_strict(arr[4]),
+      droppedTracks: dco_decode_u_32(arr[5]),
+      cover: dco_decode_bool(arr[6]),
+      bytes: dco_decode_u_64(arr[7]),
+    );
+  }
+
+  @protected
+  VideoEncoders dco_decode_video_encoders(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return VideoEncoders(
+      hevc: dco_decode_bool(arr[0]),
+      avc: dco_decode_bool(arr[1]),
+      hevc10Bit: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
+  VideoFacts dco_decode_video_facts(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 15)
+      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    return VideoFacts(
+      durationUs: dco_decode_i_64(arr[0]),
+      width: dco_decode_u_32(arr[1]),
+      height: dco_decode_u_32(arr[2]),
+      rotation: dco_decode_u_32(arr[3]),
+      codec: dco_decode_String(arr[4]),
+      tracks: dco_decode_u_32(arr[5]),
+      hasAudio: dco_decode_bool(arr[6]),
+      cropStep: dco_decode_u_32(arr[7]),
+      frameUs: dco_decode_i_64(arr[8]),
+      fps: dco_decode_f_64(arr[9]),
+      videoBitrate: dco_decode_u_64(arr[10]),
+      audioBitrate: dco_decode_u_64(arr[11]),
+      transfer: dco_decode_u_8(arr[12]),
+      dolbyVision: dco_decode_bool(arr[13]),
+      tenBit: dco_decode_bool(arr[14]),
+    );
+  }
+
+  @protected
+  VideoQuality dco_decode_video_quality(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return VideoQuality.values[raw as int];
   }
 
   @protected
@@ -1393,6 +1814,28 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  VideoCompressRequest sse_decode_box_autoadd_video_compress_request(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_video_compress_request(deserializer));
+  }
+
+  @protected
+  VideoCrop sse_decode_box_autoadd_video_crop(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_video_crop(deserializer));
+  }
+
+  @protected
+  VideoEncoders sse_decode_box_autoadd_video_encoders(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_video_encoders(deserializer));
+  }
+
+  @protected
   CodecFormat sse_decode_codec_format(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
@@ -1403,6 +1846,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   double sse_decode_f_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getFloat32();
+  }
+
+  @protected
+  double sse_decode_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getFloat64();
   }
 
   @protected
@@ -1461,6 +1910,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getPlatformInt64();
+  }
+
+  @protected
   ImageFormat sse_decode_image_format(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
@@ -1501,6 +1956,13 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  Uint64List sse_decode_list_prim_u_64_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint64List(len_);
+  }
+
+  @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -1522,6 +1984,18 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     var ans_ = <RegionTile>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_region_tile(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<VideoCodec> sse_decode_list_video_codec(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <VideoCodec>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_video_codec(deserializer));
     }
     return ans_;
   }
@@ -1577,6 +2051,30 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_profile_space(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  VideoCrop? sse_decode_opt_box_autoadd_video_crop(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_video_crop(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_list_prim_u_8_strict(deserializer));
     } else {
       return null;
     }
@@ -1643,6 +2141,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getBigUint64();
+  }
+
+  @protected
   int sse_decode_u_8(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint8();
@@ -1657,6 +2161,188 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   BigInt sse_decode_usize(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getBigUint64();
+  }
+
+  @protected
+  VideoCodec sse_decode_video_codec(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return VideoCodec.values[inner];
+  }
+
+  @protected
+  VideoCompressOptions sse_decode_video_compress_options(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_codecs = sse_decode_list_video_codec(deserializer);
+    var var_shortSides = sse_decode_list_prim_u_32_strict(deserializer);
+    var var_frameRates = sse_decode_list_prim_u_32_strict(deserializer);
+    var var_advancedFrameRates = sse_decode_list_prim_u_32_strict(deserializer);
+    var var_audioBitrates = sse_decode_list_prim_u_64_strict(deserializer);
+    return VideoCompressOptions(
+      codecs: var_codecs,
+      shortSides: var_shortSides,
+      frameRates: var_frameRates,
+      advancedFrameRates: var_advancedFrameRates,
+      audioBitrates: var_audioBitrates,
+    );
+  }
+
+  @protected
+  VideoCompressPlan sse_decode_video_compress_plan(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_width = sse_decode_u_32(deserializer);
+    var var_height = sse_decode_u_32(deserializer);
+    var var_fps = sse_decode_f_64(deserializer);
+    var var_videoBitrate = sse_decode_u_64(deserializer);
+    var var_audioBitrate = sse_decode_u_64(deserializer);
+    var var_copyAudio = sse_decode_bool(deserializer);
+    var var_hdr = sse_decode_bool(deserializer);
+    var var_presets = sse_decode_list_prim_u_64_strict(deserializer);
+    var var_minBitrate = sse_decode_u_64(deserializer);
+    var var_maxBitrate = sse_decode_u_64(deserializer);
+    var var_estimatedBytes = sse_decode_u_64(deserializer);
+    return VideoCompressPlan(
+      width: var_width,
+      height: var_height,
+      fps: var_fps,
+      videoBitrate: var_videoBitrate,
+      audioBitrate: var_audioBitrate,
+      copyAudio: var_copyAudio,
+      hdr: var_hdr,
+      presets: var_presets,
+      minBitrate: var_minBitrate,
+      maxBitrate: var_maxBitrate,
+      estimatedBytes: var_estimatedBytes,
+    );
+  }
+
+  @protected
+  VideoCompressRequest sse_decode_video_compress_request(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_codec = sse_decode_video_codec(deserializer);
+    var var_shortSide = sse_decode_u_32(deserializer);
+    var var_fps = sse_decode_u_32(deserializer);
+    var var_videoBitrate = sse_decode_u_64(deserializer);
+    var var_quality = sse_decode_video_quality(deserializer);
+    var var_audioBitrate = sse_decode_u_64(deserializer);
+    return VideoCompressRequest(
+      codec: var_codec,
+      shortSide: var_shortSide,
+      fps: var_fps,
+      videoBitrate: var_videoBitrate,
+      quality: var_quality,
+      audioBitrate: var_audioBitrate,
+    );
+  }
+
+  @protected
+  VideoCrop sse_decode_video_crop(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_x = sse_decode_u_32(deserializer);
+    var var_y = sse_decode_u_32(deserializer);
+    var var_w = sse_decode_u_32(deserializer);
+    var var_h = sse_decode_u_32(deserializer);
+    var var_method = sse_decode_video_crop_method(deserializer);
+    return VideoCrop(
+      x: var_x,
+      y: var_y,
+      w: var_w,
+      h: var_h,
+      method: var_method,
+    );
+  }
+
+  @protected
+  VideoCropMethod sse_decode_video_crop_method(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return VideoCropMethod.values[inner];
+  }
+
+  @protected
+  VideoEditResult sse_decode_video_edit_result(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_startUs = sse_decode_i_64(deserializer);
+    var var_endUs = sse_decode_i_64(deserializer);
+    var var_width = sse_decode_u_32(deserializer);
+    var var_height = sse_decode_u_32(deserializer);
+    var var_crop = sse_decode_list_prim_u_32_strict(deserializer);
+    var var_droppedTracks = sse_decode_u_32(deserializer);
+    var var_cover = sse_decode_bool(deserializer);
+    var var_bytes = sse_decode_u_64(deserializer);
+    return VideoEditResult(
+      startUs: var_startUs,
+      endUs: var_endUs,
+      width: var_width,
+      height: var_height,
+      crop: var_crop,
+      droppedTracks: var_droppedTracks,
+      cover: var_cover,
+      bytes: var_bytes,
+    );
+  }
+
+  @protected
+  VideoEncoders sse_decode_video_encoders(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_hevc = sse_decode_bool(deserializer);
+    var var_avc = sse_decode_bool(deserializer);
+    var var_hevc10Bit = sse_decode_bool(deserializer);
+    return VideoEncoders(
+      hevc: var_hevc,
+      avc: var_avc,
+      hevc10Bit: var_hevc10Bit,
+    );
+  }
+
+  @protected
+  VideoFacts sse_decode_video_facts(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_durationUs = sse_decode_i_64(deserializer);
+    var var_width = sse_decode_u_32(deserializer);
+    var var_height = sse_decode_u_32(deserializer);
+    var var_rotation = sse_decode_u_32(deserializer);
+    var var_codec = sse_decode_String(deserializer);
+    var var_tracks = sse_decode_u_32(deserializer);
+    var var_hasAudio = sse_decode_bool(deserializer);
+    var var_cropStep = sse_decode_u_32(deserializer);
+    var var_frameUs = sse_decode_i_64(deserializer);
+    var var_fps = sse_decode_f_64(deserializer);
+    var var_videoBitrate = sse_decode_u_64(deserializer);
+    var var_audioBitrate = sse_decode_u_64(deserializer);
+    var var_transfer = sse_decode_u_8(deserializer);
+    var var_dolbyVision = sse_decode_bool(deserializer);
+    var var_tenBit = sse_decode_bool(deserializer);
+    return VideoFacts(
+      durationUs: var_durationUs,
+      width: var_width,
+      height: var_height,
+      rotation: var_rotation,
+      codec: var_codec,
+      tracks: var_tracks,
+      hasAudio: var_hasAudio,
+      cropStep: var_cropStep,
+      frameUs: var_frameUs,
+      fps: var_fps,
+      videoBitrate: var_videoBitrate,
+      audioBitrate: var_audioBitrate,
+      transfer: var_transfer,
+      dolbyVision: var_dolbyVision,
+      tenBit: var_tenBit,
+    );
+  }
+
+  @protected
+  VideoQuality sse_decode_video_quality(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return VideoQuality.values[inner];
   }
 
   @protected
@@ -1744,6 +2430,33 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_video_compress_request(
+    VideoCompressRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_video_compress_request(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_video_crop(
+    VideoCrop self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_video_crop(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_video_encoders(
+    VideoEncoders self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_video_encoders(self, serializer);
+  }
+
+  @protected
   void sse_encode_codec_format(CodecFormat self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
@@ -1753,6 +2466,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   void sse_encode_f_32(double self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putFloat32(self);
+  }
+
+  @protected
+  void sse_encode_f_64(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putFloat64(self);
   }
 
   @protected
@@ -1789,6 +2508,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   void sse_encode_i_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putInt32(self);
+  }
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putPlatformInt64(self);
   }
 
   @protected
@@ -1842,6 +2567,16 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_list_prim_u_64_strict(
+    Uint64List self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint64List(self);
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_loose(
     List<int> self,
     SseSerializer serializer,
@@ -1872,6 +2607,18 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_region_tile(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_video_codec(
+    List<VideoCodec> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_video_codec(item, serializer);
     }
   }
 
@@ -1920,6 +2667,32 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_profile_space(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_video_crop(
+    VideoCrop? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_video_crop(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_list_prim_u_8_strict(
+    Uint8List? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_list_prim_u_8_strict(self, serializer);
     }
   }
 
@@ -1978,6 +2751,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putBigUint64(self);
+  }
+
+  @protected
   void sse_encode_u_8(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint8(self);
@@ -1992,6 +2771,127 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   void sse_encode_usize(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putBigUint64(self);
+  }
+
+  @protected
+  void sse_encode_video_codec(VideoCodec self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_video_compress_options(
+    VideoCompressOptions self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_video_codec(self.codecs, serializer);
+    sse_encode_list_prim_u_32_strict(self.shortSides, serializer);
+    sse_encode_list_prim_u_32_strict(self.frameRates, serializer);
+    sse_encode_list_prim_u_32_strict(self.advancedFrameRates, serializer);
+    sse_encode_list_prim_u_64_strict(self.audioBitrates, serializer);
+  }
+
+  @protected
+  void sse_encode_video_compress_plan(
+    VideoCompressPlan self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.width, serializer);
+    sse_encode_u_32(self.height, serializer);
+    sse_encode_f_64(self.fps, serializer);
+    sse_encode_u_64(self.videoBitrate, serializer);
+    sse_encode_u_64(self.audioBitrate, serializer);
+    sse_encode_bool(self.copyAudio, serializer);
+    sse_encode_bool(self.hdr, serializer);
+    sse_encode_list_prim_u_64_strict(self.presets, serializer);
+    sse_encode_u_64(self.minBitrate, serializer);
+    sse_encode_u_64(self.maxBitrate, serializer);
+    sse_encode_u_64(self.estimatedBytes, serializer);
+  }
+
+  @protected
+  void sse_encode_video_compress_request(
+    VideoCompressRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_video_codec(self.codec, serializer);
+    sse_encode_u_32(self.shortSide, serializer);
+    sse_encode_u_32(self.fps, serializer);
+    sse_encode_u_64(self.videoBitrate, serializer);
+    sse_encode_video_quality(self.quality, serializer);
+    sse_encode_u_64(self.audioBitrate, serializer);
+  }
+
+  @protected
+  void sse_encode_video_crop(VideoCrop self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.x, serializer);
+    sse_encode_u_32(self.y, serializer);
+    sse_encode_u_32(self.w, serializer);
+    sse_encode_u_32(self.h, serializer);
+    sse_encode_video_crop_method(self.method, serializer);
+  }
+
+  @protected
+  void sse_encode_video_crop_method(
+    VideoCropMethod self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_video_edit_result(
+    VideoEditResult self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.startUs, serializer);
+    sse_encode_i_64(self.endUs, serializer);
+    sse_encode_u_32(self.width, serializer);
+    sse_encode_u_32(self.height, serializer);
+    sse_encode_list_prim_u_32_strict(self.crop, serializer);
+    sse_encode_u_32(self.droppedTracks, serializer);
+    sse_encode_bool(self.cover, serializer);
+    sse_encode_u_64(self.bytes, serializer);
+  }
+
+  @protected
+  void sse_encode_video_encoders(VideoEncoders self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.hevc, serializer);
+    sse_encode_bool(self.avc, serializer);
+    sse_encode_bool(self.hevc10Bit, serializer);
+  }
+
+  @protected
+  void sse_encode_video_facts(VideoFacts self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.durationUs, serializer);
+    sse_encode_u_32(self.width, serializer);
+    sse_encode_u_32(self.height, serializer);
+    sse_encode_u_32(self.rotation, serializer);
+    sse_encode_String(self.codec, serializer);
+    sse_encode_u_32(self.tracks, serializer);
+    sse_encode_bool(self.hasAudio, serializer);
+    sse_encode_u_32(self.cropStep, serializer);
+    sse_encode_i_64(self.frameUs, serializer);
+    sse_encode_f_64(self.fps, serializer);
+    sse_encode_u_64(self.videoBitrate, serializer);
+    sse_encode_u_64(self.audioBitrate, serializer);
+    sse_encode_u_8(self.transfer, serializer);
+    sse_encode_bool(self.dolbyVision, serializer);
+    sse_encode_bool(self.tenBit, serializer);
+  }
+
+  @protected
+  void sse_encode_video_quality(VideoQuality self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 }
 
