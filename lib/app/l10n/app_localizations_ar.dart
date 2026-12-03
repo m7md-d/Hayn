@@ -1361,17 +1361,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoEditorAspectFree => 'حرّ';
 
   @override
-  String get videoEditorTrimLossless =>
-      'قص بلا فقد — المقابض تنطبق على الـ keyframes. فوري وبدون فقد جودة.';
-
-  @override
-  String get videoEditorTrimSmart =>
-      'قص ذكي — الحواف المختارة تتطلّب إعادة ترميز خفيفة لمرّة واحدة.';
-
-  @override
-  String get videoEditorCropWarning => 'القص يتطلّب إعادة ترميز لمرّة واحدة.';
-
-  @override
   String get videoEditorRemoveLossless =>
       'إزالة الصوت بدون فقد — يُنسخ تيار الفيديو كما هو.';
 
@@ -1388,4 +1377,32 @@ class AppLocalizationsAr extends AppLocalizations {
   String taskIncompleteBatch(int saved, int total) {
     return 'تم حفظ $saved من أصل $total. تعذر إكمال بقية العناصر؛ يمكنك عرض النتائج المحفوظة.';
   }
+
+  @override
+  String get videoQualityHigh => 'عالية';
+
+  @override
+  String get videoQualityMedium => 'متوسطة';
+
+  @override
+  String get videoQualityLow => 'منخفضة';
+
+  @override
+  String get videoBitrate => 'معدل البت';
+
+  @override
+  String get videoResolution => 'الدقة';
+
+  @override
+  String get videoFrameRate => 'الإطارات';
+
+  @override
+  String get videoCompressUnavailable => 'ما يمكن ضغط هذا الفيديو هنا';
+
+  @override
+  String get videoCompressUnavailableDesc =>
+      'الجوال ما فيه مرمّز عتادي له، أو تعذّرت قراءة الملف.';
+
+  @override
+  String get videoAudio => 'الصوت';
 }

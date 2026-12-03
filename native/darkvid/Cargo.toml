@@ -1,0 +1,14 @@
+[package]
+name = "darkvid"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Offline lossless video edits on MP4/MOV: exact trim by edit list, edge crop by clean aperture or parameter-set window, without re-encoding."
+keywords = ["video", "mp4", "trim", "crop", "lossless"]
+categories = ["multimedia::video"]
+license = "GPL-3.0-only"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]

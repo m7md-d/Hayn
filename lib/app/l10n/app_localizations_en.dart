@@ -1310,18 +1310,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get videoEditorAspectFree => 'Free';
 
   @override
-  String get videoEditorTrimLossless =>
-      'Lossless trim — handles snap to keyframes. Instant + zero quality loss.';
-
-  @override
-  String get videoEditorTrimSmart =>
-      'Smart cut — chosen edges need a brief one-pass re-encode for accuracy.';
-
-  @override
-  String get videoEditorCropWarning =>
-      'Cropping requires a one-time re-encode.';
-
-  @override
   String get videoEditorRemoveLossless =>
       'Removing sound is lossless — the video stream is copied untouched.';
 
@@ -1338,4 +1326,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String taskIncompleteBatch(int saved, int total) {
     return 'Saved $saved of $total. Some items could not be completed; saved results are still available.';
   }
+
+  @override
+  String get videoQualityHigh => 'High';
+
+  @override
+  String get videoQualityMedium => 'Medium';
+
+  @override
+  String get videoQualityLow => 'Low';
+
+  @override
+  String get videoBitrate => 'Bit rate';
+
+  @override
+  String get videoResolution => 'Resolution';
+
+  @override
+  String get videoFrameRate => 'Frame rate';
+
+  @override
+  String get videoCompressUnavailable => 'This video can\'t be compressed here';
+
+  @override
+  String get videoCompressUnavailableDesc =>
+      'This phone has no hardware encoder for it, or the file couldn\'t be read.';
+
+  @override
+  String get videoAudio => 'Audio';
 }

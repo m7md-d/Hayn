@@ -336,6 +336,7 @@ dependencies = [
 name = "darklib"
 version = "0.1.0"
 dependencies = [
+ "darkvid",
  "flutter_rust_bridge",
  "image",
  "miniz_oxide 0.8.9",
@@ -346,6 +347,10 @@ dependencies = [
  "rgb",
  "webp",
 ]
+
+[[package]]
+name = "darkvid"
+version = "0.1.0"
 
 [[package]]
 name = "dart-sys"

@@ -16,6 +16,9 @@ license = "GPL-3.0-only"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
+# Lossless video trim/crop (Hayn decision 2026-12-02: video work is DarkVid's);
+# linked here only so the app keeps one native library.
+darkvid = { path = "../darkvid" }
 flutter_rust_bridge = "=2.12.0"
 # Stage 3a codec pipeline: pure-Rust PNG/JPEG (no C, cross-compiles trivially).
 # libwebp/libjpeg-turbo/libavif slot in behind the ImageCodec interface later.

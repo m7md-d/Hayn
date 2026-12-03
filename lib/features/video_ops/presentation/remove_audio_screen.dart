@@ -109,12 +109,14 @@ class _RemoveAudioScreenState extends ConsumerState<RemoveAudioScreen> {
                             end: AppSpacing.md,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: AppSpacing.s3,
-                                  vertical: 6),
+                                horizontal: AppSpacing.s3,
+                                vertical: 6,
+                              ),
                               decoration: BoxDecoration(
                                 color: hc.dangerColor,
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.full),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.full,
+                                ),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -170,13 +172,17 @@ class _RemoveAudioScreenState extends ConsumerState<RemoveAudioScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.lock_outline_rounded,
-                          size: 12, color: hc.text3),
+                      Icon(
+                        Icons.lock_outline_rounded,
+                        size: 12,
+                        color: hc.text3,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         l.settingsPrivacy,
-                        style: theme.textTheme.labelSmall
-                            ?.copyWith(color: hc.text3),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: hc.text3,
+                        ),
                       ),
                     ],
                   ),

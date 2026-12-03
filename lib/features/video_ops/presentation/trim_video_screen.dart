@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,8 +8,10 @@ import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../shared/widgets/widgets.dart';
+import '../../../core/isolates/task_runner.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
 import '../../library/presentation/widgets/asset_video_player.dart';
+import '../data/video_edit_task.dart';
 import 'widgets/video_timeline.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -20,13 +24,10 @@ import 'widgets/video_timeline.dart';
 //   │           [Video preview + controls]          │
 //   │                                               │
 //   ├───────────────────────────────────────────────┤
-//   │  [Banner: Lossless / Smart Cut]              │
-//   │                                               │
 //   │  [Timeline scrubber with start/end handles]  │
 //   │  Start: 0:00.0     Trimmed: 0:12.4    End:.. │
 //   │                                               │
 //   │  [Save trimmed clip]                          │
-//   │  Trim keyframe-aligned = no re-encode         │
 //   └───────────────────────────────────────────────┘
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -49,31 +50,38 @@ class _TrimVideoScreenState extends ConsumerState<TrimVideoScreen> {
     final cached = AssetEntityCache.get(widget.assetId);
     if (cached != null) {
       _asset = cached;
-      _end = cached.videoDuration.inSeconds.toDouble();
+      _end = _seconds(cached);
     } else {
       AssetEntityCache.load(widget.assetId).then((a) {
         if (!mounted || a == null) return;
         setState(() {
           _asset = a;
-          _end = a.videoDuration.inSeconds.toDouble();
+          _end = _seconds(a);
         });
       });
     }
   }
 
-  /// Stub heuristic: trim is "lossless" when both edges sit at the existing
-  /// keyframes (here: every 2s). Real implementation will probe the file.
-  bool get _isLossless {
-    final duration = _asset?.videoDuration.inSeconds.toDouble() ?? 0;
-    return _start < 0.2 && (duration - _end) < 0.2;
-  }
+  static double _seconds(AssetEntity a) =>
+      a.videoDuration.inMicroseconds / Duration.microsecondsPerSecond;
 
   Future<void> _apply() async {
-    // Not implemented yet (docs/19-VIDEO-PLAN.md, PROD-01): say so rather
-    // than report a task that was never queued.
     HapticFeedback.lightImpact();
     final l = AppLocalizations.of(context);
-    HaynSnack.info(context, l.assetDetailComingSoon(l.toolTrim));
+    // Lossless and exact to the frame (VideoEditTask); a new video is saved.
+    Duration at(double s) => Duration(microseconds: (s * 1e6).round());
+    unawaited(
+      ref
+          .read(taskRunnerProvider.notifier)
+          .enqueue(
+            VideoEditTask(
+              assetId: widget.assetId,
+              trim: (start: at(_start), end: at(_end)),
+            ),
+          ),
+    );
+    HaynSnack.success(context, l.trimQueued);
+    Navigator.of(context).pop();
   }
 
   @override
@@ -85,10 +93,8 @@ class _TrimVideoScreenState extends ConsumerState<TrimVideoScreen> {
     if (asset == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    final duration = asset.videoDuration.inSeconds.toDouble();
+    final duration = _seconds(asset);
     final trimmed = _end - _start;
-    final keyframes =
-        List.generate((duration / 2).floor(), (i) => i * 2.0);
 
     return HaynScaffold(
       appBar: HaynModalAppBar(
@@ -122,29 +128,18 @@ class _TrimVideoScreenState extends ConsumerState<TrimVideoScreen> {
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md, 0, AppSpacing.md, AppSpacing.md,
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                AppSpacing.md,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  HaynInlineBanner(
-                    tone: _isLossless
-                        ? HaynBannerTone.success
-                        : HaynBannerTone.warning,
-                    icon: _isLossless
-                        ? Icons.flash_on_rounded
-                        : Icons.science_outlined,
-                    message: _isLossless
-                        ? l.videoEditorTrimLossless
-                        : l.videoEditorTrimSmart,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
                   VideoTimeline(
                     duration: duration,
                     start: _start,
                     end: _end,
-                    keyframeSecs: keyframes,
                     onChanged: (s, e) => setState(() {
                       _start = s;
                       _end = e;
@@ -156,9 +151,10 @@ class _TrimVideoScreenState extends ConsumerState<TrimVideoScreen> {
                   Row(
                     children: [
                       _TimeReadout(
-                          label: l.videoEditorStart,
-                          value: _formatTime(_start),
-                          color: hc.text2),
+                        label: l.videoEditorStart,
+                        value: _formatTime(_start),
+                        color: hc.text2,
+                      ),
                       const Spacer(),
                       Text(
                         _formatTime(trimmed),
@@ -170,9 +166,10 @@ class _TrimVideoScreenState extends ConsumerState<TrimVideoScreen> {
                       ),
                       const Spacer(),
                       _TimeReadout(
-                          label: l.videoEditorEnd,
-                          value: _formatTime(_end),
-                          color: hc.text2),
+                        label: l.videoEditorEnd,
+                        value: _formatTime(_end),
+                        color: hc.text2,
+                      ),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -187,13 +184,17 @@ class _TrimVideoScreenState extends ConsumerState<TrimVideoScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.lock_outline_rounded,
-                          size: 12, color: hc.text3),
+                      Icon(
+                        Icons.lock_outline_rounded,
+                        size: 12,
+                        color: hc.text3,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         l.settingsPrivacy,
-                        style: theme.textTheme.labelSmall
-                            ?.copyWith(color: hc.text3),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: hc.text3,
+                        ),
                       ),
                     ],
                   ),

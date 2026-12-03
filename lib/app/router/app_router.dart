@@ -12,6 +12,7 @@ import '../../features/audio/presentation/separate_audio_screen.dart';
 import '../../features/image_ops/presentation/compress_screen.dart';
 import '../../features/image_ops/presentation/crop_screen.dart';
 import '../../features/library/presentation/asset_detail_screen.dart';
+import '../../features/video_ops/presentation/compress_video_screen.dart';
 import '../../features/video_ops/presentation/crop_video_screen.dart';
 import '../../features/video_ops/presentation/remove_audio_screen.dart';
 import '../../features/video_ops/presentation/trim_video_screen.dart';
@@ -57,10 +58,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/onboarding',
         builder: (_, __) => const OnboardingScreen(),
       ),
-      GoRoute(
-        path: '/about',
-        builder: (_, __) => const AboutScreen(),
-      ),
+      GoRoute(path: '/about', builder: (_, __) => const AboutScreen()),
       GoRoute(
         path: '/asset/:id',
         // Transparent overlay route so the library shows through whenever the
@@ -80,7 +78,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/compress',
         pageBuilder: (ctx, state) {
-          final ids = (state.extra as List?)?.cast<String>() ?? const <String>[];
+          final ids =
+              (state.extra as List?)?.cast<String>() ?? const <String>[];
           return MaterialPage(
             fullscreenDialog: true,
             child: CompressScreen(assetIds: ids),
@@ -98,9 +97,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/video-edit/:id',
         pageBuilder: (ctx, state) => MaterialPage(
           fullscreenDialog: true,
-          child: VideoEditorScreen(
-            assetId: state.pathParameters['id']!,
-          ),
+          child: VideoEditorScreen(assetId: state.pathParameters['id']!),
         ),
       ),
       GoRoute(
@@ -115,6 +112,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (ctx, state) => MaterialPage(
           fullscreenDialog: true,
           child: CropVideoScreen(assetId: state.pathParameters['id']!),
+        ),
+      ),
+      GoRoute(
+        path: '/compress-video/:id',
+        pageBuilder: (ctx, state) => MaterialPage(
+          fullscreenDialog: true,
+          child: CompressVideoScreen(assetId: state.pathParameters['id']!),
         ),
       ),
       GoRoute(
@@ -136,7 +140,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (ctx, state) => MaterialPage(
           fullscreenDialog: true,
           child: SeparateAudioResultScreen(
-              assetId: state.pathParameters['id']!),
+            assetId: state.pathParameters['id']!,
+          ),
         ),
       ),
       GoRoute(
@@ -171,37 +176,39 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       // Tasks list is no longer a bottom-nav branch; it's reachable only via
       // the floating tasks badge as a full-screen push.
-      GoRoute(
-        path: '/tasks',
-        builder: (_, __) => const TasksScreen(),
-      ),
-      GoRoute(
-        path: '/trash',
-        builder: (_, __) => const TrashScreen(),
-      ),
+      GoRoute(path: '/tasks', builder: (_, __) => const TasksScreen()),
+      GoRoute(path: '/trash', builder: (_, __) => const TrashScreen()),
       StatefulShellRoute(
         builder: (context, state, navigationShell) =>
             AppShell(navigationShell: navigationShell),
         navigatorContainerBuilder: (ctx, navigationShell, children) =>
             SwipeableTabs(
-          currentIndex: navigationShell.currentIndex,
-          onPageChanged: (i) {
-            if (navigationShell.currentIndex != i) navigationShell.goBranch(i);
-          },
-          children: children,
-        ),
+              currentIndex: navigationShell.currentIndex,
+              onPageChanged: (i) {
+                if (navigationShell.currentIndex != i)
+                  navigationShell.goBranch(i);
+              },
+              children: children,
+            ),
         branches: [
-          StatefulShellBranch(routes: [
-            GoRoute(path: '/', builder: (_, __) => const LibraryScreen()),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(path: '/tools', builder: (_, __) => const ToolsScreen()),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
+          StatefulShellBranch(
+            routes: [
+              GoRoute(path: '/', builder: (_, __) => const LibraryScreen()),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(path: '/tools', builder: (_, __) => const ToolsScreen()),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
                 path: '/settings',
-                builder: (_, __) => const SettingsScreen()),
-          ]),
+                builder: (_, __) => const SettingsScreen(),
+              ),
+            ],
+          ),
         ],
       ),
     ],

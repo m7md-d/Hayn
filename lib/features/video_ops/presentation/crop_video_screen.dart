@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,15 +11,14 @@ import '../../../shared/widgets/widgets.dart';
 import '../../image_ops/presentation/widgets/aspect_ratio_chips.dart';
 import '../../image_ops/presentation/widgets/crop_canvas.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
+import '../../../core/isolates/task_runner.dart';
+import '../data/video_edit_task.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CropVideoScreen — uses the same CropCanvas as the image flow, fed with a
-// high-resolution thumbnail of the source video. The crop fraction maps
-// 1:1 onto the actual video stream, so the encoder applies the same rect
-// to every frame.
-//
-// We surface an inline warning that cropping a video always requires a
-// one-pass re-encode (unlike trim which can be keyframe-lossless).
+// high-resolution thumbnail of the source video (upright, as shown). The
+// crop fraction is mapped onto the video as shown by VideoEditTask, which
+// writes it without re-encoding.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class CropVideoScreen extends ConsumerStatefulWidget {
@@ -63,11 +64,20 @@ class _CropVideoScreenState extends ConsumerState<CropVideoScreen> {
   }
 
   Future<void> _apply() async {
-    // Not implemented yet (docs/19-VIDEO-PLAN.md, PROD-01): say so rather
-    // than report a task that was never queued.
     HapticFeedback.lightImpact();
     final l = AppLocalizations.of(context);
-    HaynSnack.info(context, l.assetDetailComingSoon(l.toolCropVideo));
+    final f = _cropFraction;
+    if (f.width >= 1 && f.height >= 1) {
+      Navigator.of(context).pop();
+      return;
+    }
+    unawaited(
+      ref
+          .read(taskRunnerProvider.notifier)
+          .enqueue(VideoEditTask(assetId: widget.assetId, cropFraction: f)),
+    );
+    HaynSnack.success(context, l.cropVideoQueued);
+    Navigator.of(context).pop();
   }
 
   @override
@@ -105,18 +115,18 @@ class _CropVideoScreenState extends ConsumerState<CropVideoScreen> {
                         color: Colors.black,
                         child: CropCanvas(
                           imageBytes: bytes,
-                          imageWidth: asset.width,
-                          imageHeight: asset.height,
+                          imageWidth: asset.orientatedWidth,
+                          imageHeight: asset.orientatedHeight,
                           rotationQuarters: 0,
                           flipH: false,
                           flipV: false,
                           aspectRatio: aspectRatioValue(
                             _ratio,
-                            imageWidth: asset.width,
-                            imageHeight: asset.height,
+                            imageWidth: asset.orientatedWidth,
+                            imageHeight: asset.orientatedHeight,
                             rotationQuarters: 0,
                           ),
-                          onChange: (r) => _cropFraction = r,
+                          onChange: (r) => setState(() => _cropFraction = r),
                         ),
                       ),
                     ),
@@ -124,36 +134,14 @@ class _CropVideoScreenState extends ConsumerState<CropVideoScreen> {
           ),
 
           if (asset != null && bytes != null)
-            _OutputReadout(
-              asset: asset,
-              cropFraction: _cropFraction,
-            ),
+            _OutputReadout(asset: asset, cropFraction: _cropFraction),
 
-          // ── Re-encode warning + aspect chips ────────────────────────
+          // ── Aspect chips ────────────────────────────────────────────
           Container(
             decoration: BoxDecoration(
               color: hc.surface,
               border: Border(
-                top: BorderSide(
-                    color: hc.border, width: AppHairline.thickness),
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md, AppSpacing.s2, AppSpacing.md, 0),
-              child: HaynInlineBanner(
-                tone: HaynBannerTone.warning,
-                icon: Icons.warning_amber_rounded,
-                message: l.videoEditorCropWarning,
-              ),
-            ),
-          ),
-          Container(
-            decoration: BoxDecoration(
-              color: hc.surface,
-              border: Border(
-                top: BorderSide(
-                    color: hc.border, width: AppHairline.thickness),
+                top: BorderSide(color: hc.border, width: AppHairline.thickness),
               ),
             ),
             child: SafeArea(
@@ -171,10 +159,7 @@ class _CropVideoScreenState extends ConsumerState<CropVideoScreen> {
 }
 
 class _OutputReadout extends StatelessWidget {
-  const _OutputReadout({
-    required this.asset,
-    required this.cropFraction,
-  });
+  const _OutputReadout({required this.asset, required this.cropFraction});
 
   final AssetEntity asset;
   final Rect cropFraction;
@@ -183,16 +168,20 @@ class _OutputReadout extends StatelessWidget {
   Widget build(BuildContext context) {
     final hc = context.hc;
     final theme = Theme.of(context);
-    final outW = (asset.width * cropFraction.width).round();
-    final outH = (asset.height * cropFraction.height).round();
+    final outW = (asset.orientatedWidth * cropFraction.width).round();
+    final outH = (asset.orientatedHeight * cropFraction.height).round();
     return Padding(
       padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md, vertical: AppSpacing.s2),
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.s2,
+      ),
       child: Align(
         alignment: Alignment.center,
         child: Container(
           padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s3, vertical: 4),
+            horizontal: AppSpacing.s3,
+            vertical: 4,
+          ),
           decoration: BoxDecoration(
             color: hc.surfaceSunken,
             borderRadius: BorderRadius.circular(AppRadius.full),

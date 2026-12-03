@@ -440,12 +440,18 @@
   "videoEditorEnd": "النهاية",
   "videoEditorAspectRatio": "نسبة العرض إلى الارتفاع",
   "videoEditorAspectFree": "حرّ",
-  "videoEditorTrimLossless": "قص بلا فقد — المقابض تنطبق على الـ keyframes. فوري وبدون فقد جودة.",
-  "videoEditorTrimSmart": "قص ذكي — الحواف المختارة تتطلّب إعادة ترميز خفيفة لمرّة واحدة.",
-  "videoEditorCropWarning": "القص يتطلّب إعادة ترميز لمرّة واحدة.",
   "videoEditorRemoveLossless": "إزالة الصوت بدون فقد — يُنسخ تيار الفيديو كما هو.",
   "videoEditorCodec": "الترميز",
   "videoEditorResolution": "الدقّة",
   "videoEditorResolutionOriginal": "الأصلية",
-  "taskIncompleteBatch": "تم حفظ {saved} من أصل {total}. تعذر إكمال بقية العناصر؛ يمكنك عرض النتائج المحفوظة."
+  "taskIncompleteBatch": "تم حفظ {saved} من أصل {total}. تعذر إكمال بقية العناصر؛ يمكنك عرض النتائج المحفوظة.",
+  "videoQualityHigh": "عالية",
+  "videoQualityMedium": "متوسطة",
+  "videoQualityLow": "منخفضة",
+  "videoBitrate": "معدل البت",
+  "videoResolution": "الدقة",
+  "videoFrameRate": "الإطارات",
+  "videoCompressUnavailable": "ما يمكن ضغط هذا الفيديو هنا",
+  "videoCompressUnavailableDesc": "الجوال ما فيه مرمّز عتادي له، أو تعذّرت قراءة الملف.",
+  "videoAudio": "الصوت"
 }

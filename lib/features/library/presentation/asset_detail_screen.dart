@@ -84,6 +84,12 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   /// its pull-up details sheet, the same one a swipe up reveals.
   final ValueNotifier<int> _infoToggle = ValueNotifier(0);
 
+  /// The photo being deleted, while it shrinks and fades out before its
+  /// neighbour slides into its place (as Photos does). Swipes are off then.
+  String? _leavingId;
+  static const _leaveDuration = Duration(milliseconds: 220);
+  static const _closeGapDuration = Duration(milliseconds: 320);
+
   @override
   void initState() {
     super.initState();
@@ -274,14 +280,30 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     }
     if (!mounted) return;
     if (deleted.isEmpty) return; // user cancelled iOS's dialog — nothing to do
+    HapticFeedback.lightImpact();
     final stays = !_standalone && _entries.length > 1;
+    // The photo shrinks and fades where it is…
+    setState(() => _leavingId = id);
+    await Future<void>.delayed(_leaveDuration);
+    if (!mounted) return;
+    if (stays && _ctrl?.hasClients == true) {
+      // …then its neighbour slides into the gap: the next one, or the
+      // previous when it was the last.
+      final from = _currentIndex;
+      final to = from + 1 < _entries.length ? from + 1 : from - 1;
+      await _ctrl!.animateToPage(
+        to,
+        duration: _closeGapDuration,
+        curve: Curves.easeInOutCubic,
+      );
+      if (!mounted) return;
+    }
+    // Out of the spine; build keeps the neighbour in place in the same frame.
     await ref.read(libraryProvider.notifier).removeAssets({id});
     if (!mounted) return;
+    setState(() => _leavingId = null);
     HaynSnack.success(context, l.deleteDone);
-    if (stays) {
-      HapticFeedback.lightImpact();
-      return;
-    }
+    if (stays) return;
     if (Navigator.of(context).canPop()) Navigator.of(context).pop();
   }
 
@@ -302,9 +324,9 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     context.push('/crop/$_curIdPath');
   }
 
-  void _videoEdit() {
+  void _compressVideo() {
     HapticFeedback.lightImpact();
-    context.push('/video-edit/$_curIdPath');
+    context.push('/compress-video/$_curIdPath');
   }
 
   void _trim() {
@@ -369,7 +391,11 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     // but only in the normal in-library case. A standalone viewer (task output
     // not yet in the spine) keeps its one-item spine.
     if (!_standalone) {
-      _entries = ref.watch(libraryProvider.select((s) => s.entries));
+      final live = ref.watch(libraryProvider.select((s) => s.entries));
+      // Held while a deleted photo leaves: Photos reports the deletion and
+      // the library drops it mid-animation, which would shift the pages under
+      // the slide and land one photo too far. Taken once the slide is done.
+      if (_leavingId == null) _entries = live;
     }
     if (_entries.isEmpty) {
       return const Scaffold(
@@ -387,6 +413,16 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       final relocated = _entries.indexWhere((e) => e.id == _currentAssetId);
       if (relocated >= 0) {
         _currentIndex = relocated;
+        // Same photo, new index (a deleted one before it, a saved one
+        // inserted): move the scroll offset in this very layout, so no frame
+        // shows the photo that now sits at the old index.
+        final ctrl = _ctrl;
+        if (ctrl != null && ctrl.hasClients) {
+          final position = ctrl.position;
+          if (position.hasViewportDimension) {
+            position.correctPixels(relocated * position.viewportDimension);
+          }
+        }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted &&
               _ctrl != null &&
@@ -460,13 +496,14 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
             // the PageView is frozen so a horizontal pinch motion never gets
             // hijacked as a swipe to the next asset. Same while its details
             // sheet is up, so the sheet never stays over another photo.
-            physics: _zoomLocked || _infoProgress > 0
+            physics: _zoomLocked || _infoProgress > 0 || _leavingId != null
                 ? const NeverScrollableScrollPhysics()
                 : const BouncingScrollPhysics(),
             itemCount: _entries.length,
             itemBuilder: (ctx, i) {
               final entry = _entries[i];
-              return _AssetPage(
+              final leaving = entry.id == _leavingId;
+              final page = _AssetPage(
                 key: ValueKey(entry.id),
                 entry: entry,
                 isActive: i == _currentIndex,
@@ -485,6 +522,23 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                         setState(() => _zoomLocked = locked);
                       }
                     : null,
+              );
+              // A deleted photo shrinks and fades to black (not to the grid
+              // behind the see-through viewer) before the gap closes.
+              return ColoredBox(
+                key: ValueKey(entry.id),
+                color: leaving ? Colors.black : Colors.transparent,
+                child: AnimatedScale(
+                  scale: leaving ? 0.82 : 1,
+                  duration: _leaveDuration,
+                  curve: Curves.easeInCubic,
+                  child: AnimatedOpacity(
+                    opacity: leaving ? 0 : 1,
+                    duration: _leaveDuration,
+                    curve: Curves.easeIn,
+                    child: page,
+                  ),
+                ),
               );
             },
           ),
@@ -526,14 +580,14 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                         // (its own topic) — distinct from the app-bar dots
                         // which are asset actions (share/duplicate/delete).
                         onMore: () => _action(l.selectionMore),
-                        // Dedicated video routes — the unified editor is
-                        // still available via /video-edit/{id} for power
-                        // users, but each common operation now lands on
-                        // its own focused screen.
+                        // Dedicated video routes: each operation has its
+                        // own screen. The unified editor (/video-edit/{id})
+                        // has no entry until its modes have engines
+                        // (PROD-01).
                         onTrim: _trim,
                         onCropVideo: _cropVideo,
                         onRemoveAudio: _removeAudio,
-                        onCompressVideo: _videoEdit,
+                        onCompressVideo: _compressVideo,
                       ),
                     ],
                   ),

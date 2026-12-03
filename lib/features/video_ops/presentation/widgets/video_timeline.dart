@@ -62,23 +62,31 @@ class VideoTimeline extends StatelessWidget {
                 child: _SelectionFill(),
               ),
               Positioned(
-                top: 12, bottom: 12, left: startX - 12,
+                top: 12,
+                bottom: 12,
+                left: startX - 12,
                 child: _Handle(
                   isStart: true,
                   onDragUpdate: (dx) {
-                    final newStart =
-                        ((startX + dx) / w * duration).clamp(0.0, end - 0.5);
+                    final newStart = ((startX + dx) / w * duration).clamp(
+                      0.0,
+                      end - 0.5,
+                    );
                     onChanged(newStart, end);
                   },
                 ),
               ),
               Positioned(
-                top: 12, bottom: 12, left: endX - 12,
+                top: 12,
+                bottom: 12,
+                left: endX - 12,
                 child: _Handle(
                   isStart: false,
                   onDragUpdate: (dx) {
-                    final newEnd =
-                        ((endX + dx) / w * duration).clamp(start + 0.5, duration);
+                    final newEnd = ((endX + dx) / w * duration).clamp(
+                      start + 0.5,
+                      duration,
+                    );
                     onChanged(start, newEnd);
                   },
                 ),
@@ -142,17 +150,23 @@ class _Handle extends StatelessWidget {
       onHorizontalDragStart: (_) => HapticFeedback.selectionClick(),
       onHorizontalDragUpdate: (details) => onDragUpdate(details.delta.dx),
       child: Container(
-        width: 24, height: 40,
+        width: 24,
+        height: 40,
         decoration: BoxDecoration(
           color: hc.accent,
           borderRadius: BorderRadius.circular(AppRadius.sm),
           boxShadow: const [
-            BoxShadow(color: Color(0x44000000), blurRadius: 4, offset: Offset(0, 2)),
+            BoxShadow(
+              color: Color(0x44000000),
+              blurRadius: 4,
+              offset: Offset(0, 2),
+            ),
           ],
         ),
         alignment: Alignment.center,
         child: Container(
-          width: 3, height: 18,
+          width: 3,
+          height: 18,
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(2),

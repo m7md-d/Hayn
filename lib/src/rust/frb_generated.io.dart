@@ -9,6 +9,7 @@ import 'api/metadata.dart';
 import 'api/region.dart';
 import 'api/simple.dart';
 import 'api/verify.dart';
+import 'api/video.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
@@ -70,10 +71,24 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   ProfileSpace dco_decode_box_autoadd_profile_space(dynamic raw);
 
   @protected
+  VideoCompressRequest dco_decode_box_autoadd_video_compress_request(
+    dynamic raw,
+  );
+
+  @protected
+  VideoCrop dco_decode_box_autoadd_video_crop(dynamic raw);
+
+  @protected
+  VideoEncoders dco_decode_box_autoadd_video_encoders(dynamic raw);
+
+  @protected
   CodecFormat dco_decode_codec_format(dynamic raw);
 
   @protected
   double dco_decode_f_32(dynamic raw);
+
+  @protected
+  double dco_decode_f_64(dynamic raw);
 
   @protected
   Facts dco_decode_facts(dynamic raw);
@@ -86,6 +101,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   int dco_decode_i_32(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
   ImageFormat dco_decode_image_format(dynamic raw);
@@ -103,6 +121,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
 
   @protected
+  Uint64List dco_decode_list_prim_u_64_strict(dynamic raw);
+
+  @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
 
   @protected
@@ -110,6 +131,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   List<RegionTile> dco_decode_list_region_tile(dynamic raw);
+
+  @protected
+  List<VideoCodec> dco_decode_list_video_codec(dynamic raw);
 
   @protected
   MetaKind dco_decode_meta_kind(dynamic raw);
@@ -122,6 +146,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   ProfileSpace? dco_decode_opt_box_autoadd_profile_space(dynamic raw);
+
+  @protected
+  VideoCrop? dco_decode_opt_box_autoadd_video_crop(dynamic raw);
+
+  @protected
+  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
   Presence dco_decode_presence(dynamic raw);
@@ -148,6 +178,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   int dco_decode_u_32(dynamic raw);
 
   @protected
+  BigInt dco_decode_u_64(dynamic raw);
+
+  @protected
   int dco_decode_u_8(dynamic raw);
 
   @protected
@@ -155,6 +188,36 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  VideoCodec dco_decode_video_codec(dynamic raw);
+
+  @protected
+  VideoCompressOptions dco_decode_video_compress_options(dynamic raw);
+
+  @protected
+  VideoCompressPlan dco_decode_video_compress_plan(dynamic raw);
+
+  @protected
+  VideoCompressRequest dco_decode_video_compress_request(dynamic raw);
+
+  @protected
+  VideoCrop dco_decode_video_crop(dynamic raw);
+
+  @protected
+  VideoCropMethod dco_decode_video_crop_method(dynamic raw);
+
+  @protected
+  VideoEditResult dco_decode_video_edit_result(dynamic raw);
+
+  @protected
+  VideoEncoders dco_decode_video_encoders(dynamic raw);
+
+  @protected
+  VideoFacts dco_decode_video_facts(dynamic raw);
+
+  @protected
+  VideoQuality dco_decode_video_quality(dynamic raw);
 
   @protected
   RegionReader
@@ -195,10 +258,26 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  VideoCompressRequest sse_decode_box_autoadd_video_compress_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VideoCrop sse_decode_box_autoadd_video_crop(SseDeserializer deserializer);
+
+  @protected
+  VideoEncoders sse_decode_box_autoadd_video_encoders(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CodecFormat sse_decode_codec_format(SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_32(SseDeserializer deserializer);
+
+  @protected
+  double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
   Facts sse_decode_facts(SseDeserializer deserializer);
@@ -211,6 +290,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
   ImageFormat sse_decode_image_format(SseDeserializer deserializer);
@@ -228,6 +310,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
 
   @protected
+  Uint64List sse_decode_list_prim_u_64_strict(SseDeserializer deserializer);
+
+  @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
 
   @protected
@@ -235,6 +320,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   List<RegionTile> sse_decode_list_region_tile(SseDeserializer deserializer);
+
+  @protected
+  List<VideoCodec> sse_decode_list_video_codec(SseDeserializer deserializer);
 
   @protected
   MetaKind sse_decode_meta_kind(SseDeserializer deserializer);
@@ -251,6 +339,14 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   ProfileSpace? sse_decode_opt_box_autoadd_profile_space(
     SseDeserializer deserializer,
   );
+
+  @protected
+  VideoCrop? sse_decode_opt_box_autoadd_video_crop(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   Presence sse_decode_presence(SseDeserializer deserializer);
@@ -277,6 +373,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_8(SseDeserializer deserializer);
 
   @protected
@@ -284,6 +383,42 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  VideoCodec sse_decode_video_codec(SseDeserializer deserializer);
+
+  @protected
+  VideoCompressOptions sse_decode_video_compress_options(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VideoCompressPlan sse_decode_video_compress_plan(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VideoCompressRequest sse_decode_video_compress_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VideoCrop sse_decode_video_crop(SseDeserializer deserializer);
+
+  @protected
+  VideoCropMethod sse_decode_video_crop_method(SseDeserializer deserializer);
+
+  @protected
+  VideoEditResult sse_decode_video_edit_result(SseDeserializer deserializer);
+
+  @protected
+  VideoEncoders sse_decode_video_encoders(SseDeserializer deserializer);
+
+  @protected
+  VideoFacts sse_decode_video_facts(SseDeserializer deserializer);
+
+  @protected
+  VideoQuality sse_decode_video_quality(SseDeserializer deserializer);
 
   @protected
   void
@@ -331,10 +466,31 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_video_compress_request(
+    VideoCompressRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_video_crop(
+    VideoCrop self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_video_encoders(
+    VideoEncoders self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_codec_format(CodecFormat self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_32(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
   void sse_encode_facts(Facts self, SseSerializer serializer);
@@ -347,6 +503,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
   void sse_encode_image_format(ImageFormat self, SseSerializer serializer);
@@ -373,6 +532,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  void sse_encode_list_prim_u_64_strict(
+    Uint64List self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
@@ -384,6 +549,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   @protected
   void sse_encode_list_region_tile(
     List<RegionTile> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_video_codec(
+    List<VideoCodec> self,
     SseSerializer serializer,
   );
 
@@ -405,6 +576,18 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_profile_space(
     ProfileSpace? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_video_crop(
+    VideoCrop? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_list_prim_u_8_strict(
+    Uint8List? self,
     SseSerializer serializer,
   );
 
@@ -433,6 +616,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   void sse_encode_u_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
   void sse_encode_u_8(int self, SseSerializer serializer);
 
   @protected
@@ -440,6 +626,51 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_video_codec(VideoCodec self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_video_compress_options(
+    VideoCompressOptions self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_video_compress_plan(
+    VideoCompressPlan self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_video_compress_request(
+    VideoCompressRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_video_crop(VideoCrop self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_video_crop_method(
+    VideoCropMethod self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_video_edit_result(
+    VideoEditResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_video_encoders(VideoEncoders self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_video_facts(VideoFacts self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_video_quality(VideoQuality self, SseSerializer serializer);
 }
 
 // Section: wire_class

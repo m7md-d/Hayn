@@ -58,6 +58,11 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
   int _lastScrubIndex = -1;
   DateTime _lastScrubAt = DateTime.fromMillisecondsSinceEpoch(0);
 
+  // The tile under the centre frame at the last tick: one tick per tile that
+  // crosses it while the user drives the strip, as the Photos scrubber does.
+  // Not throttled like the scrub, so a fast fling still ticks every tile.
+  int _lastTickIndex = -1;
+
   @override
   void initState() {
     super.initState();
@@ -93,11 +98,18 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
   bool _onNotification(ScrollNotification n) {
     if (n is ScrollStartNotification) {
       // dragDetails != null ⇒ a real finger drag (not our programmatic centre).
-      if (n.dragDetails != null) _userDriving = true;
+      if (n.dragDetails != null) {
+        _userDriving = true;
+        _lastTickIndex = _centeredIndex();
+      }
     } else if (n is ScrollUpdateNotification && _userDriving) {
       // Live follow, throttled: update the main image as the centre tile
       // changes, but no more than ~every 60 ms so the PageView keeps up.
       final c = _centeredIndex();
+      if (c != _lastTickIndex) {
+        _lastTickIndex = c;
+        HapticFeedback.selectionClick();
+      }
       final now = DateTime.now();
       if (c != _lastScrubIndex &&
           now.difference(_lastScrubAt).inMilliseconds >= 60) {
