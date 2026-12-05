@@ -61,6 +61,9 @@ CONTAINER=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)
 mkdir -p "$CONTAINER/Documents/preservation-fixtures"
 cp native/darklib/tests/fixtures/*.avif "$CONTAINER/Documents/preservation-fixtures/"
 cp native/darklib/tests/fixtures/meta_*.{jpg,png} "$CONTAINER/Documents/preservation-fixtures/"
+if [[ "$TARGET" == *video_hdr_test.dart ]]; then
+  cp native/darkvid/tests/fixtures/hevc_pq_colr_unspecified.mp4 "$CONTAINER/Documents/"
+fi
 # Orientation quadrant images, when made (orientation_album_test.dart).
 if [ -d build/orientation-quadrants/orientation-fixtures ]; then
   cp -R build/orientation-quadrants/orientation-fixtures "$CONTAINER/Documents/"

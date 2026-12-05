@@ -42,7 +42,12 @@ copy_dir() {
       --source "$f" --destination "Documents/$dest/$(basename "$f")" >/dev/null
   done
 }
-if [ -n "${HAYN_VIDEO_FIXTURE_DIR:-}" ]; then
+if [[ "$TARGET" == *video_hdr_test.dart ]]; then
+  xcrun devicectl device copy to --device "$DEVICE" \
+    --domain-type appDataContainer --domain-identifier "$BUNDLE_ID" \
+    --source native/darkvid/tests/fixtures/hevc_pq_colr_unspecified.mp4 \
+    --destination Documents/hevc_pq_colr_unspecified.mp4 >/dev/null
+elif [ -n "${HAYN_VIDEO_FIXTURE_DIR:-}" ]; then
   copy_dir "$HAYN_VIDEO_FIXTURE_DIR" video-research
 else
 STAGE="$OUT/preservation-fixtures"

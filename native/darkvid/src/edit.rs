@@ -83,8 +83,8 @@ pub struct VideoInfo {
     /// Average bit rates of the stored samples, bits per second (0 = none).
     pub video_bitrate: u64,
     pub audio_bitrate: u64,
-    /// CICP transfer of the video (`colr` nclx/nclc): 16 PQ, 18 HLG, 1 BT.709;
-    /// 0 when the file does not say.
+    /// CICP transfer from `colr` or HEVC VUI: 16 PQ, 18 HLG, 1 BT.709;
+    /// 0 for absent or 2 for unspecified when neither gives a value.
     pub transfer: u8,
     /// A Dolby Vision configuration (`dvcC`/`dvvC`) is present.
     pub dolby_vision: bool,
@@ -92,18 +92,25 @@ pub struct VideoInfo {
     pub ten_bit: bool,
 }
 
-/// CICP transfer from a visual entry's `colr` box (`nclx` or QuickTime
-/// `nclc`), 0 when absent.
-fn transfer_of(e: &Entry) -> u8 {
-    e.children
+fn transfer_of(e: &Entry, hevc_sps: Option<&[u8]>) -> u8 {
+    let container = e
+        .children
         .iter()
         .filter(|c| &c.typ == b"colr")
         .filter_map(Node::payload)
         .find_map(|p| match p.get(..4) {
-            Some(b"nclx") | Some(b"nclc") => u16_at(p, 6).map(|t| t as u8),
+            Some(b"nclx") | Some(b"nclc") => u16_at(p, 6).and_then(|t| u8::try_from(t).ok()),
             _ => None,
         })
-        .unwrap_or(0)
+        .unwrap_or(0);
+    if !matches!(container, 0 | 2) {
+        return container;
+    }
+    // "Unspecified" does not override a transfer signalled by the stream.
+    hevc_sps
+        .and_then(|nal| sps::hevc_transfer(nal).ok().flatten())
+        .filter(|&transfer| !matches!(transfer, 0 | 2))
+        .unwrap_or(container)
 }
 
 /// Bit depth above 8 from the decoder configuration.
@@ -1108,16 +1115,20 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
     let e = video_entry(trak)?;
     let (_, _, vw, vh) = visible(&e)?;
     let (width, height) = if rot.swaps() { (vh, vw) } else { (vw, vh) };
-    let crop_step = match (e.codec(), e.config().and_then(Node::payload)) {
-        (Some(c), Some(cfg)) => match config_sps(c, cfg)?.first() {
-            Some(s) => {
-                let w = sps::read_window(c, s)?;
-                w.unit_x.max(w.unit_y)
-            }
-            None => 1,
-        },
+    let codec = e.codec();
+    let parameter_sets = match (codec, e.config().and_then(Node::payload)) {
+        (Some(c), Some(cfg)) => config_sps(c, cfg)?,
+        _ => Vec::new(),
+    };
+    let first_sps = parameter_sets.first().map(Vec::as_slice);
+    let crop_step = match (codec, first_sps) {
+        (Some(c), Some(s)) => {
+            let w = sps::read_window(c, s)?;
+            w.unit_x.max(w.unit_y)
+        }
         _ => 1,
     };
+    let hevc_sps = first_sps.filter(|_| codec == Some(Codec::Hevc));
     let frame = video
         .tables
         .samples
@@ -1159,7 +1170,7 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
         fps,
         video_bitrate: track_bitrate(video),
         audio_bitrate,
-        transfer: transfer_of(&e),
+        transfer: transfer_of(&e, hevc_sps),
         dolby_vision: e
             .children
             .iter()
