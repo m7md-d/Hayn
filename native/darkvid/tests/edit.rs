@@ -6,6 +6,7 @@
 use std::io::Cursor;
 
 use darkvid::boxes::{u32_at, Node};
+use darkvid::compress::{crop_plan, Encoders, VideoCodec};
 use darkvid::sps::{self, Codec};
 use darkvid::tables;
 use darkvid::Error;
@@ -92,6 +93,54 @@ fn timescale(b: &[u8]) -> u32 {
 
 fn mdhd_ts(t: &Node) -> u32 {
     timescale(t.path(&[b"mdia", b"mdhd"]).unwrap().payload().unwrap())
+}
+
+const HDR_ENCODERS: Encoders = Encoders {
+    avc: true,
+    hevc: true,
+    hevc_10bit: true,
+};
+
+#[test]
+fn crop_keeps_pq_when_container_transfer_is_unspecified_or_absent() {
+    let original = fixture("hevc_pq_colr_unspecified.mp4");
+    let colr = original.windows(8).position(|b| b == b"colrnclx").unwrap();
+    assert_eq!(original[colr + 10..colr + 12], [0, 2]);
+    let mut absent = original.clone();
+    absent[colr..colr + 4].copy_from_slice(b"free");
+
+    for input in [original, absent] {
+        let mut info = inspect(&mut Cursor::new(input)).unwrap();
+        assert_eq!(info.transfer, 16);
+        assert!(info.ten_bit && !info.dolby_vision);
+        info.width = 320;
+        info.height = 224;
+        let (codec, plan) = crop_plan(&info, &HDR_ENCODERS).unwrap();
+        assert_eq!(codec, VideoCodec::Hevc);
+        assert!(plan.hdr);
+    }
+}
+
+#[test]
+fn explicit_container_transfer_keeps_its_precedence() {
+    let mut input = fixture("hevc_pq_colr_unspecified.mp4");
+    let colr = input.windows(8).position(|b| b == b"colrnclx").unwrap();
+    for (transfer, hdr) in [(1, false), (16, true), (18, true)] {
+        input[colr + 11] = transfer;
+        let info = inspect(&mut Cursor::new(&input)).unwrap();
+        assert_eq!(info.transfer, transfer);
+        let (_, plan) = crop_plan(&info, &HDR_ENCODERS).unwrap();
+        assert_eq!(plan.hdr, hdr);
+    }
+}
+
+#[test]
+fn sdr_still_gets_an_sdr_crop_plan_with_hdr_encoders() {
+    for name in ["video_x264_bf.mp4", "video_vt_hevc_rot90.mov"] {
+        let info = inspect(&mut Cursor::new(fixture(name))).unwrap();
+        let (_, plan) = crop_plan(&info, &HDR_ENCODERS).unwrap();
+        assert!(!plan.hdr, "{name}");
+    }
 }
 
 #[test]

@@ -256,7 +256,7 @@ fn window(
     })
 }
 
-fn parse_hevc(r: &[u8]) -> Result<Parsed> {
+fn parse_hevc(r: &[u8]) -> Result<(Parsed, u32)> {
     let mut b = Bits { b: r, pos: 16 }; // past the 2-byte NAL header
     b.skip(4)?; // sps_video_parameter_set_id
     let max_sub_layers_minus1 = b.bits(3)?;
@@ -297,14 +297,158 @@ fn parse_hevc(r: &[u8]) -> Result<Parsed> {
             *v = b.ue()?;
         }
     }
-    window(flag_at, b.pos, w, h, ux, uy, c)
+    Ok((
+        window(flag_at, b.pos, w, h, ux, uy, c)?,
+        max_sub_layers_minus1,
+    ))
 }
 
 fn parse(codec: Codec, rbsp: &[u8]) -> Result<Parsed> {
     match codec {
         Codec::Avc => parse_avc(rbsp),
-        Codec::Hevc => parse_hevc(rbsp),
+        Codec::Hevc => Ok(parse_hevc(rbsp)?.0),
     }
+}
+
+/// Read transfer_characteristics from the HEVC SPS VUI (H.265 Annex E).
+/// Only the base-layer SPS uses the header layout parsed above.
+pub(crate) fn hevc_transfer(nal: &[u8]) -> Result<Option<u8>> {
+    if !matches!(nal, [0x42, layer_and_temporal_id, ..] if layer_and_temporal_id & 0xf8 == 0) {
+        return Ok(None);
+    }
+    let rbsp = to_rbsp(nal);
+    let (header, max_sub_layer) = parse_hevc(&rbsp)?;
+    let mut b = Bits {
+        b: &rbsp,
+        pos: header.after,
+    };
+    b.ue()?; // bit_depth_luma_minus8
+    b.ue()?; // bit_depth_chroma_minus8
+    let log2_poc_minus4 = b.ue()?;
+    if log2_poc_minus4 > 12 {
+        return Err(bad());
+    }
+    let first_layer = if b.bit()? == 1 { 0 } else { max_sub_layer };
+    for _ in first_layer..=max_sub_layer {
+        b.ue()?; // sps_max_dec_pic_buffering_minus1
+        b.ue()?; // sps_max_num_reorder_pics
+        b.ue()?; // sps_max_latency_increase_plus1
+    }
+    for _ in 0..6 {
+        b.ue()?; // coding/transform block sizes and transform hierarchy depths
+    }
+    if b.bit()? == 1 && b.bit()? == 1 {
+        // scaling_list_enabled / data_present
+        skip_hevc_scaling_lists(&mut b)?;
+    }
+    b.skip(2)?; // amp_enabled, sample_adaptive_offset_enabled
+    if b.bit()? == 1 {
+        // pcm_enabled
+        b.skip(8)?; // PCM sample bit depths
+        b.ue()?;
+        b.ue()?; // PCM coding block sizes
+        b.skip(1)?; // pcm_loop_filter_disabled
+    }
+    skip_hevc_short_term_ref_pic_sets(&mut b)?;
+    if b.bit()? == 1 {
+        // long_term_ref_pics_present
+        let count = b.ue()?;
+        if count > 32 {
+            return Err(bad());
+        }
+        b.skip((count * (log2_poc_minus4 + 5)) as usize)?;
+    }
+    b.skip(2)?; // sps_temporal_mvp_enabled, strong_intra_smoothing_enabled
+    if b.bit()? == 0 {
+        // vui_parameters_present
+        return Ok(None);
+    }
+    if b.bit()? == 1 && b.bits(8)? == 255 {
+        // aspect_ratio_info_present, Extended_SAR
+        b.skip(32)?;
+    }
+    if b.bit()? == 1 {
+        // overscan_info_present
+        b.skip(1)?;
+    }
+    if b.bit()? == 0 {
+        // video_signal_type_present
+        return Ok(None);
+    }
+    b.skip(4)?; // video_format, video_full_range_flag
+    if b.bit()? == 0 {
+        // colour_description_present
+        return Ok(None);
+    }
+    b.skip(8)?; // colour_primaries
+    let transfer = b.bits(8)? as u8;
+    b.skip(8)?; // matrix_coeffs
+    Ok(Some(transfer))
+}
+
+fn skip_hevc_scaling_lists(b: &mut Bits<'_>) -> Result<()> {
+    for size in 0..4 {
+        let matrices = if size == 3 { 2 } else { 6 };
+        for _ in 0..matrices {
+            if b.bit()? == 0 {
+                // scaling_list_pred_mode_flag
+                b.ue()?; // scaling_list_pred_matrix_id_delta
+            } else {
+                if size > 1 {
+                    b.se()?; // scaling_list_dc_coef_minus8
+                }
+                let coefficients = if size == 0 { 16 } else { 64 };
+                for _ in 0..coefficients {
+                    b.se()?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn skip_hevc_short_term_ref_pic_sets(b: &mut Bits<'_>) -> Result<()> {
+    let count = b.ue()?;
+    if count > 64 {
+        return Err(bad());
+    }
+    // SPS sets predict from the previous set. Keep its POC deltas so a
+    // prediction that lands on zero does not count as a reference.
+    let mut previous = Vec::<i64>::new();
+    for index in 0..count {
+        if index > 0 && b.bit()? == 1 {
+            let sign = if b.bit()? == 1 { -1 } else { 1 };
+            let delta = sign * (i64::from(b.ue()?) + 1);
+            let mut predicted = Vec::new();
+            for poc in previous.into_iter().chain([0]) {
+                let keep = b.bit()? == 1 || b.bit()? == 1; // used_by_curr_pic / use_delta
+                if keep && poc + delta != 0 {
+                    predicted.push(poc + delta);
+                }
+            }
+            if predicted.len() > 15 {
+                return Err(bad());
+            }
+            predicted.sort_unstable_by_key(|&poc| (poc > 0, poc.unsigned_abs()));
+            previous = predicted;
+        } else {
+            let negatives = b.ue()?;
+            let positives = b.ue()?;
+            if u64::from(negatives) + u64::from(positives) > 15 {
+                return Err(bad());
+            }
+            previous.clear();
+            for (count, sign) in [(negatives, -1), (positives, 1)] {
+                let mut poc = 0;
+                for _ in 0..count {
+                    poc += sign * (i64::from(b.ue()?) + 1);
+                    b.skip(1)?; // used_by_curr_pic_s0/s1_flag
+                    previous.push(poc);
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// True when `nal` (header included) is a sequence parameter set.
@@ -412,6 +556,52 @@ mod tests {
         let r = read_window(Codec::Hevc, &out).unwrap();
         assert_eq!((r.width(), r.height(), r.left, r.top), (960, 620, 320, 100));
         assert_eq!(with_window(Codec::Hevc, &out, &w).unwrap(), HEVC_720);
+    }
+
+    #[test]
+    fn hevc_vui_failure_does_not_require_a_different_window_parser() {
+        let rbsp = to_rbsp(HEVC_720);
+        let (header, _) = parse_hevc(&rbsp).unwrap();
+        let mut truncated = rbsp[..2].to_vec();
+        truncated.extend(to_ebsp(&rbsp[2..header.after.div_ceil(8)]));
+        assert_eq!(read_window(Codec::Hevc, &truncated).unwrap(), header.window);
+        assert!(hevc_transfer(&truncated).is_err());
+    }
+
+    #[test]
+    fn hevc_predicted_reference_sets_drop_zero_delta_before_the_next_set() {
+        let mut sps = Writer::default();
+        sps.ue(3);
+        sps.ue(1); // one negative POC (-1)
+        sps.ue(1); // one positive POC (+2)
+        sps.ue(0);
+        sps.bit(1);
+        sps.ue(1);
+        sps.bit(1);
+
+        sps.bit(1); // predict with +1
+        sps.bit(0);
+        sps.ue(0);
+        sps.bit(1); // -1 + 1 drops out even though used_by_curr_pic is set
+        sps.bit(0);
+        sps.bit(1); // keep +2 + 1 via use_delta_flag
+        sps.bit(0);
+        sps.bit(0); // drop the standalone +1
+
+        sps.bit(1); // predict with -1 from the single +3 POC
+        sps.bit(1);
+        sps.ue(0);
+        sps.bit(1);
+        sps.bit(1);
+        for bit in [1, 0, 0, 1] {
+            sps.bit(bit);
+        }
+        let mut b = Bits {
+            b: &sps.out,
+            pos: 0,
+        };
+        skip_hevc_short_term_ref_pic_sets(&mut b).unwrap();
+        assert_eq!(b.bits(4).unwrap(), 0b1001);
     }
 
     #[test]
