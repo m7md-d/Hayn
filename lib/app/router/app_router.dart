@@ -12,10 +12,7 @@ import '../../features/audio/presentation/separate_audio_screen.dart';
 import '../../features/image_ops/presentation/compress_screen.dart';
 import '../../features/image_ops/presentation/crop_screen.dart';
 import '../../features/library/presentation/asset_detail_screen.dart';
-import '../../features/video_ops/presentation/compress_video_screen.dart';
-import '../../features/video_ops/presentation/crop_video_screen.dart';
 import '../../features/video_ops/presentation/remove_audio_screen.dart';
-import '../../features/video_ops/presentation/trim_video_screen.dart';
 import '../../features/video_ops/presentation/video_editor_screen.dart';
 import '../../features/library/presentation/library_screen.dart';
 import '../../features/onboarding/presentation/onboarding_screen.dart';
@@ -104,21 +101,30 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/trim/:id',
         pageBuilder: (ctx, state) => MaterialPage(
           fullscreenDialog: true,
-          child: TrimVideoScreen(assetId: state.pathParameters['id']!),
+          child: VideoEditorScreen(
+            assetId: state.pathParameters['id']!,
+            initialTool: VideoEditorTool.trim,
+          ),
         ),
       ),
       GoRoute(
         path: '/crop-video/:id',
         pageBuilder: (ctx, state) => MaterialPage(
           fullscreenDialog: true,
-          child: CropVideoScreen(assetId: state.pathParameters['id']!),
+          child: VideoEditorScreen(
+            assetId: state.pathParameters['id']!,
+            initialTool: VideoEditorTool.crop,
+          ),
         ),
       ),
       GoRoute(
         path: '/compress-video/:id',
         pageBuilder: (ctx, state) => MaterialPage(
           fullscreenDialog: true,
-          child: CompressVideoScreen(assetId: state.pathParameters['id']!),
+          child: VideoEditorScreen(
+            assetId: state.pathParameters['id']!,
+            initialTool: VideoEditorTool.compress,
+          ),
         ),
       ),
       GoRoute(

@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter};
 use std::sync::{Mutex, OnceLock};
 
-use darkvid::{self as video, CropMethod, CropRequest, EditPlan};
+use darkvid::{self as video, EditPlan};
 
 /// What a video file allows, for the trim and crop screens.
 pub struct VideoFacts {
@@ -91,19 +91,18 @@ pub struct VideoCompressPlan {
     pub estimated_bytes: u64,
 }
 
-/// How the crop is written: the clean aperture on the iPhone, the
-/// parameter-set window elsewhere (user decision 2026-12-02).
-pub enum VideoCropMethod {
-    CleanAperture,
-    ParameterSets,
+/// Geometry and duration of the selected part before compression.
+pub struct VideoCompressRegion {
+    pub width: u32,
+    pub height: u32,
+    pub start_us: i64,
+    pub end_us: i64,
 }
 
-pub struct VideoCrop {
-    pub x: u32,
-    pub y: u32,
-    pub w: u32,
-    pub h: u32,
-    pub method: VideoCropMethod,
+pub struct VideoCropEncodePlan {
+    pub codec: VideoCodec,
+    pub settings: VideoCompressPlan,
+    pub needs_duration_limit: bool,
 }
 
 pub struct VideoEditResult {
@@ -111,17 +110,56 @@ pub struct VideoEditResult {
     pub end_us: i64,
     pub width: u32,
     pub height: u32,
-    /// Applied crop in displayed pixels: x, y, w, h (empty when none).
-    pub crop: Vec<u32>,
-    pub dropped_tracks: u32,
-    /// A cover was embedded (VID-02).
-    pub cover: bool,
     pub bytes: u64,
 }
 
 fn info_of(path: &str) -> Result<video::VideoInfo, String> {
     let f = File::open(path).map_err(|_| "unsupported:unreadable file".to_string())?;
     video::inspect(&mut BufReader::new(f)).map_err(error)
+}
+
+fn compression_info(
+    path: &str,
+    region: Option<VideoCompressRegion>,
+) -> Result<video::VideoInfo, String> {
+    let mut info = info_of(path)?;
+    if let Some(r) = region {
+        if r.width == 0
+            || r.height == 0
+            || r.width > info.width
+            || r.height > info.height
+            || r.start_us < 0
+            || r.end_us <= r.start_us
+            || r.end_us > info.duration_us
+        {
+            return Err("invalid compression region".into());
+        }
+        let pixels = f64::from(r.width) * f64::from(r.height);
+        let source_pixels = f64::from(info.width) * f64::from(info.height);
+        info.video_bitrate = (info.video_bitrate as f64 * pixels / source_pixels).round() as u64;
+        info.width = r.width;
+        info.height = r.height;
+        info.duration_us = r.end_us - r.start_us;
+    }
+    Ok(info)
+}
+
+pub fn video_crop_encode_plan(
+    path: String,
+    encoders: VideoEncoders,
+    region: VideoCompressRegion,
+) -> Result<VideoCropEncodePlan, String> {
+    let info = compression_info(&path, Some(region))?;
+    let (codec, plan) =
+        video::compress::crop_plan(&info, &encoders_of(&encoders)).map_err(error)?;
+    Ok(VideoCropEncodePlan {
+        codec: match codec {
+            video::compress::VideoCodec::Avc => VideoCodec::Avc,
+            video::compress::VideoCodec::Hevc => VideoCodec::Hevc,
+        },
+        settings: compression_plan_of(plan),
+        needs_duration_limit: info.needs_duration_limit,
+    })
 }
 
 fn encoders_of(e: &VideoEncoders) -> video::compress::Encoders {
@@ -143,8 +181,9 @@ fn codec_of(c: &VideoCodec) -> video::compress::VideoCodec {
 pub fn video_compress_options(
     path: String,
     encoders: VideoEncoders,
+    region: Option<VideoCompressRegion>,
 ) -> Result<VideoCompressOptions, String> {
-    let info = info_of(&path)?;
+    let info = compression_info(&path, region)?;
     let o = video::compress::options(&info, &encoders_of(&encoders)).map_err(error)?;
     Ok(VideoCompressOptions {
         codecs: o
@@ -168,8 +207,9 @@ pub fn video_compress_plan(
     path: String,
     encoders: VideoEncoders,
     request: VideoCompressRequest,
+    region: Option<VideoCompressRegion>,
 ) -> Result<VideoCompressPlan, String> {
-    let info = info_of(&path)?;
+    let info = compression_info(&path, region)?;
     let nz = |v: u64| (v > 0).then_some(v);
     let req = video::compress::Request {
         codec: codec_of(&request.codec),
@@ -184,7 +224,11 @@ pub fn video_compress_plan(
         audio_bitrate: nz(request.audio_bitrate),
     };
     let p = video::compress::plan(&info, &encoders_of(&encoders), &req).map_err(error)?;
-    Ok(VideoCompressPlan {
+    Ok(compression_plan_of(p))
+}
+
+fn compression_plan_of(p: video::compress::Plan) -> VideoCompressPlan {
+    VideoCompressPlan {
         width: p.width,
         height: p.height,
         fps: p.fps,
@@ -196,7 +240,7 @@ pub fn video_compress_plan(
         min_bitrate: p.min_bitrate,
         max_bitrate: p.max_bitrate,
         estimated_bytes: p.estimated_bytes,
-    })
+    }
 }
 
 /// Job id → (progress 0..1, cancel requested).
@@ -242,23 +286,11 @@ pub fn video_edit(
     output: String,
     start_us: i64,
     end_us: i64,
-    crop: Option<VideoCrop>,
-    cover: Option<Vec<u8>>,
 ) -> Result<VideoEditResult, String> {
     jobs().lock().unwrap().insert(job.clone(), (0.0, false));
     let plan = EditPlan {
         trim: (end_us > 0).then_some((start_us, end_us)),
-        crop: crop.map(|c| CropRequest {
-            x: c.x,
-            y: c.y,
-            w: c.w,
-            h: c.h,
-            method: match c.method {
-                VideoCropMethod::CleanAperture => CropMethod::CleanAperture,
-                VideoCropMethod::ParameterSets => CropMethod::ParameterSets,
-            },
-        }),
-        cover,
+        ..EditPlan::default()
     };
     let result = (|| {
         let src = File::open(&input).map_err(|_| "unsupported:unreadable file".to_string())?;
@@ -289,12 +321,6 @@ pub fn video_edit(
             end_us: r.end_us,
             width: r.width,
             height: r.height,
-            crop: r
-                .crop
-                .map(|(x, y, w, h)| vec![x, y, w, h])
-                .unwrap_or_default(),
-            dropped_tracks: r.dropped_tracks,
-            cover: r.cover,
             bytes: r.bytes,
         }),
         Err(e) => {

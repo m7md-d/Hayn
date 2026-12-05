@@ -109,34 +109,18 @@ class MainActivity : FlutterActivity() {
                                     hevc = call.argument<Boolean>("hevc") ?: true,
                                     bitrate = (call.argument<Number>("bitrate") ?: 0).toInt(),
                                     shortSide = call.argument<Int>("shortSide") ?: 0,
+                                    width = call.argument<Int>("width") ?: 0,
+                                    height = call.argument<Int>("height") ?: 0,
                                     fps = call.argument<Int>("fps") ?: 0,
                                     keepHdr = call.argument<Boolean>("keepHdr") ?: false,
                                     audioBitrate = (call.argument<Number>("audioBitrate") ?: 0).toInt(),
+                                    startUs = call.argument<Number>("startUs")?.toLong(),
+                                    endUs = call.argument<Number>("endUs")?.toLong(),
+                                    crop = call.argument<List<Double>>("crop"),
                                 ) { out, error ->
                                     if (error == null) result.success(out) else result.error("export", error, null)
                                 }
                             }.onFailure { result.error("export", it.javaClass.simpleName, null) }
-                        }
-                    }
-                    "coverFrame" -> {
-                        val path = call.argument<String>("path")
-                        if (path == null) {
-                            result.success(null)
-                        } else {
-                            decodeExecutor.execute {
-                                val jpeg = VideoCompressor.coverFrame(
-                                    path,
-                                    (call.argument<Number>("timeUs") ?: 0).toLong(),
-                                    call.argument<Int>("x") ?: 0,
-                                    call.argument<Int>("y") ?: 0,
-                                    call.argument<Int>("w") ?: 0,
-                                    call.argument<Int>("h") ?: 0,
-                                    call.argument<Int>("shownW") ?: 0,
-                                    call.argument<Int>("shownH") ?: 0,
-                                    call.argument<Int>("edge") ?: 960,
-                                )
-                                mainHandler.post { result.success(jpeg) }
-                            }
                         }
                     }
                     "progress" -> result.success(VideoCompressor.progress(call.argument<String>("id") ?: ""))

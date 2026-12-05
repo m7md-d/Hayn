@@ -1,8 +1,6 @@
 package app.naqaa.hayn
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.media.MediaMetadataRetriever
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.net.Uri
@@ -10,10 +8,19 @@ import android.os.Build
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Format
+import androidx.media3.common.Metadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.Mp4OrientationData
+import androidx.media3.effect.Crop
 import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.muxer.Mp4Muxer
+import androidx.media3.muxer.Muxer
+import androidx.media3.muxer.MuxerException
+import androidx.media3.muxer.MuxerUtil
+import androidx.media3.muxer.SeekableMuxerOutput
 import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -24,11 +31,14 @@ import androidx.media3.transformer.EncoderSelector
 import androidx.media3.transformer.EncoderUtil
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import com.google.common.collect.ImmutableList
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.FileOutputStream
 
 // ─────────────────────────────────────────────────────────────────────────────
 // VideoCompressor — re-encodes a video smaller with the phone's HARDWARE
@@ -47,7 +57,11 @@ import java.io.File
 @OptIn(UnstableApi::class)
 object VideoCompressor {
     private const val TAG = "HaynVideoCompress"
-    private val jobs = HashMap<String, Transformer>()
+    private data class Job(
+        val transformer: Transformer,
+        val done: (Map<String, Any?>?, String?) -> Unit,
+    )
+    private val jobs = HashMap<String, Job>()
 
     /** Hardware video encoders on this device. */
     fun encoders(): Map<String, Boolean> {
@@ -76,6 +90,34 @@ object VideoCompressor {
         )
     }
 
+    // The file is complete before we save it. Reserving front-of-file space
+    // for streaming adds about 400 KB to short spatial edits.
+    private val localCropMuxer = object : Muxer.Factory by InAppMp4Muxer.Factory() {
+        override fun create(path: String): Muxer {
+            val stream = try {
+                FileOutputStream(path)
+            } catch (error: FileNotFoundException) {
+                throw MuxerException("Cannot open output file", error)
+            }
+            val muxer = Mp4Muxer.Builder(SeekableMuxerOutput.of(stream))
+                .setAttemptStreamableOutputEnabled(false)
+                .build()
+            return object : Muxer by muxer {
+                override fun addTrack(format: Format): Int {
+                    val track = muxer.addTrack(format)
+                    if (MimeTypes.isVideo(format.sampleMimeType)) {
+                        muxer.addMetadataEntry(Mp4OrientationData(format.rotationDegrees))
+                    }
+                    return track
+                }
+
+                override fun addMetadataEntry(entry: Metadata.Entry) {
+                    if (MuxerUtil.isMetadataSupported(entry)) muxer.addMetadataEntry(entry)
+                }
+            }
+        }
+    }
+
     fun start(
         context: Context,
         id: String,
@@ -84,9 +126,14 @@ object VideoCompressor {
         hevc: Boolean,
         bitrate: Int,
         shortSide: Int,
+        width: Int,
+        height: Int,
         fps: Int,
         keepHdr: Boolean,
         audioBitrate: Int,
+        startUs: Long?,
+        endUs: Long?,
+        crop: List<Double>?,
         done: (Map<String, Any?>?, String?) -> Unit,
     ) {
         val settings = VideoEncoderSettings.Builder()
@@ -106,10 +153,29 @@ object VideoCompressor {
         }
         val encoders = factory.build()
         val videoEffects = buildList {
-            if (shortSide > 0) add(Presentation.createForShortSide(shortSide))
+            if (crop != null) {
+                require(crop.size == 4 && crop.all { it in 0.0..1.0 })
+                require(crop[2] > crop[0] && crop[3] > crop[1])
+                add(Crop(
+                    (2 * crop[0] - 1).toFloat(), (2 * crop[2] - 1).toFloat(),
+                    (1 - 2 * crop[3]).toFloat(), (1 - 2 * crop[1]).toFloat(),
+                ))
+                add(Presentation.createForWidthAndHeight(
+                    width, height, Presentation.LAYOUT_SCALE_TO_FIT,
+                ))
+            } else if (shortSide > 0) {
+                add(Presentation.createForShortSide(shortSide))
+            }
             if (fps > 0) add(FrameDropEffect.createDefaultFrameDropEffect(fps.toFloat()))
         }
-        val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(File(input))))
+        val mediaItem = MediaItem.Builder().setUri(Uri.fromFile(File(input)))
+        if (startUs != null && endUs != null) {
+            mediaItem.setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionUs(startUs).setEndPositionUs(endUs).build(),
+            )
+        }
+        val item = EditedMediaItem.Builder(mediaItem.build())
             .setEffects(Effects(listOf(), videoEffects))
             .build()
         val composition = Composition.Builder(EditedMediaItemSequence.Builder(item).build())
@@ -120,11 +186,14 @@ object VideoCompressor {
             .build()
         val transformer = Transformer.Builder(context.applicationContext)
             .setVideoMimeType(if (hevc) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
-            .apply { if (audioBitrate > 0) setAudioMimeType(MimeTypes.AUDIO_AAC) }
+            .apply {
+                if (audioBitrate > 0) setAudioMimeType(MimeTypes.AUDIO_AAC)
+                if (crop != null) setMuxerFactory(localCropMuxer)
+            }
             .setEncoderFactory(encoders)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(c: Composition, r: ExportResult) {
-                    jobs.remove(id)
+                    if (jobs.remove(id) == null) return
                     done(
                         mapOf(
                             "videoEncoder" to r.videoEncoderName,
@@ -141,62 +210,26 @@ object VideoCompressor {
                 }
 
                 override fun onError(c: Composition, r: ExportResult, e: ExportException) {
-                    jobs.remove(id)
+                    if (jobs.remove(id) == null) return
                     // No paths in the log (rules): the code and its name only.
-                    Log.w(TAG, "export failed: ${e.errorCodeName}")
+                    val cause = e.cause?.javaClass?.simpleName
+                    Log.w(TAG, "export failed: ${e.errorCodeName}${cause?.let { ":$it" }.orEmpty()}")
                     done(null, "export:${e.errorCodeName}")
                 }
             })
             .build()
-        jobs[id] = transformer
-        transformer.start(composition, output)
-    }
-
-    /**
-     * A JPEG of the crop rectangle (shown pixels, rotation applied) at
-     * `timeUs`, read from the uncropped source, the long side about `edge`.
-     * Embedded as the cover of a cropped video larger than 4K (VID-02):
-     * Samsung Gallery then takes it as the thumbnail instead of decoding a
-     * frame, which crashes Samsung's resizer (libimageconverter) for any
-     * cropped stream that size. Null when the frame cannot be read.
-     */
-    fun coverFrame(path: String, timeUs: Long, x: Int, y: Int, w: Int, h: Int, shownW: Int, shownH: Int, edge: Int): ByteArray? {
-        if (w <= 0 || h <= 0 || shownW <= 0 || shownH <= 0) return null
-        val mmr = MediaMetadataRetriever()
-        return try {
-            mmr.setDataSource(path)
-            val k = edge.toDouble() / maxOf(w, h)
-            val fw = maxOf(1, Math.round(shownW * k).toInt())
-            val fh = maxOf(1, Math.round(shownH * k).toInt())
-            val frame = (if (Build.VERSION.SDK_INT >= 27) {
-                mmr.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, fw, fh)
-            } else {
-                mmr.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            }) ?: return null
-            // The retriever may round the size; map the rectangle onto what came back.
-            val sx = frame.width.toDouble() / shownW
-            val sy = frame.height.toDouble() / shownH
-            val cx = Math.round(x * sx).toInt().coerceIn(0, frame.width - 1)
-            val cy = Math.round(y * sy).toInt().coerceIn(0, frame.height - 1)
-            val cw = Math.round(w * sx).toInt().coerceIn(1, frame.width - cx)
-            val ch = Math.round(h * sy).toInt().coerceIn(1, frame.height - cy)
-            val crop = Bitmap.createBitmap(frame, cx, cy, cw, ch)
-            val out = java.io.ByteArrayOutputStream()
-            crop.compress(Bitmap.CompressFormat.JPEG, 85, out)
-            if (crop !== frame) crop.recycle()
-            frame.recycle()
-            out.toByteArray()
-        } catch (e: Throwable) {
-            Log.w(TAG, "cover frame failed: ${e.javaClass.simpleName}")
-            null
-        } finally {
-            runCatching { mmr.release() }
+        jobs[id] = Job(transformer, done)
+        try {
+            transformer.start(composition, output)
+        } catch (error: Exception) {
+            jobs.remove(id)
+            throw error
         }
     }
 
     /** 0..1, or -1 when the job is unknown or progress is not available. */
     fun progress(id: String): Double {
-        val t = jobs[id] ?: return -1.0
+        val t = jobs[id]?.transformer ?: return -1.0
         val holder = ProgressHolder()
         return if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
             holder.progress / 100.0
@@ -206,6 +239,8 @@ object VideoCompressor {
     }
 
     fun cancel(id: String) {
-        jobs.remove(id)?.cancel()
+        val job = jobs.remove(id) ?: return
+        job.transformer.cancel()
+        job.done(null, "cancelled")
     }
 }

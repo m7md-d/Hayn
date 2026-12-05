@@ -41,6 +41,13 @@ enum MediaOperation {
 
 enum MediaDiagnosticCode {
   unavailable,
+  videoAccessDenied,
+  videoDownload,
+  videoPhotosUnavailable,
+  videoFileRead,
+  videoSourceChanged,
+  videoEncoderUnavailable,
+  videoCompressionSettings,
   exception,
   emptyOutput,
   formatFallback,

@@ -5,8 +5,7 @@ import '../../../../app/theme/design_tokens.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // VideoTimeline — the trim scrubber. A long bar with two draggable handles
-// for start/end. Keyframe ticks hint whether a cut at the chosen point is
-// lossless or requires a smart-cut re-encode.
+// for start/end. The trim range is independent of the keyframe positions.
 //
 // Times are passed in seconds; the parent owns the state and decides what to
 // do with the updated range.
@@ -18,6 +17,7 @@ class VideoTimeline extends StatelessWidget {
     required this.start,
     required this.end,
     required this.onChanged,
+    this.minimumLength = 0.5,
     this.keyframeSecs = const [],
     super.key,
   });
@@ -30,6 +30,7 @@ class VideoTimeline extends StatelessWidget {
 
   /// Selected end time (sec).
   final double end;
+  final double minimumLength;
 
   /// Receives the new (start, end).
   final void Function(double start, double end) onChanged;
@@ -42,6 +43,7 @@ class VideoTimeline extends StatelessWidget {
     return LayoutBuilder(
       builder: (ctx, c) {
         final w = c.maxWidth;
+        final shortest = minimumLength.clamp(0.0, duration);
         final startX = (start / duration).clamp(0.0, 1.0) * w;
         final endX = (end / duration).clamp(0.0, 1.0) * w;
         return SizedBox(
@@ -70,7 +72,7 @@ class VideoTimeline extends StatelessWidget {
                   onDragUpdate: (dx) {
                     final newStart = ((startX + dx) / w * duration).clamp(
                       0.0,
-                      end - 0.5,
+                      end - shortest,
                     );
                     onChanged(newStart, end);
                   },
@@ -84,7 +86,7 @@ class VideoTimeline extends StatelessWidget {
                   isStart: false,
                   onDragUpdate: (dx) {
                     final newEnd = ((endX + dx) / w * duration).clamp(
-                      start + 0.5,
+                      start + shortest,
                       duration,
                     );
                     onChanged(start, newEnd);

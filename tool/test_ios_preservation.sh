@@ -29,7 +29,7 @@ cleanup() {
   container=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>/dev/null) || container=""
   local stamp
   stamp=$(date +%Y%m%d-%H%M%S)
-  for kind in preservation orientation; do
+  for kind in preservation orientation video-editor; do
     if [ -n "$container" ] && [ -d "$container/Documents/$kind-results" ]; then
       local out="$ROOT/build/ios-$kind/$stamp"
       mkdir -p "$out"
@@ -65,6 +65,20 @@ cp native/darklib/tests/fixtures/meta_*.{jpg,png} "$CONTAINER/Documents/preserva
 if [ -d build/orientation-quadrants/orientation-fixtures ]; then
   cp -R build/orientation-quadrants/orientation-fixtures "$CONTAINER/Documents/"
 fi
+if [ -f build/video-research/x264_gop30.mp4 ]; then
+  mkdir -p "$CONTAINER/Documents/video-research"
+  cp build/video-research/x264_gop30.mp4 "$CONTAINER/Documents/video-research/"
+fi
+if [ -f build/video-research/x264_gop30_rot90.mov ]; then
+  mkdir -p "$CONTAINER/Documents/video-research"
+  cp build/video-research/x264_gop30_rot90.mov "$CONTAINER/Documents/video-research/"
+fi
+for fixture in quadrants.mp4 quadrants-rot90.mov quadrants-rot180.mov quadrants-rot270.mov hlg60_rot90.mov fast-source.mp4 stale-duration.mp4 settings-source.mp4 reordered-tail.mp4 clap_x264.mp4; do
+  if [ -f "build/video-research/$fixture" ]; then
+    mkdir -p "$CONTAINER/Documents/video-research"
+    cp "build/video-research/$fixture" "$CONTAINER/Documents/video-research/"
+  fi
+done
 # A Live Photo's still and paired video, when made (ios_in_place_test.dart;
 # tool/make_live_video.swift makes the video from a still with Apple's
 # ContentIdentifier, docs/17-TODO T-18).
@@ -83,4 +97,5 @@ TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db
 sqlite3 "$TCC" "UPDATE access SET auth_value=2, auth_reason=2, auth_version=2 WHERE service='kTCCServicePhotos' AND client='$BUNDLE_ID';"
 boot
 echo "Running preservation tests on $UDID ($RUNTIME)"
-flutter test "$TARGET" --no-pub -d "$UDID" --reporter expanded --no-uninstall
+flutter test "$TARGET" --no-pub -d "$UDID" --reporter expanded --no-uninstall \
+  --dart-define=HAYN_TEST_SIMULATOR=true

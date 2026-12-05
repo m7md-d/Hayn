@@ -13,6 +13,7 @@ import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/features/image_ops/data/gallery_saver.dart';
 import 'package:hayn/features/video_ops/data/video_compress_task.dart';
 import 'package:hayn/features/video_ops/data/video_edit_task.dart';
+import 'package:hayn/features/video_ops/data/video_selection.dart';
 import 'package:hayn/src/rust/api/video.dart' as rust;
 
 // A real video from each phone, on that phone only (docs/17 T-19): the
@@ -90,9 +91,9 @@ void main() {
   });
 
   testWidgets('crop the middle half of the width', (_) async {
-    final task = VideoEditTask(
+    final task = VideoCompressTask.crop(
       assetId: source.id,
-      cropFraction: const Rect.fromLTRB(0.25, 0, 0.75, 1),
+      selection: const VideoSelection(crop: Rect.fromLTRB(0.25, 0, 0.75, 1)),
     );
     final w = Stopwatch()..start();
     expect((await task.run().toList()).last, isA<TaskSucceeded>());
@@ -104,13 +105,6 @@ void main() {
       'frame=$shown',
     );
     expect((out.width, out.height), (facts.width ~/ 2, facts.height));
-    // A cropped stream larger than 4K carries a cover on Android (VID-02).
-    final big =
-        (facts.width > facts.height ? facts.width : facts.height) > 4096;
-    debugPrint('VREAL crop cover=${task.result!.cover}');
-    expect(task.result!.cover, Platform.isAndroid && big);
-    // Hayn's player and the platform retriever (gallery thumbnails) both
-    // show the crop; the retriever needed `pasp` on Android (VID-01).
     final player = VideoPlayerController.file(f);
     await player.initialize();
     final size = player.value.size;

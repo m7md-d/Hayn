@@ -24,6 +24,9 @@ fi
 ADB=(adb -s "$SERIAL")
 PORT=8765
 DEFINES=(--dart-define=HAYN_FIXTURES="http://127.0.0.1:$PORT")
+if [ "${HAYN_TEST_8K_CROP:-0}" = 1 ]; then
+  DEFINES+=(--dart-define=HAYN_TEST_8K_CROP=true)
+fi
 
 # shellcheck source=tool/android_photos.sh
 source "$ROOT/tool/android_photos.sh"

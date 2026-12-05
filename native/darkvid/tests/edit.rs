@@ -95,6 +95,31 @@ fn mdhd_ts(t: &Node) -> u32 {
 }
 
 #[test]
+fn inspect_limits_an_overstated_movie_duration_to_playable_tracks() {
+    let mut src = fixture("video_x264_bf.mp4");
+    let mut original = inspect(&mut Cursor::new(&src)).unwrap();
+    assert!(!original.needs_duration_limit);
+    let (_, offset, size) = top(&src).into_iter().find(|t| &t.0 == b"moov").unwrap();
+    let (_, header, _) = darkvid::boxes::header(&src[offset..offset + size], 0).unwrap();
+    let payload = offset + header;
+    let mut mvhd = payload;
+    while mvhd < offset + size {
+        let (typ, header, len) = darkvid::boxes::header(&src, mvhd).unwrap();
+        if &typ == b"mvhd" {
+            mvhd += header;
+            break;
+        }
+        mvhd += len;
+    }
+    assert_eq!(src[mvhd], 0);
+    let duration = u32_at(&src, mvhd + 16).unwrap();
+    src[mvhd + 16..mvhd + 20].copy_from_slice(&(duration * 2).to_be_bytes());
+
+    original.needs_duration_limit = true;
+    assert_eq!(inspect(&mut Cursor::new(src)).unwrap(), original);
+}
+
+#[test]
 fn inspect_reports_the_picture_as_shown() {
     let x = inspect(&mut Cursor::new(fixture("video_x264_bf.mp4"))).unwrap();
     assert_eq!((x.width, x.height, x.rotation), (320, 240, 0));

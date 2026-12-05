@@ -15,6 +15,7 @@ import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_runner.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
+import '../../video_ops/presentation/video_failure_text.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TasksScreen — queue view. Filter pill + list of task cards. Each card shows
@@ -319,7 +320,7 @@ class _TaskCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${l.taskItemsCount(task.itemCount)} · '
+                        '${task.itemCountLabel(l)} · '
                         '${taskRelativeTime(taskState.enqueuedAt, l)}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: hc.text2,
@@ -332,6 +333,15 @@ class _TaskCard extends StatelessWidget {
                 HaynStatusBadge(kind: statusKind, label: statusLabel),
               ],
             ),
+            if (taskState.videoFailureMessage(l) case final message?) ...[
+              const SizedBox(height: AppSpacing.s2),
+              Text(
+                message,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: hc.dangerColor,
+                ),
+              ),
+            ],
             if (progress != null && status == TaskStatus.running) ...[
               const SizedBox(height: AppSpacing.s3),
               ClipRRect(
