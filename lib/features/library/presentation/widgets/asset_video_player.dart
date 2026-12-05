@@ -2,10 +2,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
-import 'package:video_player/video_player.dart';
 import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
+import '../../../../core/diagnostics/media_diagnostics.dart';
+import 'video_playback.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AssetVideoPlayer — in-app playback for a single video AssetEntity.
@@ -20,8 +21,20 @@ import '../../../../app/theme/design_tokens.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 
 class AssetVideoPlayer extends StatefulWidget {
-  const AssetVideoPlayer({required this.asset, this.muted, super.key});
+  const AssetVideoPlayer({
+    required this.asset,
+    this.muted,
+    this.path,
+    this.crop,
+    this.start = Duration.zero,
+    this.end,
+    super.key,
+  });
   final AssetEntity asset;
+  final String? path;
+  final Rect? crop;
+  final Duration start;
+  final Duration? end;
 
   /// Sound state set by a host that shows its own mute control; null keeps
   /// the player's corner button.
@@ -32,9 +45,11 @@ class AssetVideoPlayer extends StatefulWidget {
 }
 
 class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
-  VideoPlayerController? _ctrl;
+  VideoPlayback? _ctrl;
   bool _initialising = true;
   bool _ready = false;
+  bool _fileReadFailed = false;
+  bool _stopping = false;
   late bool _muted = widget.muted ?? false;
 
   @override
@@ -51,22 +66,29 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       _muted = muted;
       _ctrl?.setVolume(muted ? 0 : 1);
     }
+    final c = _ctrl;
+    if (c != null && old.start != widget.start) {
+      c.seekTo(widget.start);
+    }
   }
 
   Future<void> _init() async {
-    final file = await widget.asset.file;
-    if (file == null || !await file.exists()) {
-      if (mounted) setState(() => _initialising = false);
-      return;
-    }
-    final ctrl = VideoPlayerController.file(File(file.path));
+    VideoPlayback? ctrl;
+    var openedFile = false;
     try {
-      await ctrl.initialize();
-      ctrl.setLooping(false);
+      final path = widget.path;
+      final file = path == null ? await widget.asset.file : File(path);
+      if (file == null || !await file.exists()) {
+        throw const FileSystemException('Video file unavailable');
+      }
+      if (!mounted) return;
+      openedFile = true;
+      ctrl = await VideoPlayback.open(file);
       await ctrl.setVolume(_muted ? 0 : 1);
+      if (widget.start > Duration.zero) await ctrl.seekTo(widget.start);
       ctrl.addListener(_onTick);
       if (!mounted) {
-        await ctrl.dispose();
+        await ctrl.close();
         return;
       }
       setState(() {
@@ -74,17 +96,43 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
         _ready = true;
         _initialising = false;
       });
-    } catch (_) {
-      await ctrl.dispose();
-      if (mounted) setState(() => _initialising = false);
+    } catch (error) {
+      await ctrl?.close();
+      final readFailed = !openedFile || error is FileSystemException;
+      MediaDiagnostics.record(
+        MediaBackend.gallery,
+        MediaOperation.display,
+        readFailed
+            ? MediaDiagnosticCode.videoFileRead
+            : MediaDiagnosticCode.unavailable,
+      );
+      if (mounted)
+        setState(() {
+          _fileReadFailed = readFailed;
+          _initialising = false;
+        });
     }
   }
 
   void _onTick() {
+    final c = _ctrl;
+    if (c != null &&
+        widget.end != null &&
+        c.value.isPlaying &&
+        c.value.position >= _end(c) &&
+        !_stopping) {
+      _stopping = true;
+      c.pause().whenComplete(() => _stopping = false);
+    }
     if (mounted) setState(() {}); // refresh progress bar
   }
 
-  void _togglePlay() {
+  Duration _end(VideoPlayback c) {
+    final end = widget.end;
+    return end != null && end < c.value.duration ? end : c.value.duration;
+  }
+
+  Future<void> _togglePlay() async {
     final c = _ctrl;
     if (c == null) return;
     HapticFeedback.lightImpact();
@@ -92,10 +140,10 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       c.pause();
     } else {
       // Restart from start if we're at the end.
-      if (c.value.position >= c.value.duration) {
-        c.seekTo(Duration.zero);
+      if (c.value.position >= _end(c) || c.value.position < widget.start) {
+        await c.seekTo(widget.start);
       }
-      c.play();
+      if (mounted) await c.play();
     }
   }
 
@@ -112,8 +160,11 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
   void _seekFraction(double f) {
     final c = _ctrl;
     if (c == null) return;
-    final d = c.value.duration;
-    c.seekTo(Duration(milliseconds: (d.inMilliseconds * f.clamp(0, 1)).round()));
+    final d = _end(c) - widget.start;
+    c.seekTo(
+      widget.start +
+          Duration(microseconds: (d.inMicroseconds * f.clamp(0, 1)).round()),
+    );
   }
 
   @override
@@ -121,7 +172,7 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
     final c = _ctrl;
     if (c != null) {
       c.removeListener(_onTick);
-      c.dispose();
+      c.close();
     }
     super.dispose();
   }
@@ -132,8 +183,13 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       return const _PlayerLoading();
     }
     final c = _ctrl;
-    if (!_ready || c == null) {
-      return const _PlayerError();
+    if (!_ready || c == null || c.value.hasError) {
+      final l = AppLocalizations.of(context);
+      return _PlayerError(
+        message: _fileReadFailed
+            ? l.videoPlaybackReadFailed
+            : l.videoPlaybackDecodeFailed,
+      );
     }
 
     return GestureDetector(
@@ -143,9 +199,9 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
         alignment: Alignment.center,
         children: [
           // Video frame (centred and scaled to fit).
-          AspectRatio(
-            aspectRatio: c.value.aspectRatio,
-            child: VideoPlayer(c),
+          _VideoFrame(
+            controller: c,
+            crop: widget.crop ?? const Rect.fromLTRB(0, 0, 1, 1),
           ),
 
           // Play overlay (only when paused).
@@ -167,9 +223,13 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
 
           // Bottom progress bar — thin tappable bar.
           Positioned(
-            left: 0, right: 0, bottom: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
             child: _VideoProgressBar(
               controller: c,
+              start: widget.start,
+              end: _end(c),
               onSeek: _seekFraction,
             ),
           ),
@@ -179,17 +239,50 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
   }
 }
 
+class _VideoFrame extends StatelessWidget {
+  const _VideoFrame({required this.controller, required this.crop});
+
+  final VideoPlayback controller;
+  final Rect crop;
+
+  @override
+  Widget build(BuildContext context) => AspectRatio(
+    aspectRatio: controller.value.aspectRatio * crop.width / crop.height,
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth / crop.width;
+        final height = constraints.maxHeight / crop.height;
+        return ClipRect(
+          child: Stack(
+            children: [
+              Positioned(
+                left: -crop.left * width,
+                top: -crop.top * height,
+                width: width,
+                height: height,
+                child: IgnorePointer(child: controller.surface()),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
 class _PlayerLoading extends StatelessWidget {
   const _PlayerLoading();
   @override
   Widget build(BuildContext context) => const SizedBox(
-        width: 80, height: 80,
-        child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
-      );
+    width: 80,
+    height: 80,
+    child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
+  );
 }
 
 class _PlayerError extends StatelessWidget {
-  const _PlayerError();
+  const _PlayerError({required this.message});
+  final String message;
   @override
   Widget build(BuildContext context) {
     final hc = context.hc;
@@ -204,8 +297,9 @@ class _PlayerError extends StatelessWidget {
         children: [
           Icon(Icons.error_outline_rounded, color: hc.dangerColor),
           const SizedBox(width: AppSpacing.s2),
-          Text(AppLocalizations.of(context).playbackUnavailable,
-              style: const TextStyle(color: Colors.white)),
+          Flexible(
+            child: Text(message, style: const TextStyle(color: Colors.white)),
+          ),
         ],
       ),
     );
@@ -216,7 +310,8 @@ class _PlayOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 80, height: 80,
+      width: 80,
+      height: 80,
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.5),
         shape: BoxShape.circle,
@@ -242,7 +337,8 @@ class _MuteButton extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        width: 44, height: 44,
+        width: 44,
+        height: 44,
         decoration: BoxDecoration(
           color: Colors.black.withValues(alpha: 0.5),
           shape: BoxShape.circle,
@@ -261,17 +357,23 @@ class _MuteButton extends StatelessWidget {
 class _VideoProgressBar extends StatelessWidget {
   const _VideoProgressBar({
     required this.controller,
+    required this.start,
+    required this.end,
     required this.onSeek,
   });
-  final VideoPlayerController controller;
+  final VideoPlayback controller;
+  final Duration start;
+  final Duration end;
   final ValueChanged<double> onSeek;
 
   @override
   Widget build(BuildContext context) {
     final value = controller.value;
-    final fraction = value.duration.inMilliseconds == 0
+    final length = end - start;
+    final elapsed = value.position - start;
+    final fraction = length <= Duration.zero
         ? 0.0
-        : value.position.inMilliseconds / value.duration.inMilliseconds;
+        : elapsed.inMicroseconds / length.inMicroseconds;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -289,12 +391,18 @@ class _VideoProgressBar extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         child: Row(
           children: [
-            Text(_format(value.position),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                )),
+            Text(
+              _format(
+                elapsed.isNegative
+                    ? Duration.zero
+                    : (elapsed > length ? length : elapsed),
+              ),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Stack(
@@ -322,12 +430,14 @@ class _VideoProgressBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(_format(value.duration),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                )),
+            Text(
+              _format(length.isNegative ? Duration.zero : length),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
           ],
         ),
       ),

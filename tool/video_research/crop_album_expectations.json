@@ -1,0 +1,113 @@
+{
+  "ffmpeg": {
+    "original": {"frame": "full"},
+    "clap": {"frame": "crop"},
+    "clap-mirrored": {"frame": "flipped-y"},
+    "sps": {"frame": "crop"},
+    "sps-stream": {"frame": "crop"},
+    "reference": {"frame": "crop"}
+  },
+  "apple-photos-ios27.2-rendered": {
+    "hayn-asymmetric-quadrants": { "thumbnail": "crop", "playback": "crop" }
+  },
+  "apple-photos-ios27.2-reverted": {
+    "hayn-asymmetric-quadrants": { "thumbnail": "crop", "playback": "crop", "reverted": "full" }
+  },
+  "apple-photos-ios27.2-s25-rendered": {
+    "s25-h264": { "thumbnail": "crop", "playback": "crop" },
+    "s25-hevc": { "thumbnail": "crop", "playback": "crop" }
+  },
+  "samsung-gallery-15.9-s25-edge-rendered": {
+    "rendered": {
+      "thumbnail": { "pixels": "crop", "uniform": true },
+      "playback": { "pixels": "crop", "uniform": true }
+    }
+  },
+  "apple-photos-ios27.2-h264": {
+    "original": {"thumbnail": "full", "playback": "full"},
+    "clap": {"thumbnail": "crop", "playback": "flipped-y"},
+    "clap-mirrored": {"thumbnail": "flipped-y", "playback": "crop"},
+    "sps": {"thumbnail": "top-left", "playback": "top-left"},
+    "sps-stream": {"thumbnail": "full", "playback": "full"},
+    "reference": {"thumbnail": "crop", "playback": "crop"}
+  },
+  "apple-photos-ios27.2-hevc": {
+    "original": {"thumbnail": "full", "playback": "full"},
+    "clap": {"thumbnail": "crop", "playback": "flipped-y"},
+    "clap-mirrored": {"thumbnail": "flipped-y", "playback": "crop"},
+    "sps": {
+      "thumbnail": {"pixels": "right-bottom-only", "display": [320, 224]},
+      "playback": {"pixels": "right-bottom-only", "display": [320, 224]}
+    },
+    "sps-stream": {
+      "thumbnail": {"pixels": "right-bottom-only", "display": [640, 368]},
+      "playback": {"pixels": "right-bottom-only", "display": [640, 368]}
+    },
+    "reference": {"thumbnail": "crop", "playback": "crop"}
+  },
+  "apple-photos-ios27.2-native-writer": {
+    "apple-plus": {"thumbnail": "crop", "playback": "flipped-y"},
+    "apple-minus": {"thumbnail": "flipped-y", "playback": "crop"}
+  },
+  "apple-photos-ios27.2-quicktime-clip": {
+    "original": {"thumbnail": "full", "playback": "full"},
+    "clap": {"thumbnail": "crop", "playback": "flipped-y"},
+    "track-clip": {"thumbnail": "full", "playback": "full"},
+    "movie-clip": {"thumbnail": "full", "playback": "full"},
+    "movie-clip-only": {"thumbnail": "full", "playback": "full"},
+    "track-canvas": {
+      "thumbnail": "full",
+      "playback": {"pixels": "full", "display": [320, 224]}
+    }
+  },
+  "google-photos-api35-h264": {
+    "original": {"thumbnail": "full", "playback": "full"},
+    "clap": {"thumbnail": "full", "playback": "full"},
+    "clap-mirrored": {"thumbnail": "full", "playback": "full"},
+    "sps": {"thumbnail": "top-left", "playback": "top-left"},
+    "sps-stream": {"thumbnail": "top-left", "playback": "top-left"},
+    "reference": {"thumbnail": "crop", "playback": "crop"}
+  },
+  "google-photos-api35-hevc": {
+    "original": {"thumbnail": "full", "playback": "full"},
+    "clap": {"thumbnail": "full", "playback": "full"},
+    "clap-mirrored": {"thumbnail": "full", "playback": "full"},
+    "sps": {"thumbnail": "crop", "playback": "crop"},
+    "sps-stream": {"thumbnail": "crop", "playback": "crop"},
+    "reference": {"thumbnail": "crop", "playback": "crop"}
+  },
+  "samsung-gallery-15.9-s25-edge-h264": {
+    "original": {"thumbnail": "full", "playback": "full"},
+    "clap": {"thumbnail": "full", "playback": "full"},
+    "clap-mirrored": {"thumbnail": "full", "playback": "full"},
+    "sps": {
+      "thumbnail": {"pixels": "crop", "uniform": false},
+      "playback": {"pixels": "crop", "uniform": true}
+    },
+    "sps-stream": {
+      "thumbnail": {"pixels": "crop", "uniform": false},
+      "playback": {"pixels": "crop", "uniform": true}
+    },
+    "reference": {
+      "thumbnail": {"pixels": "crop", "uniform": true},
+      "playback": {"pixels": "crop", "uniform": true}
+    }
+  },
+  "samsung-gallery-15.9-s25-edge-hevc": {
+    "original": {"thumbnail": "full", "playback": "full"},
+    "clap": {"thumbnail": "full", "playback": "full"},
+    "clap-mirrored": {"thumbnail": "full", "playback": "full"},
+    "sps": {
+      "thumbnail": {"pixels": "crop", "uniform": true},
+      "playback": {"pixels": "crop", "uniform": true}
+    },
+    "sps-stream": {
+      "thumbnail": {"pixels": "crop", "uniform": true},
+      "playback": {"pixels": "crop", "uniform": true}
+    },
+    "reference": {
+      "thumbnail": {"pixels": "crop", "uniform": true},
+      "playback": {"pixels": "crop", "uniform": true}
+    }
+  }
+}

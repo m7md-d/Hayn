@@ -78,7 +78,7 @@ class DarkLib extends BaseEntrypoint<DarkLibApi, DarkLibApiImpl, DarkLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => 1283898811;
+  int get rustContentHash => 1354546777;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -183,12 +183,20 @@ abstract class DarkLibApi extends BaseApi {
   Future<VideoCompressOptions> crateApiVideoVideoCompressOptions({
     required String path,
     required VideoEncoders encoders,
+    VideoCompressRegion? region,
   });
 
   Future<VideoCompressPlan> crateApiVideoVideoCompressPlan({
     required String path,
     required VideoEncoders encoders,
     required VideoCompressRequest request,
+    VideoCompressRegion? region,
+  });
+
+  Future<VideoCropEncodePlan> crateApiVideoVideoCropEncodePlan({
+    required String path,
+    required VideoEncoders encoders,
+    required VideoCompressRegion region,
   });
 
   Future<VideoEditResult> crateApiVideoVideoEdit({
@@ -197,8 +205,6 @@ abstract class DarkLibApi extends BaseApi {
     required String output,
     required PlatformInt64 startUs,
     required PlatformInt64 endUs,
-    VideoCrop? crop,
-    Uint8List? cover,
   });
 
   void crateApiVideoVideoEditCancel({required String job});
@@ -1024,6 +1030,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   Future<VideoCompressOptions> crateApiVideoVideoCompressOptions({
     required String path,
     required VideoEncoders encoders,
+    VideoCompressRegion? region,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1031,6 +1038,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(path, serializer);
           sse_encode_box_autoadd_video_encoders(encoders, serializer);
+          sse_encode_opt_box_autoadd_video_compress_region(region, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1043,7 +1051,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiVideoVideoCompressOptionsConstMeta,
-        argValues: [path, encoders],
+        argValues: [path, encoders, region],
         apiImpl: this,
       ),
     );
@@ -1052,7 +1060,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   TaskConstMeta get kCrateApiVideoVideoCompressOptionsConstMeta =>
       const TaskConstMeta(
         debugName: "video_compress_options",
-        argNames: ["path", "encoders"],
+        argNames: ["path", "encoders", "region"],
       );
 
   @override
@@ -1060,6 +1068,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     required String path,
     required VideoEncoders encoders,
     required VideoCompressRequest request,
+    VideoCompressRegion? region,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1068,6 +1077,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           sse_encode_String(path, serializer);
           sse_encode_box_autoadd_video_encoders(encoders, serializer);
           sse_encode_box_autoadd_video_compress_request(request, serializer);
+          sse_encode_opt_box_autoadd_video_compress_region(region, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1080,7 +1090,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiVideoVideoCompressPlanConstMeta,
-        argValues: [path, encoders, request],
+        argValues: [path, encoders, request, region],
         apiImpl: this,
       ),
     );
@@ -1089,7 +1099,44 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   TaskConstMeta get kCrateApiVideoVideoCompressPlanConstMeta =>
       const TaskConstMeta(
         debugName: "video_compress_plan",
-        argNames: ["path", "encoders", "request"],
+        argNames: ["path", "encoders", "request", "region"],
+      );
+
+  @override
+  Future<VideoCropEncodePlan> crateApiVideoVideoCropEncodePlan({
+    required String path,
+    required VideoEncoders encoders,
+    required VideoCompressRegion region,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          sse_encode_box_autoadd_video_encoders(encoders, serializer);
+          sse_encode_box_autoadd_video_compress_region(region, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_video_crop_encode_plan,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiVideoVideoCropEncodePlanConstMeta,
+        argValues: [path, encoders, region],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVideoVideoCropEncodePlanConstMeta =>
+      const TaskConstMeta(
+        debugName: "video_crop_encode_plan",
+        argNames: ["path", "encoders", "region"],
       );
 
   @override
@@ -1099,8 +1146,6 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     required String output,
     required PlatformInt64 startUs,
     required PlatformInt64 endUs,
-    VideoCrop? crop,
-    Uint8List? cover,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1111,12 +1156,10 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           sse_encode_String(output, serializer);
           sse_encode_i_64(startUs, serializer);
           sse_encode_i_64(endUs, serializer);
-          sse_encode_opt_box_autoadd_video_crop(crop, serializer);
-          sse_encode_opt_list_prim_u_8_strict(cover, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1125,7 +1168,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiVideoVideoEditConstMeta,
-        argValues: [job, input, output, startUs, endUs, crop, cover],
+        argValues: [job, input, output, startUs, endUs],
         apiImpl: this,
       ),
     );
@@ -1133,7 +1176,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
 
   TaskConstMeta get kCrateApiVideoVideoEditConstMeta => const TaskConstMeta(
     debugName: "video_edit",
-    argNames: ["job", "input", "output", "startUs", "endUs", "crop", "cover"],
+    argNames: ["job", "input", "output", "startUs", "endUs"],
   );
 
   @override
@@ -1143,7 +1186,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(job, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1166,7 +1209,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(job, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_f_64,
@@ -1192,7 +1235,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1290,17 +1333,19 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  VideoCompressRegion dco_decode_box_autoadd_video_compress_region(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_video_compress_region(raw);
+  }
+
+  @protected
   VideoCompressRequest dco_decode_box_autoadd_video_compress_request(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_video_compress_request(raw);
-  }
-
-  @protected
-  VideoCrop dco_decode_box_autoadd_video_crop(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_video_crop(raw);
   }
 
   @protected
@@ -1476,15 +1521,13 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
-  VideoCrop? dco_decode_opt_box_autoadd_video_crop(dynamic raw) {
+  VideoCompressRegion? dco_decode_opt_box_autoadd_video_compress_region(
+    dynamic raw,
+  ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_box_autoadd_video_crop(raw);
-  }
-
-  @protected
-  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_list_prim_u_8_strict(raw);
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_video_compress_region(raw);
   }
 
   @protected
@@ -1628,6 +1671,20 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  VideoCompressRegion dco_decode_video_compress_region(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return VideoCompressRegion(
+      width: dco_decode_u_32(arr[0]),
+      height: dco_decode_u_32(arr[1]),
+      startUs: dco_decode_i_64(arr[2]),
+      endUs: dco_decode_i_64(arr[3]),
+    );
+  }
+
+  @protected
   VideoCompressRequest dco_decode_video_compress_request(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1644,41 +1701,30 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
-  VideoCrop dco_decode_video_crop(dynamic raw) {
+  VideoCropEncodePlan dco_decode_video_crop_encode_plan(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
-    return VideoCrop(
-      x: dco_decode_u_32(arr[0]),
-      y: dco_decode_u_32(arr[1]),
-      w: dco_decode_u_32(arr[2]),
-      h: dco_decode_u_32(arr[3]),
-      method: dco_decode_video_crop_method(arr[4]),
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return VideoCropEncodePlan(
+      codec: dco_decode_video_codec(arr[0]),
+      settings: dco_decode_video_compress_plan(arr[1]),
+      needsDurationLimit: dco_decode_bool(arr[2]),
     );
-  }
-
-  @protected
-  VideoCropMethod dco_decode_video_crop_method(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return VideoCropMethod.values[raw as int];
   }
 
   @protected
   VideoEditResult dco_decode_video_edit_result(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return VideoEditResult(
       startUs: dco_decode_i_64(arr[0]),
       endUs: dco_decode_i_64(arr[1]),
       width: dco_decode_u_32(arr[2]),
       height: dco_decode_u_32(arr[3]),
-      crop: dco_decode_list_prim_u_32_strict(arr[4]),
-      droppedTracks: dco_decode_u_32(arr[5]),
-      cover: dco_decode_bool(arr[6]),
-      bytes: dco_decode_u_64(arr[7]),
+      bytes: dco_decode_u_64(arr[4]),
     );
   }
 
@@ -1814,17 +1860,19 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  VideoCompressRegion sse_decode_box_autoadd_video_compress_region(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_video_compress_region(deserializer));
+  }
+
+  @protected
   VideoCompressRequest sse_decode_box_autoadd_video_compress_request(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_video_compress_request(deserializer));
-  }
-
-  @protected
-  VideoCrop sse_decode_box_autoadd_video_crop(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_video_crop(deserializer));
   }
 
   @protected
@@ -2057,24 +2105,13 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
-  VideoCrop? sse_decode_opt_box_autoadd_video_crop(
+  VideoCompressRegion? sse_decode_opt_box_autoadd_video_compress_region(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_video_crop(deserializer));
-    } else {
-      return null;
-    }
-  }
-
-  @protected
-  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    if (sse_decode_bool(deserializer)) {
-      return (sse_decode_list_prim_u_8_strict(deserializer));
+      return (sse_decode_box_autoadd_video_compress_region(deserializer));
     } else {
       return null;
     }
@@ -2221,6 +2258,23 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  VideoCompressRegion sse_decode_video_compress_region(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_width = sse_decode_u_32(deserializer);
+    var var_height = sse_decode_u_32(deserializer);
+    var var_startUs = sse_decode_i_64(deserializer);
+    var var_endUs = sse_decode_i_64(deserializer);
+    return VideoCompressRegion(
+      width: var_width,
+      height: var_height,
+      startUs: var_startUs,
+      endUs: var_endUs,
+    );
+  }
+
+  @protected
   VideoCompressRequest sse_decode_video_compress_request(
     SseDeserializer deserializer,
   ) {
@@ -2242,27 +2296,18 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
-  VideoCrop sse_decode_video_crop(SseDeserializer deserializer) {
+  VideoCropEncodePlan sse_decode_video_crop_encode_plan(
+    SseDeserializer deserializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_x = sse_decode_u_32(deserializer);
-    var var_y = sse_decode_u_32(deserializer);
-    var var_w = sse_decode_u_32(deserializer);
-    var var_h = sse_decode_u_32(deserializer);
-    var var_method = sse_decode_video_crop_method(deserializer);
-    return VideoCrop(
-      x: var_x,
-      y: var_y,
-      w: var_w,
-      h: var_h,
-      method: var_method,
+    var var_codec = sse_decode_video_codec(deserializer);
+    var var_settings = sse_decode_video_compress_plan(deserializer);
+    var var_needsDurationLimit = sse_decode_bool(deserializer);
+    return VideoCropEncodePlan(
+      codec: var_codec,
+      settings: var_settings,
+      needsDurationLimit: var_needsDurationLimit,
     );
-  }
-
-  @protected
-  VideoCropMethod sse_decode_video_crop_method(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return VideoCropMethod.values[inner];
   }
 
   @protected
@@ -2272,18 +2317,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     var var_endUs = sse_decode_i_64(deserializer);
     var var_width = sse_decode_u_32(deserializer);
     var var_height = sse_decode_u_32(deserializer);
-    var var_crop = sse_decode_list_prim_u_32_strict(deserializer);
-    var var_droppedTracks = sse_decode_u_32(deserializer);
-    var var_cover = sse_decode_bool(deserializer);
     var var_bytes = sse_decode_u_64(deserializer);
     return VideoEditResult(
       startUs: var_startUs,
       endUs: var_endUs,
       width: var_width,
       height: var_height,
-      crop: var_crop,
-      droppedTracks: var_droppedTracks,
-      cover: var_cover,
       bytes: var_bytes,
     );
   }
@@ -2430,21 +2469,21 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_video_compress_region(
+    VideoCompressRegion self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_video_compress_region(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_video_compress_request(
     VideoCompressRequest self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_video_compress_request(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_video_crop(
-    VideoCrop self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_video_crop(self, serializer);
   }
 
   @protected
@@ -2671,28 +2710,15 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
-  void sse_encode_opt_box_autoadd_video_crop(
-    VideoCrop? self,
+  void sse_encode_opt_box_autoadd_video_compress_region(
+    VideoCompressRegion? self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     sse_encode_bool(self != null, serializer);
     if (self != null) {
-      sse_encode_box_autoadd_video_crop(self, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_opt_list_prim_u_8_strict(
-    Uint8List? self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    sse_encode_bool(self != null, serializer);
-    if (self != null) {
-      sse_encode_list_prim_u_8_strict(self, serializer);
+      sse_encode_box_autoadd_video_compress_region(self, serializer);
     }
   }
 
@@ -2812,6 +2838,18 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_video_compress_region(
+    VideoCompressRegion self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.width, serializer);
+    sse_encode_u_32(self.height, serializer);
+    sse_encode_i_64(self.startUs, serializer);
+    sse_encode_i_64(self.endUs, serializer);
+  }
+
+  @protected
   void sse_encode_video_compress_request(
     VideoCompressRequest self,
     SseSerializer serializer,
@@ -2826,22 +2864,14 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
-  void sse_encode_video_crop(VideoCrop self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_u_32(self.x, serializer);
-    sse_encode_u_32(self.y, serializer);
-    sse_encode_u_32(self.w, serializer);
-    sse_encode_u_32(self.h, serializer);
-    sse_encode_video_crop_method(self.method, serializer);
-  }
-
-  @protected
-  void sse_encode_video_crop_method(
-    VideoCropMethod self,
+  void sse_encode_video_crop_encode_plan(
+    VideoCropEncodePlan self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
+    sse_encode_video_codec(self.codec, serializer);
+    sse_encode_video_compress_plan(self.settings, serializer);
+    sse_encode_bool(self.needsDurationLimit, serializer);
   }
 
   @protected
@@ -2854,9 +2884,6 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     sse_encode_i_64(self.endUs, serializer);
     sse_encode_u_32(self.width, serializer);
     sse_encode_u_32(self.height, serializer);
-    sse_encode_list_prim_u_32_strict(self.crop, serializer);
-    sse_encode_u_32(self.droppedTracks, serializer);
-    sse_encode_bool(self.cover, serializer);
     sse_encode_u_64(self.bytes, serializer);
   }
 

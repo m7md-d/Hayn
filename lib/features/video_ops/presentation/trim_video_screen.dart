@@ -1,87 +1,46 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:photo_manager/photo_manager.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../shared/widgets/widgets.dart';
-import '../../../core/isolates/task_runner.dart';
-import '../../library/presentation/providers/asset_entity_cache.dart';
 import '../../library/presentation/widgets/asset_video_player.dart';
-import '../data/video_edit_task.dart';
+import '../data/video_selection.dart';
 import 'widgets/video_timeline.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// TrimVideoScreen — dedicated trim editor.
-//
-//   ┌── AppBar ─────────────────────────────────────┐
-//   │ [Cancel]   Trim                       [Done] │
-//   ├───────────────────────────────────────────────┤
-//   │                                               │
-//   │           [Video preview + controls]          │
-//   │                                               │
-//   ├───────────────────────────────────────────────┤
-//   │  [Timeline scrubber with start/end handles]  │
-//   │  Start: 0:00.0     Trimmed: 0:12.4    End:.. │
-//   │                                               │
-//   │  [Save trimmed clip]                          │
-//   └───────────────────────────────────────────────┘
-// ─────────────────────────────────────────────────────────────────────────────
-
-class TrimVideoScreen extends ConsumerStatefulWidget {
-  const TrimVideoScreen({required this.assetId, super.key});
-  final String assetId;
+class TrimVideoScreen extends StatefulWidget {
+  const TrimVideoScreen({
+    required this.asset,
+    required this.duration,
+    required this.frameDuration,
+    required this.path,
+    this.initialTrim,
+    this.crop,
+    super.key,
+  });
+  final AssetEntity asset;
+  final Duration duration;
+  final Duration frameDuration;
+  final String path;
+  final VideoTrim? initialTrim;
+  final Rect? crop;
 
   @override
-  ConsumerState<TrimVideoScreen> createState() => _TrimVideoScreenState();
+  State<TrimVideoScreen> createState() => _TrimVideoScreenState();
 }
 
-class _TrimVideoScreenState extends ConsumerState<TrimVideoScreen> {
-  AssetEntity? _asset;
-  double _start = 0;
-  double _end = 0;
+class _TrimVideoScreenState extends State<TrimVideoScreen> {
+  late double _start = _seconds(widget.initialTrim?.start ?? Duration.zero);
+  late double _end = _seconds(widget.initialTrim?.end ?? widget.duration);
 
-  @override
-  void initState() {
-    super.initState();
-    final cached = AssetEntityCache.get(widget.assetId);
-    if (cached != null) {
-      _asset = cached;
-      _end = _seconds(cached);
-    } else {
-      AssetEntityCache.load(widget.assetId).then((a) {
-        if (!mounted || a == null) return;
-        setState(() {
-          _asset = a;
-          _end = _seconds(a);
-        });
-      });
-    }
-  }
+  static double _seconds(Duration duration) =>
+      duration.inMicroseconds / Duration.microsecondsPerSecond;
 
-  static double _seconds(AssetEntity a) =>
-      a.videoDuration.inMicroseconds / Duration.microsecondsPerSecond;
-
-  Future<void> _apply() async {
-    HapticFeedback.lightImpact();
-    final l = AppLocalizations.of(context);
-    // Lossless and exact to the frame (VideoEditTask); a new video is saved.
-    Duration at(double s) => Duration(microseconds: (s * 1e6).round());
-    unawaited(
-      ref
-          .read(taskRunnerProvider.notifier)
-          .enqueue(
-            VideoEditTask(
-              assetId: widget.assetId,
-              trim: (start: at(_start), end: at(_end)),
-            ),
-          ),
+  void _apply() {
+    Duration at(double seconds) => Duration(
+      microseconds: (seconds * Duration.microsecondsPerSecond).round(),
     );
-    HaynSnack.success(context, l.trimQueued);
-    Navigator.of(context).pop();
+    Navigator.of(context).pop<VideoTrim>((start: at(_start), end: at(_end)));
   }
 
   @override
@@ -89,11 +48,7 @@ class _TrimVideoScreenState extends ConsumerState<TrimVideoScreen> {
     final l = AppLocalizations.of(context);
     final hc = context.hc;
     final theme = Theme.of(context);
-    final asset = _asset;
-    if (asset == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-    final duration = _seconds(asset);
+    final duration = _seconds(widget.duration);
     final trimmed = _end - _start;
 
     return HaynScaffold(
@@ -113,9 +68,12 @@ class _TrimVideoScreenState extends ConsumerState<TrimVideoScreen> {
                 child: Container(
                   color: Colors.black,
                   child: Center(
-                    child: AspectRatio(
-                      aspectRatio: asset.width / asset.height,
-                      child: AssetVideoPlayer(asset: asset),
+                    child: AssetVideoPlayer(
+                      asset: widget.asset,
+                      path: widget.path,
+                      crop: widget.crop,
+                      start: Duration(microseconds: (_start * 1000000).round()),
+                      end: Duration(microseconds: (_end * 1000000).round()),
                     ),
                   ),
                 ),
@@ -138,6 +96,7 @@ class _TrimVideoScreenState extends ConsumerState<TrimVideoScreen> {
                 children: [
                   VideoTimeline(
                     duration: duration,
+                    minimumLength: _seconds(widget.frameDuration),
                     start: _start,
                     end: _end,
                     onChanged: (s, e) => setState(() {
@@ -169,32 +128,6 @@ class _TrimVideoScreenState extends ConsumerState<TrimVideoScreen> {
                         label: l.videoEditorEnd,
                         value: _formatTime(_end),
                         color: hc.text2,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
-                  HaynPrimaryButton(
-                    label: l.trimActionLabel,
-                    icon: Icons.content_cut_rounded,
-                    onPressed: _apply,
-                    size: HaynButtonSize.large,
-                  ),
-                  const SizedBox(height: AppSpacing.s2),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.lock_outline_rounded,
-                        size: 12,
-                        color: hc.text3,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        l.settingsPrivacy,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: hc.text3,
-                        ),
                       ),
                     ],
                   ),

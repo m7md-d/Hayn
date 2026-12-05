@@ -50,6 +50,7 @@ class CropCanvas extends StatefulWidget {
     required this.flipV,
     required this.aspectRatio,
     required this.onChange,
+    this.initialFraction,
     this.resetToken = 0,
     super.key,
   });
@@ -66,6 +67,7 @@ class CropCanvas extends StatefulWidget {
 
   /// Fractional rect (0..1) of the transformed IMAGE that the crop covers.
   final ValueChanged<Rect> onChange;
+  final Rect? initialFraction;
 
   /// Incrementing this resets zoom and crop frame back to full image.
   final int resetToken;
@@ -494,7 +496,15 @@ class _CropCanvasState extends State<CropCanvas> {
         _lastViewport = viewport;
         _recomputeImageRect(viewport);
         if (!_initialised) {
-          _cropRect = _imgRect;
+          final initial = widget.initialFraction;
+          _cropRect = initial == null
+              ? _imgRect
+              : Rect.fromLTWH(
+                  _imgRect.left + initial.left * _imgRect.width,
+                  _imgRect.top + initial.top * _imgRect.height,
+                  initial.width * _imgRect.width,
+                  initial.height * _imgRect.height,
+                );
           _applyAspectRatioToRect();
           _initialised = true;
           // Defer the first onChange call so the parent isn't notified

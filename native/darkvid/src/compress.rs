@@ -219,6 +219,44 @@ pub fn plan(info: &VideoInfo, enc: &Encoders, req: &Request) -> Result<Plan> {
     })
 }
 
+/// Plan a spatial edit at the selected size and the source frame cadence.
+/// `info` already describes the selected region, including its share of the
+/// source video bitrate.
+pub fn crop_plan(info: &VideoInfo, enc: &Encoders) -> Result<(VideoCodec, Plan)> {
+    let codec = if enc.hevc
+        && (source_is_hdr(info) && enc.hevc_10bit
+            || matches!(info.codec.as_str(), "hvc1" | "hev1" | "dvh1" | "dvhe")
+            || !enc.avc)
+    {
+        VideoCodec::Hevc
+    } else {
+        VideoCodec::Avc
+    };
+    if !info.width.is_multiple_of(2) || !info.height.is_multiple_of(2) {
+        return Err(Error::Malformed("crop dimensions must be even"));
+    }
+    let mut output = plan(
+        info,
+        enc,
+        &Request {
+            codec,
+            short_side: None,
+            fps: None,
+            video_bitrate: None,
+            quality: Quality::High,
+            audio_bitrate: None,
+        },
+    )?;
+    if info.video_bitrate > 0 {
+        output.video_bitrate = info.video_bitrate;
+        output.estimated_bytes = ((output.video_bitrate as f64 + output.audio_bitrate as f64)
+            * info.duration_us as f64
+            / 8e6
+            * 1.01) as u64;
+    }
+    Ok((codec, output))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,6 +264,7 @@ mod tests {
     fn phone_4k_hdr() -> VideoInfo {
         VideoInfo {
             duration_us: 10_000_000,
+            needs_duration_limit: false,
             width: 2160,
             height: 3840,
             rotation: 90,
@@ -241,6 +280,31 @@ mod tests {
             dolby_vision: true,
             ten_bit: true,
         }
+    }
+
+    #[test]
+    fn spatial_edit_uses_the_selected_size_source_rate_and_audio_copy() {
+        let mut selected = phone_4k_hdr();
+        selected.width = 1440;
+        selected.height = 2560;
+        selected.video_bitrate = 34_000_000;
+        let (codec, plan) = crop_plan(&selected, &BOTH).unwrap();
+        assert_eq!(codec, VideoCodec::Hevc);
+        assert_eq!((plan.width, plan.height, plan.fps), (1440, 2560, 60.0));
+        assert_eq!(plan.video_bitrate, selected.video_bitrate);
+        assert_eq!(plan.audio_bitrate, selected.audio_bitrate);
+        assert!(plan.copy_audio && plan.hdr);
+
+        let avc = Encoders {
+            avc: true,
+            ..Encoders::default()
+        };
+        let (codec, plan) = crop_plan(&selected, &avc).unwrap();
+        assert_eq!(codec, VideoCodec::Avc);
+        assert!(!plan.hdr);
+
+        selected.width -= 1;
+        assert!(crop_plan(&selected, &BOTH).is_err());
     }
 
     const BOTH: Encoders = Encoders {

@@ -2294,6 +2294,258 @@ abstract class AppLocalizations {
   /// **'{count,plural, =1{≈ 1 frame} other{≈ {count} frames}}'**
   String framesEstimatedCount(int count);
 
+  /// No description provided for @videoEditQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving video'**
+  String get videoEditQueued;
+
+  /// No description provided for @videoEditClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear {tool}'**
+  String videoEditClear(String tool);
+
+  /// No description provided for @videoOpenFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open video'**
+  String get videoOpenFailed;
+
+  /// No description provided for @videoSourceMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This video is missing from the photo library.'**
+  String get videoSourceMissing;
+
+  /// No description provided for @videoSourceAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Hayn cannot access this video. Check its Photos access in Settings.'**
+  String get videoSourceAccess;
+
+  /// No description provided for @videoSourceCloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Download this video from iCloud before editing.'**
+  String get videoSourceCloud;
+
+  /// No description provided for @videoSourceDownloadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The iCloud download failed. Check your connection and try again.'**
+  String get videoSourceDownloadFailed;
+
+  /// No description provided for @videoSourcePhotosUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos could not provide the current version of this video.'**
+  String get videoSourcePhotosUnavailable;
+
+  /// No description provided for @videoSourceComposition.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos needs to export this edited video before Hayn can open it as a file.'**
+  String get videoSourceComposition;
+
+  /// No description provided for @videoSourceReadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The video file could not be read.'**
+  String get videoSourceReadFailed;
+
+  /// No description provided for @videoSourceChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'This video changed in the library. Reopen it to edit the current version.'**
+  String get videoSourceChanged;
+
+  /// No description provided for @videoSourceUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Hayn cannot read this video’s structure for editing.'**
+  String get videoSourceUnsupported;
+
+  /// No description provided for @videoEditorEngineUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The video editor could not start.'**
+  String get videoEditorEngineUnavailable;
+
+  /// No description provided for @videoPreviewFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'A frame could not be read for the crop preview.'**
+  String get videoPreviewFailed;
+
+  /// No description provided for @videoCompressionNoEncoder.
+  ///
+  /// In en, this message translates to:
+  /// **'This device did not provide a hardware video encoder.'**
+  String get videoCompressionNoEncoder;
+
+  /// No description provided for @videoCompressionSettingsFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Compression settings could not be prepared for this video.'**
+  String get videoCompressionSettingsFailed;
+
+  /// No description provided for @videoDownloadAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Download video'**
+  String get videoDownloadAction;
+
+  /// No description provided for @videoDownloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading video from iCloud…'**
+  String get videoDownloading;
+
+  /// No description provided for @videoEditQueueFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start saving the video.'**
+  String get videoEditQueueFailed;
+
+  /// No description provided for @videoPlaybackReadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The video file could not be read for playback.'**
+  String get videoPlaybackReadFailed;
+
+  /// No description provided for @videoPlaybackDecodeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The device player could not open this video file.'**
+  String get videoPlaybackDecodeFailed;
+
+  /// No description provided for @videoTrimOrCropFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The selected trim or crop could not be applied to this video.'**
+  String get videoTrimOrCropFailed;
+
+  /// No description provided for @videoEncodingFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The device encoder could not produce the video with the selected compression settings.'**
+  String get videoEncodingFailed;
+
+  /// No description provided for @taskVideoItemsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count,plural, =1{1 video} other{{count} videos}}'**
+  String taskVideoItemsCount(int count);
+
+  /// No description provided for @taskVideoSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Source video'**
+  String get taskVideoSource;
+
+  /// No description provided for @taskVideoTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'Target settings'**
+  String get taskVideoTarget;
+
+  /// No description provided for @taskVideoOutput.
+  ///
+  /// In en, this message translates to:
+  /// **'Produced file'**
+  String get taskVideoOutput;
+
+  /// No description provided for @taskVideoFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'File extension'**
+  String get taskVideoFormat;
+
+  /// No description provided for @taskVideoDuration.
+  ///
+  /// In en, this message translates to:
+  /// **'Video duration'**
+  String get taskVideoDuration;
+
+  /// No description provided for @taskVideoFileSize.
+  ///
+  /// In en, this message translates to:
+  /// **'File size'**
+  String get taskVideoFileSize;
+
+  /// No description provided for @taskVideoEstimatedSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated file size'**
+  String get taskVideoEstimatedSize;
+
+  /// No description provided for @taskVideoSizeChange.
+  ///
+  /// In en, this message translates to:
+  /// **'File size change'**
+  String get taskVideoSizeChange;
+
+  /// No description provided for @taskVideoSeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} s'**
+  String taskVideoSeconds(String value);
+
+  /// No description provided for @taskVideoFps.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} fps'**
+  String taskVideoFps(String value);
+
+  /// No description provided for @taskVideoKbps.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} kbps'**
+  String taskVideoKbps(String value);
+
+  /// No description provided for @videoOutputUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'Hayn could not read the generated file to verify it. The file was not saved.'**
+  String get videoOutputUnreadable;
+
+  /// No description provided for @videoOutputDimensionsMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Target dimensions were {expected}. The file came out at {actual}.'**
+  String videoOutputDimensionsMismatch(String expected, String actual);
+
+  /// No description provided for @videoOutputDurationMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Target duration was {expected}. The file came out at {actual}.'**
+  String videoOutputDurationMismatch(String expected, String actual);
+
+  /// No description provided for @videoOutputCodecMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Target codec was {expected}. The file used {actual}.'**
+  String videoOutputCodecMismatch(String expected, String actual);
+
+  /// No description provided for @videoOutputNotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'The file was not saved.'**
+  String get videoOutputNotSaved;
+
+  /// No description provided for @videoEncoderErrorCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Encoder error {code}'**
+  String videoEncoderErrorCode(String code);
+
+  /// No description provided for @videoLibrarySaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The resulting video could not be saved to the library.'**
+  String get videoLibrarySaveFailed;
+
   /// No description provided for @videoEditorTitle.
   ///
   /// In en, this message translates to:
@@ -2383,6 +2635,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Low'**
   String get videoQualityLow;
+
+  /// No description provided for @videoSaveOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Save options'**
+  String get videoSaveOptions;
+
+  /// No description provided for @videoCompressionPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Video preview'**
+  String get videoCompressionPreview;
+
+  /// No description provided for @videoCompressionSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Compression settings'**
+  String get videoCompressionSettings;
+
+  /// No description provided for @videoCompressionApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply settings'**
+  String get videoCompressionApply;
+
+  /// No description provided for @videoCompressionAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced settings'**
+  String get videoCompressionAdvanced;
+
+  /// No description provided for @videoCompressionKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep original'**
+  String get videoCompressionKeep;
+
+  /// No description provided for @videoCompressionKeepWithValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Original · {value}'**
+  String videoCompressionKeepWithValue(String value);
+
+  /// No description provided for @videoCompressionSourceSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Original size'**
+  String get videoCompressionSourceSize;
+
+  /// No description provided for @videoCompressionCustomBitrate.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom bit rate'**
+  String get videoCompressionCustomBitrate;
 
   /// No description provided for @videoBitrate.
   ///

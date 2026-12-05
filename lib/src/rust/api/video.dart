@@ -6,15 +6,27 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `codec_of`, `encoders_of`, `error`, `info_of`, `jobs`
+// These functions are ignored because they are not marked as `pub`: `codec_of`, `compression_info`, `compression_plan_of`, `encoders_of`, `error`, `info_of`, `jobs`
+
+Future<VideoCropEncodePlan> videoCropEncodePlan({
+  required String path,
+  required VideoEncoders encoders,
+  required VideoCompressRegion region,
+}) => DarkLib.instance.api.crateApiVideoVideoCropEncodePlan(
+  path: path,
+  encoders: encoders,
+  region: region,
+);
 
 /// Compression choices for `path` with these encoders (DarkVid plan).
 Future<VideoCompressOptions> videoCompressOptions({
   required String path,
   required VideoEncoders encoders,
+  VideoCompressRegion? region,
 }) => DarkLib.instance.api.crateApiVideoVideoCompressOptions(
   path: path,
   encoders: encoders,
+  region: region,
 );
 
 /// The numbers for one compress request: size, frame rate, bit rates, the
@@ -23,10 +35,12 @@ Future<VideoCompressPlan> videoCompressPlan({
   required String path,
   required VideoEncoders encoders,
   required VideoCompressRequest request,
+  VideoCompressRegion? region,
 }) => DarkLib.instance.api.crateApiVideoVideoCompressPlan(
   path: path,
   encoders: encoders,
   request: request,
+  region: region,
 );
 
 /// Reads what the editor needs; throws `unsupported:…` for a file it cannot
@@ -43,16 +57,12 @@ Future<VideoEditResult> videoEdit({
   required String output,
   required PlatformInt64 startUs,
   required PlatformInt64 endUs,
-  VideoCrop? crop,
-  Uint8List? cover,
 }) => DarkLib.instance.api.crateApiVideoVideoEdit(
   job: job,
   input: input,
   output: output,
   startUs: startUs,
   endUs: endUs,
-  crop: crop,
-  cover: cover,
 );
 
 /// Copied fraction of a running edit (0 when it has not started or ended).
@@ -164,6 +174,35 @@ class VideoCompressPlan {
           estimatedBytes == other.estimatedBytes;
 }
 
+/// Geometry and duration of the selected part before compression.
+class VideoCompressRegion {
+  final int width;
+  final int height;
+  final PlatformInt64 startUs;
+  final PlatformInt64 endUs;
+
+  const VideoCompressRegion({
+    required this.width,
+    required this.height,
+    required this.startUs,
+    required this.endUs,
+  });
+
+  @override
+  int get hashCode =>
+      width.hashCode ^ height.hashCode ^ startUs.hashCode ^ endUs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VideoCompressRegion &&
+          runtimeType == other.runtimeType &&
+          width == other.width &&
+          height == other.height &&
+          startUs == other.startUs &&
+          endUs == other.endUs;
+}
+
 class VideoCompressRequest {
   final VideoCodec codec;
 
@@ -211,53 +250,36 @@ class VideoCompressRequest {
           audioBitrate == other.audioBitrate;
 }
 
-class VideoCrop {
-  final int x;
-  final int y;
-  final int w;
-  final int h;
-  final VideoCropMethod method;
+class VideoCropEncodePlan {
+  final VideoCodec codec;
+  final VideoCompressPlan settings;
+  final bool needsDurationLimit;
 
-  const VideoCrop({
-    required this.x,
-    required this.y,
-    required this.w,
-    required this.h,
-    required this.method,
+  const VideoCropEncodePlan({
+    required this.codec,
+    required this.settings,
+    required this.needsDurationLimit,
   });
 
   @override
   int get hashCode =>
-      x.hashCode ^ y.hashCode ^ w.hashCode ^ h.hashCode ^ method.hashCode;
+      codec.hashCode ^ settings.hashCode ^ needsDurationLimit.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is VideoCrop &&
+      other is VideoCropEncodePlan &&
           runtimeType == other.runtimeType &&
-          x == other.x &&
-          y == other.y &&
-          w == other.w &&
-          h == other.h &&
-          method == other.method;
+          codec == other.codec &&
+          settings == other.settings &&
+          needsDurationLimit == other.needsDurationLimit;
 }
-
-/// How the crop is written: the clean aperture on the iPhone, the
-/// parameter-set window elsewhere (user decision 2026-12-02).
-enum VideoCropMethod { cleanAperture, parameterSets }
 
 class VideoEditResult {
   final PlatformInt64 startUs;
   final PlatformInt64 endUs;
   final int width;
   final int height;
-
-  /// Applied crop in displayed pixels: x, y, w, h (empty when none).
-  final Uint32List crop;
-  final int droppedTracks;
-
-  /// A cover was embedded (VID-02).
-  final bool cover;
   final BigInt bytes;
 
   const VideoEditResult({
@@ -265,9 +287,6 @@ class VideoEditResult {
     required this.endUs,
     required this.width,
     required this.height,
-    required this.crop,
-    required this.droppedTracks,
-    required this.cover,
     required this.bytes,
   });
 
@@ -277,9 +296,6 @@ class VideoEditResult {
       endUs.hashCode ^
       width.hashCode ^
       height.hashCode ^
-      crop.hashCode ^
-      droppedTracks.hashCode ^
-      cover.hashCode ^
       bytes.hashCode;
 
   @override
@@ -291,9 +307,6 @@ class VideoEditResult {
           endUs == other.endUs &&
           width == other.width &&
           height == other.height &&
-          crop == other.crop &&
-          droppedTracks == other.droppedTracks &&
-          cover == other.cover &&
           bytes == other.bytes;
 }
 

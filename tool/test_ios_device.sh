@@ -42,6 +42,9 @@ copy_dir() {
       --source "$f" --destination "Documents/$dest/$(basename "$f")" >/dev/null
   done
 }
+if [ -n "${HAYN_VIDEO_FIXTURE_DIR:-}" ]; then
+  copy_dir "$HAYN_VIDEO_FIXTURE_DIR" video-research
+else
 STAGE="$OUT/preservation-fixtures"
 mkdir -p "$STAGE"
 cp native/darklib/tests/fixtures/*.avif native/darklib/tests/fixtures/meta_*.{jpg,png} "$STAGE/"
@@ -66,10 +69,11 @@ fi
 if [ -d build/video-research ]; then
   copy_dir build/video-research video-research
 fi
+fi
 
 cleanup() {
   local status=$?
-  for kind in preservation orientation; do
+  for kind in preservation orientation video-editor; do
     xcrun devicectl device copy from --device "$DEVICE" \
       --domain-type appDataContainer --domain-identifier "$BUNDLE_ID" \
       --source "Documents/$kind-results" --destination "$OUT/$kind-results" \

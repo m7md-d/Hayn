@@ -64,6 +64,7 @@ pub struct EditReport {
 #[derive(Clone, Debug, PartialEq)]
 pub struct VideoInfo {
     pub duration_us: i64,
+    pub needs_duration_limit: bool,
     /// Displayed size (rotation and any existing crop applied).
     pub width: u32,
     pub height: u32,
@@ -407,6 +408,54 @@ impl Track {
         });
         self.edit.empty + seg
     }
+}
+
+/// Repair a contradictory decode tail in a video with a matching audio track.
+/// A long sample that is also last in presentation order could be a deliberate
+/// hold. Only repair an overlapping tail when the preceding cadence is uniform
+/// and the audio ends at the independently inferred picture boundary.
+fn normalize_video_tail(tracks: &mut [Track], movie_ts: u32) -> Option<usize> {
+    let mut videos = tracks.iter().enumerate().filter(|(_, t)| t.is_video());
+    let (index, video) = videos.next()?;
+    if videos.next().is_some() {
+        return None;
+    }
+    let mut audio = tracks.iter().filter(|t| &t.handler == b"soun");
+    let audio_end = audio.next()?.shown(movie_ts);
+    if audio.next().is_some() {
+        return None;
+    }
+    let (last, previous) = video.tables.samples.split_last()?;
+    let frame = previous.first()?.dur;
+    if previous.len() < 3
+        || frame == 0
+        || last.dur <= frame
+        || previous.iter().any(|s| s.dur != frame)
+    {
+        return None;
+    }
+    let latest_pts = previous.iter().map(|s| s.pts()).max()?;
+    let nominal_media_end = latest_pts + i64::from(frame);
+    if last.pts() >= latest_pts || last.pts() + i64::from(last.dur) <= nominal_media_end {
+        return None;
+    }
+    let segment = rescale(
+        nominal_media_end - video.edit.media_time,
+        video.timescale,
+        movie_ts,
+        Round::Ceil,
+    );
+    let end = video.edit.empty + segment;
+    let tolerance = rescale(i64::from(frame) * 3, video.timescale, movie_ts, Round::Ceil);
+    if segment <= 0
+        || (audio_end - end).abs() > tolerance
+        || video.shown(movie_ts) - end <= tolerance
+    {
+        return None;
+    }
+    tracks[index].tables.samples.last_mut()?.dur = frame;
+    tracks[index].edit.seg = Some(segment);
+    Some(index)
 }
 
 fn tracks(moov: &Node) -> Result<Vec<Track>> {
@@ -1047,7 +1096,8 @@ fn movie(layout: &Layout) -> Result<(Node, u32, u64)> {
 pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
     let layout = scan(src)?;
     let (moov, ts, dur) = movie(&layout)?;
-    let tracks = tracks(&moov)?;
+    let mut tracks = tracks(&moov)?;
+    normalize_video_tail(&mut tracks, ts);
     let video = tracks
         .iter()
         .find(|t| t.is_video())
@@ -1085,8 +1135,19 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
         .filter(|t| &t.handler == b"soun")
         .map(track_bitrate)
         .sum();
+    // An old movie header can outlast every playable track. Editing and
+    // compression use the presentation timeline backed by the track edits
+    // and samples, including any audio that continues past the last picture.
+    let playable_end = tracks
+        .iter()
+        .filter(|t| t.is_video() || &t.handler == b"soun")
+        .map(|t| t.shown(ts))
+        .max()
+        .unwrap_or(0)
+        .max(0) as u64;
     Ok(VideoInfo {
-        duration_us: rescale(dur as i64, ts, 1_000_000, Round::Nearest),
+        duration_us: rescale(dur.min(playable_end) as i64, ts, 1_000_000, Round::Nearest),
+        needs_duration_limit: playable_end < dur,
         width: width as u32,
         height: height as u32,
         rotation: rot.degrees(),
@@ -1208,7 +1269,8 @@ pub fn edit<R: Read + Seek, W: Write>(
     }
     let layout = scan(src)?;
     let (mut moov, movie_ts, movie_dur) = movie(&layout)?;
-    let tracks = tracks(&moov)?;
+    let mut tracks = tracks(&moov)?;
+    let normalized = normalize_video_tail(&mut tracks, movie_ts);
     let videos: Vec<usize> = (0..tracks.len())
         .filter(|&i| tracks[i].is_video())
         .collect();
@@ -1285,6 +1347,10 @@ pub fn edit<R: Read + Seek, W: Write>(
             });
         }
     } else {
+        if let Some(ti) = normalized {
+            let edit = tracks[ti].edit;
+            new_edits[ti] = edit.seg.map(|seg| (edit.empty, edit.media_time, seg));
+        }
         for (ti, t) in tracks.iter().enumerate() {
             kept.push(Kept {
                 track: ti,
@@ -1443,7 +1509,7 @@ pub fn edit<R: Read + Seek, W: Write>(
             *tref.payload_mut().unwrap() = out;
         }
     }
-    if plan.trim.is_some() {
+    if plan.trim.is_some() || normalized.is_some() {
         set_duration(
             moov.child_mut(b"mvhd").unwrap().payload_mut().unwrap(),
             new_movie_dur as u64,
@@ -1647,4 +1713,70 @@ pub fn edit<R: Read + Seek, W: Write>(
             .sum(),
         bytes: written,
     })
+}
+
+#[cfg(test)]
+mod tail_tests {
+    use super::*;
+
+    fn track(handler: [u8; 4], times: &[(i64, i64, u32)], duration: i64) -> Track {
+        Track {
+            at: 0,
+            id: 1,
+            handler,
+            timescale: 1000,
+            edit: EditMap {
+                empty: 0,
+                media_time: 0,
+                seg: Some(duration),
+            },
+            tables: Tables {
+                samples: times
+                    .iter()
+                    .map(|&(dts, pts, dur)| tables::Sample {
+                        offset: 0,
+                        size: 1,
+                        dts,
+                        dur,
+                        cto: pts - dts,
+                        sync: true,
+                        chunk: 0,
+                        sdi: 1,
+                    })
+                    .collect(),
+                had_ctts: true,
+                had_stss: false,
+                sdtp: None,
+                groupings: Vec::new(),
+                dropped_groups: 0,
+            },
+        }
+    }
+
+    #[test]
+    fn only_a_contradictory_tail_with_matching_audio_is_normalized() {
+        let reordered = [(0, 0, 40), (40, 40, 40), (80, 120, 40), (120, 80, 500)];
+        let hold = [(0, 0, 40), (40, 40, 40), (80, 80, 40), (120, 120, 500)];
+        let mut damaged = [
+            track(*b"vide", &reordered, 620),
+            track(*b"soun", &[(0, 0, 160)], 160),
+        ];
+        assert_eq!(normalize_video_tail(&mut damaged, 1000), Some(0));
+        assert_eq!(damaged[0].shown(1000), 160);
+        assert_eq!(damaged[0].tables.samples[3].pts(), 80);
+        assert_eq!(damaged[0].tables.samples[3].dur, 40);
+
+        let mut intentional = [
+            track(*b"vide", &hold, 620),
+            track(*b"soun", &[(0, 0, 160)], 160),
+        ];
+        assert_eq!(normalize_video_tail(&mut intentional, 1000), None);
+        assert_eq!(intentional[0].shown(1000), 620);
+
+        let mut unmatched_audio = [
+            track(*b"vide", &reordered, 620),
+            track(*b"soun", &[(0, 0, 620)], 620),
+        ];
+        assert_eq!(normalize_video_tail(&mut unmatched_audio, 1000), None);
+    }
 }

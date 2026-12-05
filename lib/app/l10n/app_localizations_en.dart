@@ -1289,6 +1289,174 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get videoEditQueued => 'Saving video';
+
+  @override
+  String videoEditClear(String tool) {
+    return 'Clear $tool';
+  }
+
+  @override
+  String get videoOpenFailed => 'Could not open video';
+
+  @override
+  String get videoSourceMissing =>
+      'This video is missing from the photo library.';
+
+  @override
+  String get videoSourceAccess =>
+      'Hayn cannot access this video. Check its Photos access in Settings.';
+
+  @override
+  String get videoSourceCloud =>
+      'Download this video from iCloud before editing.';
+
+  @override
+  String get videoSourceDownloadFailed =>
+      'The iCloud download failed. Check your connection and try again.';
+
+  @override
+  String get videoSourcePhotosUnavailable =>
+      'Photos could not provide the current version of this video.';
+
+  @override
+  String get videoSourceComposition =>
+      'Photos needs to export this edited video before Hayn can open it as a file.';
+
+  @override
+  String get videoSourceReadFailed => 'The video file could not be read.';
+
+  @override
+  String get videoSourceChanged =>
+      'This video changed in the library. Reopen it to edit the current version.';
+
+  @override
+  String get videoSourceUnsupported =>
+      'Hayn cannot read this video’s structure for editing.';
+
+  @override
+  String get videoEditorEngineUnavailable =>
+      'The video editor could not start.';
+
+  @override
+  String get videoPreviewFailed =>
+      'A frame could not be read for the crop preview.';
+
+  @override
+  String get videoCompressionNoEncoder =>
+      'This device did not provide a hardware video encoder.';
+
+  @override
+  String get videoCompressionSettingsFailed =>
+      'Compression settings could not be prepared for this video.';
+
+  @override
+  String get videoDownloadAction => 'Download video';
+
+  @override
+  String get videoDownloading => 'Downloading video from iCloud…';
+
+  @override
+  String get videoEditQueueFailed => 'Could not start saving the video.';
+
+  @override
+  String get videoPlaybackReadFailed =>
+      'The video file could not be read for playback.';
+
+  @override
+  String get videoPlaybackDecodeFailed =>
+      'The device player could not open this video file.';
+
+  @override
+  String get videoTrimOrCropFailed =>
+      'The selected trim or crop could not be applied to this video.';
+
+  @override
+  String get videoEncodingFailed =>
+      'The device encoder could not produce the video with the selected compression settings.';
+
+  @override
+  String taskVideoItemsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count videos',
+      one: '1 video',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get taskVideoSource => 'Source video';
+
+  @override
+  String get taskVideoTarget => 'Target settings';
+
+  @override
+  String get taskVideoOutput => 'Produced file';
+
+  @override
+  String get taskVideoFormat => 'File extension';
+
+  @override
+  String get taskVideoDuration => 'Video duration';
+
+  @override
+  String get taskVideoFileSize => 'File size';
+
+  @override
+  String get taskVideoEstimatedSize => 'Estimated file size';
+
+  @override
+  String get taskVideoSizeChange => 'File size change';
+
+  @override
+  String taskVideoSeconds(String value) {
+    return '$value s';
+  }
+
+  @override
+  String taskVideoFps(String value) {
+    return '$value fps';
+  }
+
+  @override
+  String taskVideoKbps(String value) {
+    return '$value kbps';
+  }
+
+  @override
+  String get videoOutputUnreadable =>
+      'Hayn could not read the generated file to verify it. The file was not saved.';
+
+  @override
+  String videoOutputDimensionsMismatch(String expected, String actual) {
+    return 'Target dimensions were $expected. The file came out at $actual.';
+  }
+
+  @override
+  String videoOutputDurationMismatch(String expected, String actual) {
+    return 'Target duration was $expected. The file came out at $actual.';
+  }
+
+  @override
+  String videoOutputCodecMismatch(String expected, String actual) {
+    return 'Target codec was $expected. The file used $actual.';
+  }
+
+  @override
+  String get videoOutputNotSaved => 'The file was not saved.';
+
+  @override
+  String videoEncoderErrorCode(String code) {
+    return 'Encoder error $code';
+  }
+
+  @override
+  String get videoLibrarySaveFailed =>
+      'The resulting video could not be saved to the library.';
+
+  @override
   String get videoEditorTitle => 'Edit video';
 
   @override
@@ -1335,6 +1503,35 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get videoQualityLow => 'Low';
+
+  @override
+  String get videoSaveOptions => 'Save options';
+
+  @override
+  String get videoCompressionPreview => 'Video preview';
+
+  @override
+  String get videoCompressionSettings => 'Compression settings';
+
+  @override
+  String get videoCompressionApply => 'Apply settings';
+
+  @override
+  String get videoCompressionAdvanced => 'Advanced settings';
+
+  @override
+  String get videoCompressionKeep => 'Keep original';
+
+  @override
+  String videoCompressionKeepWithValue(String value) {
+    return 'Original · $value';
+  }
+
+  @override
+  String get videoCompressionSourceSize => 'Original size';
+
+  @override
+  String get videoCompressionCustomBitrate => 'Custom bit rate';
 
   @override
   String get videoBitrate => 'Bit rate';

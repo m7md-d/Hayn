@@ -1,100 +1,89 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/darklib/darklib.dart';
-import '../../../core/isolates/media_task.dart';
+import '../../../core/isolates/media_task.dart' show TaskType;
 import '../../../core/isolates/task_progress.dart';
 import '../../../src/rust/api/video.dart' as rust;
 import '../../image_ops/data/gallery_saver.dart';
+import 'video_failure.dart';
+import 'video_selection.dart';
+import 'video_source.dart';
+import 'video_task.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// VideoEditTask: trims and/or crops a video without re-encoding
-// (DarkLib engine::video, docs/27-VIDEO-RESEARCH.md §4). Samples are copied
-// byte for byte; the trim is exact to the frame through the edit list, and
-// the crop is written as the platform's players read it: the clean aperture
-// on iOS, the parameter-set window on Android (user decision 2026-12-02).
-// The original is never touched; the result is saved as a new video with the
-// source's date and place, and checked by reading it back before saving.
+// VideoEditTask trims a video by copying its samples and writing an edit list.
+// The result is verified before creating a copy or attaching a reversible
+// edit to the original Photos item.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class VideoEditTask extends MediaTask {
-  VideoEditTask({required this.assetId, this.trim, this.cropFraction})
-    : assert(trim != null || cropFraction != null),
-      id = 'vedit-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
+class VideoEditTask extends VideoTask {
+  VideoEditTask({
+    required this.assetId,
+    required this.trim,
+    this.saveOriginal = false,
+    this.sourceRevision,
+    this.stagedInput,
+  }) : id = 'vedit-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
 
   final String assetId;
 
   /// Shown interval to keep, end exclusive.
-  final ({Duration start, Duration end})? trim;
-
-  /// Crop as fractions of the picture as shown (rotation applied).
-  final Rect? cropFraction;
+  final VideoTrim trim;
+  final bool saveOriginal;
+  final int? sourceRevision;
+  final File? stagedInput;
 
   @override
   final String id;
 
   @override
-  TaskType get type => trim == null ? TaskType.crop : TaskType.trim;
+  TaskType get type => TaskType.trim;
 
   @override
   String? get sourceAssetId => assetId;
 
   bool _cancelled = false;
   String? _outPath;
+  File? _leasedInput;
 
-  /// What DarkVid reported (size, crop, cover), for diagnostics and tests.
+  /// What DarkVid reported, for diagnostics and tests.
   rust.VideoEditResult? result;
-
-  /// How this platform's players read a lossless crop.
-  static rust.VideoCropMethod get cropMethod => Platform.isIOS
-      ? rust.VideoCropMethod.cleanAperture
-      : rust.VideoCropMethod.parameterSets;
-
-  /// The crop rectangle in displayed pixels for `facts`.
-  static rust.VideoCrop cropFor(Rect f, rust.VideoFacts facts) {
-    int px(double v, int size) => (v * size).round().clamp(0, size);
-    final x = px(f.left, facts.width);
-    final y = px(f.top, facts.height);
-    return rust.VideoCrop(
-      x: x,
-      y: y,
-      w: px(f.right, facts.width) - x,
-      h: px(f.bottom, facts.height) - y,
-      method: cropMethod,
-    );
-  }
 
   @override
   Stream<TaskEvent> run() async* {
     yield const TaskProgress(progress: 0, phase: 'prepare');
     if (!await DarkLibCore.ensureReady()) {
-      throw StateError('DarkLib unavailable');
+      throw VideoFailure.engineUnavailable;
     }
     final entity = await AssetEntity.fromId(assetId);
-    final input = await entity?.file;
-    if (_cancelled) return;
-    if (entity == null || input == null) {
-      throw StateError('Video input unavailable');
+    if (entity == null) throw VideoFailure.missing;
+    final revision = sourceRevision ?? await VideoSource.revision(entity);
+    if (saveOriginal &&
+        (revision == null || !await VideoSource.canSave(entity))) {
+      throw VideoFailure.saveFailed;
     }
+    final input =
+        stagedInput ??
+        (_leasedInput = await VideoSource.current(entity, revision: revision));
+    if (stagedInput != null) await VideoSource.verifyRevision(entity, revision);
+    if (_cancelled) return;
     final facts = await rust.videoFacts(path: input.path);
-    final crop = cropFraction == null ? null : cropFor(cropFraction!, facts);
-    final cover = crop == null
-        ? null
-        : await _coverFor(
-            input.path,
-            facts,
-            crop,
-            trim?.start ?? Duration.zero,
-          );
-
-    final ext = p.extension(input.path).toLowerCase() == '.mov'
+    sourceMedia = VideoTaskMedia.fromFile(input, facts, await input.length());
+    final ext = saveOriginal || p.extension(input.path).toLowerCase() == '.mov'
         ? '.mov'
         : '.mp4';
+    targetMedia = VideoTaskMedia(
+      container: ext.substring(1).toUpperCase(),
+      codec: sourceMedia!.codec,
+      width: facts.width,
+      height: facts.height,
+      durationUs: (trim.end - trim.start).inMicroseconds,
+    );
     final dir = await getTemporaryDirectory();
     final out = p.join(
       dir.path,
@@ -112,10 +101,8 @@ class VideoEditTask extends MediaTask {
           job: id,
           input: input.path,
           output: out,
-          startUs: trim?.start.inMicroseconds ?? 0,
-          endUs: trim?.end.inMicroseconds ?? 0,
-          crop: crop,
-          cover: cover,
+          startUs: trim.start.inMicroseconds,
+          endUs: trim.end.inMicroseconds,
         );
       } catch (e) {
         failure = e;
@@ -135,76 +122,63 @@ class VideoEditTask extends MediaTask {
     }
     if (_cancelled) return;
     final r = this.result = result;
-    if (r == null) throw StateError('Video edit failed: $failure');
+    if (r == null) {
+      throw VideoFailure.from(
+        failure ?? VideoFailure.editFailed,
+        VideoFailure.editFailed,
+      );
+    }
 
     // Read the result back: it must open, show the size asked for, and last
     // the interval asked for (to the frame).
-    final check = await rust.videoFacts(path: out);
-    if (check.width != r.width || check.height != r.height) {
-      throw StateError('Video edit result has the wrong size');
-    }
-    if (trim != null) {
-      final want = r.endUs - r.startUs;
-      final slack = facts.frameUs > 0 ? facts.frameUs : 40000;
-      if ((check.durationUs - want).abs() > slack) {
-        throw StateError('Video edit result has the wrong duration');
-      }
-    }
+    targetMedia = VideoTaskMedia(
+      container: targetMedia!.container,
+      codec: sourceMedia!.codec,
+      width: r.width,
+      height: r.height,
+      durationUs: r.endUs - r.startUs,
+    );
+    await verifyVideoOutput(
+      File(out),
+      durationToleranceUs: facts.frameUs > 0 ? facts.frameUs : 40000,
+    );
 
     yield const TaskProgress(progress: 0.9, phase: 'save');
+    if (_cancelled) return;
+    if (saveOriginal) {
+      await VideoSource.saveEdit(
+        entity,
+        File(out),
+        revision: revision!,
+        adjustment: {
+          'trimUs': [r.startUs, r.endUs],
+        },
+      );
+      irreversibleDone = true;
+      outputAssetIds.add(assetId);
+      yield const TaskSucceeded();
+      return;
+    }
     final at = await entity.latlngAsync();
     final name = p.basenameWithoutExtension(
       (await entity.titleAsync).isNotEmpty ? await entity.titleAsync : 'video',
     );
+    if (_cancelled) return;
     final saved = await GallerySaver.saveVideo(
       File(out),
-      filename: '${name}_${trim != null ? 'trim' : 'crop'}$ext',
+      filename: '${name}_trim$ext',
       creationDate: entity.createDateTime,
       latitude: at?.latitude,
       longitude: at?.longitude,
     );
-    if (saved != null) outputAssetIds.add(saved.id);
+    if (saved != null) {
+      irreversibleDone = true;
+      outputAssetIds.add(saved.id);
+    }
     if (_cancelled) return;
-    if (saved == null) throw StateError('Video result could not be saved');
+    if (saved == null) throw VideoFailure.saveFailed;
     yield const TaskProgress(progress: 1, phase: 'done');
     yield const TaskSucceeded();
-  }
-
-  /// Samsung's image resizer crashes making a thumbnail of any cropped
-  /// stream larger than 4K (VID-02), and Samsung Gallery takes an embedded
-  /// cover instead when there is one; so on Android such a crop carries a
-  /// cover made from the uncropped source. Null elsewhere, or when the frame
-  /// cannot be read (the crop still goes ahead, without a cover).
-  static Future<Uint8List?> _coverFor(
-    String path,
-    rust.VideoFacts facts,
-    rust.VideoCrop crop,
-    Duration at,
-  ) async {
-    if (!Platform.isAndroid ||
-        crop.method != rust.VideoCropMethod.parameterSets) {
-      return null;
-    }
-    if ((facts.width > facts.height ? facts.width : facts.height) <= 4096) {
-      return null;
-    }
-    try {
-      return await const MethodChannel(
-        'hayn/video',
-      ).invokeMethod<Uint8List>('coverFrame', {
-        'path': path,
-        'timeUs': 0,
-        'x': crop.x,
-        'y': crop.y,
-        'w': crop.w,
-        'h': crop.h,
-        'shownW': facts.width,
-        'shownH': facts.height,
-        'edge': 960,
-      });
-    } on PlatformException {
-      return null;
-    }
   }
 
   @override
@@ -215,9 +189,13 @@ class VideoEditTask extends MediaTask {
 
   @override
   Future<void> cleanup() async {
-    final path = _outPath;
-    if (path == null) return;
-    final f = File(path);
-    if (await f.exists()) await f.delete();
+    try {
+      if (_outPath case final path?) {
+        final file = File(path);
+        if (await file.exists()) await file.delete();
+      }
+    } finally {
+      await VideoSource.release(stagedInput ?? _leasedInput);
+    }
   }
 }

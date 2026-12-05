@@ -1340,6 +1340,169 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String get videoEditQueued => 'جارٍ حفظ الفيديو';
+
+  @override
+  String videoEditClear(String tool) {
+    return 'إلغاء $tool';
+  }
+
+  @override
+  String get videoOpenFailed => 'تعذّر فتح الفيديو';
+
+  @override
+  String get videoSourceMissing => 'الفيديو غير موجود في مكتبة الصور.';
+
+  @override
+  String get videoSourceAccess =>
+      'هين ما عنده وصول لهذا الفيديو. تأكد من إذن الصور في الإعدادات.';
+
+  @override
+  String get videoSourceCloud => 'الفيديو في iCloud ويحتاج تنزيل قبل التعديل.';
+
+  @override
+  String get videoSourceDownloadFailed =>
+      'تعذّر تنزيل الفيديو من iCloud. تحقّق من الاتصال وأعد المحاولة.';
+
+  @override
+  String get videoSourcePhotosUnavailable =>
+      'تطبيق الصور ما قدر يسلّم النسخة الحالية من الفيديو.';
+
+  @override
+  String get videoSourceComposition =>
+      'تطبيق الصور سلّم تعديلًا يحتاج تصدير قبل ما يقدر هين يفتحه كملف.';
+
+  @override
+  String get videoSourceReadFailed => 'تعذّرت قراءة ملف الفيديو.';
+
+  @override
+  String get videoSourceChanged =>
+      'تغيّر الفيديو في المكتبة. افتحه من جديد للتعديل على النسخة الحالية.';
+
+  @override
+  String get videoSourceUnsupported =>
+      'هين ما يقدر يقرأ بنية هذا الفيديو للتعديل.';
+
+  @override
+  String get videoEditorEngineUnavailable => 'تعذّر تجهيز محرر الفيديو.';
+
+  @override
+  String get videoPreviewFailed => 'تعذّر قراءة إطار لمعاينة القص.';
+
+  @override
+  String get videoCompressionNoEncoder =>
+      'الجهاز ما وفّر مرمّز فيديو عتاديًا للضغط.';
+
+  @override
+  String get videoCompressionSettingsFailed =>
+      'تعذّر تجهيز إعدادات الضغط لهذا الفيديو.';
+
+  @override
+  String get videoDownloadAction => 'تنزيل الفيديو';
+
+  @override
+  String get videoDownloading => 'جارٍ تنزيل الفيديو من iCloud…';
+
+  @override
+  String get videoEditQueueFailed => 'تعذّر بدء حفظ الفيديو.';
+
+  @override
+  String get videoPlaybackReadFailed => 'تعذّرت قراءة ملف الفيديو للتشغيل.';
+
+  @override
+  String get videoPlaybackDecodeFailed =>
+      'مشغّل الجهاز ما قدر يفتح ملف الفيديو.';
+
+  @override
+  String get videoTrimOrCropFailed =>
+      'تعذّر تطبيق القص على هذا الفيديو بالإعدادات المحددة.';
+
+  @override
+  String get videoEncodingFailed =>
+      'مرمّز الجهاز ما قدر ينتج الفيديو بإعدادات الضغط المختارة.';
+
+  @override
+  String taskVideoItemsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count فيديو',
+      two: 'فيديوهان',
+      one: 'فيديو واحد',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get taskVideoSource => 'الفيديو المصدر';
+
+  @override
+  String get taskVideoTarget => 'الإعدادات المستهدفة';
+
+  @override
+  String get taskVideoOutput => 'الملف الناتج';
+
+  @override
+  String get taskVideoFormat => 'امتداد الملف';
+
+  @override
+  String get taskVideoDuration => 'مدة الفيديو';
+
+  @override
+  String get taskVideoFileSize => 'حجم الملف';
+
+  @override
+  String get taskVideoEstimatedSize => 'الحجم التقديري';
+
+  @override
+  String get taskVideoSizeChange => 'تغيّر حجم الملف';
+
+  @override
+  String taskVideoSeconds(String value) {
+    return '$value ث';
+  }
+
+  @override
+  String taskVideoFps(String value) {
+    return '$value إطار/ث';
+  }
+
+  @override
+  String taskVideoKbps(String value) {
+    return '$value كيلوبت/ث';
+  }
+
+  @override
+  String get videoOutputUnreadable =>
+      'تعذّر فحص الملف الناتج قبل الحفظ. لم يُحفظ الملف.';
+
+  @override
+  String videoOutputDimensionsMismatch(String expected, String actual) {
+    return 'الأبعاد المستهدفة $expected، والأبعاد الناتجة $actual.';
+  }
+
+  @override
+  String videoOutputDurationMismatch(String expected, String actual) {
+    return 'المدة المستهدفة $expected، والمدة الناتجة $actual.';
+  }
+
+  @override
+  String videoOutputCodecMismatch(String expected, String actual) {
+    return 'الترميز المستهدف $expected، والترميز الناتج $actual.';
+  }
+
+  @override
+  String get videoOutputNotSaved => 'لم يُحفظ الملف.';
+
+  @override
+  String videoEncoderErrorCode(String code) {
+    return 'خطأ الترميز $code';
+  }
+
+  @override
+  String get videoLibrarySaveFailed => 'تعذّر حفظ الفيديو الناتج في المكتبة.';
+
+  @override
   String get videoEditorTitle => 'تعديل الفيديو';
 
   @override
@@ -1386,6 +1549,35 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get videoQualityLow => 'منخفضة';
+
+  @override
+  String get videoSaveOptions => 'خيارات الحفظ';
+
+  @override
+  String get videoCompressionPreview => 'معاينة الفيديو';
+
+  @override
+  String get videoCompressionSettings => 'إعدادات الضغط';
+
+  @override
+  String get videoCompressionApply => 'اعتماد الإعدادات';
+
+  @override
+  String get videoCompressionAdvanced => 'إعدادات متقدمة';
+
+  @override
+  String get videoCompressionKeep => 'مثل الأصل';
+
+  @override
+  String videoCompressionKeepWithValue(String value) {
+    return 'الأصل · $value';
+  }
+
+  @override
+  String get videoCompressionSourceSize => 'حجم الأصل';
+
+  @override
+  String get videoCompressionCustomBitrate => 'معدل بت مخصص';
 
   @override
   String get videoBitrate => 'معدل البت';

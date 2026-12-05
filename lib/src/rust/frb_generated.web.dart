@@ -73,12 +73,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   ProfileSpace dco_decode_box_autoadd_profile_space(dynamic raw);
 
   @protected
+  VideoCompressRegion dco_decode_box_autoadd_video_compress_region(dynamic raw);
+
+  @protected
   VideoCompressRequest dco_decode_box_autoadd_video_compress_request(
     dynamic raw,
   );
-
-  @protected
-  VideoCrop dco_decode_box_autoadd_video_crop(dynamic raw);
 
   @protected
   VideoEncoders dco_decode_box_autoadd_video_encoders(dynamic raw);
@@ -150,10 +150,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   ProfileSpace? dco_decode_opt_box_autoadd_profile_space(dynamic raw);
 
   @protected
-  VideoCrop? dco_decode_opt_box_autoadd_video_crop(dynamic raw);
-
-  @protected
-  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+  VideoCompressRegion? dco_decode_opt_box_autoadd_video_compress_region(
+    dynamic raw,
+  );
 
   @protected
   Presence dco_decode_presence(dynamic raw);
@@ -201,13 +200,13 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   VideoCompressPlan dco_decode_video_compress_plan(dynamic raw);
 
   @protected
+  VideoCompressRegion dco_decode_video_compress_region(dynamic raw);
+
+  @protected
   VideoCompressRequest dco_decode_video_compress_request(dynamic raw);
 
   @protected
-  VideoCrop dco_decode_video_crop(dynamic raw);
-
-  @protected
-  VideoCropMethod dco_decode_video_crop_method(dynamic raw);
+  VideoCropEncodePlan dco_decode_video_crop_encode_plan(dynamic raw);
 
   @protected
   VideoEditResult dco_decode_video_edit_result(dynamic raw);
@@ -260,12 +259,14 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
-  VideoCompressRequest sse_decode_box_autoadd_video_compress_request(
+  VideoCompressRegion sse_decode_box_autoadd_video_compress_region(
     SseDeserializer deserializer,
   );
 
   @protected
-  VideoCrop sse_decode_box_autoadd_video_crop(SseDeserializer deserializer);
+  VideoCompressRequest sse_decode_box_autoadd_video_compress_request(
+    SseDeserializer deserializer,
+  );
 
   @protected
   VideoEncoders sse_decode_box_autoadd_video_encoders(
@@ -343,12 +344,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
-  VideoCrop? sse_decode_opt_box_autoadd_video_crop(
+  VideoCompressRegion? sse_decode_opt_box_autoadd_video_compress_region(
     SseDeserializer deserializer,
   );
-
-  @protected
-  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   Presence sse_decode_presence(SseDeserializer deserializer);
@@ -400,15 +398,19 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  VideoCompressRegion sse_decode_video_compress_region(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   VideoCompressRequest sse_decode_video_compress_request(
     SseDeserializer deserializer,
   );
 
   @protected
-  VideoCrop sse_decode_video_crop(SseDeserializer deserializer);
-
-  @protected
-  VideoCropMethod sse_decode_video_crop_method(SseDeserializer deserializer);
+  VideoCropEncodePlan sse_decode_video_crop_encode_plan(
+    SseDeserializer deserializer,
+  );
 
   @protected
   VideoEditResult sse_decode_video_edit_result(SseDeserializer deserializer);
@@ -468,14 +470,14 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_video_compress_request(
-    VideoCompressRequest self,
+  void sse_encode_box_autoadd_video_compress_region(
+    VideoCompressRegion self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_box_autoadd_video_crop(
-    VideoCrop self,
+  void sse_encode_box_autoadd_video_compress_request(
+    VideoCompressRequest self,
     SseSerializer serializer,
   );
 
@@ -582,14 +584,8 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_video_crop(
-    VideoCrop? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_list_prim_u_8_strict(
-    Uint8List? self,
+  void sse_encode_opt_box_autoadd_video_compress_region(
+    VideoCompressRegion? self,
     SseSerializer serializer,
   );
 
@@ -645,17 +641,20 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  void sse_encode_video_compress_region(
+    VideoCompressRegion self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_video_compress_request(
     VideoCompressRequest self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_video_crop(VideoCrop self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_video_crop_method(
-    VideoCropMethod self,
+  void sse_encode_video_crop_encode_plan(
+    VideoCropEncodePlan self,
     SseSerializer serializer,
   );
 

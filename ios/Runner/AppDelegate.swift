@@ -34,6 +34,15 @@ import VideoToolbox
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
 
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HaynAperturePlayer") {
+      let player = VideoAperturePlayer()
+      registrar.register(player, withId: VideoAperturePlayer.viewType)
+      let channel = FlutterMethodChannel(
+        name: VideoAperturePlayer.viewType, binaryMessenger: registrar.messenger()
+      )
+      channel.setMethodCallHandler(player.handle)
+    }
+
     // Cheap byte-size lookup for the media index. The Dart side
     // (MediaSizeChannel) treats any id we don't return as "fall back to the
     // slow path", so a failure here only costs speed, never correctness.
@@ -75,6 +84,31 @@ import VideoToolbox
           }
         case "encoders":
           result(VideoCompressorNative.encoders())
+        case "currentFile", "canSaveEdit", "revision", "saveEdit":
+          VideoLibraryEditing.handle(call.method, args: args, result: result)
+        case "editorFrame":
+          guard let path = args?["path"] as? String else {
+            result(FlutterError(code: "video-unavailable", message: nil, details: nil))
+            return
+          }
+          DispatchQueue.global(qos: .userInitiated).async {
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
+            generator.appliesPreferredTrackTransform = true
+            generator.apertureMode = .cleanAperture
+            generator.maximumSize = CGSize(width: 1080, height: 1080)
+            do {
+              let image = try generator.copyCGImage(at: .zero, actualTime: nil)
+              guard let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.9) else {
+                DispatchQueue.main.async { result(FlutterError(code: "video-preview-failed", message: nil, details: nil)) }
+                return
+              }
+              DispatchQueue.main.async { result(FlutterStandardTypedData(bytes: data)) }
+            } catch {
+              DispatchQueue.main.async {
+                result(VideoLibraryEditing.failure("video-preview-failed", error: error as NSError))
+              }
+            }
+          }
         case "compress":
           guard let id = args?["id"] as? String, let input = args?["input"] as? String,
                 let output = args?["output"] as? String else {
@@ -89,7 +123,10 @@ import VideoToolbox
             height: (args?["height"] as? NSNumber)?.intValue ?? 0,
             fps: (args?["fps"] as? NSNumber)?.intValue ?? 0,
             keepHdr: args?["keepHdr"] as? Bool ?? false,
-            audioBitrate: (args?["audioBitrate"] as? NSNumber)?.intValue ?? 0
+            audioBitrate: (args?["audioBitrate"] as? NSNumber)?.intValue ?? 0,
+            startUs: (args?["startUs"] as? NSNumber)?.int64Value,
+            endUs: (args?["endUs"] as? NSNumber)?.int64Value,
+            crop: (args?["crop"] as? [NSNumber])?.map(\.doubleValue)
           ) { out, error in
             DispatchQueue.main.async {
               if let error { result(FlutterError(code: "export", message: error, details: nil)) } else { result(out) }
@@ -2646,6 +2683,194 @@ private enum VideoResearchNative {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// PhotoKit keeps the original video and installs a separate, verified MOV.
+private enum VideoLibraryEditing {
+  @MainActor private static var saving = Set<String>()
+  private static func asset(_ id: String) -> PHAsset? {
+    guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+          asset.mediaType == .video else { return nil }
+    return asset
+  }
+
+  private static func revision(_ asset: PHAsset) -> Int64 {
+    Int64(((asset.modificationDate ?? asset.creationDate)?.timeIntervalSince1970 ?? 0) * 1000)
+  }
+
+  static func failure(_ code: String, error: NSError? = nil) -> FlutterError {
+    // NSError descriptions can contain Photos paths or other private data.
+    let reference = error.map { "\($0.domain):\($0.code)" }
+    NSLog("hayn/video: %@ %@", code, reference ?? "")
+    return FlutterError(code: code, message: nil, details: reference)
+  }
+
+  @MainActor private static func stageCurrentFile(
+    _ asset: PHAsset, allowDownload: Bool, result: @escaping FlutterResult
+  ) {
+    let expected = revision(asset)
+    let options = PHVideoRequestOptions()
+    options.version = .current
+    options.deliveryMode = .highQualityFormat
+    options.isNetworkAccessAllowed = allowDownload
+    var resolved = false
+    var activity = ProcessInfo.processInfo.systemUptime
+    options.progressHandler = { _, _, _, _ in
+      DispatchQueue.main.async { activity = ProcessInfo.processInfo.systemUptime }
+    }
+    let request = PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { value, _, info in
+      let error = info?[PHImageErrorKey] as? NSError
+      let cloud = info?[PHImageResultIsInCloudKey] as? Bool ?? false
+      let cancelled = info?[PHImageCancelledKey] as? Bool ?? false
+      DispatchQueue.main.async {
+        guard !resolved else { return }
+        resolved = true
+        if !allowDownload && (cloud || error?.domain == PHPhotosErrorDomain &&
+            error?.code == PHPhotosError.networkAccessRequired.rawValue) {
+          result(failure("video-download-required", error: error))
+          return
+        }
+        if let error {
+          let restricted = error.domain == PHPhotosErrorDomain &&
+            (error.code == PHPhotosError.accessRestricted.rawValue ||
+             error.code == PHPhotosError.accessUserDenied.rawValue)
+          var networkError = error.domain == NSURLErrorDomain || cloud
+          if #available(iOS 16.0, *), error.domain == PHPhotosErrorDomain,
+             error.code == PHPhotosError.networkError.rawValue {
+            networkError = true
+          }
+          let code = restricted ? "video-access-denied" :
+            (allowDownload && networkError ? "video-download-failed" : "video-photos-failed")
+          result(failure(code, error: error))
+          return
+        }
+        guard !cancelled, let value else {
+          result(failure("video-photos-failed"))
+          return
+        }
+        guard let fileAsset = value as? AVURLAsset, fileAsset.url.isFileURL else {
+          result(failure("video-composition"))
+          return
+        }
+        // Keep the source asset alive until the filesystem copy is complete.
+        // Rust and Flutter only receive the file from our own sandbox.
+        DispatchQueue.global(qos: .userInitiated).async {
+          let source = fileAsset.url
+          let scoped = source.startAccessingSecurityScopedResource()
+          defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+          let fm = FileManager.default
+          let directory = fm.temporaryDirectory.appendingPathComponent(
+            "hayn-video-source-\(UUID().uuidString)", isDirectory: true
+          )
+          let ext = source.pathExtension
+          let destination = directory.appendingPathComponent(ext.isEmpty ? "source" : "source.\(ext)")
+          do {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            try fm.copyItem(at: source, to: destination)
+            guard let latest = Self.asset(asset.localIdentifier), revision(latest) == expected else {
+              try? fm.removeItem(at: directory)
+              DispatchQueue.main.async { result(failure("video-changed")) }
+              return
+            }
+            DispatchQueue.main.async { result(destination.path) }
+          } catch {
+            try? fm.removeItem(at: directory)
+            DispatchQueue.main.async { result(failure("video-copy-failed", error: error as NSError)) }
+          }
+        }
+      }
+    }
+    func checkTimeout() {
+      guard !resolved else { return }
+      let remaining = (allowDownload ? 45.0 : 20.0) -
+        (ProcessInfo.processInfo.systemUptime - activity)
+      if remaining > 0 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { checkTimeout() }
+        return
+      }
+      resolved = true
+      PHImageManager.default().cancelImageRequest(request)
+      result(failure(allowDownload ? "video-download-timeout" : "current-video-timeout"))
+    }
+    checkTimeout()
+  }
+
+  static func handle(_ method: String, args: [String: Any]?, result: @escaping FlutterResult) {
+    guard let id = args?["id"] as? String, let asset = asset(id) else {
+      let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+      let restricted = status == .denied || status == .restricted || status == .limited
+      result(failure(restricted ? "video-access-denied" : "video-unavailable"))
+      return
+    }
+    if method == "canSaveEdit" {
+      result(asset.canPerform(.content))
+      return
+    }
+    if method == "revision" {
+      result(revision(asset))
+      return
+    }
+    let expected = (args?["revision"] as? NSNumber)?.int64Value
+    guard expected == nil || expected == revision(asset) else {
+      result(FlutterError(code: "video-changed", message: nil, details: nil))
+      return
+    }
+    if method == "currentFile" {
+      Task { @MainActor in
+        stageCurrentFile(asset, allowDownload: args?["allowDownload"] as? Bool ?? false, result: result)
+      }
+      return
+    }
+    guard let expected, let path = args?["path"] as? String,
+          let adjustment = args?["adjustment"] as? [String: Any],
+          let recipe = try? JSONSerialization.data(withJSONObject: adjustment),
+          asset.canPerform(.content) else {
+      result(FlutterError(code: "video-save-unsupported", message: nil, details: nil))
+      return
+    }
+    Task { @MainActor in
+      guard saving.insert(id).inserted else {
+        result(FlutterError(code: "video-save-in-progress", message: nil, details: nil))
+        return
+      }
+      defer { saving.remove(id) }
+      do {
+        let options = PHContentEditingInputRequestOptions()
+        options.isNetworkAccessAllowed = false
+        // We are editing the current version. Foreign recipes belong to
+        // their editor, and claiming support would give us the wrong input.
+        options.canHandleAdjustmentData = { _ in false }
+        let input: PHContentEditingInput? = await withCheckedContinuation { continuation in
+          asset.requestContentEditingInput(with: options) { input, _ in
+            continuation.resume(returning: input)
+          }
+        }
+        guard let input else {
+          result(FlutterError(code: "video-changed-or-unavailable", message: nil, details: nil))
+          return
+        }
+        let output = PHContentEditingOutput(contentEditingInput: input)
+        output.adjustmentData = PHAdjustmentData(
+          formatIdentifier: "app.naqaa.hayn.video-edit", formatVersion: "1", data: recipe
+        )
+        let destination = output.renderedContentURL
+        try await Task.detached(priority: .userInitiated) {
+          try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: destination)
+        }.value
+        guard let latest = Self.asset(id), revision(latest) == expected else {
+          result(FlutterError(code: "video-changed", message: nil, details: nil))
+          return
+        }
+        try await PHPhotoLibrary.shared().performChanges {
+          PHAssetChangeRequest(for: latest).contentEditingOutput = output
+        }
+        result(nil)
+      } catch {
+        let error = error as NSError
+        result(FlutterError(code: "video-save-failed", message: "\(error.domain):\(error.code)", details: nil))
+      }
+    }
+  }
+}
+
 // VideoCompressorNative — re-encodes a video smaller with VideoToolbox (the
 // iPhone's H.264/HEVC encoders are hardware), through AVAssetReader and
 // AVAssetWriter (docs/27 §5). DarkVid plans the numbers; this runs them:
@@ -2660,10 +2885,29 @@ private enum VideoResearchNative {
 // ─────────────────────────────────────────────────────────────────────────────
 enum VideoCompressorNative {
   final class Job {
-    var progress = 0.0
-    var cancelled = false
-    var reader: AVAssetReader?
-    var writer: AVAssetWriter?
+    private let lock = NSLock()
+    private var value = 0.0
+    private var stopped = false
+
+    var progress: Double {
+      lock.lock(); defer { lock.unlock() }
+      return value
+    }
+
+    var cancelled: Bool {
+      lock.lock(); defer { lock.unlock() }
+      return stopped
+    }
+
+    func update(_ progress: Double) {
+      lock.lock(); defer { lock.unlock() }
+      value = progress
+    }
+
+    func cancel() {
+      lock.lock(); defer { lock.unlock() }
+      stopped = true
+    }
   }
 
   private static let lock = NSLock()
@@ -2692,10 +2936,9 @@ enum VideoCompressorNative {
 
   static func cancel(_ id: String) {
     lock.lock(); let job = jobs[id]; lock.unlock()
-    guard let job else { return }
-    job.cancelled = true
-    job.reader?.cancelReading()
-    job.writer?.cancelWriting()
+    // Let the worker queues finish their writer inputs before ending the
+    // session, so cancellation cannot strand the dispatch group.
+    job?.cancel()
   }
 
   private static func finish(_ id: String) {
@@ -2705,6 +2948,7 @@ enum VideoCompressorNative {
   static func start(
     id: String, input: String, output: String, hevc: Bool, bitrate: Int,
     width: Int, height: Int, fps: Int, keepHdr: Bool, audioBitrate: Int,
+    startUs: Int64?, endUs: Int64?, crop: [Double]?,
     done: @escaping ([String: Any]?, String?) -> Void
   ) {
     let job = Job()
@@ -2713,13 +2957,17 @@ enum VideoCompressorNative {
       do {
         let out = try await run(job: job, input: input, output: output, hevc: hevc,
                                 bitrate: bitrate, width: width, height: height,
-                                fps: fps, keepHdr: keepHdr, audioBitrate: audioBitrate)
+                                fps: fps, keepHdr: keepHdr, audioBitrate: audioBitrate,
+                                startUs: startUs, endUs: endUs, crop: crop)
         finish(id)
         done(out, nil)
       } catch {
         finish(id)
         try? FileManager.default.removeItem(atPath: output)
-        done(nil, job.cancelled ? "cancelled" : "export:\((error as NSError).domain):\((error as NSError).code)")
+        let error = error as NSError
+        let code = job.cancelled ? "cancelled" : "export:\(error.domain):\(error.code)"
+        NSLog("hayn/video: %@", code)
+        done(nil, code)
       }
     }
   }
@@ -2728,13 +2976,14 @@ enum VideoCompressorNative {
 
   private static func run(
     job: Job, input: String, output: String, hevc: Bool, bitrate: Int,
-    width: Int, height: Int, fps: Int, keepHdr: Bool, audioBitrate: Int
+    width: Int, height: Int, fps: Int, keepHdr: Bool, audioBitrate: Int,
+    startUs: Int64?, endUs: Int64?, crop: [Double]?
   ) async throws -> [String: Any] {
     let asset = AVURLAsset(url: URL(fileURLWithPath: input))
     guard let video = try await asset.loadTracks(withMediaType: .video).first else {
       throw Failure(why: "no video track")
     }
-    let audio = try await asset.loadTracks(withMediaType: .audio).first
+    let audioTracks = try await asset.loadTracks(withMediaType: .audio)
     let duration = try await asset.load(.duration)
     let transform = try await video.load(.preferredTransform)
     let formats = try await video.load(.formatDescriptions)
@@ -2747,27 +2996,91 @@ enum VideoCompressorNative {
     let hdr = sourceHdr && keepHdr && hevc
 
     let reader = try AVAssetReader(asset: asset)
+    let timeRange: CMTimeRange
+    if let startUs, let endUs, startUs >= 0, endUs > startUs {
+      let start = CMTime(value: startUs, timescale: 1_000_000)
+      let end = CMTimeMinimum(CMTime(value: endUs, timescale: 1_000_000), duration)
+      guard end > start else { throw Failure(why: "trim interval") }
+      timeRange = CMTimeRange(start: start, end: end)
+      reader.timeRange = timeRange
+    } else {
+      timeRange = CMTimeRange(start: .zero, duration: duration)
+    }
     let ext = (output as NSString).pathExtension.lowercased()
     let writer = try AVAssetWriter(outputURL: URL(fileURLWithPath: output),
                                    fileType: ext == "mov" ? .mov : .mp4)
-    job.reader = reader
-    job.writer = writer
+
+    // A track reader can return the complete coded buffer. Use the compositor
+    // when the file already describes a smaller or non-square display area,
+    // even if this session only changes compression settings.
+    let format = formats.first
+    let clean = format.map {
+      CMVideoFormatDescriptionGetCleanAperture($0, originIsAtTopLeft: true)
+    }
+    let presentation = format.map {
+      CMVideoFormatDescriptionGetPresentationDimensions(
+        $0, usePixelAspectRatio: true, useCleanAperture: true
+      )
+    }
+    var selected = crop
+    if selected == nil, let format, let clean, let presentation {
+      let encoded = CMVideoFormatDescriptionGetDimensions(format)
+      if clean.width != CGFloat(encoded.width) || clean.height != CGFloat(encoded.height)
+          || clean.origin != .zero || presentation != clean.size {
+        selected = [0, 0, 1, 1]
+      }
+    }
 
     // Stored orientation of the planned (shown) size.
     let swaps = abs(transform.b) > 0.5
-    let (w, h) = (toSdr || !swaps) ? (width, height) : (height, width)
+    // A fixed time grid handles non-integral ratios such as 60 → 24 fps.
+    // Dropping every frame before the last kept timestamp plus 1/fps
+    // quantizes the interval to the source frames (60 → 20 in this case).
+    let rendersUpright = toSdr || selected != nil || fps > 0
+    let (w, h) = (rendersUpright || !swaps) ? (width, height) : (height, width)
 
     let videoOut: AVAssetReaderOutput
-    if toSdr {
-      // A video composition renders upright BT.709 frames from HDR.
+    if rendersUpright {
       let comp = AVMutableVideoComposition(propertiesOf: asset)
-      comp.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
-      comp.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
-      comp.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+      if toSdr {
+        comp.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+        comp.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+        comp.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+      }
+      let crop = selected ?? [0, 0, 1, 1]
+      guard crop.count == 4, crop.allSatisfy({ $0.isFinite && (0...1).contains($0) }),
+            crop[2] > crop[0], crop[3] > crop[1],
+            let clean, let presentation,
+            clean.width > 0, clean.height > 0, presentation.width > 0 else {
+        throw Failure(why: "crop rectangle")
+      }
+      let upright = CGAffineTransform(scaleX: presentation.width / clean.width, y: 1)
+        .concatenating(transform)
+      // AVFoundation has already applied the clean aperture before this
+      // layer transform. Its source origin is the clean frame's top left.
+      let shown = CGRect(origin: .zero, size: clean.size).applying(upright)
+      let rect = CGRect(
+        x: shown.minX + crop[0] * shown.width, y: shown.minY + crop[1] * shown.height,
+        width: (crop[2] - crop[0]) * shown.width, height: (crop[3] - crop[1]) * shown.height
+      )
+      let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
+      layer.setTransform(
+        upright.concatenating(CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
+          .concatenating(CGAffineTransform(scaleX: CGFloat(w) / rect.width, y: CGFloat(h) / rect.height)),
+        at: .zero
+      )
+      let instruction = AVMutableVideoCompositionInstruction()
+      instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+      instruction.layerInstructions = [layer]
+      comp.instructions = [instruction]
+      comp.renderSize = CGSize(width: w, height: h)
+      comp.sourceTrackIDForFrameTiming = fps > 0 ? kCMPersistentTrackID_Invalid : video.trackID
       if fps > 0 { comp.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps)) }
       let o = AVAssetReaderVideoCompositionOutput(
         videoTracks: [video],
-        videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+        videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: hdr
+          ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+          : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
       o.videoComposition = comp
       videoOut = o
     } else {
@@ -2807,21 +3120,32 @@ enum VideoCompressorNative {
         AVVideoTransferFunctionKey: pq ? AVVideoTransferFunction_SMPTE_ST_2084_PQ : AVVideoTransferFunction_ITU_R_2100_HLG,
         AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
       ]
-    } else {
+    } else if toSdr {
       settings[AVVideoColorPropertiesKey] = [
         AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
         AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
         AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
       ]
+    } else if let format, let transfer,
+              let primaries = CMFormatDescriptionGetExtension(
+                format, extensionKey: kCMFormatDescriptionExtension_ColorPrimaries) as? String,
+              let matrix = CMFormatDescriptionGetExtension(
+                format, extensionKey: kCMFormatDescriptionExtension_YCbCrMatrix) as? String {
+      settings[AVVideoColorPropertiesKey] = [
+        AVVideoColorPrimariesKey: primaries,
+        AVVideoTransferFunctionKey: transfer,
+        AVVideoYCbCrMatrixKey: matrix,
+      ]
     }
     let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
     videoIn.expectsMediaDataInRealTime = false
-    if !toSdr { videoIn.transform = transform }
+    if !rendersUpright { videoIn.transform = transform }
     guard writer.canAdd(videoIn) else { throw Failure(why: "writer video") }
     writer.add(videoIn)
 
-    var audioPair: (AVAssetReaderTrackOutput, AVAssetWriterInput)?
-    if let audio {
+    var audioPairs: [(AVAssetReaderTrackOutput, AVAssetWriterInput)] = []
+    let selectedAudio = audioBitrate > 0 ? Array(audioTracks.prefix(1)) : audioTracks
+    for audio in selectedAudio {
       let fmt = try await audio.load(.formatDescriptions).first
       let o: AVAssetReaderTrackOutput
       let i: AVAssetWriterInput
@@ -2849,25 +3173,24 @@ enum VideoCompressorNative {
         i = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: fmt)
       }
       i.expectsMediaDataInRealTime = false
-      if reader.canAdd(o), writer.canAdd(i) {
-        reader.add(o)
-        writer.add(i)
-        audioPair = (o, i)
+      guard reader.canAdd(o), writer.canAdd(i) else {
+        throw Failure(why: "audio track cannot be written")
       }
+      reader.add(o)
+      writer.add(i)
+      audioPairs.append((o, i))
     }
 
+    if job.cancelled { throw Failure(why: "cancelled") }
     guard reader.startReading() else { throw reader.error ?? Failure(why: "start reading") }
     guard writer.startWriting() else { throw writer.error ?? Failure(why: "start writing") }
-    writer.startSession(atSourceTime: .zero)
+    writer.startSession(atSourceTime: timeRange.start)
 
-    let total = max(duration.seconds, 0.001)
-    let step = (fps > 0 && !toSdr) ? 1.0 / Double(fps) : 0
+    let total = max(timeRange.duration.seconds, 0.001)
     let group = DispatchGroup()
     let videoQueue = DispatchQueue(label: "hayn.video.compress.v")
-    let audioQueue = DispatchQueue(label: "hayn.video.compress.a")
 
     group.enter()
-    var next = -Double.infinity
     videoIn.requestMediaDataWhenReady(on: videoQueue) {
       while videoIn.isReadyForMoreMediaData {
         if job.cancelled { videoIn.markAsFinished(); group.leave(); return }
@@ -2875,18 +3198,14 @@ enum VideoCompressorNative {
           videoIn.markAsFinished(); group.leave(); return
         }
         let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-        if step > 0 {
-          // Drop frames down to the target rate: keep one per step.
-          if t + 1e-3 < next { continue }
-          next = t + step
-        }
         if !videoIn.append(sample) {
           videoIn.markAsFinished(); group.leave(); return
         }
-        job.progress = min(t / total, 1)
+        job.update(min(max((t - timeRange.start.seconds) / total, 0), 1))
       }
     }
-    if let (o, i) = audioPair {
+    for (o, i) in audioPairs {
+      let audioQueue = DispatchQueue(label: "hayn.video.compress.a")
       group.enter()
       i.requestMediaDataWhenReady(on: audioQueue) {
         while i.isReadyForMoreMediaData {
@@ -2905,6 +3224,8 @@ enum VideoCompressorNative {
       throw Failure(why: "cancelled")
     }
     if reader.status == .failed { throw reader.error ?? Failure(why: "read") }
+    guard writer.status == .writing else { throw writer.error ?? Failure(why: "write") }
+    writer.endSession(atSourceTime: timeRange.end)
     await writer.finishWriting()
     if writer.status != .completed { throw writer.error ?? Failure(why: "write") }
     let size = (try? FileManager.default.attributesOfItem(atPath: output)[.size] as? NSNumber)?.intValue ?? 0

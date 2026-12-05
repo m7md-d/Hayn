@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
@@ -11,6 +12,9 @@ import '../../../shared/widgets/widgets.dart';
 import '../../image_ops/data/image_compress_task.dart';
 import '../../image_ops/data/metadata.dart' show StripUnsupportedFormat;
 import '../../library/presentation/widgets/id_thumbnail.dart';
+import '../../video_ops/data/video_compress_task.dart';
+import '../../video_ops/data/video_task.dart';
+import '../../video_ops/presentation/video_failure_text.dart';
 import 'tasks_screen.dart'
     show
         taskTitleFor,
@@ -126,7 +130,7 @@ class TaskDetailScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            l.taskItemsCount(task.task.itemCount),
+                            task.task.itemCountLabel(l),
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: hc.text2,
                             ),
@@ -190,8 +194,63 @@ class TaskDetailScreen extends ConsumerWidget {
 
           const SizedBox(height: AppSpacing.md),
 
+          // ── Error details ─────────────────────────────────────────────
+          if (task.error != null) ...[
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: hc.dangerSoft,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline_rounded,
+                    color: hc.dangerColor,
+                    size: 18,
+                  ),
+                  const SizedBox(width: AppSpacing.s2),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l.taskStatusFailed,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: hc.dangerColor,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          task.videoFailureMessage(l) ??
+                              (task.error is StripUnsupportedFormat
+                                  ? l.stripHeicUnsupported
+                                  : task.error is IncompleteBatch
+                                  ? l.taskIncompleteBatch(
+                                      (task.error! as IncompleteBatch).saved,
+                                      (task.error! as IncompleteBatch).total,
+                                    )
+                                  : l.actionFailed),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: hc.dangerColor,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+
           // ── Details ────────────────────────────────────────────────────
           _DetailsCard(rows: _detailRows(task, l)),
+
+          if (task.task case final VideoTask video) ..._videoDetails(video, l),
 
           const SizedBox(height: AppSpacing.md),
 
@@ -230,61 +289,87 @@ class TaskDetailScreen extends ConsumerWidget {
                 ref.read(taskRunnerProvider.notifier).remove(task.task.id);
               },
             ),
-
-          // ── Error details ─────────────────────────────────────────────
-          if (task.error != null) ...[
-            const SizedBox(height: AppSpacing.md),
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: hc.dangerSoft,
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.error_outline_rounded,
-                    color: hc.dangerColor,
-                    size: 18,
-                  ),
-                  const SizedBox(width: AppSpacing.s2),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l.taskStatusFailed,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: hc.dangerColor,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          task.error is StripUnsupportedFormat
-                              ? l.stripHeicUnsupported
-                              : task.error is IncompleteBatch
-                              ? l.taskIncompleteBatch(
-                                  (task.error! as IncompleteBatch).saved,
-                                  (task.error! as IncompleteBatch).total,
-                                )
-                              : l.actionFailed,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: hc.dangerColor,
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );
+  }
+
+  List<Widget> _videoDetails(VideoTask task, AppLocalizations l) {
+    final source = task.sourceMedia;
+    final target = task.targetMedia;
+    final output = task.outputMedia;
+    final requestedCodec = task is VideoCompressTask
+        ? task.requestedCodec
+        : null;
+    return [
+      if (source != null) ...[
+        const SizedBox(height: AppSpacing.md),
+        _DetailsCard(title: l.taskVideoSource, rows: _videoRows(source, l)),
+      ],
+      if (target != null || requestedCodec != null) ...[
+        const SizedBox(height: AppSpacing.md),
+        _DetailsCard(
+          title: l.taskVideoTarget,
+          rows: target != null
+              ? _videoRows(target, l, estimated: true)
+              : [(label: l.videoEditorCodec, value: requestedCodec!)],
+        ),
+      ],
+      if (output != null) ...[
+        const SizedBox(height: AppSpacing.md),
+        _DetailsCard(
+          title: l.taskVideoOutput,
+          rows: [
+            ..._videoRows(output, l),
+            if (source?.bytes case final original? when original > 0)
+              if (output.bytes case final bytes?)
+                (
+                  label: l.taskVideoSizeChange,
+                  value: NumberFormat(
+                    '+0.0%;-0.0%',
+                    l.localeName,
+                  ).format((bytes - original) / original),
+                ),
+          ],
+        ),
+      ],
+    ];
+  }
+
+  List<({String label, String value})> _videoRows(
+    VideoTaskMedia m,
+    AppLocalizations l, {
+    bool estimated = false,
+  }) {
+    final number = NumberFormat('#,##0.##', l.localeName);
+    return [
+      if (m.container.isNotEmpty)
+        (label: l.taskVideoFormat, value: m.container),
+      (label: l.videoEditorCodec, value: m.codec),
+      (label: l.videoResolution, value: videoDimensions(m)),
+      (label: l.taskVideoDuration, value: videoDuration(l, m.durationUs)),
+      if (m.fps case final fps?)
+        (label: l.videoFrameRate, value: l.taskVideoFps(number.format(fps))),
+      if (m.bitrate case final bitrate?)
+        (
+          label: l.videoBitrate,
+          value: l.taskVideoKbps(number.format(bitrate / 1000)),
+        ),
+      if (m.bytes case final bytes?)
+        (
+          label: estimated ? l.taskVideoEstimatedSize : l.taskVideoFileSize,
+          value: _formatBytes(bytes, number),
+        ),
+    ];
+  }
+
+  String _formatBytes(int bytes, NumberFormat number) {
+    if (bytes < 1024) return '${number.format(bytes)} B';
+    if (bytes < 1024 * 1024) return '${number.format(bytes / 1024)} KB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${number.format(bytes / (1024 * 1024))} MB';
+    }
+    return '${number.format(bytes / (1024 * 1024 * 1024))} GB';
   }
 
   String _formatDuration(Duration d) {
@@ -319,8 +404,9 @@ class TaskDetailScreen extends ConsumerWidget {
 // _DetailsCard — a compact label/value list (queued time, elapsed, params).
 // ─────────────────────────────────────────────────────────────────────────────
 class _DetailsCard extends StatelessWidget {
-  const _DetailsCard({required this.rows});
+  const _DetailsCard({required this.rows, this.title});
   final List<({String label, String value})> rows;
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
@@ -336,19 +422,30 @@ class _DetailsCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (title case final text?)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.s2),
+              child: Text(text, style: theme.textTheme.titleMedium),
+            ),
           for (final r in rows)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.s2),
               child: Row(
                 children: [
-                  Text(r.label, style: theme.textTheme.bodyMedium),
-                  const Spacer(),
-                  Text(
-                    r.value,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: hc.text2,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  Expanded(
+                    child: Text(r.label, style: theme.textTheme.bodyMedium),
+                  ),
+                  const SizedBox(width: AppSpacing.s2),
+                  Flexible(
+                    child: Text(
+                      r.value,
+                      textAlign: TextAlign.end,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: hc.text2,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ],
