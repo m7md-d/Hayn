@@ -243,11 +243,12 @@ class VideoCompressTask extends VideoTask {
     }
     encoderReport = report;
 
-    // Read it back: it must open at the planned size and last as long.
+    // An explicit cut has its own presentation endpoint. Allow only
+    // container clock rounding for that endpoint.
     final slack = 2 * (source.frameUs > 0 ? source.frameUs : 40000) + 50000;
     await verifyVideoOutput(
       File(out),
-      durationToleranceUs: slack,
+      durationToleranceUs: selection.trim == null ? slack : 2000,
       dimensionTolerance: crop != null ? 0 : 2,
     );
 
