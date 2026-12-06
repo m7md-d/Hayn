@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -11,6 +12,7 @@ import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
 import '../data/photo_animation.dart';
 import '../data/photo_animation_task.dart';
+import '../data/photo_frame_render.dart';
 import 'photo_picker.dart';
 import 'photo_timing.dart';
 
@@ -31,7 +33,8 @@ class _EditorState extends ConsumerState<AnimateFromPhotosScreen> {
   var aspect = (1, 1);
   var looping = true;
   Timer? timer;
-  final thumbnails = <String, Future<Uint8List?>>{};
+  final thumbnails = <String, Future<({Uint8List bytes, Size size})?>>{};
+  final rendered = <(PhotoFrame, int, int), Future<Uint8List?>>{};
   PhotoAnimation get plan => PhotoAnimation(
     frames: frames,
     format: format,
@@ -80,18 +83,42 @@ class _EditorState extends ConsumerState<AnimateFromPhotosScreen> {
     setState(() {});
   }
 
-  Future<Uint8List?> preview(String id) => thumbnails[id] ??= (() async {
-    final entity = await AssetEntityCache.load(id);
-    if (entity == null) return null;
-    final scale =
-        480 /
-        math.max(1, math.max(entity.orientatedWidth, entity.orientatedHeight));
-    final size = ThumbnailSize(
-      math.max(1, (entity.orientatedWidth * scale).round()),
-      math.max(1, (entity.orientatedHeight * scale).round()),
-    );
-    return entity.thumbnailDataWithSize(size, format: ThumbnailFormat.png);
-  })();
+  Future<({Uint8List bytes, Size size})?> loadPhoto(String id) =>
+      thumbnails[id] ??= (() async {
+        final entity = await AssetEntityCache.load(id);
+        if (entity == null) return null;
+        final scale =
+            480 /
+            math.max(
+              1,
+              math.max(entity.orientatedWidth, entity.orientatedHeight),
+            );
+        final size = ThumbnailSize(
+          math.max(1, (entity.orientatedWidth * scale).round()),
+          math.max(1, (entity.orientatedHeight * scale).round()),
+        );
+        final bytes = await entity.thumbnailDataWithOption(
+          defaultTargetPlatform == TargetPlatform.iOS
+              ? ThumbnailOption.ios(
+                  size: size,
+                  format: ThumbnailFormat.png,
+                  deliveryMode: DeliveryMode.highQualityFormat,
+                )
+              : ThumbnailOption(size: size, format: ThumbnailFormat.png),
+        );
+        if (bytes == null || bytes.isEmpty) return null;
+        return (bytes: bytes, size: entity.orientatedSize);
+      })();
+
+  Future<Uint8List?> preview(PhotoFrame frame, PhotoAnimation plan) {
+    final width = (plan.width * 480 / edge).round();
+    final height = (plan.height * 480 / edge).round();
+    return rendered[(frame, width, height)] ??= (() async {
+      final photo = await loadPhoto(frame.id);
+      if (photo == null) return null;
+      return renderPhotoFrame(photo.bytes, frame, width, height);
+    })();
+  }
 
   Future<void> add() async {
     update(() {});
@@ -113,6 +140,8 @@ class _EditorState extends ConsumerState<AnimateFromPhotosScreen> {
           frames: frames,
           defaultMs: duration,
           format: format,
+          loadPhoto: loadPhoto,
+          canvasAspect: aspect.$1 / aspect.$2,
           onChange: (newFrames) => update(() => frames = newFrames),
         ),
       ),
@@ -133,9 +162,10 @@ class _EditorState extends ConsumerState<AnimateFromPhotosScreen> {
   void export() {
     final task = PhotoAnimationTask(plan);
     unawaited(ref.read(taskRunnerProvider.notifier).enqueue(task));
+    final l = AppLocalizations.of(context);
     HaynSnack.success(
       context,
-      AppLocalizations.of(context).animatedPhotosExportQueued,
+      task.exportsToFiles ? l.photoFilesQueued : l.animatedPhotosExportQueued,
     );
     Navigator.pop(context);
   }
@@ -147,6 +177,7 @@ class _EditorState extends ConsumerState<AnimateFromPhotosScreen> {
     if (thumbnails.length > 12) {
       thumbnails.remove(thumbnails.keys.first);
     }
+    if (rendered.length > 12) rendered.remove(rendered.keys.first);
     final hasFrames = frames.isNotEmpty;
     final theme = Theme.of(context);
     return Scaffold(
@@ -174,7 +205,7 @@ class _EditorState extends ConsumerState<AnimateFromPhotosScreen> {
                         color: theme.colorScheme.scrim,
                         child: FutureBuilder<Uint8List?>(
                           key: ValueKey(frames[index].id),
-                          future: preview(frames[index].id),
+                          future: preview(frames[index], timeline),
                           builder: (_, snap) {
                             if (snap.data case final data?) {
                               return Image.memory(data, fit: BoxFit.contain);

@@ -2168,6 +2168,36 @@ abstract class AppLocalizations {
   /// **'Animated export queued'**
   String get animatedExportQueued;
 
+  /// No description provided for @photoFraming.
+  ///
+  /// In en, this message translates to:
+  /// **'Crop and position'**
+  String get photoFraming;
+
+  /// No description provided for @photoHorizontalPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Horizontal position'**
+  String get photoHorizontalPosition;
+
+  /// No description provided for @photoVerticalPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Vertical position'**
+  String get photoVerticalPosition;
+
+  /// No description provided for @photoSaveToFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Save to Files'**
+  String get photoSaveToFiles;
+
+  /// No description provided for @photoFilesQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Save the AVIF in Files from Tasks after export.'**
+  String get photoFilesQueued;
+
   /// No description provided for @photoTiming.
   ///
   /// In en, this message translates to:

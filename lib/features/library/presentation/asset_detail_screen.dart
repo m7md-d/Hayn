@@ -28,6 +28,7 @@ import 'providers/asset_entity_cache.dart';
 import 'providers/library_provider.dart';
 import 'providers/thumbnail_cache.dart';
 import 'full_res_image.dart';
+import 'widgets/animated_asset_image.dart';
 import 'widgets/asset_filmstrip.dart';
 import 'widgets/asset_metadata_sheet.dart';
 import 'widgets/asset_video_player.dart';
@@ -653,6 +654,8 @@ class _AssetPageState extends State<_AssetPage>
     with TickerProviderStateMixin {
   Uint8List? _lowResBytes;
   Uint8List? _hiResBytes;
+  ImageProvider? _animation;
+  bool _checkedAnimation = false;
   RegionImage? _region; // the original read by tiles, opened on zoom
   Uint8List? _fullResBytes; // where it cannot be (see _loadFullRes)
   bool _loadingFull = false;
@@ -746,6 +749,20 @@ class _AssetPageState extends State<_AssetPage>
     stream.addListener(listener);
   }
 
+  Widget _playAnimation(ImageProvider animation, Uint8List? poster) =>
+      Image(
+        image: animation,
+        fit: BoxFit.contain,
+        frameBuilder: (_, child, frame, sync) => frame != null || sync
+            ? child
+            : poster == null
+            ? const Center(child: _LoadingBlock())
+            : Image.memory(poster, fit: BoxFit.contain),
+        errorBuilder: (_, __, ___) => poster == null
+            ? const Center(child: _UnshowableBlock())
+            : Image.memory(poster, fit: BoxFit.contain),
+      );
+
   /// The photo's display frame: as large as fits, at the photo's aspect.
   Widget _framed(Widget renditions) => _aspect == null
       ? renditions
@@ -764,12 +781,29 @@ class _AssetPageState extends State<_AssetPage>
     _scheduleHiRes();
   }
 
+  Future<void> _loadAnimation(AssetEntity entity) async {
+    if (_checkedAnimation || widget.entry.isVideo) return;
+    _checkedAnimation = true;
+    try {
+      final animation = await loadAnimatedAsset(entity);
+      if (mounted && animation != null) setState(() => _animation = animation);
+    } catch (_) {
+      MediaDiagnostics.record(
+        MediaBackend.gallery,
+        MediaOperation.display,
+        MediaDiagnosticCode.exception,
+      );
+    }
+  }
+
   /// Decode the crisp 1080-px image only for the ACTIVE page, and only after a
   /// short settle — so flinging the filmstrip past dozens of large photos
   /// doesn't decode full-res for every transient page. The cached low-res
   /// (360-px) carries the view in the meantime.
   void _scheduleHiRes() {
-    if (_hiResBytes != null || _entity == null || !widget.isActive) return;
+    if (_entity == null || !widget.isActive) return;
+    unawaited(_loadAnimation(_entity!));
+    if (_hiResBytes != null) return;
     final id = widget.entry.id;
     Future.delayed(const Duration(milliseconds: 130), () async {
       if (!mounted ||
@@ -886,7 +920,8 @@ class _AssetPageState extends State<_AssetPage>
   /// [kFullResMaxEdge] instead. One image, on demand, never for the whole
   /// library. Falls back to hi-res on failure.
   Future<void> _loadFullRes() async {
-    if (_region != null ||
+    if (_animation != null ||
+        _region != null ||
         _fullResBytes != null ||
         _loadingFull ||
         _entity == null) {
@@ -1149,7 +1184,10 @@ class _AssetPageState extends State<_AssetPage>
     final isVideo = widget.entry.isVideo;
     final bytesToShow = _hiResBytes ?? _lowResBytes;
     final shown =
-        bytesToShow != null || _baseImage != null || _fullResBytes != null;
+        _animation != null ||
+        bytesToShow != null ||
+        _baseImage != null ||
+        _fullResBytes != null;
 
     // Nothing could render it (UI-10): say so instead of spinning forever.
     if (!shown && _unshowable) {
@@ -1191,6 +1229,8 @@ class _AssetPageState extends State<_AssetPage>
             createRectTween: (a, b) => RectTween(begin: a, end: b),
             child: isVideo
                 ? AssetVideoPlayer(asset: _entity!, muted: widget.muted)
+                : _animation != null && widget.isActive
+                ? _framed(_playAnimation(_animation!, bytesToShow))
                 : _framed(Stack(
                     alignment: Alignment.center,
                     fit: _aspect != null ? StackFit.expand : StackFit.loose,
@@ -1230,7 +1270,7 @@ class _AssetPageState extends State<_AssetPage>
                           filterQuality: FilterQuality.high,
                         ),
                       // The original's tiles in view, on top once zoomed in.
-                      if (_region != null)
+                      if (_region != null && _animation == null)
                         Positioned.fill(
                           child: RegionTiles(
                             region: _region!,
@@ -1239,7 +1279,7 @@ class _AssetPageState extends State<_AssetPage>
                           ),
                         ),
                       // Or the bounded original where tiles are unavailable.
-                      if (_fullResBytes != null)
+                      if (_fullResBytes != null && _animation == null)
                         Image(
                           image: fullResImage(_fullResBytes!),
                           fit: BoxFit.contain,

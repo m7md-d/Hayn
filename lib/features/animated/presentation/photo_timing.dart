@@ -4,6 +4,8 @@ import '../../../app/l10n/app_localizations.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
 import '../data/photo_animation.dart';
 import 'photo_picker.dart';
+import 'photo_framing_screen.dart';
+import 'package:flutter/services.dart';
 
 String photoSeconds(BuildContext context, int ms) {
   final locale = Localizations.localeOf(context).toString();
@@ -108,11 +110,15 @@ class PhotoTimingScreen extends StatefulWidget {
     required this.defaultMs,
     required this.format,
     required this.onChange,
+    this.loadPhoto,
+    this.canvasAspect = 1,
   });
   final List<PhotoFrame> frames;
   final int defaultMs;
   final PhotoFormat format;
   final ValueChanged<List<PhotoFrame>> onChange;
+  final double canvasAspect;
+  final Future<({Uint8List bytes, Size size})?> Function(String id)? loadPhoto;
   @override
   State<PhotoTimingScreen> createState() => _PhotoTimingScreenState();
 }
@@ -187,12 +193,33 @@ class _PhotoTimingScreenState extends State<PhotoTimingScreen> {
                   format: widget.format,
                 );
                 if (mounted && result != null) {
-                  change(() => frames[i] = PhotoFrame(frame.id, result.ms));
+                  change(() => frames[i] = frame.withDuration(result.ms));
                 }
               },
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (widget.loadPhoto case final load?)
+                    IconButton(
+                      tooltip: l.photoFraming,
+                      icon: const Icon(Icons.crop_rounded),
+                      onPressed: () async {
+                        final photo = load(frame.id);
+                        final framing = await Navigator.push<PhotoFraming>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => PhotoFramingScreen(
+                              photo: photo,
+                              framing: frame.framing,
+                              canvasAspect: widget.canvasAspect,
+                            ),
+                          ),
+                        );
+                        if (mounted && framing != null) {
+                          change(() => frames[i] = frame.withFraming(framing));
+                        }
+                      },
+                    ),
                   IconButton(
                     onPressed: () => change(() => frames.removeAt(i)),
                     icon: const Icon(Icons.remove_circle_outline),
