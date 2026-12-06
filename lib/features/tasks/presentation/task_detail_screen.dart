@@ -23,7 +23,6 @@ import 'tasks_screen.dart'
         taskTitleFor,
         taskIconFor,
         openTaskOutput,
-        saveAnimationFile,
         taskRelativeTime,
         taskElapsedLabel,
         TaskOpenResult;
@@ -267,12 +266,6 @@ class TaskDetailScreen extends ConsumerWidget {
                 HapticFeedback.mediumImpact();
                 ref.read(taskRunnerProvider.notifier).cancel(task.task.id);
               },
-            )
-          else if (task.task case PhotoAnimationTask(:final shareableFile?) when task.status == TaskStatus.completed)
-            HaynPrimaryButton(
-              label: l.photoSaveToFiles,
-              icon: Icons.folder_open_outlined,
-              onPressed: () => saveAnimationFile(context, shareableFile),
             )
           else if (task.status != TaskStatus.pending &&
               task.task.outputAssetIds.isNotEmpty)

@@ -16,10 +16,11 @@ def rgba(path):
                "-pix_fmt", "rgba", "-f", "rawvideo", "-")
 
 
-def verify(root, temp, fmt, looping):
-    name = ("loop" if looping else "once") + "." + fmt
+def verify(root, temp, fmt, looping, compressed=False):
+    name = ("compressed" if compressed else "loop" if looping else "once") + "." + fmt
     path = root / name
-    size = 64 * 48 * 4
+    width, height = (48, 36) if compressed else (64, 48)
+    size = width * height * 4
     if fmt == "gif":
         packets = json.loads(run("ffprobe", "-v", "error", "-show_entries",
                                  "packet=duration_time", "-of", "json", path))["packets"]
@@ -35,7 +36,7 @@ def verify(root, temp, fmt, looping):
         delays = [int(row[6]) for row in rows]
         frames = []
         for index, row in enumerate(rows, 1):
-            assert row[1:3] == ["64", "48"] and row[8] == "no", row
+            assert row[1:3] == [str(width), str(height)] and row[8] == "no", row
             still = temp / "frame.webp"
             subprocess.run(["webpmux", "-get", "frame", str(index), path, "-o", still],
                            capture_output=True, check=True)
@@ -57,15 +58,15 @@ def verify(root, temp, fmt, looping):
     for index, frame in enumerate(frames):
         assert len(frame) == size, (name, len(frame))
         def pixel(x):
-            start = (24 * 64 + x) * 4
+            start = ((height // 2) * width + x) * 4
             return list(frame[start:start + 4])
-        center = pixel(32)
+        center = pixel(width // 2)
         assert center[index] > 235 and center[3] == 255, (name, index, center)
         assert max(center[j] for j in range(3) if j != index) < 20, (name, center)
         # The narrower second image clears pixels from the previous wide image.
         assert pixel(10)[3] == (0 if index == 1 else 255), (name, index, pixel(10))
         assert pixel(1)[3] == 0, (name, index, pixel(1))
-    print(f"{name}: 64×48, {delays} ms, RGB order, transparent margins and loop verified")
+    print(f"{name}: {width}×{height}, {delays} ms, RGB order, transparent margins and loop verified")
 
 
 def verify_position(root, temp):
@@ -89,4 +90,6 @@ if __name__ == "__main__":
         for fmt in ("gif", "webp", "avif"):
             for repeat in (False, True):
                 verify(Path(sys.argv[1]), Path(tmp), fmt, repeat)
+            if (Path(sys.argv[1]) / f"compressed.{fmt}").exists():
+                verify(Path(sys.argv[1]), Path(tmp), fmt, False, compressed=True)
         verify_position(Path(sys.argv[1]), Path(tmp))

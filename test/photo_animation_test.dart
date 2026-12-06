@@ -1,7 +1,18 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/features/animated/data/image_sequence.dart';
 import 'package:hayn/features/animated/data/photo_animation.dart';
 
 void main() {
+  test('animated resize preserves original size and never enlarges', () {
+    const landscape = Size(1200, 24);
+    expect(fitAnimationSize(landscape, null), landscape);
+    expect(fitAnimationSize(landscape, 1440), landscape);
+    expect(fitAnimationSize(landscape, 1080), const Size(1080, 22));
+    expect(fitAnimationSize(const Size(480, 1920), 720), const Size(180, 720));
+  });
+
   test('overrides travel with the photo and the last delay counts', () {
     final frames = [
       const PhotoFrame('a'),
@@ -30,6 +41,19 @@ void main() {
       ]);
     },
   );
+
+  test('finite playback is independent of the container time grid', () {
+    const frames = [PhotoFrame('a', 1), PhotoFrame('b', 27)];
+    final gif = PhotoAnimation(
+      frames: frames,
+      format: PhotoFormat.gif,
+      repetitions: 2,
+    );
+    expect(gif.totalPlays, 3);
+    expect(gif.looping, isFalse);
+    expect(gif.delays, [10, 30]);
+    expect(PhotoAnimation(frames: frames).totalPlays, 0);
+  });
 
   test(
     'exact seconds accept Arabic digits and reject invalid precision and bounds',

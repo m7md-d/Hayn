@@ -787,14 +787,14 @@ fn wire__crate__api__animation__mux_photo_webp_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_frames = <Vec<Vec<u8>>>::sse_decode(&mut deserializer);
             let api_delays_ms = <Vec<i32>>::sse_decode(&mut deserializer);
-            let api_looping = <bool>::sse_decode(&mut deserializer);
+            let api_loop_count = <i32>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::animation::mux_photo_webp(
                         api_frames,
                         api_delays_ms,
-                        api_looping,
+                        api_loop_count,
                     )?;
                     Ok(output_ok)
                 })())

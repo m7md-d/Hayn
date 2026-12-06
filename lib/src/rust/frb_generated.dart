@@ -157,7 +157,7 @@ abstract class DarkLibApi extends BaseApi {
   Future<Uint8List> crateApiAnimationMuxPhotoWebp({
     required List<Uint8List> frames,
     required List<int> delaysMs,
-    required bool looping,
+    required int loopCount,
   });
 
   Future<ProfileSpace?> crateApiInspectProfileSpace({required List<int> bytes});
@@ -832,7 +832,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   Future<Uint8List> crateApiAnimationMuxPhotoWebp({
     required List<Uint8List> frames,
     required List<int> delaysMs,
-    required bool looping,
+    required int loopCount,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -840,7 +840,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_list_prim_u_8_strict(frames, serializer);
           sse_encode_list_prim_i_32_loose(delaysMs, serializer);
-          sse_encode_bool(looping, serializer);
+          sse_encode_i_32(loopCount, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -853,7 +853,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiAnimationMuxPhotoWebpConstMeta,
-        argValues: [frames, delaysMs, looping],
+        argValues: [frames, delaysMs, loopCount],
         apiImpl: this,
       ),
     );
@@ -862,7 +862,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   TaskConstMeta get kCrateApiAnimationMuxPhotoWebpConstMeta =>
       const TaskConstMeta(
         debugName: "mux_photo_webp",
-        argNames: ["frames", "delaysMs", "looping"],
+        argNames: ["frames", "delaysMs", "loopCount"],
       );
 
   @override

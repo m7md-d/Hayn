@@ -320,6 +320,37 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     context.push('/compress', extra: [_curId]);
   }
 
+  Future<void> _moreTools() async {
+    final id = _curId;
+    final path = Uri.encodeComponent(id);
+    final video = _entries[_currentIndex].isVideo;
+    var animated = false;
+    if (!video) {
+      try {
+        final asset = await AssetEntityCache.load(id);
+        animated = asset != null && await loadAnimatedAsset(asset) != null;
+      } catch (_) {
+        MediaDiagnostics.record(MediaBackend.gallery, MediaOperation.display,
+            MediaDiagnosticCode.exception);
+      }
+    }
+    if (!mounted || _curId != id) return;
+    final l = AppLocalizations.of(context);
+    if (!video && !animated) {
+      _action(l.selectionMore);
+      return;
+    }
+    await showHaynActionSheet(
+      context: context, cancelLabel: l.commonCancel,
+      actions: [
+        HaynSheetAction(label: l.stillExtract, icon: Icons.photo_outlined,
+          onTap: () => context.push('/still-frame/$path')),
+        if (video) HaynSheetAction(label: l.toolExtractFrames, icon: Icons.burst_mode_rounded,
+          onTap: () => context.push('/extract-frames/$path')),
+      ],
+    );
+  }
+
   void _crop() {
     HapticFeedback.lightImpact();
     context.push('/crop/$_curIdPath');
@@ -442,7 +473,6 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       _currentIndex = _entries.length - 1;
     }
 
-    final l = AppLocalizations.of(context);
     final isVideo = _entries[_currentIndex].isVideo;
 
     // Transparent scaffold so the rubber-band dismiss can fade the bg down to
@@ -580,7 +610,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                         // The bottom bar's "more" is for additional TOOLS
                         // (its own topic) — distinct from the app-bar dots
                         // which are asset actions (share/duplicate/delete).
-                        onMore: () => _action(l.selectionMore),
+                        onMore: _moreTools,
                         // Dedicated video routes: each operation has its
                         // own screen. The unified editor (/video-edit/{id})
                         // has no entry until its modes have engines

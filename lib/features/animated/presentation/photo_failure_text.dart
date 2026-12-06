@@ -2,14 +2,27 @@ import '../../../app/l10n/app_localizations.dart';
 import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/task_runner.dart';
 import '../data/photo_animation_task.dart';
+import '../data/export_still_frame_task.dart';
 
 extension PhotoTaskFailureText on TaskState {
   String? photoFailureMessage(AppLocalizations l) {
+    if (task is ExportStillFrameTask && error is InsufficientMemory) {
+      return l.photoMemoryFailed;
+    }
+    if (error case final StillFrameFailure failure
+        when status == TaskStatus.failed) {
+      return switch (failure) {
+        StillFrameFailure.source => l.stillFrameReadFailed,
+        StillFrameFailure.hdr => l.stillHdrUnsupported,
+        StillFrameFailure.encode => l.stillFrameEncodeFailed,
+        StillFrameFailure.save => l.stillFrameSaveFailed,
+      };
+    }
     final animation = task;
     if (status != TaskStatus.failed || animation is! PhotoAnimationTask) {
       return null;
     }
-    final format = animation.plan.format.name.toUpperCase();
+    final format = animation.format.name.toUpperCase();
     return switch (error) {
       InsufficientMemory() => l.photoMemoryFailed,
       PhotoExportFailure(stage: PhotoExportStage.source, :final frame) =>

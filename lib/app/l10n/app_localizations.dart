@@ -1730,6 +1730,18 @@ abstract class AppLocalizations {
   /// **'Preview'**
   String get compressPreviewLabel;
 
+  /// No description provided for @compressOriginalFileSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Original file size'**
+  String get compressOriginalFileSize;
+
+  /// No description provided for @compressResultFileSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Compressed file size'**
+  String get compressResultFileSize;
+
   /// No description provided for @compressOpenComparison.
   ///
   /// In en, this message translates to:
@@ -2186,18 +2198,6 @@ abstract class AppLocalizations {
   /// **'Vertical position'**
   String get photoVerticalPosition;
 
-  /// No description provided for @photoSaveToFiles.
-  ///
-  /// In en, this message translates to:
-  /// **'Save to Files'**
-  String get photoSaveToFiles;
-
-  /// No description provided for @photoFilesQueued.
-  ///
-  /// In en, this message translates to:
-  /// **'Save the AVIF in Files from Tasks after export.'**
-  String get photoFilesQueued;
-
   /// No description provided for @photoTiming.
   ///
   /// In en, this message translates to:
@@ -2401,6 +2401,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Frame rate'**
   String get framesFps;
+
+  /// No description provided for @stillOriginalSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Original size'**
+  String get stillOriginalSize;
+
+  /// No description provided for @stillExtract.
+  ///
+  /// In en, this message translates to:
+  /// **'Extract a frame'**
+  String get stillExtract;
+
+  /// No description provided for @stillCustomize.
+  ///
+  /// In en, this message translates to:
+  /// **'Customize export'**
+  String get stillCustomize;
+
+  /// No description provided for @stillPrevious.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous frame'**
+  String get stillPrevious;
+
+  /// No description provided for @stillNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next frame'**
+  String get stillNext;
+
+  /// No description provided for @stillFramePosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame {index} of {count}'**
+  String stillFramePosition(int index, int count);
+
+  /// No description provided for @stillFrameReadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the selected frame.'**
+  String get stillFrameReadFailed;
+
+  /// No description provided for @stillFrameEncodeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not encode the frame in the selected format.'**
+  String get stillFrameEncodeFailed;
+
+  /// No description provided for @stillFrameSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the frame to the library.'**
+  String get stillFrameSaveFailed;
+
+  /// No description provided for @stillHdrUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame extraction from HDR media is unavailable.'**
+  String get stillHdrUnsupported;
 
   /// No description provided for @framesSingle.
   ///

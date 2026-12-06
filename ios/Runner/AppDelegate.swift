@@ -409,20 +409,6 @@ import VideoToolbox
         binaryMessenger: registrar.messenger()
       )
       channel.setMethodCallHandler { call, result in
-        if call.method == "exportFile" {
-          let path = (call.arguments as? [String: Any])?["path"] as? String
-          DispatchQueue.main.async {
-            guard let path, FileManager.default.fileExists(atPath: path),
-                  let top = AppDelegate.topViewController() else {
-              result(false)
-              return
-            }
-            let picker = UIDocumentPickerViewController(
-              forExporting: [URL(fileURLWithPath: path)], asCopy: true)
-            top.present(picker, animated: true) { result(true) }
-          }
-          return
-        }
         guard call.method == "shareFiles" else {
           result(FlutterMethodNotImplemented)
           return

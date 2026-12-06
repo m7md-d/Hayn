@@ -163,10 +163,7 @@ class _EditorState extends ConsumerState<AnimateFromPhotosScreen> {
     final task = PhotoAnimationTask(plan);
     unawaited(ref.read(taskRunnerProvider.notifier).enqueue(task));
     final l = AppLocalizations.of(context);
-    HaynSnack.success(
-      context,
-      task.exportsToFiles ? l.photoFilesQueued : l.animatedPhotosExportQueued,
-    );
+    HaynSnack.success(context, l.animatedPhotosExportQueued);
     Navigator.pop(context);
   }
 
