@@ -25,6 +25,7 @@ flutter_rust_bridge = "=2.12.0"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # Stage 3b: lossy/lossless WebP via libwebp (C) — no good pure-Rust lossy encoder.
 webp = "0.3"
+libwebp-sys = "0.9.6"
 # Stage 3c: AVIF encode via ravif (rav1e + avif-serialize) — PURE RUST, no C.
 # asm off keeps the cross-compile trivial; enable later (nasm) for speed. The
 # faster SVT-AV1 + dav1d decode (C) path can slot in behind the same interface.

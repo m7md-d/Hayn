@@ -2168,6 +2168,144 @@ abstract class AppLocalizations {
   /// **'Animated export queued'**
   String get animatedExportQueued;
 
+  /// No description provided for @photoTiming.
+  ///
+  /// In en, this message translates to:
+  /// **'Timing and order'**
+  String get photoTiming;
+
+  /// No description provided for @photoHold.
+  ///
+  /// In en, this message translates to:
+  /// **'Duration per photo'**
+  String get photoHold;
+
+  /// No description provided for @photoSecondsField.
+  ///
+  /// In en, this message translates to:
+  /// **'Duration in seconds'**
+  String get photoSecondsField;
+
+  /// No description provided for @photoSeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} s'**
+  String photoSeconds(String value);
+
+  /// No description provided for @photoPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo {index} of {count}'**
+  String photoPosition(int index, int count);
+
+  /// No description provided for @photoNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo {index}'**
+  String photoNumber(int index);
+
+  /// No description provided for @photoCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom…'**
+  String get photoCustom;
+
+  /// No description provided for @photoUseDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Use default duration'**
+  String get photoUseDefault;
+
+  /// No description provided for @photoDefaultValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Default · {value}'**
+  String photoDefaultValue(String value);
+
+  /// No description provided for @photoAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add photos'**
+  String get photoAdd;
+
+  /// No description provided for @photoChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose photos'**
+  String get photoChoose;
+
+  /// No description provided for @photoPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Play preview'**
+  String get photoPlay;
+
+  /// No description provided for @photoPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause preview'**
+  String get photoPause;
+
+  /// No description provided for @photoCanvas.
+  ///
+  /// In en, this message translates to:
+  /// **'Canvas'**
+  String get photoCanvas;
+
+  /// No description provided for @photoResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Long edge'**
+  String get photoResolution;
+
+  /// No description provided for @photoGifStep.
+  ///
+  /// In en, this message translates to:
+  /// **'GIF timing uses 0.01-second steps.'**
+  String get photoGifStep;
+
+  /// No description provided for @photoTimeRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter 0.01–655.35 seconds.'**
+  String get photoTimeRange;
+
+  /// No description provided for @photoInputFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read photo {index} for this animation.'**
+  String photoInputFailed(int index);
+
+  /// No description provided for @photoEncodeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not encode the {format} animation.'**
+  String photoEncodeFailed(String format);
+
+  /// No description provided for @photoVerifyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The exported dimensions or frame timing did not match your settings.'**
+  String get photoVerifyFailed;
+
+  /// No description provided for @photoSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the animation to your library.'**
+  String get photoSaveFailed;
+
+  /// No description provided for @photoMemoryFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'This animation exceeds available memory. Choose a smaller size or fewer photos.'**
+  String get photoMemoryFailed;
+
+  /// No description provided for @photoAlbumEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No photos available'**
+  String get photoAlbumEmpty;
+
   /// No description provided for @animatedPhotosExportQueued.
   ///
   /// In en, this message translates to:

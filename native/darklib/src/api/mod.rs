@@ -1,3 +1,4 @@
+pub mod animation;
 pub mod codec;
 pub mod inspect;
 pub mod metadata;

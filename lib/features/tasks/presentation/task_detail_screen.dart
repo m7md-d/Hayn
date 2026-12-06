@@ -15,6 +15,9 @@ import '../../library/presentation/widgets/id_thumbnail.dart';
 import '../../video_ops/data/video_compress_task.dart';
 import '../../video_ops/data/video_task.dart';
 import '../../video_ops/presentation/video_failure_text.dart';
+import '../../animated/presentation/photo_failure_text.dart';
+import '../../animated/data/photo_animation_task.dart';
+import '../../library/data/native_share.dart';
 import 'tasks_screen.dart'
     show
         taskTitleFor,
@@ -224,7 +227,7 @@ class TaskDetailScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          task.videoFailureMessage(l) ??
+                          task.photoFailureMessage(l) ?? task.videoFailureMessage(l) ??
                               (task.error is StripUnsupportedFormat
                                   ? l.stripHeicUnsupported
                                   : task.error is IncompleteBatch
@@ -264,6 +267,15 @@ class TaskDetailScreen extends ConsumerWidget {
                 ref.read(taskRunnerProvider.notifier).cancel(task.task.id);
               },
             )
+          else if (task.task case PhotoAnimationTask(:final shareableFile?) when task.status == TaskStatus.completed)
+            HaynPrimaryButton(label: l.actionShare, icon: Icons.ios_share_rounded,
+              onPressed: () async {
+                if (await shareableFile.exists()) {
+                  await NativeShare.shareFiles([shareableFile.path]);
+                } else if (context.mounted) {
+                  HaynSnack.info(context, l.taskOutputDeleted);
+                }
+              })
           else if (task.status != TaskStatus.pending &&
               task.task.outputAssetIds.isNotEmpty)
             HaynPrimaryButton(

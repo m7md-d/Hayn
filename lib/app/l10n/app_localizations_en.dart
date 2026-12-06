@@ -1191,6 +1191,89 @@ class AppLocalizationsEn extends AppLocalizations {
   String get animatedExportQueued => 'Animated export queued';
 
   @override
+  String get photoTiming => 'Timing and order';
+
+  @override
+  String get photoHold => 'Duration per photo';
+
+  @override
+  String get photoSecondsField => 'Duration in seconds';
+
+  @override
+  String photoSeconds(String value) {
+    return '$value s';
+  }
+
+  @override
+  String photoPosition(int index, int count) {
+    return 'Photo $index of $count';
+  }
+
+  @override
+  String photoNumber(int index) {
+    return 'Photo $index';
+  }
+
+  @override
+  String get photoCustom => 'Custom…';
+
+  @override
+  String get photoUseDefault => 'Use default duration';
+
+  @override
+  String photoDefaultValue(String value) {
+    return 'Default · $value';
+  }
+
+  @override
+  String get photoAdd => 'Add photos';
+
+  @override
+  String get photoChoose => 'Choose photos';
+
+  @override
+  String get photoPlay => 'Play preview';
+
+  @override
+  String get photoPause => 'Pause preview';
+
+  @override
+  String get photoCanvas => 'Canvas';
+
+  @override
+  String get photoResolution => 'Long edge';
+
+  @override
+  String get photoGifStep => 'GIF timing uses 0.01-second steps.';
+
+  @override
+  String get photoTimeRange => 'Enter 0.01–655.35 seconds.';
+
+  @override
+  String photoInputFailed(int index) {
+    return 'Could not read photo $index for this animation.';
+  }
+
+  @override
+  String photoEncodeFailed(String format) {
+    return 'Could not encode the $format animation.';
+  }
+
+  @override
+  String get photoVerifyFailed =>
+      'The exported dimensions or frame timing did not match your settings.';
+
+  @override
+  String get photoSaveFailed => 'Could not save the animation to your library.';
+
+  @override
+  String get photoMemoryFailed =>
+      'This animation exceeds available memory. Choose a smaller size or fewer photos.';
+
+  @override
+  String get photoAlbumEmpty => 'No photos available';
+
+  @override
   String get animatedPhotosExportQueued => 'Animated photo export queued';
 
   @override

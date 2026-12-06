@@ -85,6 +85,12 @@ class _AppShellState extends ConsumerState<AppShell> {
       context: context,
       cancelLabel: l.commonCancel,
       actions: [
+        if (ids.length >= 2 && ref.read(libraryProvider).selectionType == AssetType.image)
+          HaynSheetAction(
+            label: l.toolAnimateFromPhotos,
+            icon: Icons.collections_outlined,
+            onTap: () => context.push('/animate/photos', extra: ids),
+          ),
         HaynSheetAction(
           label: l.actionShare,
           icon: Icons.ios_share_rounded,

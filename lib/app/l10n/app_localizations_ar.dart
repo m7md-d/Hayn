@@ -1230,6 +1230,89 @@ class AppLocalizationsAr extends AppLocalizations {
   String get animatedExportQueued => 'أُضيفت مهمة التصدير';
 
   @override
+  String get photoTiming => 'توقيت الصور وترتيبها';
+
+  @override
+  String get photoHold => 'مدة عرض الصورة';
+
+  @override
+  String get photoSecondsField => 'المدة بالثواني';
+
+  @override
+  String photoSeconds(String value) {
+    return '$value ث';
+  }
+
+  @override
+  String photoPosition(int index, int count) {
+    return 'الصورة $index من $count';
+  }
+
+  @override
+  String photoNumber(int index) {
+    return 'الصورة $index';
+  }
+
+  @override
+  String get photoCustom => 'تحديد…';
+
+  @override
+  String get photoUseDefault => 'استخدام المدة الافتراضية';
+
+  @override
+  String photoDefaultValue(String value) {
+    return 'الافتراضي · $value';
+  }
+
+  @override
+  String get photoAdd => 'إضافة صور';
+
+  @override
+  String get photoChoose => 'اختيار الصور';
+
+  @override
+  String get photoPlay => 'تشغيل المعاينة';
+
+  @override
+  String get photoPause => 'إيقاف المعاينة';
+
+  @override
+  String get photoCanvas => 'أبعاد الإطار';
+
+  @override
+  String get photoResolution => 'الضلع الأطول';
+
+  @override
+  String get photoGifStep => 'مدة GIF تُضبط بخطوات ٠٫٠١ ثانية.';
+
+  @override
+  String get photoTimeRange => 'أدخل مدة من ٠٫٠١ إلى ٦٥٥٫٣٥ ثانية.';
+
+  @override
+  String photoInputFailed(int index) {
+    return 'تعذّرت قراءة الصورة رقم $index للتحريك.';
+  }
+
+  @override
+  String photoEncodeFailed(String format) {
+    return 'تعذّر ترميز الصورة المتحرّكة بصيغة $format.';
+  }
+
+  @override
+  String get photoVerifyFailed =>
+      'اختلفت أبعاد الناتج أو توقيت صوره عن إعداداتك.';
+
+  @override
+  String get photoSaveFailed => 'تعذّر حفظ الصورة المتحرّكة في المكتبة.';
+
+  @override
+  String get photoMemoryFailed =>
+      'تحتاج هذه الصور إلى ذاكرة أكبر من المتاح. اختر دقة أصغر أو صورًا أقل.';
+
+  @override
+  String get photoAlbumEmpty => 'لا توجد صور متاحة';
+
+  @override
   String get animatedPhotosExportQueued => 'أُضيفت مهمة تصدير الصورة المتحرّكة';
 
   @override

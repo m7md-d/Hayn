@@ -1,309 +1,327 @@
+import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:photo_manager/photo_manager.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
-import '../../../app/theme/design_tokens.dart';
+import '../../../core/isolates/task_runner.dart';
 import '../../../shared/widgets/widgets.dart';
-import '../../library/presentation/widgets/id_thumbnail.dart';
-
-// ─────────────────────────────────────────────────────────────────────────────
-// AnimateFromPhotosScreen — drag-reorderable list of selected frames + per
-// playback fps + format. Tap+hold a thumbnail to reorder; tap × to remove.
-// ─────────────────────────────────────────────────────────────────────────────
-
-enum _AnimFormat { webp, avif, gif }
+import '../../library/presentation/providers/asset_entity_cache.dart';
+import '../data/photo_animation.dart';
+import '../data/photo_animation_task.dart';
+import 'photo_picker.dart';
+import 'photo_timing.dart';
 
 class AnimateFromPhotosScreen extends ConsumerStatefulWidget {
   const AnimateFromPhotosScreen({required this.assetIds, super.key});
   final List<String> assetIds;
-
   @override
-  ConsumerState<AnimateFromPhotosScreen> createState() =>
-      _AnimateFromPhotosScreenState();
+  ConsumerState<AnimateFromPhotosScreen> createState() => _EditorState();
 }
 
-class _AnimateFromPhotosScreenState
-    extends ConsumerState<AnimateFromPhotosScreen> {
-  // Frame order is just a list of ids; thumbnails materialise lazily by id.
-  late List<String> _frames;
-  _AnimFormat _format = _AnimFormat.webp;
-  double _fps = 6;
-  bool _loop = true;
+class _EditorState extends ConsumerState<AnimateFromPhotosScreen> {
+  late var frames = widget.assetIds
+      .toSet()
+      .map((id) => PhotoFrame(id))
+      .toList();
+  var format = PhotoFormat.webp;
+  var duration = 500, edge = 720, index = 0;
+  var aspect = (1, 1);
+  var looping = true;
+  Timer? timer;
+  final thumbnails = <String, Future<Uint8List?>>{};
+  PhotoAnimation get plan => PhotoAnimation(
+    frames: frames,
+    format: format,
+    defaultMs: duration,
+    looping: looping,
+    width: (edge * aspect.$1 / math.max(aspect.$1, aspect.$2)).round(),
+    height: (edge * aspect.$2 / math.max(aspect.$1, aspect.$2)).round(),
+  );
 
   @override
-  void initState() {
-    super.initState();
-    _frames = List<String>.of(widget.assetIds);
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
   }
 
-  void _export() {
-    // Not implemented yet (PROD-01): say so rather than report an export
-    // that was never queued.
-    HapticFeedback.lightImpact();
-    final l = AppLocalizations.of(context);
-    HaynSnack.info(context, l.assetDetailComingSoon(l.toolAnimateFromPhotos));
+  void update(VoidCallback action) {
+    timer?.cancel();
+    timer = null;
+    setState(() {
+      action();
+      index = index.clamp(0, math.max(0, frames.length - 1));
+    });
+  }
+
+  void play() {
+    if (timer != null) {
+      update(() {});
+      return;
+    }
+    if (frames.length < 2) return;
+    if (index == frames.length - 1) index = 0;
+    final timeline = plan;
+    void schedule() {
+      timer = Timer(Duration(milliseconds: timeline.delays[index]), () {
+        if (!mounted) return;
+        if (index == frames.length - 1 && !looping) {
+          update(() {});
+          return;
+        }
+        setState(() => index = (index + 1) % frames.length);
+        schedule();
+      });
+    }
+
+    schedule();
+    setState(() {});
+  }
+
+  Future<Uint8List?> preview(String id) => thumbnails[id] ??= (() async {
+    final entity = await AssetEntityCache.load(id);
+    if (entity == null) return null;
+    final scale =
+        480 /
+        math.max(1, math.max(entity.orientatedWidth, entity.orientatedHeight));
+    final size = ThumbnailSize(
+      math.max(1, (entity.orientatedWidth * scale).round()),
+      math.max(1, (entity.orientatedHeight * scale).round()),
+    );
+    return entity.thumbnailDataWithSize(size, format: ThumbnailFormat.png);
+  })();
+
+  Future<void> add() async {
+    update(() {});
+    final ids = await pickAnimationPhotos(
+      context,
+      existing: frames.map((f) => f.id).toSet(),
+    );
+    if (mounted && ids != null) {
+      update(() => frames = [...frames, ...ids.map((id) => PhotoFrame(id))]);
+    }
+  }
+
+  void editFrames() {
+    update(() {});
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => PhotoTimingScreen(
+          frames: frames,
+          defaultMs: duration,
+          format: format,
+          onChange: (newFrames) => update(() => frames = newFrames),
+        ),
+      ),
+    );
+  }
+
+  Future<void> exact() async {
+    update(() {});
+    final result = await editPhotoSeconds(
+      context,
+      plan.delay(const PhotoFrame('')),
+      inherit: false,
+      format: format,
+    );
+    if (mounted && result?.ms != null) update(() => duration = result!.ms!);
+  }
+
+  void export() {
+    final task = PhotoAnimationTask(plan);
+    unawaited(ref.read(taskRunnerProvider.notifier).enqueue(task));
+    HaynSnack.success(
+      context,
+      AppLocalizations.of(context).animatedPhotosExportQueued,
+    );
+    Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final hc = context.hc;
+    final timeline = plan;
+    if (thumbnails.length > 12) {
+      thumbnails.remove(thumbnails.keys.first);
+    }
+    final hasFrames = frames.isNotEmpty;
     final theme = Theme.of(context);
-
-    return HaynScaffold(
+    return Scaffold(
       appBar: HaynModalAppBar(
         title: l.toolAnimateFromPhotos,
-        onDone: _frames.length >= 2 ? _export : null,
-        doneLabel: l.animatedExport,
+        onDone: frames.length >= 2 ? export : null,
+        doneLabel: l.commonExport,
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md, AppSpacing.s2, AppSpacing.md, 120,
-        ),
-        children: [
-          // ── Frame strip (reorderable) ─────────────────────────────────
-          Container(
-            decoration: BoxDecoration(
-              color: hc.surface,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-            ),
-            padding: const EdgeInsets.all(AppSpacing.s3),
-            height: 116,
-            child: ReorderableListView.builder(
-              scrollDirection: Axis.horizontal,
-              proxyDecorator: (child, _, __) => Material(
-                color: Colors.transparent,
-                elevation: 6,
-                shadowColor: Colors.black,
-                child: child,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          children: [
+            Container(
+              height: 205,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: context.hc.surfaceSunken,
+                borderRadius: BorderRadius.circular(16),
               ),
-              itemCount: _frames.length,
-              onReorderItem: (oldIndex, newIndex) {
-                HapticFeedback.lightImpact();
-                setState(() {
-                  final item = _frames.removeAt(oldIndex);
-                  _frames.insert(newIndex, item);
-                });
-              },
-              itemBuilder: (ctx, i) {
-                final id = _frames[i];
-                return Padding(
-                  key: ValueKey(id),
-                  padding: const EdgeInsetsDirectional.only(end: AppSpacing.s2),
-                  child: _FrameTile(
-                    id: id,
-                    index: i,
-                    onRemove: () =>
-                        setState(() => _frames.removeAt(i)),
-                  ),
-                );
-              },
-            ),
-          ),
-
-          const SizedBox(height: AppSpacing.s2),
-          Text(
-            '${l.animatedReorderHint} · ${l.animatedFramesCount(_frames.length)}',
-            style: theme.textTheme.labelSmall?.copyWith(color: hc.text2),
-          ),
-
-          const SizedBox(height: AppSpacing.md),
-
-          // ── Settings card ─────────────────────────────────────────────
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: hc.surface,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: Text(l.animatedFormat, style: theme.textTheme.bodyMedium)),
-                    for (final f in _AnimFormat.values)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 4),
-                        child: _MiniChip(
-                          label: f.name.toUpperCase(),
-                          selected: _format == f,
-                          onTap: () => setState(() => _format = f),
+              alignment: Alignment.center,
+              child: hasFrames
+                  ? AspectRatio(
+                      aspectRatio: aspect.$1 / aspect.$2,
+                      child: ColoredBox(
+                        color: theme.colorScheme.scrim,
+                        child: FutureBuilder<Uint8List?>(
+                          key: ValueKey(frames[index].id),
+                          future: preview(frames[index].id),
+                          builder: (_, snap) {
+                            if (snap.data case final data?) {
+                              return Image.memory(data, fit: BoxFit.contain);
+                            }
+                            if (snap.connectionState == ConnectionState.done) {
+                              return const Icon(
+                                Icons.image_not_supported_outlined,
+                              );
+                            }
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          },
                         ),
                       ),
-                  ],
-                ),
-                const Divider(height: AppSpacing.lg),
-                HaynValueSlider(
-                  label: l.animatedFrameRate,
-                  valueLabel: '${_fps.round()} ${l.animatedFpsUnit}',
-                  value: _fps,
-                  min: 1,
-                  max: 24,
-                  divisions: 23,
-                  onChanged: (v) => setState(() => _fps = v),
-                  helper: _fps < 4
-                      ? l.animatedSlideshow
-                      : _fps > 15
-                          ? l.animatedSmooth
-                          : l.animatedStandard,
-                ),
-                const Divider(height: AppSpacing.lg),
-                HaynToggleRow(
-                  leading: Icon(Icons.loop_rounded, color: hc.accent),
-                  label: l.animatedLoop,
-                  description: l.animatedLoopDesc,
-                  value: _loop,
-                  onChanged: (v) => setState(() => _loop = v),
+                    )
+                  : TextButton.icon(
+                      onPressed: add,
+                      icon: const Icon(Icons.add_photo_alternate_outlined),
+                      label: Text(l.photoChoose),
+                    ),
+            ),
+            if (hasFrames)
+              Row(
+                children: [
+                  IconButton(
+                    onPressed: frames.length >= 2 ? play : null,
+                    tooltip: timer == null ? l.photoPlay : l.photoPause,
+                    icon: Icon(
+                      timer == null
+                          ? Icons.play_arrow_rounded
+                          : Icons.pause_rounded,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(l.photoPosition(index + 1, frames.length)),
+                  ),
+                  Text(
+                    photoSeconds(context, timeline.totalMs),
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ],
+              ),
+            const SizedBox(height: 16),
+            Text(l.photoHold, style: theme.textTheme.titleMedium),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final ms in [250, 500, 1000])
+                  ChoiceChip(
+                    label: Text(photoSeconds(context, ms)),
+                    selected: duration == ms,
+                    onSelected: (_) => update(() => duration = ms),
+                  ),
+                ActionChip(
+                  avatar: const Icon(Icons.edit_outlined, size: 16),
+                  label: Text(
+                    [250, 500, 1000].contains(duration)
+                        ? l.photoCustom
+                        : photoSeconds(
+                            context,
+                            timeline.delay(const PhotoFrame('')),
+                          ),
+                  ),
+                  onPressed: exact,
                 ),
               ],
             ),
-          ),
-
-          const SizedBox(height: AppSpacing.lg),
-
-          HaynPrimaryButton(
-            label: l.animatedExport,
-            icon: Icons.gif_box_outlined,
-            onPressed: _frames.length >= 2 ? _export : null,
-            size: HaynButtonSize.large,
-          ),
-
-          if (_frames.length < 2) ...[
-            const SizedBox(height: AppSpacing.s2),
-            Text(
-              l.animatedSelectAtLeast2,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.labelSmall?.copyWith(color: hc.text2),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.reorder_rounded),
+              title: Text(l.photoTiming),
+              subtitle: Text(l.animatedFramesCount(frames.length)),
+              trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+              onTap: editFrames,
             ),
+            const Divider(),
+            _Options(
+              title: l.animatedFormat,
+              children: [
+                for (final item in PhotoFormat.values)
+                  ChoiceChip(
+                    label: Text(
+                      item == PhotoFormat.webp
+                          ? 'WebP'
+                          : item.name.toUpperCase(),
+                    ),
+                    selected: item == format,
+                    onSelected: (_) => update(() => format = item),
+                  ),
+              ],
+            ),
+            if (format == PhotoFormat.gif)
+              Text(l.photoGifStep, style: theme.textTheme.bodySmall),
+            _Options(
+              title: l.photoCanvas,
+              children: [
+                for (final ratio in [(1, 1), (4, 3), (3, 4), (16, 9), (9, 16)])
+                  ChoiceChip(
+                    label: Text(
+                      '${ratio.$1}:${ratio.$2}',
+                      textDirection: TextDirection.ltr,
+                    ),
+                    selected: aspect == ratio,
+                    onSelected: (_) => update(() => aspect = ratio),
+                  ),
+              ],
+            ),
+            _Options(
+              title:
+                  '${l.photoResolution} · ${timeline.width} × ${timeline.height}',
+              children: [
+                for (final size in [480, 720, 1080])
+                  ChoiceChip(
+                    label: Text('$size'),
+                    selected: edge == size,
+                    onSelected: (_) => update(() => edge = size),
+                  ),
+              ],
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l.animatedLoop),
+              value: looping,
+              onChanged: (v) => update(() => looping = v),
+            ),
+            if (frames.length < 2) Text(l.animatedSelectAtLeast2),
           ],
-
-          const SizedBox(height: AppSpacing.s3),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.lock_outline_rounded, size: 12, color: hc.text3),
-              const SizedBox(width: 4),
-              Text(
-                l.settingsPrivacy,
-                style: theme.textTheme.labelSmall?.copyWith(color: hc.text3),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MiniChip extends StatelessWidget {
-  const _MiniChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final hc = context.hc;
-    final theme = Theme.of(context);
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: AnimatedContainer(
-        duration: AppDuration.fast,
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.s2, vertical: 3),
-        decoration: BoxDecoration(
-          color: selected ? hc.accent : hc.surface2,
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          border: Border.all(color: selected ? hc.accent : hc.border),
-        ),
-        child: Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: selected ? hc.onAccent : hc.text2,
-            fontWeight: FontWeight.w600,
-          ),
         ),
       ),
     );
   }
 }
 
-class _FrameTile extends StatelessWidget {
-  const _FrameTile({
-    required this.id,
-    required this.index,
-    required this.onRemove,
-  });
-  final String id;
-  final int index;
-  final VoidCallback onRemove;
-
+class _Options extends StatelessWidget {
+  const _Options({required this.title, required this.children});
+  final String title;
+  final List<Widget> children;
   @override
-  Widget build(BuildContext context) {
-    final hc = context.hc;
-    return SizedBox(
-      width: 88,
-      child: Stack(
-        children: [
-          Container(
-            width: 88,
-            height: 88,
-            decoration: BoxDecoration(
-              color: hc.surfaceSunken,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: IdThumbnail(id: id, placeholderColor: hc.surfaceSunken),
-          ),
-          PositionedDirectional(
-            top: 4, end: 4,
-            child: GestureDetector(
-              onTap: () {
-                HapticFeedback.lightImpact();
-                onRemove();
-              },
-              child: Container(
-                width: 20, height: 20,
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.65),
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: const Icon(Icons.close_rounded,
-                    color: Colors.white, size: 12),
-              ),
-            ),
-          ),
-          PositionedDirectional(
-            bottom: 4, start: 4,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.55),
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-              ),
-              child: Text(
-                '${index + 1}',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        Wrap(spacing: 6, children: children),
+      ],
+    ),
+  );
 }

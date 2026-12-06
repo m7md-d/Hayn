@@ -16,6 +16,7 @@ import '../../../core/isolates/task_runner.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
 import '../../video_ops/presentation/video_failure_text.dart';
+import '../../animated/presentation/photo_failure_text.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TasksScreen — queue view. Filter pill + list of task cards. Each card shows
@@ -333,7 +334,7 @@ class _TaskCard extends StatelessWidget {
                 HaynStatusBadge(kind: statusKind, label: statusLabel),
               ],
             ),
-            if (taskState.videoFailureMessage(l) case final message?) ...[
+            if ((taskState.photoFailureMessage(l) ?? taskState.videoFailureMessage(l)) case final message?) ...[
               const SizedBox(height: AppSpacing.s2),
               Text(
                 message,

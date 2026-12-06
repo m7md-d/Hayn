@@ -405,6 +405,74 @@
   "animatedEstimatedSize": "الحجم المتوقّع",
   "animatedExport": "تصدير",
   "animatedExportQueued": "أُضيفت مهمة التصدير",
+  "photoTiming": "توقيت الصور وترتيبها",
+  "photoHold": "مدة عرض الصورة",
+  "photoSecondsField": "المدة بالثواني",
+  "photoSeconds": "{value} ث",
+  "@photoSeconds": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "photoPosition": "الصورة {index} من {count}",
+  "@photoPosition": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "photoNumber": "الصورة {index}",
+  "@photoNumber": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "photoCustom": "تحديد…",
+  "photoUseDefault": "استخدام المدة الافتراضية",
+  "photoDefaultValue": "الافتراضي · {value}",
+  "@photoDefaultValue": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "photoAdd": "إضافة صور",
+  "photoChoose": "اختيار الصور",
+  "photoPlay": "تشغيل المعاينة",
+  "photoPause": "إيقاف المعاينة",
+  "photoCanvas": "أبعاد الإطار",
+  "photoResolution": "الضلع الأطول",
+  "photoGifStep": "مدة GIF تُضبط بخطوات ٠٫٠١ ثانية.",
+  "photoTimeRange": "أدخل مدة من ٠٫٠١ إلى ٦٥٥٫٣٥ ثانية.",
+  "photoInputFailed": "تعذّرت قراءة الصورة رقم {index} للتحريك.",
+  "@photoInputFailed": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "photoEncodeFailed": "تعذّر ترميز الصورة المتحرّكة بصيغة {format}.",
+  "@photoEncodeFailed": {
+    "placeholders": {
+      "format": {
+        "type": "String"
+      }
+    }
+  },
+  "photoVerifyFailed": "اختلفت أبعاد الناتج أو توقيت صوره عن إعداداتك.",
+  "photoSaveFailed": "تعذّر حفظ الصورة المتحرّكة في المكتبة.",
+  "photoMemoryFailed": "تحتاج هذه الصور إلى ذاكرة أكبر من المتاح. اختر دقة أصغر أو صورًا أقل.",
+  "photoAlbumEmpty": "لا توجد صور متاحة",
   "animatedPhotosExportQueued": "أُضيفت مهمة تصدير الصورة المتحرّكة",
   "animatedReorderHint": "اضغط مطوّلًا ثم اسحب لإعادة الترتيب",
   "animatedFramesCount": "{count,plural, =1{فريم واحد} =2{فريمان} few{{count} فريمات} many{{count} فريمًا} other{{count} فريمًا}}",
