@@ -2877,7 +2877,7 @@ private enum VideoLibraryEditing {
 //   • H.265 or H.264 at the planned average bit rate;
 //   • the planned size (shown orientation; the writer scales, and the track
 //     keeps its rotation matrix);
-//   • frames dropped down to a lower frame rate when asked;
+//   • frames scheduled on the requested output grid when lowering the rate;
 //   • HDR kept as HEVC Main10 with the source's colour, or turned into SDR
 //     BT.709 by a video composition (H.264, image policy 2026-09-28);
 //   • audio copied as it is, or re-encoded to AAC at a chosen bit rate.
@@ -2888,6 +2888,7 @@ enum VideoCompressorNative {
     private let lock = NSLock()
     private var value = 0.0
     private var stopped = false
+    private var videoError: Error?
 
     var progress: Double {
       lock.lock(); defer { lock.unlock() }
@@ -2897,6 +2898,16 @@ enum VideoCompressorNative {
     var cancelled: Bool {
       lock.lock(); defer { lock.unlock() }
       return stopped
+    }
+
+    var videoFailure: Error? {
+      lock.lock(); defer { lock.unlock() }
+      return videoError
+    }
+
+    func failVideo(_ error: Error) {
+      lock.lock(); defer { lock.unlock() }
+      videoError = error
     }
 
     func update(_ progress: Double) {
@@ -2974,6 +2985,57 @@ enum VideoCompressorNative {
 
   private struct Failure: Error { let why: String }
 
+  /// Selects the picture active at each output timestamp, with one input
+  /// sample of lookahead. The final sample ends at the requested cut.
+  private final class FixedRateVideoSamples {
+    private let output: AVAssetReaderOutput
+    private let range: CMTimeRange
+    private let fps: CMTimeScale
+    private var current: CMSampleBuffer?
+    private var lookahead: CMSampleBuffer?
+    private var index: Int64 = 0
+    private var started = false
+
+    init(output: AVAssetReaderOutput, range: CMTimeRange, fps: CMTimeScale) {
+      self.output = output
+      self.range = range
+      self.fps = fps
+    }
+
+    func next() throws -> CMSampleBuffer? {
+      if !started {
+        started = true
+        guard let first = output.copyNextSampleBuffer() else {
+          throw Failure(why: "no video sample in trim interval")
+        }
+        lookahead = first
+        let delay = CMSampleBufferGetPresentationTimeStamp(first) - range.start
+        if delay > .zero {
+          index = CMTimeConvertScale(delay, timescale: fps, method: .roundTowardPositiveInfinity).value
+        }
+      }
+      let pts = range.start + CMTime(value: index, timescale: fps)
+      guard pts < range.end else { return nil }
+      while let sample = lookahead, CMSampleBufferGetPresentationTimeStamp(sample) <= pts {
+        current = sample
+        lookahead = output.copyNextSampleBuffer()
+      }
+      guard let current else { throw Failure(why: "no video sample in trim interval") }
+      index += 1
+      let nextPts = CMTimeMinimum(range.end, range.start + CMTime(value: index, timescale: fps))
+      var timing = CMSampleTimingInfo(
+        duration: nextPts - pts, presentationTimeStamp: pts, decodeTimeStamp: .invalid
+      )
+      var timed: CMSampleBuffer?
+      let status = CMSampleBufferCreateCopyWithNewTiming(
+        allocator: kCFAllocatorDefault, sampleBuffer: current, sampleTimingEntryCount: 1,
+        sampleTimingArray: &timing, sampleBufferOut: &timed
+      )
+      guard status == noErr, let timed else { throw Failure(why: "retime video sample") }
+      return timed
+    }
+  }
+
   private static func run(
     job: Job, input: String, output: String, hevc: Bool, bitrate: Int,
     width: Int, height: Int, fps: Int, keepHdr: Bool, audioBitrate: Int,
@@ -3009,6 +3071,8 @@ enum VideoCompressorNative {
     let ext = (output as NSString).pathExtension.lowercased()
     let writer = try AVAssetWriter(outputURL: URL(fileURLWithPath: output),
                                    fileType: ext == "mov" ? .mov : .mp4)
+    let usesExplicitTimeline = fps > 0 || (startUs != nil && endUs != nil)
+    if usesExplicitTimeline { writer.movieTimeScale = 1_000_000 }
 
     // A track reader can return the complete coded buffer. Use the compositor
     // when the file already describes a smaller or non-square display area,
@@ -3033,9 +3097,6 @@ enum VideoCompressorNative {
 
     // Stored orientation of the planned (shown) size.
     let swaps = abs(transform.b) > 0.5
-    // A fixed time grid handles non-integral ratios such as 60 → 24 fps.
-    // Dropping every frame before the last kept timestamp plus 1/fps
-    // quantizes the interval to the source frames (60 → 20 in this case).
     let rendersUpright = toSdr || selected != nil || fps > 0
     let (w, h) = (rendersUpright || !swaps) ? (width, height) : (height, width)
 
@@ -3074,8 +3135,7 @@ enum VideoCompressorNative {
       instruction.layerInstructions = [layer]
       comp.instructions = [instruction]
       comp.renderSize = CGSize(width: w, height: h)
-      comp.sourceTrackIDForFrameTiming = fps > 0 ? kCMPersistentTrackID_Invalid : video.trackID
-      if fps > 0 { comp.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps)) }
+      comp.sourceTrackIDForFrameTiming = video.trackID
       let o = AVAssetReaderVideoCompositionOutput(
         videoTracks: [video],
         videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: hdr
@@ -3139,6 +3199,7 @@ enum VideoCompressorNative {
     }
     let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
     videoIn.expectsMediaDataInRealTime = false
+    if usesExplicitTimeline { videoIn.mediaTimeScale = 1_000_000 }
     if !rendersUpright { videoIn.transform = transform }
     guard writer.canAdd(videoIn) else { throw Failure(why: "writer video") }
     writer.add(videoIn)
@@ -3189,16 +3250,27 @@ enum VideoCompressorNative {
     let total = max(timeRange.duration.seconds, 0.001)
     let group = DispatchGroup()
     let videoQueue = DispatchQueue(label: "hayn.video.compress.v")
-
+    let scheduled = fps > 0 ? FixedRateVideoSamples(
+      output: videoOut, range: timeRange, fps: CMTimeScale(fps)
+    ) : nil
     group.enter()
     videoIn.requestMediaDataWhenReady(on: videoQueue) {
       while videoIn.isReadyForMoreMediaData {
         if job.cancelled { videoIn.markAsFinished(); group.leave(); return }
-        guard let sample = videoOut.copyNextSampleBuffer() else {
+        let next: CMSampleBuffer?
+        do {
+          if let scheduled { next = try scheduled.next() }
+          else { next = videoOut.copyNextSampleBuffer() }
+        } catch {
+          job.failVideo(error)
+          videoIn.markAsFinished(); group.leave(); return
+        }
+        guard let sample = next else {
           videoIn.markAsFinished(); group.leave(); return
         }
         let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
         if !videoIn.append(sample) {
+          job.failVideo(writer.error ?? Failure(why: "append video sample"))
           videoIn.markAsFinished(); group.leave(); return
         }
         job.update(min(max((t - timeRange.start.seconds) / total, 0), 1))
@@ -3222,6 +3294,11 @@ enum VideoCompressorNative {
       reader.cancelReading()
       writer.cancelWriting()
       throw Failure(why: "cancelled")
+    }
+    if let videoError = job.videoFailure {
+      reader.cancelReading()
+      writer.cancelWriting()
+      throw videoError
     }
     if reader.status == .failed { throw reader.error ?? Failure(why: "read") }
     guard writer.status == .writing else { throw writer.error ?? Failure(why: "write") }
