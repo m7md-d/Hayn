@@ -12,6 +12,7 @@ import '../../settings/providers/preferences_providers.dart';
 import '../../trash/data/trash_repository.dart';
 import '../domain/image_format_policy.dart';
 import 'gallery_saver.dart';
+import '../../animated/data/image_sequence.dart';
 import 'image_encoder.dart';
 import 'in_place_replacer.dart';
 import 'original_replacement.dart';
@@ -148,6 +149,10 @@ class ImageCompressTask extends MediaTask {
             done++;
             continue;
           }
+          if (await isAnimatedImage(src)) {
+            done++;
+            continue;
+          }
           if (!await replacing.eligible(assetId, src)) {
             // A Live / Motion Photo stays as it is: nothing to do for it.
             saved++;
@@ -167,7 +172,7 @@ class ImageCompressTask extends MediaTask {
         } else {
           src ??= await CurrentAssetBytes.read(entity);
           if (_cancelled) return;
-          if (src != null) {
+          if (src != null && !await isAnimatedImage(src)) {
             final facts = await SourceInspector.inspect(src);
             // A giant image gets JPEG or HEIC whatever the batch's format
             // (RUN-01); always at full size.

@@ -33,6 +33,8 @@ class HaynComparisonViewer extends StatefulWidget {
     this.maxScale = 16.0,
     this.onZoomStateChanged,
     this.controller,
+    this.statusLabel,
+    this.statusLoading = false,
     super.key,
   });
 
@@ -52,6 +54,10 @@ class HaynComparisonViewer extends StatefulWidget {
   /// for the part in view). Created here when null; the caller disposes its
   /// own.
   final TransformationController? controller;
+
+  /// A status fixed to the viewport, independent of image transforms.
+  final String? statusLabel;
+  final bool statusLoading;
 
   @override
   State<HaynComparisonViewer> createState() => _HaynComparisonViewerState();
@@ -134,8 +140,10 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
 
   void _applyZoomAnim() {
     if (_animFrom == null || _animTo == null) return;
-    _ctrl.value =
-        Matrix4Tween(begin: _animFrom, end: _animTo).evaluate(_zoomAnim);
+    _ctrl.value = Matrix4Tween(
+      begin: _animFrom,
+      end: _animTo,
+    ).evaluate(_zoomAnim);
   }
 
   void _onDoubleTap(TapDownDetails details) {
@@ -218,14 +226,12 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
                 Positioned(
                   top: AppSpacing.s2,
                   left: AppSpacing.s2,
-                  child:
-                      _Tag(label: widget.beforeLabel, tone: _TagTone.dark),
+                  child: _Tag(label: widget.beforeLabel, tone: _TagTone.dark),
                 ),
                 Positioned(
                   top: AppSpacing.s2,
                   right: AppSpacing.s2,
-                  child:
-                      _Tag(label: widget.afterLabel, tone: _TagTone.accent),
+                  child: _Tag(label: widget.afterLabel, tone: _TagTone.accent),
                 ),
 
                 // ── Zoom-reset chip in bottom-end, only when zoomed.
@@ -279,8 +285,10 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
                     onHorizontalDragUpdate: (details) {
                       setState(() {
                         _fraction =
-                            ((splitX + details.delta.dx) / viewportWidth)
-                                .clamp(0.05, 0.95);
+                            ((splitX + details.delta.dx) / viewportWidth).clamp(
+                              0.05,
+                              0.95,
+                            );
                       });
                     },
                     child: Center(
@@ -298,12 +306,68 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
                             ),
                           ],
                         ),
-                        child: Icon(Icons.swap_horiz_rounded,
-                            size: 20, color: hc.accent),
+                        child: Icon(
+                          Icons.swap_horiz_rounded,
+                          size: 20,
+                          color: hc.accent,
+                        ),
                       ),
                     ),
                   ),
                 ),
+                if (widget.statusLabel case final String label)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Align(
+                        alignment: const Alignment(0, .58),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.s2,
+                          ),
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.s3,
+                                vertical: AppSpacing.s2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: hc.surface2,
+                                border: Border.all(color: hc.border),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.md,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (widget.statusLoading) ...[
+                                    SizedBox.square(
+                                      dimension: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.4,
+                                        color: hc.accent,
+                                      ),
+                                    ),
+                                    const SizedBox(width: AppSpacing.s2),
+                                  ],
+                                  Flexible(
+                                    child: Text(
+                                      label,
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.labelLarge,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -376,8 +440,11 @@ class _ZoomChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: const [
-            Icon(Icons.center_focus_strong_rounded,
-                size: 12, color: Colors.white),
+            Icon(
+              Icons.center_focus_strong_rounded,
+              size: 12,
+              color: Colors.white,
+            ),
             SizedBox(width: 4),
             Text(
               '1×',

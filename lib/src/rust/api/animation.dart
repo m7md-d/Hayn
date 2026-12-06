@@ -9,9 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<Uint8List> muxPhotoWebp({
   required List<Uint8List> frames,
   required List<int> delaysMs,
-  required bool looping,
+  required int loopCount,
 }) => DarkLib.instance.api.crateApiAnimationMuxPhotoWebp(
   frames: frames,
   delaysMs: delaysMs,
-  looping: looping,
+  loopCount: loopCount,
 );

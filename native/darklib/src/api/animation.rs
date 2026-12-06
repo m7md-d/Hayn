@@ -5,9 +5,10 @@ use libwebp_sys as wp;
 pub fn mux_photo_webp(
     frames: Vec<Vec<u8>>,
     delays_ms: Vec<i32>,
-    looping: bool,
+    loop_count: i32,
 ) -> Result<Vec<u8>, String> {
     if frames.len() < 2
+        || !(0..=65535).contains(&loop_count)
         || frames.len() != delays_ms.len()
         || delays_ms.iter().any(|&d| !(1..=0xffffff).contains(&d))
     {
@@ -33,7 +34,7 @@ pub fn mux_photo_webp(
     }
     let params = wp::WebPMuxAnimParams {
         bgcolor: 0,
-        loop_count: i32::from(!looping),
+        loop_count,
     };
     // SAFETY: Every borrowed frame lives through assembly (copy_data=0).
     // Assemble allocates a separate result; copy it before WebPDataClear.

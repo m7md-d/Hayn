@@ -948,6 +948,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get compressPreviewLabel => 'بعد الضغط';
 
   @override
+  String get compressOriginalFileSize => 'حجم الملف الأصلي';
+
+  @override
+  String get compressResultFileSize => 'حجم الملف بعد الضغط';
+
+  @override
   String get compressOpenComparison => 'افتح المقارنة';
 
   @override
@@ -1239,13 +1245,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get photoVerticalPosition => 'الموضع الرأسي';
 
   @override
-  String get photoSaveToFiles => 'حفظ في الملفات';
-
-  @override
-  String get photoFilesQueued =>
-      'بعد التصدير، احفظ AVIF في «الملفات» من شاشة المهام.';
-
-  @override
   String get photoTiming => 'توقيت الصور وترتيبها';
 
   @override
@@ -1372,6 +1371,38 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get framesFps => 'معدّل الفريمات';
+
+  @override
+  String get stillOriginalSize => 'الأبعاد الأصلية';
+
+  @override
+  String get stillExtract => 'استخراج إطار';
+
+  @override
+  String get stillCustomize => 'تخصيص التصدير';
+
+  @override
+  String get stillPrevious => 'الإطار السابق';
+
+  @override
+  String get stillNext => 'الإطار التالي';
+
+  @override
+  String stillFramePosition(int index, int count) {
+    return 'الإطار $index من $count';
+  }
+
+  @override
+  String get stillFrameReadFailed => 'تعذّرت قراءة الإطار المحدد.';
+
+  @override
+  String get stillFrameEncodeFailed => 'تعذّر ترميز الإطار بالصيغة المحددة.';
+
+  @override
+  String get stillFrameSaveFailed => 'تعذّر حفظ الإطار في المكتبة.';
+
+  @override
+  String get stillHdrUnsupported => 'استخراج الإطارات من وسائط HDR غير متاح.';
 
   @override
   String get framesSingle => 'واحد';

@@ -64,6 +64,28 @@ abstract final class GallerySaver {
     }
   }
 
+  /// Imports a verified image file as a new asset without rewriting it.
+  static Future<AssetEntity?> saveImageFile(
+    File file, {
+    required String filename,
+    DateTime? creationDate,
+  }) async {
+    try {
+      return await PhotoManager.editor.saveImageWithPath(
+        file.path,
+        title: filename,
+        creationDate: creationDate,
+      );
+    } catch (_) {
+      MediaDiagnostics.record(
+        MediaBackend.gallery,
+        MediaOperation.save,
+        MediaDiagnosticCode.exception,
+      );
+      return null;
+    }
+  }
+
   /// Save a video [file] as a NEW gallery asset (used by Duplicate). Returns the
   /// new asset or null. Never throws.
   static Future<AssetEntity?> saveVideo(

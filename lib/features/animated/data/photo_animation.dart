@@ -66,29 +66,48 @@ class PhotoAnimation {
     required List<PhotoFrame> frames,
     this.format = PhotoFormat.webp,
     this.defaultMs = 500,
-    this.looping = true,
+    bool looping = true,
+    int? repetitions,
+    this.quality = 85,
+    bool creatingFromPhotos = true,
     this.width = 720,
     this.height = 720,
-  }) : frames = List.unmodifiable(frames) {
+  }) : frames = List.unmodifiable(frames),
+       repetitions = repetitions ?? (looping ? -1 : 0) {
+    final dimensionLimit = creatingFromPhotos
+        ? 1080
+        : switch (format) {
+            PhotoFormat.webp => 16383,
+            PhotoFormat.avif || PhotoFormat.gif => 65535,
+          };
     if (frames.any((frame) => !frame.framing.isValid) ||
         width < 1 ||
         height < 1 ||
-        width > 1080 ||
-        height > 1080 ||
+        width > dimensionLimit ||
+        height > dimensionLimit ||
+        this.repetitions < -1 ||
+        this.repetitions > 65534 ||
+        quality < 1 ||
+        quality > 100 ||
         [
           defaultMs,
           ...frames.map((f) => f.durationMs ?? defaultMs),
-        ].any((d) => d < 10 || d > maxPhotoDelayMs)) {
+        ].any((d) => d < 1 || d > maxPhotoDelayMs)) {
       throw ArgumentError('Invalid animation dimensions or duration');
     }
   }
   final List<PhotoFrame> frames;
   final PhotoFormat format;
   final int defaultMs, width, height;
-  final bool looping;
+  final int repetitions;
+  final int quality;
+  bool get looping => repetitions == -1;
+  int get totalPlays => looping ? 0 : repetitions + 1;
   int delay(PhotoFrame frame) {
     final ms = frame.durationMs ?? defaultMs;
-    return format == PhotoFormat.gif ? ((ms + 5) ~/ 10) * 10 : ms;
+    return format == PhotoFormat.gif
+        ? ((ms + 5) ~/ 10).clamp(1, 65535) * 10
+        : ms;
   }
 
   late final List<int> delays = List.unmodifiable(frames.map(delay));

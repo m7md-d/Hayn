@@ -143,6 +143,41 @@ abstract final class FfmpegRunner {
     );
   }
 
+  /// Presentation timestamps from decoded frames. In particular this does
+  /// not infer a frame number from average FPS on variable-rate video.
+  static Future<List<int>> stillFrameTimes(String path) async {
+    final session = await FFprobeKit.executeWithArguments([
+      '-v',
+      'error',
+      '-select_streams',
+      'V:0',
+      '-show_frames',
+      '-show_entries',
+      'frame=best_effort_timestamp_time:format=start_time:stream=color_transfer',
+      '-of',
+      'json',
+      path,
+    ]);
+    if (!ReturnCode.isSuccess(await session.getReturnCode())) {
+      throw const FormatException('Video frame timeline unavailable');
+    }
+    final json = jsonDecode(await session.getOutput() ?? '{}') as Map;
+    final streams = json['streams'] as List?;
+    final transfer = streams?.firstOrNull?['color_transfer'];
+    if (transfer == 'smpte2084' || transfer == 'arib-std-b67') {
+      throw UnsupportedError('HDR still frame requires tone mapping');
+    }
+    final start = double.tryParse('${json['format']?['start_time']}') ?? 0;
+    final times = <int>[];
+    for (final frame in (json['frames'] as List? ?? [])) {
+      final time = double.tryParse('${frame['best_effort_timestamp_time']}');
+      if (time == null || !time.isFinite) continue;
+      final us = ((time - start) * 1000000).round();
+      if (us >= 0 && (times.isEmpty || us > times.last)) times.add(us);
+    }
+    return times;
+  }
+
   /// The clip's duration in milliseconds via ffprobe, or null if unknown
   /// (the progress bar then falls back to indeterminate).
   static Future<int?> durationMs(String path) async {

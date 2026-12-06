@@ -7,6 +7,7 @@ import '../../features/about/presentation/about_screen.dart';
 import '../../features/animated/presentation/animate_from_photos_screen.dart';
 import '../../features/animated/presentation/animate_from_video_screen.dart';
 import '../../features/animated/presentation/extract_frames_screen.dart';
+import '../../features/animated/presentation/still_frame_screen.dart';
 import '../../features/audio/presentation/separate_audio_result_screen.dart';
 import '../../features/audio/presentation/separate_audio_screen.dart';
 import '../../features/image_ops/presentation/compress_screen.dart';
@@ -167,6 +168,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             child: AnimateFromPhotosScreen(assetIds: ids),
           );
         },
+      ),
+      GoRoute(
+        path: '/still-frame/:id',
+        pageBuilder: (ctx, state) => MaterialPage(
+          fullscreenDialog: true,
+          child: StillFrameScreen(assetId: state.pathParameters['id']!),
+        ),
       ),
       GoRoute(
         path: '/extract-frames/:id',

@@ -925,6 +925,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressPreviewLabel => 'Preview';
 
   @override
+  String get compressOriginalFileSize => 'Original file size';
+
+  @override
+  String get compressResultFileSize => 'Compressed file size';
+
+  @override
   String get compressOpenComparison => 'Open comparison';
 
   @override
@@ -1200,13 +1206,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get photoVerticalPosition => 'Vertical position';
 
   @override
-  String get photoSaveToFiles => 'Save to Files';
-
-  @override
-  String get photoFilesQueued =>
-      'Save the AVIF in Files from Tasks after export.';
-
-  @override
   String get photoTiming => 'Timing and order';
 
   @override
@@ -1330,6 +1329,40 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get framesFps => 'Frame rate';
+
+  @override
+  String get stillOriginalSize => 'Original size';
+
+  @override
+  String get stillExtract => 'Extract a frame';
+
+  @override
+  String get stillCustomize => 'Customize export';
+
+  @override
+  String get stillPrevious => 'Previous frame';
+
+  @override
+  String get stillNext => 'Next frame';
+
+  @override
+  String stillFramePosition(int index, int count) {
+    return 'Frame $index of $count';
+  }
+
+  @override
+  String get stillFrameReadFailed => 'Could not read the selected frame.';
+
+  @override
+  String get stillFrameEncodeFailed =>
+      'Could not encode the frame in the selected format.';
+
+  @override
+  String get stillFrameSaveFailed => 'Could not save the frame to the library.';
+
+  @override
+  String get stillHdrUnsupported =>
+      'Frame extraction from HDR media is unavailable.';
 
   @override
   String get framesSingle => 'Single';

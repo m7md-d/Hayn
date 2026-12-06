@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_avif/flutter_avif.dart' show AvifImage;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:photo_manager/photo_manager.dart';
+import '../../animated/data/image_sequence.dart';
+import '../../animated/presentation/compress_animation_screen.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
@@ -14,6 +16,7 @@ import '../../../core/capabilities/format_capabilities.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/task_runner.dart';
 import '../../../data/index/index_providers.dart';
+import '../../../shared/file_size.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
@@ -95,6 +98,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   // truth. Skipped for multi-select (that would mean loading every original —
   // which is exactly what the index-based estimate avoids).
   Uint8List? _originBytes;
+  Uint8List? _animationBytes;
   String? _originId; // the image [_originBytes] belongs to
   Uint8List? _originShown; // what the "before" pane draws (IMG-13 on Android)
   int _beforeSize = 0;
@@ -194,7 +198,15 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       );
     }
     final origin = await CurrentAssetBytes.read(entity);
-    if (!mounted) return;
+    if (!mounted || gen != _loadGen) return;
+    if (origin != null && await isAnimatedImage(origin)) {
+      if (!mounted || gen != _loadGen) return;
+      setState(() {
+        _animationBytes = origin;
+        _encodeFailed = !_isSingle;
+      });
+      return;
+    }
     final facts = origin == null ? null : await SourceInspector.inspect(origin);
     final info = origin == null ? null : await NativeImageProbe.probe(origin);
     final region = origin == null ? null : await RegionImage.open(origin);
@@ -340,74 +352,21 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     );
   }
 
-  /// The "after" pane: the REAL full-resolution encode (single AND multi now —
-  /// multi compresses the active image for the preview). While that encode is in
-  /// flight it shows a CLEAR "compressing…" state over the dimmed source, never a
-  /// fake desaturated "result", so the user always knows whether it's done.
+  /// Shows the full-resolution encode, or a dimmed source until it is ready.
   Widget _afterWidget() {
     final enc = _encoded;
-    final l = AppLocalizations.of(context);
-    final hc = context.hc;
-    if (!_encoding && enc == null && _encodeFailed) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          if (_previewBytes != null)
-            Opacity(
-              opacity: 0.3,
-              child: Image.memory(
-                _previewBytes!,
-                fit: BoxFit.contain,
-                gaplessPlayback: true,
-              ),
-            ),
-          Center(
-            child: Text(
-              l.compressPreviewFailed,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: hc.text2),
-            ),
-          ),
-        ],
-      );
-    }
     if (_encoding || enc == null) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          if (_previewBytes != null)
-            Opacity(
-              opacity: 0.3,
-              child: Image.memory(
-                _previewBytes!,
-                fit: BoxFit.contain,
-                gaplessPlayback: true,
-              ),
-            ),
-          Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.4,
-                    color: hc.accent,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.s3),
-                Text(
-                  l.compressComputing,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: hc.text2),
-                ),
-              ],
-            ),
-          ),
-        ],
+      final bytes = _previewBytes;
+      if (bytes == null) return const SizedBox.shrink();
+      return Opacity(
+        opacity: .3,
+        child: Image.memory(
+          bytes,
+          width: double.infinity,
+          height: double.infinity,
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+        ),
       );
     }
     // The comparison is for zooming in on REAL compression artefacts: the
@@ -510,6 +469,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _activeAssetIndex = newIndex;
       _previewBytes = null;
       _originBytes = null;
+      _animationBytes = null;
       _originId = null;
       _originShown = null;
       _facts = null;
@@ -595,6 +555,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final l = AppLocalizations.of(context);
     final hc = context.hc;
     final theme = Theme.of(context);
+    if (_animationBytes case final bytes? when _isSingle) {
+      return CompressAnimationScreen(assetId: _ids.single, bytes: bytes);
+    }
     final isBatch = _ids.length > 1;
 
     final caps = ref.watch(formatCapabilitiesProvider);
@@ -619,6 +582,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final autoFormat = shownFormat == DefaultFormat.auto
         ? autoResolved
         : shownFormat;
+    final previewLoading = _encoding || (_encoded == null && !_encodeFailed);
 
     return HaynScaffold(
       appBar: HaynModalAppBar(
@@ -660,6 +624,12 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                       afterLabel: l.compressPreviewLabel,
                       before: _beforeWidget(),
                       after: _afterWidget(),
+                      statusLabel: previewLoading
+                          ? l.compressComputing
+                          : _encoded == null
+                          ? l.compressPreviewFailed
+                          : null,
+                      statusLoading: previewLoading,
                     ),
             ),
           ),
@@ -939,7 +909,8 @@ class _RealResultCard extends StatelessWidget {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context);
 
-    final loading = !failed && (encoding || encoded == null || beforeBytes == 0);
+    final loading =
+        !failed && (encoding || encoded == null || beforeBytes == 0);
     final after = encoded?.bytes.length ?? 0;
     final grew = after > beforeBytes && beforeBytes > 0;
     final pct = beforeBytes == 0
@@ -1001,7 +972,7 @@ class _RealResultCard extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              _fmt(beforeBytes),
+                              formatFileSize(beforeBytes),
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleMedium?.copyWith(
                                 color: hc.text3,
@@ -1021,7 +992,7 @@ class _RealResultCard extends StatelessWidget {
                           const SizedBox(width: AppSpacing.s2),
                           Flexible(
                             child: Text(
-                              _fmt(after),
+                              formatFileSize(after),
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleMedium?.copyWith(
                                 color: grew ? hc.warningColor : hc.successColor,
@@ -1076,14 +1047,5 @@ class _RealResultCard extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  static String _fmt(int b) {
-    if (b < 1024) return '$b B';
-    if (b < 1024 * 1024) return '${(b / 1024).toStringAsFixed(1)} KB';
-    if (b < 1024 * 1024 * 1024) {
-      return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(b / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 }
