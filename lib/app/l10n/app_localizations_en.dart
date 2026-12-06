@@ -1191,6 +1191,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get animatedExportQueued => 'Animated export queued';
 
   @override
+  String get photoFraming => 'Crop and position';
+
+  @override
+  String get photoHorizontalPosition => 'Horizontal position';
+
+  @override
+  String get photoVerticalPosition => 'Vertical position';
+
+  @override
+  String get photoSaveToFiles => 'Save to Files';
+
+  @override
+  String get photoFilesQueued =>
+      'Save the AVIF in Files from Tasks after export.';
+
+  @override
   String get photoTiming => 'Timing and order';
 
   @override

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/l10n/app_localizations.dart';
@@ -17,12 +18,12 @@ import '../../video_ops/data/video_task.dart';
 import '../../video_ops/presentation/video_failure_text.dart';
 import '../../animated/presentation/photo_failure_text.dart';
 import '../../animated/data/photo_animation_task.dart';
-import '../../library/data/native_share.dart';
 import 'tasks_screen.dart'
     show
         taskTitleFor,
         taskIconFor,
         openTaskOutput,
+        saveAnimationFile,
         taskRelativeTime,
         taskElapsedLabel,
         TaskOpenResult;
@@ -268,14 +269,11 @@ class TaskDetailScreen extends ConsumerWidget {
               },
             )
           else if (task.task case PhotoAnimationTask(:final shareableFile?) when task.status == TaskStatus.completed)
-            HaynPrimaryButton(label: l.actionShare, icon: Icons.ios_share_rounded,
-              onPressed: () async {
-                if (await shareableFile.exists()) {
-                  await NativeShare.shareFiles([shareableFile.path]);
-                } else if (context.mounted) {
-                  HaynSnack.info(context, l.taskOutputDeleted);
-                }
-              })
+            HaynPrimaryButton(
+              label: l.photoSaveToFiles,
+              icon: Icons.folder_open_outlined,
+              onPressed: () => saveAnimationFile(context, shareableFile),
+            )
           else if (task.status != TaskStatus.pending &&
               task.task.outputAssetIds.isNotEmpty)
             HaynPrimaryButton(
@@ -283,6 +281,10 @@ class TaskDetailScreen extends ConsumerWidget {
               icon: Icons.open_in_new_rounded,
               onPressed: () async {
                 HapticFeedback.lightImpact();
+                if (task.task is PhotoAnimationTask) {
+                  context.push('/asset/${Uri.encodeComponent(task.task.outputAssetIds.first)}');
+                  return;
+                }
                 final r = await openTaskOutput(task.task);
                 if (!context.mounted) return;
                 if (r == TaskOpenResult.deleted) {

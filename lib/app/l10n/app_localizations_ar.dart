@@ -1230,6 +1230,22 @@ class AppLocalizationsAr extends AppLocalizations {
   String get animatedExportQueued => 'أُضيفت مهمة التصدير';
 
   @override
+  String get photoFraming => 'القص والتموضع';
+
+  @override
+  String get photoHorizontalPosition => 'الموضع الأفقي';
+
+  @override
+  String get photoVerticalPosition => 'الموضع الرأسي';
+
+  @override
+  String get photoSaveToFiles => 'حفظ في الملفات';
+
+  @override
+  String get photoFilesQueued =>
+      'بعد التصدير، احفظ AVIF في «الملفات» من شاشة المهام.';
+
+  @override
   String get photoTiming => 'توقيت الصور وترتيبها';
 
   @override

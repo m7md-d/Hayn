@@ -68,8 +68,25 @@ def verify(root, temp, fmt, looping):
     print(f"{name}: 64×48, {delays} ms, RGB order, transparent margins and loop verified")
 
 
+def verify_position(root, temp):
+    output = root / "positioned.webp"
+    if not output.exists():
+        return  # Older runs contain only the six timing fixtures.
+    still = temp / "positioned-frame.webp"
+    subprocess.run(["webpmux", "-get", "frame", "2", output, "-o", still],
+                   capture_output=True, check=True)
+    frame = rgba(still)
+    assert len(frame) == 64 * 48 * 4
+    row = frame[24 * 64 * 4:25 * 64 * 4]
+    assert all(row[x * 4 + 3] == 0 for x in range(52))
+    assert all(row[x * 4 + 1] >= 235 and row[x * 4 + 3] == 255
+               for x in range(52, 64))
+    print("positioned.webp: the 12-pixel crop is aligned at x=52–63")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         for fmt in ("gif", "webp", "avif"):
             for repeat in (False, True):
                 verify(Path(sys.argv[1]), Path(tmp), fmt, repeat)
+        verify_position(Path(sys.argv[1]), Path(tmp))

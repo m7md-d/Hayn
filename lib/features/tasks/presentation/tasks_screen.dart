@@ -17,6 +17,8 @@ import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
 import '../../video_ops/presentation/video_failure_text.dart';
 import '../../animated/presentation/photo_failure_text.dart';
+import '../../animated/data/photo_animation_task.dart';
+import '../../library/data/native_share.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TasksScreen — queue view. Filter pill + list of task cards. Each card shows
@@ -213,6 +215,14 @@ IconData taskIconFor(TaskType t) => switch (t) {
   TaskType.extractFrames => Icons.burst_mode_rounded,
   _ => Icons.auto_fix_high_rounded,
 };
+
+Future<void> saveAnimationFile(BuildContext context, File file) async {
+  final exists = await file.exists();
+  final opened = exists && await NativeShare.exportFile(file.path);
+  if (!context.mounted || opened) return;
+  final l = AppLocalizations.of(context);
+  HaynSnack.info(context, exists ? l.taskOpenError : l.taskOutputDeleted);
+}
 
 enum TaskOpenResult { opened, deleted, none }
 
@@ -415,10 +425,20 @@ class _TaskCard extends StatelessWidget {
             label: Text(l.taskRemove, style: TextStyle(color: hc.text2)),
           ),
           const SizedBox(width: AppSpacing.s2),
-          if (task.outputAssetIds.isNotEmpty)
+          if (task case PhotoAnimationTask(:final shareableFile?) when status == TaskStatus.completed)
+            TextButton.icon(
+              onPressed: () => saveAnimationFile(context, shareableFile),
+              icon: const Icon(Icons.folder_open_outlined, size: 16),
+              label: Text(l.photoSaveToFiles),
+            )
+          else if (task.outputAssetIds.isNotEmpty)
             TextButton.icon(
               onPressed: () async {
                 HapticFeedback.lightImpact();
+                if (task is PhotoAnimationTask) {
+                  context.push('/asset/${Uri.encodeComponent(task.outputAssetIds.first)}');
+                  return;
+                }
                 final r = await openTaskOutput(task);
                 if (!context.mounted) return;
                 if (r == TaskOpenResult.deleted) {

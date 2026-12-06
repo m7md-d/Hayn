@@ -1,11 +1,8 @@
 import 'dart:io';
-import 'dart:ffi' show DynamicLibrary;
 import 'dart:isolate';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
 import 'package:flutter_avif_platform_interface/flutter_avif_platform_interface.dart'
     as avif;
 import 'package:image/image.dart' as img;
@@ -18,6 +15,8 @@ import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
 import '../../../src/rust/api/animation.dart';
 import '../../image_ops/data/current_asset_bytes.dart';
+import '../../image_ops/data/avif_codec.dart';
+import 'photo_frame_render.dart';
 import '../../image_ops/data/gallery_saver.dart';
 import '../../image_ops/data/native_image_encoder.dart';
 import '../../video_ops/data/ffmpeg_runner.dart';
@@ -48,6 +47,7 @@ class PhotoAnimationTask extends MediaTask {
   };
   Directory? _dir;
   File? shareableFile;
+  bool get exportsToFiles => Platform.isIOS && plan.format == PhotoFormat.avif;
   final _ticket = HeavyWorkTicket();
   bool _cancelled = false;
   FfmpegRun? _run;
@@ -81,13 +81,25 @@ class PhotoAnimationTask extends MediaTask {
             keepMetadata: false,
             keepOriginalTime: false,
             toSdr: true,
-            maxEdge: math.max(plan.width, plan.height),
+            maxEdge:
+                (math.max(plan.width, plan.height) /
+                        math.min(
+                          plan.frames[i].framing.crop.width,
+                          plan.frames[i].framing.crop.height,
+                        ))
+                    .ceil(),
             colours: BakeColours.srgb,
           );
           if (upright == null) {
             throw PhotoExportFailure(PhotoExportStage.source, i + 1);
           }
-          final pixels = await _fitFrame(upright, plan);
+          final pixels = await renderPhotoFrame(
+            upright,
+            plan.frames[i],
+            plan.width,
+            plan.height,
+            rawRgba: plan.format == PhotoFormat.avif,
+          );
           final encoded = plan.format == PhotoFormat.webp
               ? (await DarkLibCore.transcode(
                   pixels,
@@ -122,22 +134,19 @@ class PhotoAnimationTask extends MediaTask {
     if (_cancelled) return;
     yield const TaskProgress(progress: .95, phase: 'save');
     if (_cancelled) return;
-    final saved = await GallerySaver.saveImage(
-      result,
-      filename: '$id.${plan.format.name}',
-      creationDate: DateTime.now(),
-    );
-    if (saved != null) {
-      outputAssetIds.add(saved.id);
-    } else if (Platform.isIOS && plan.format == PhotoFormat.avif) {
-      // Photos can refuse a valid AVIF sequence. Keep the verified file
-      // available for Save to Files via the completed task's share action.
+    if (exportsToFiles) {
       final cache = await getTemporaryDirectory();
       shareableFile = await File(
         '${dir.path}/animation.avif',
       ).rename('${cache.path}/$id.avif');
     } else {
-      throw const PhotoExportFailure(PhotoExportStage.save);
+      final saved = await GallerySaver.saveImage(
+        result,
+        filename: '$id.${plan.format.name}',
+        creationDate: DateTime.now(),
+      );
+      if (saved == null) throw const PhotoExportFailure(PhotoExportStage.save);
+      outputAssetIds.add(saved.id);
     }
     irreversibleDone = true;
     yield const TaskSucceeded();
@@ -258,77 +267,11 @@ String _frameExtension(PhotoFormat format) => switch (format) {
   PhotoFormat.avif => 'rgba',
 };
 
-Future<Uint8List> _fitFrame(Uint8List png, PhotoAnimation plan) async {
-  final codec = await ui.instantiateImageCodecWithSize(
-    await ui.ImmutableBuffer.fromUint8List(png),
-    getTargetSize: (w, h) {
-      final scale = math.min(1.0, math.min(plan.width / w, plan.height / h));
-      return ui.TargetImageSize(
-        width: math.max(1, (w * scale).round()),
-        height: math.max(1, (h * scale).round()),
-      );
-    },
-  );
-  try {
-    final image = (await codec.getNextFrame()).image;
-    try {
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
-      final scale = math.min(
-        plan.width / image.width,
-        plan.height / image.height,
-      );
-      final w = image.width * scale, h = image.height * scale;
-      canvas.drawImageRect(
-        image,
-        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-        Rect.fromLTWH((plan.width - w) / 2, (plan.height - h) / 2, w, h),
-        Paint()..filterQuality = FilterQuality.medium,
-      );
-      final picture = recorder.endRecording();
-      try {
-        final fitted = await picture.toImage(plan.width, plan.height);
-        try {
-          final data = await fitted.toByteData(
-            format: plan.format == PhotoFormat.avif
-                ? ui.ImageByteFormat.rawStraightRgba
-                : ui.ImageByteFormat.png,
-          );
-          if (data == null) {
-            throw const PhotoExportFailure(PhotoExportStage.encode);
-          }
-          return data.buffer.asUint8List(
-            data.offsetInBytes,
-            data.lengthInBytes,
-          );
-        } finally {
-          fitted.dispose();
-        }
-      } finally {
-        picture.dispose();
-      }
-    } finally {
-      image.dispose();
-    }
-  } finally {
-    codec.dispose();
-  }
-}
-
 Future<void> _encodeAvif(
   List<File> files,
   PhotoAnimation plan,
   File out,
 ) async {
-  // DarkLib and flutter_avif both export store_dart_post_cobject. Resolve
-  // the callback registration and the encoder in the same loaded framework.
-  final encoder = avif.FlutterAvifImpl(
-    DynamicLibrary.open(
-      Platform.isIOS
-          ? '@rpath/flutter_avif_ios.framework/flutter_avif_ios'
-          : 'libflutter_avif.so',
-    ),
-  );
   final frames = <avif.EncodeFrame>[];
   for (var i = 0; i < files.length; i++) {
     frames.add(
@@ -338,7 +281,7 @@ Future<void> _encodeAvif(
       ),
     );
   }
-  final bytes = await encoder.encodeAvif(
+  final bytes = await animationAvifCodec.encodeAvif(
     width: plan.width,
     height: plan.height,
     speed: 8,

@@ -1,10 +1,44 @@
+import 'dart:ui';
+
 enum PhotoFormat { webp, avif, gif }
 
 /// Store integer milliseconds. GIF measures delay in centiseconds.
 class PhotoFrame {
-  const PhotoFrame(this.id, [this.durationMs]);
+  const PhotoFrame(
+    this.id, [
+    this.durationMs,
+    this.framing = const PhotoFraming(),
+  ]);
   final String id;
   final int? durationMs;
+  final PhotoFraming framing;
+
+  PhotoFrame withDuration(int? duration) => PhotoFrame(id, duration, framing);
+  PhotoFrame withFraming(PhotoFraming value) =>
+      PhotoFrame(id, durationMs, value);
+}
+
+/// Crop in upright source coordinates and placement in the output canvas.
+class PhotoFraming {
+  const PhotoFraming({
+    this.crop = const Rect.fromLTRB(0, 0, 1, 1),
+    this.position = Offset.zero,
+  });
+
+  final Rect crop;
+
+  /// Uses physical axes, from -1 (left/top) to 1 (right/bottom).
+  final Offset position;
+
+  bool get isValid =>
+      crop.left >= 0 &&
+      crop.top >= 0 &&
+      crop.right <= 1 &&
+      crop.bottom <= 1 &&
+      crop.width > 0 &&
+      crop.height > 0 &&
+      position.dx.abs() <= 1 &&
+      position.dy.abs() <= 1;
 }
 
 const maxPhotoDelayMs = 655350; // GIF's unsigned 16-bit centisecond delay.
@@ -36,7 +70,8 @@ class PhotoAnimation {
     this.width = 720,
     this.height = 720,
   }) : frames = List.unmodifiable(frames) {
-    if (width < 1 ||
+    if (frames.any((frame) => !frame.framing.isValid) ||
+        width < 1 ||
         height < 1 ||
         width > 1080 ||
         height > 1080 ||

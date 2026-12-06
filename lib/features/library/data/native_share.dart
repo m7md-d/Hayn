@@ -11,6 +11,17 @@ import 'package:flutter/services.dart';
 abstract final class NativeShare {
   static const MethodChannel channel = MethodChannel('hayn/share');
 
+  static Future<bool> exportFile(String path) async {
+    try {
+      return await channel.invokeMethod<bool>('exportFile', {'path': path}) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   static Future<void> shareFiles(List<String> paths) async {
     if (paths.isEmpty) return;
     try {
