@@ -85,3 +85,9 @@ app.*.map.json
 
 # HTML prototype scratchpad — keep out of the source tree
 *_prototype_*.html
+
+# Video files for documentation or testing purposes
+*.mp4
+*.mov
+*.avi
+*.mkv
