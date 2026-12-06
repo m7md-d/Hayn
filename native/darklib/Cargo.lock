@@ -339,6 +339,7 @@ dependencies = [
  "darkvid",
  "flutter_rust_bridge",
  "image",
+ "libwebp-sys",
  "miniz_oxide 0.8.9",
  "mozjpeg-sys",
  "quick-xml",

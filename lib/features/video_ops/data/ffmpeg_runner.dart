@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/ffprobe_kit.dart';
@@ -84,6 +85,62 @@ abstract final class FfmpegRunner {
       );
       return FfmpegRun._(null, Future<bool>.value(false));
     }
+  }
+
+  /// AVIF demuxers can expose the cover image and auxiliary alpha in
+  /// addition to the timed tracks. Only timed tracks belong in a sequence.
+  static Future<List<int>> animationTracks(String path, int count) async {
+    final info = (await FFprobeKit.getMediaInformation(
+      path,
+    )).getMediaInformation();
+    return [
+      for (final stream in info?.getStreams() ?? [])
+        if (stream.getCodec() == 'av1' &&
+            int.tryParse('${stream.getProperty('nb_frames')}') == count)
+          stream.getIndex()!,
+    ];
+  }
+
+  static Future<({int width, int height, List<int> delays})?> animationTiming(
+    String path,
+    int count,
+  ) async {
+    final tracks = await animationTracks(path, count);
+    if (tracks.isEmpty) return null;
+    final session = await FFprobeKit.executeWithArguments([
+      '-v',
+      'error',
+      '-select_streams',
+      '${tracks.first}',
+      '-show_entries',
+      'stream=width,height:packet=pts_time,duration_time',
+      '-of',
+      'json',
+      path,
+    ]);
+    if (!ReturnCode.isSuccess(await session.getReturnCode())) return null;
+    final json = jsonDecode(await session.getOutput() ?? '{}') as Map;
+    final streams = json['streams'] as List?;
+    if (streams == null || streams.length != 1) return null;
+    final packets = (json['packets'] as List?) ?? [];
+    final delays = <int>[];
+    var elapsed = 0;
+    for (final packet in packets) {
+      final start = double.tryParse('${packet['pts_time']}');
+      final duration = double.tryParse('${packet['duration_time']}');
+      if (start == null ||
+          duration == null ||
+          (start * 1000).round() != elapsed)
+        return null;
+      final ms = (duration * 1000).round();
+      delays.add(ms);
+      elapsed += ms;
+    }
+    return (
+      width: streams.single['width'] as int,
+      height: streams.single['height'] as int,
+      delays: delays,
+    );
   }
 
   /// The clip's duration in milliseconds via ffprobe, or null if unknown

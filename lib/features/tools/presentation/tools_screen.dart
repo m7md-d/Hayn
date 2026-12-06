@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import '../../animated/presentation/photo_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
@@ -53,7 +55,10 @@ class ToolsScreen extends ConsumerWidget {
     final pairsBottom = <List<_Tool>>[
       [
         _Tool(icon: Icons.movie_filter_rounded, title: l.toolAnimateFromVideo, desc: l.toolAnimateFromVideoDesc),
-        _Tool(icon: Icons.collections_rounded, title: l.toolAnimateFromPhotos, desc: l.toolAnimateFromPhotosDesc),
+        _Tool(icon: Icons.collections_rounded, title: l.toolAnimateFromPhotos, desc: l.toolAnimateFromPhotosDesc, onTap: () async {
+          final photos = await pickAnimationPhotos(context);
+          if (context.mounted && photos != null) context.push('/animate/photos', extra: photos);
+        }),
       ],
     ];
 
@@ -127,7 +132,8 @@ class ToolsScreen extends ConsumerWidget {
 }
 
 class _Tool {
-  const _Tool({required this.icon, required this.title, required this.desc});
+  const _Tool({required this.icon, required this.title, required this.desc, this.onTap});
+  final VoidCallback? onTap;
   final IconData icon;
   final String title;
   final String desc;
@@ -265,9 +271,9 @@ class _GridRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: _GridCard(tool: pair[0], onTap: onTap)),
+            Expanded(child: _GridCard(tool: pair[0], onTap: pair[0].onTap ?? onTap)),
             const SizedBox(width: AppSpacing.s3),
-            Expanded(child: _GridCard(tool: pair[1], onTap: onTap)),
+            Expanded(child: _GridCard(tool: pair[1], onTap: pair[1].onTap ?? onTap)),
           ],
         ),
       ),

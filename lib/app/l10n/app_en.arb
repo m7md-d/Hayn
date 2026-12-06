@@ -405,6 +405,74 @@
   "animatedEstimatedSize": "Estimated size",
   "animatedExport": "Export",
   "animatedExportQueued": "Animated export queued",
+  "photoTiming": "Timing and order",
+  "photoHold": "Duration per photo",
+  "photoSecondsField": "Duration in seconds",
+  "photoSeconds": "{value} s",
+  "@photoSeconds": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "photoPosition": "Photo {index} of {count}",
+  "@photoPosition": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "photoNumber": "Photo {index}",
+  "@photoNumber": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "photoCustom": "Custom…",
+  "photoUseDefault": "Use default duration",
+  "photoDefaultValue": "Default · {value}",
+  "@photoDefaultValue": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "photoAdd": "Add photos",
+  "photoChoose": "Choose photos",
+  "photoPlay": "Play preview",
+  "photoPause": "Pause preview",
+  "photoCanvas": "Canvas",
+  "photoResolution": "Long edge",
+  "photoGifStep": "GIF timing uses 0.01-second steps.",
+  "photoTimeRange": "Enter 0.01–655.35 seconds.",
+  "photoInputFailed": "Could not read photo {index} for this animation.",
+  "@photoInputFailed": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "photoEncodeFailed": "Could not encode the {format} animation.",
+  "@photoEncodeFailed": {
+    "placeholders": {
+      "format": {
+        "type": "String"
+      }
+    }
+  },
+  "photoVerifyFailed": "The exported dimensions or frame timing did not match your settings.",
+  "photoSaveFailed": "Could not save the animation to your library.",
+  "photoMemoryFailed": "This animation exceeds available memory. Choose a smaller size or fewer photos.",
+  "photoAlbumEmpty": "No photos available",
   "animatedPhotosExportQueued": "Animated photo export queued",
   "animatedReorderHint": "Hold & drag to reorder",
   "animatedFramesCount": "{count,plural, =1{1 frame} other{{count} frames}}",

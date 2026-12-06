@@ -29,7 +29,7 @@ cleanup() {
   container=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>/dev/null) || container=""
   local stamp
   stamp=$(date +%Y%m%d-%H%M%S)
-  for kind in preservation orientation video-editor; do
+  for kind in preservation orientation video-editor photo-animation; do
     if [ -n "$container" ] && [ -d "$container/Documents/$kind-results" ]; then
       local out="$ROOT/build/ios-$kind/$stamp"
       mkdir -p "$out"
