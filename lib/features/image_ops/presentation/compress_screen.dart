@@ -691,7 +691,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       return _tiledPane(_bounded(shown, _compareBaseEdge), region);
     }
     if (identical(shown, enc.bytes) && enc.format == DefaultFormat.avif) {
-      return AvifImage.memory(enc.bytes, fit: BoxFit.contain);
+      return SizedBox.expand(
+        child: AvifImage.memory(enc.bytes, fit: BoxFit.contain),
+      );
     }
     return _bounded(shown, _comparePreviewEdge);
   }
@@ -699,10 +701,17 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   /// [bytes] decoded within [maxEdge]; the thumbnail if they will not decode.
   Widget _bounded(Uint8List bytes, int maxEdge) => Image(
     image: boundedImage(bytes, maxEdge),
+    width: double.infinity,
+    height: double.infinity,
     fit: BoxFit.contain,
     gaplessPlayback: true,
     errorBuilder: (_, __, ___) => _previewBytes != null
-        ? Image.memory(_previewBytes!, fit: BoxFit.contain)
+        ? Image.memory(
+            _previewBytes!,
+            width: double.infinity,
+            height: double.infinity,
+            fit: BoxFit.contain,
+          )
         : const SizedBox.shrink(),
   );
 
@@ -735,7 +744,13 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     if (origin != null) return _bounded(origin, _comparePreviewEdge);
     final thumb = _previewBytes;
     if (thumb == null) return const SizedBox.shrink();
-    return Image.memory(thumb, fit: BoxFit.contain, gaplessPlayback: true);
+    return Image.memory(
+      thumb,
+      width: double.infinity,
+      height: double.infinity,
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+    );
   }
 
   /// Light note on a format: only what the active image has and that choice
