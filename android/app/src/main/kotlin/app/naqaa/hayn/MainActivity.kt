@@ -25,6 +25,8 @@ class MainActivity : FlutterActivity() {
     private var pendingInPlace: PendingInPlace? = null
     // The batch modify prompt's answer (EDIT-15): true when granted.
     private var pendingWriteAccess: MethodChannel.Result? = null
+    // Native audio file picker callback for music removal (docs/29).
+    private var pendingAudioPick: MethodChannel.Result? = null
 
     private val sizeExecutor = Executors.newSingleThreadExecutor()
     private val avifExecutor = Executors.newSingleThreadExecutor()
@@ -45,6 +47,8 @@ class MainActivity : FlutterActivity() {
         pendingInPlace = null
         pendingWriteAccess?.success(false)
         pendingWriteAccess = null
+        pendingAudioPick?.success(null)
+        pendingAudioPick = null
         sizeExecutor.shutdown()
         avifExecutor.shutdown()
         decodeExecutor.shutdown()
@@ -55,6 +59,22 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Required for IntentSender write-permission callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_PICK_AUDIO) {
+            val cb = pendingAudioPick
+            pendingAudioPick = null
+            val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+            if (cb != null) {
+                if (uri == null) {
+                    cb.success(null)
+                } else {
+                    decodeExecutor.execute {
+                        val copied = runCatching { copyPickedAudio(uri) }.getOrNull()
+                        mainHandler.post { cb.success(copied) }
+                    }
+                }
+            }
+            return
+        }
         if (requestCode == REQ_WRITE_ACCESS) {
             pendingWriteAccess?.success(resultCode == Activity.RESULT_OK)
             pendingWriteAccess = null
@@ -127,6 +147,71 @@ class MainActivity : FlutterActivity() {
                     "cancel" -> {
                         VideoCompressor.cancel(call.argument<String>("id") ?: "")
                         result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // On-device music removal (TIGER-DnR via LiteRT NPU/GPU/CPU, docs/29).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MUSIC_REMOVAL_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "capabilities" -> result.success(MusicRemover.capabilities(applicationContext))
+                    "process" -> {
+                        val id = call.argument<String>("id")
+                        val inputPath = call.argument<String>("inputPath")
+                        val outputAudioPath = call.argument<String>("outputAudioPath")
+                        if (id == null || inputPath == null || outputAudioPath == null) {
+                            result.error("args", "missing arguments", null)
+                        } else {
+                            val strength = (call.argument<Number>("strength") ?: 1.0).toDouble()
+                            MusicRemover.start(
+                                context = applicationContext,
+                                id = id,
+                                inputPath = inputPath,
+                                outputAudioPath = outputAudioPath,
+                                strength = strength,
+                            ) { out, error ->
+                                mainHandler.post {
+                                    if (error != null) {
+                                        result.error(
+                                            if (error == "cancelled") "cancelled" else "process",
+                                            error,
+                                            null,
+                                        )
+                                    } else {
+                                        result.success(out)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "progress" -> result.success(MusicRemover.progress(call.argument<String>("id") ?: ""))
+                    "cancel" -> {
+                        MusicRemover.cancel(call.argument<String>("id") ?: "")
+                        result.success(null)
+                    }
+                    "pickAudioFile" -> {
+                        pendingAudioPick?.success(null)
+                        pendingAudioPick = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "audio/*"
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQ_PICK_AUDIO)
+                    }
+                    "saveAudioFile" -> {
+                        val path = call.argument<String>("path")
+                        val filename = call.argument<String>("filename") ?: "clean_audio.m4a"
+                        if (path == null) {
+                            result.error("args", "missing path", null)
+                        } else {
+                            decodeExecutor.execute {
+                                val saved = runCatching { saveAudioToMediaStore(path, filename) }.getOrDefault(false)
+                                mainHandler.post { result.success(saved) }
+                            }
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -524,12 +609,63 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun copyPickedAudio(uri: android.net.Uri): Map<String, String>? {
+        var displayName = "audio.m4a"
+        contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null, null, null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val n = cursor.getString(0)
+                if (!n.isNullOrBlank()) displayName = n
+            }
+        }
+        val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val outFile = java.io.File(cacheDir, "hayn_audio_${System.currentTimeMillis()}_$safeName")
+        contentResolver.openInputStream(uri)?.use { input ->
+            outFile.outputStream().use { output -> input.copyTo(output) }
+        } ?: return null
+        return mapOf("path" to outFile.absolutePath, "name" to displayName)
+    }
+
+    private fun saveAudioToMediaStore(sourcePath: String, filename: String): Boolean {
+        val src = java.io.File(sourcePath)
+        if (!src.exists() || src.length() == 0L) return false
+        val values = android.content.ContentValues().apply {
+            put(MediaStore.Audio.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/Hayn")
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+        }
+        val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        return try {
+            contentResolver.openOutputStream(uri)?.use { out ->
+                src.inputStream().use { input -> input.copyTo(out) }
+            } ?: return false
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                val done = android.content.ContentValues().apply {
+                    put(MediaStore.Audio.Media.IS_PENDING, 0)
+                }
+                contentResolver.update(uri, done, null, null)
+            }
+            true
+        } catch (_: Throwable) {
+            contentResolver.delete(uri, null, null)
+            false
+        }
+    }
+
     private companion object {
         const val SIZE_CHANNEL = "hayn/media_size"
         const val AVIF_CHANNEL = "hayn/avif"
         const val IMAGE_CHANNEL = "hayn/metadata"
         const val REGION_CHANNEL = "hayn/region"
+        const val MUSIC_REMOVAL_CHANNEL = "hayn/music_removal"
         const val REQ_WRITE_IN_PLACE = 9411
         const val REQ_WRITE_ACCESS = 9412
+        const val REQ_PICK_AUDIO = 9413
     }
 }

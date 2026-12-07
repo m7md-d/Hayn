@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../../animated/presentation/photo_picker.dart';
+import '../../audio/data/native_music_remover.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
@@ -48,7 +49,17 @@ class ToolsScreen extends ConsumerWidget {
       ],
       [
         _Tool(icon: Icons.auto_fix_high_rounded, title: l.toolStripMetadata, desc: l.toolStripDesc),
-        _Tool(icon: Icons.graphic_eq_rounded, title: l.toolSeparateMusic, desc: l.toolSeparateDesc),
+        _Tool(
+          icon: Icons.graphic_eq_rounded,
+          title: l.toolSeparateMusic,
+          desc: l.toolSeparateDesc,
+          onTap: () async {
+            final picked = await NativeMusicRemover.pickAudioFile();
+            if (context.mounted && picked != null) {
+              context.push('/audio-separate-file', extra: picked);
+            }
+          },
+        ),
       ],
     ];
 

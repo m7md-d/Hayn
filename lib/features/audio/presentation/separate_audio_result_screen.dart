@@ -1,23 +1,33 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:photo_manager/photo_manager.dart';
+import 'package:path/path.dart' as p;
+import 'package:video_player/video_player.dart';
+
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../shared/widgets/widgets.dart';
-import '../../library/presentation/providers/library_provider.dart';
+import '../../image_ops/data/gallery_saver.dart';
+import '../../library/data/native_share.dart';
+import '../../library/presentation/widgets/video_playback.dart';
+import '../data/music_removal_task.dart';
+import '../data/native_music_remover.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SeparateAudioResultScreen — A/B preview after separation completes.
-// Two waveforms (Original / Vocals only), each with its own play head.
-// Real audio playback ships when audioplayers is wired; for now the cursors
-// are driven by a synthetic 12-second loop.
+// SeparateAudioResultScreen — A/B comparison with real video preview for videos
+// (using Hayn's VideoPlayback for iOS HDR/aperture + Android textureView, with
+// instant timestamp-synced switching between Original and Without music) and
+// real audio playback for standalone audio files.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class SeparateAudioResultScreen extends ConsumerStatefulWidget {
-  const SeparateAudioResultScreen({required this.assetId, super.key});
-  final String assetId;
+  const SeparateAudioResultScreen({required this.result, super.key});
+
+  final MusicRemovalResult result;
 
   @override
   ConsumerState<SeparateAudioResultScreen> createState() =>
@@ -25,250 +35,537 @@ class SeparateAudioResultScreen extends ConsumerStatefulWidget {
 }
 
 class _SeparateAudioResultScreenState
-    extends ConsumerState<SeparateAudioResultScreen>
-    with TickerProviderStateMixin {
-  AssetEntity? _asset;
+    extends ConsumerState<SeparateAudioResultScreen> {
+  // Video mode uses Hayn's VideoPlayback (supports iOS HDR/aperture).
+  VideoPlayback? _origVideo;
+  VideoPlayback? _cleanVideo;
 
-  // Two tracks each have play state + a 12-second simulated cursor.
-  bool _origPlaying = false;
-  bool _vocalsPlaying = false;
-  late final AnimationController _origCursor;
-  late final AnimationController _vocalsCursor;
+  // Standalone audio mode uses VideoPlayerController directly.
+  VideoPlayerController? _origAudio;
+  VideoPlayerController? _cleanAudio;
+
+  // true = "Without music" (clean), false = "Original"
+  bool _showClean = true;
+  bool _playing = false;
+  double _positionFrac = 0.0;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  bool _saving = false;
+  bool _switching = false;
+
+  bool get _ready {
+    if (widget.result.isVideo) {
+      final v = _showClean ? _cleanVideo : _origVideo;
+      return v != null && v.value.isInitialized;
+    }
+    final a = _showClean ? _cleanAudio : _origAudio;
+    return a != null && a.value.isInitialized;
+  }
 
   @override
   void initState() {
     super.initState();
-    final all = ref.read(libraryProvider).assets;
-    _asset = all.firstWhere(
-      (a) => a.id == widget.assetId,
-      orElse: () => all.first,
+    unawaited(_initPlayers());
+  }
+
+  Future<void> _initPlayers() async {
+    if (widget.result.isVideo) {
+      await _initVideoPlayers();
+    } else {
+      await _initAudioPlayers();
+    }
+  }
+
+  Future<void> _initVideoPlayers() async {
+    VideoPlayback? orig;
+    VideoPlayback? clean;
+    try {
+      final opened = await Future.wait([
+        VideoPlayback.open(File(widget.result.originalPath)),
+        VideoPlayback.open(File(widget.result.outputPath)),
+      ]);
+      orig = opened[0];
+      clean = opened[1];
+      if (!mounted) {
+        await orig.close();
+        await clean.close();
+        return;
+      }
+      _origVideo = orig;
+      _cleanVideo = clean;
+      orig.addListener(_onOrigTick);
+      clean.addListener(_onCleanTick);
+      setState(() {
+        _duration = clean!.value.duration;
+      });
+    } catch (_) {
+      await orig?.close();
+      await clean?.close();
+    }
+  }
+
+  Future<void> _initAudioPlayers() async {
+    final orig = VideoPlayerController.file(File(widget.result.originalPath));
+    final clean = VideoPlayerController.file(
+      File(widget.result.cleanAudioPath),
     );
-    _origCursor = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 12),
-    )..addListener(() => setState(() {}));
-    _vocalsCursor = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 12),
-    )..addListener(() => setState(() {}));
+    _origAudio = orig;
+    _cleanAudio = clean;
+    orig.addListener(_onOrigTick);
+    clean.addListener(_onCleanTick);
+    try {
+      await Future.wait([orig.initialize(), clean.initialize()]);
+      if (mounted) {
+        setState(() {
+          _duration = clean.value.duration;
+        });
+      }
+    } catch (_) {
+      // Leave players idle if OS cannot preview an uncommon container.
+    }
+  }
+
+  void _onOrigTick() => _syncFromActive(isClean: false);
+  void _onCleanTick() => _syncFromActive(isClean: true);
+
+  void _syncFromActive({required bool isClean}) {
+    if (_switching || isClean != _showClean || !mounted) return;
+    final VideoPlayerValue? v = widget.result.isVideo
+        ? (isClean ? _cleanVideo?.value : _origVideo?.value)
+        : (isClean ? _cleanAudio?.value : _origAudio?.value);
+    if (v == null || !v.isInitialized) return;
+
+    final dur = v.duration;
+    final pos = v.position;
+    final frac = dur.inMilliseconds > 0
+        ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
+        : 0.0;
+    setState(() {
+      _position = pos;
+      _duration = dur;
+      _positionFrac = frac;
+      _playing = v.isPlaying;
+    });
   }
 
   @override
   void dispose() {
-    _origCursor.dispose();
-    _vocalsCursor.dispose();
+    _origVideo?.removeListener(_onOrigTick);
+    _cleanVideo?.removeListener(_onCleanTick);
+    unawaited(_origVideo?.close());
+    unawaited(_cleanVideo?.close());
+    _origAudio?.removeListener(_onOrigTick);
+    _cleanAudio?.removeListener(_onCleanTick);
+    _origAudio?.dispose();
+    _cleanAudio?.dispose();
+    unawaited(_cleanupTempFiles());
     super.dispose();
   }
 
-  void _toggleOriginal() {
-    HapticFeedback.lightImpact();
-    setState(() {
-      _origPlaying = !_origPlaying;
-      if (_origPlaying) {
-        _origCursor.forward();
-        _vocalsPlaying = false;
-        _vocalsCursor.stop();
-      } else {
-        _origCursor.stop();
+  Future<void> _cleanupTempFiles() async {
+    final paths = <String>{
+      widget.result.cleanAudioPath,
+      if (widget.result.outputPath != widget.result.originalPath)
+        widget.result.outputPath,
+    };
+    for (final path in paths) {
+      final f = File(path);
+      if (await f.exists()) {
+        try {
+          await f.delete();
+        } catch (_) {}
       }
-    });
+    }
   }
 
-  void _toggleVocals() {
-    HapticFeedback.lightImpact();
-    setState(() {
-      _vocalsPlaying = !_vocalsPlaying;
-      if (_vocalsPlaying) {
-        _vocalsCursor.forward();
-        _origPlaying = false;
-        _origCursor.stop();
+  Future<void> _switchMode(bool clean) async {
+    if (_showClean == clean || _switching) return;
+    HapticFeedback.selectionClick();
+    _switching = true;
+    try {
+      if (widget.result.isVideo) {
+        final prev = _showClean ? _cleanVideo : _origVideo;
+        final next = clean ? _cleanVideo : _origVideo;
+        final wasPlaying = prev?.value.isPlaying ?? false;
+        final pos = prev?.value.position ?? Duration.zero;
+        if (prev != null && prev.value.isPlaying) await prev.pause();
+        if (next != null && next.value.isInitialized) {
+          await next.seekTo(pos);
+          if (wasPlaying) await next.play();
+        }
+        if (mounted) {
+          setState(() {
+            _showClean = clean;
+            _playing = wasPlaying;
+          });
+        }
       } else {
-        _vocalsCursor.stop();
+        final prev = _showClean ? _cleanAudio : _origAudio;
+        final next = clean ? _cleanAudio : _origAudio;
+        final wasPlaying = prev?.value.isPlaying ?? false;
+        final pos = prev?.value.position ?? Duration.zero;
+        if (prev != null && prev.value.isPlaying) await prev.pause();
+        if (next != null && next.value.isInitialized) {
+          await next.seekTo(pos);
+          if (wasPlaying) await next.play();
+        }
+        if (mounted) {
+          setState(() {
+            _showClean = clean;
+            _playing = wasPlaying;
+          });
+        }
       }
-    });
+    } finally {
+      _switching = false;
+    }
   }
 
-  void _save() {
+  Future<void> _togglePlay() async {
     HapticFeedback.lightImpact();
+    if (widget.result.isVideo) {
+      final c = _showClean ? _cleanVideo : _origVideo;
+      if (c == null || !c.value.isInitialized) return;
+      if (c.value.isPlaying) {
+        await c.pause();
+      } else {
+        if (c.value.duration > Duration.zero &&
+            c.value.position >= c.value.duration) {
+          await c.seekTo(Duration.zero);
+        }
+        await c.play();
+      }
+    } else {
+      final c = _showClean ? _cleanAudio : _origAudio;
+      if (c == null || !c.value.isInitialized) return;
+      if (c.value.isPlaying) {
+        await c.pause();
+      } else {
+        if (c.value.duration > Duration.zero &&
+            c.value.position >= c.value.duration) {
+          await c.seekTo(Duration.zero);
+        }
+        await c.play();
+      }
+    }
+  }
+
+  Future<void> _seekToFraction(double frac) async {
+    final clamped = frac.clamp(0.0, 1.0);
+    if (widget.result.isVideo) {
+      final c = _showClean ? _cleanVideo : _origVideo;
+      if (c == null || !c.value.isInitialized) return;
+      final target = Duration(
+        milliseconds: (c.value.duration.inMilliseconds * clamped).round(),
+      );
+      await c.seekTo(target);
+    } else {
+      final c = _showClean ? _cleanAudio : _origAudio;
+      if (c == null || !c.value.isInitialized) return;
+      final target = Duration(
+        milliseconds: (c.value.duration.inMilliseconds * clamped).round(),
+      );
+      await c.seekTo(target);
+    }
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    HapticFeedback.lightImpact();
+    setState(() => _saving = true);
     final l = AppLocalizations.of(context);
-    HaynSnack.success(context, l.commonSave);
-    Navigator.of(context).pop();
+    final baseName = p.basenameWithoutExtension(widget.result.displayName);
+    try {
+      if (widget.result.isVideo) {
+        final saved = await GallerySaver.saveVideo(
+          File(widget.result.outputPath),
+          filename: '${baseName}_no_music.mp4',
+          creationDate: DateTime.now(),
+        );
+        if (!mounted) return;
+        if (saved == null) {
+          HaynSnack.error(context, l.audioFailed);
+        } else {
+          HaynSnack.success(context, l.audioSavedToLibrary);
+          Navigator.of(context).pop();
+        }
+      } else {
+        if (Platform.isAndroid) {
+          final ok = await NativeMusicRemover.saveAudioFile(
+            path: widget.result.outputPath,
+            filename: '${baseName}_no_music.m4a',
+          );
+          if (!mounted) return;
+          if (ok) {
+            HaynSnack.success(context, l.audioSavedToLibrary);
+            Navigator.of(context).pop();
+          } else {
+            HaynSnack.error(context, l.audioFailed);
+          }
+        } else {
+          await NativeShare.shareFiles([widget.result.outputPath]);
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _share() async {
+    HapticFeedback.lightImpact();
+    await NativeShare.shareFiles([widget.result.outputPath]);
+  }
+
+  String _fmt(Duration d) {
+    final totalSec = d.inSeconds;
+    final m = totalSec ~/ 60;
+    final s = (totalSec % 60).toString().padLeft(2, '0');
+    return '$m:$s';
   }
 
   @override
   Widget build(BuildContext context) {
     final hc = context.hc;
     final theme = Theme.of(context);
-    final asset = _asset;
-    if (asset == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-    final seed = asset.id.hashCode;
-
     final l = AppLocalizations.of(context);
+    final activeVideo = _showClean ? _cleanVideo : _origVideo;
+
     return HaynScaffold(
-      appBar: HaynModalAppBar(
+      appBar: HaynDetailAppBar(
         title: l.audioCompareResult,
-        onDone: _save,
-        doneLabel: l.commonSave,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md, AppSpacing.md, AppSpacing.md, 120,
-        ),
-        children: [
-          _TrackCard(
-            label: l.audioOriginalLabel,
-            description: l.audioOriginalDesc,
-            newBadge: l.audioNewBadge,
-            isPlaying: _origPlaying,
-            seed: seed,
-            cursorFraction: _origCursor.value,
-            onTogglePlay: _toggleOriginal,
-            isPrimary: false,
-          ),
-
-          const SizedBox(height: AppSpacing.md),
-
-          _TrackCard(
-            label: l.audioVocalsOnly,
-            description: l.audioVocalsOnlyDesc,
-            newBadge: l.audioNewBadge,
-            isPlaying: _vocalsPlaying,
-            seed: seed + 1,
-            cursorFraction: _vocalsCursor.value,
-            onTogglePlay: _toggleVocals,
-            isPrimary: true,
-          ),
-
-          const SizedBox(height: AppSpacing.lg),
-
-          HaynInlineBanner(
-            tone: HaynBannerTone.success,
-            icon: Icons.check_circle_rounded,
-            message: l.audioCompareInstructions,
-          ),
-
-          const SizedBox(height: AppSpacing.md),
-
-          HaynSecondaryButton(
-            label: l.audioDiscardRedo,
-            icon: Icons.refresh_rounded,
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-
-          const SizedBox(height: AppSpacing.s3),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.wifi_off_rounded, size: 12, color: hc.text3),
-              const SizedBox(width: 4),
-              Text(
-                l.audioGeneratedOnDevice,
-                style: theme.textTheme.labelSmall?.copyWith(color: hc.text3),
-              ),
-            ],
-          ),
+        actions: [
+          if (Platform.isIOS)
+            IconButton(
+              icon: const Icon(Icons.ios_share_rounded),
+              tooltip: l.audioShareResult,
+              onPressed: _share,
+            ),
         ],
       ),
-    );
-  }
-}
-
-class _TrackCard extends StatelessWidget {
-  const _TrackCard({
-    required this.label,
-    required this.description,
-    required this.newBadge,
-    required this.isPlaying,
-    required this.seed,
-    required this.cursorFraction,
-    required this.onTogglePlay,
-    required this.isPrimary,
-  });
-
-  final String label;
-  final String description;
-  final String newBadge;
-  final bool isPlaying;
-  final int seed;
-  final double cursorFraction;
-  final VoidCallback onTogglePlay;
-  final bool isPrimary;
-
-  @override
-  Widget build(BuildContext context) {
-    final hc = context.hc;
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: hc.surface,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: isPrimary ? Border.all(color: hc.accentSoft, width: 1.5) : null,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: Column(
         children: [
-          Row(
-            children: [
-              GestureDetector(
-                onTap: onTogglePlay,
-                child: Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: isPrimary ? hc.accent : hc.surface2,
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    size: 26,
-                    color: isPrimary ? hc.onAccent : hc.accent,
-                  ),
-                ),
+          // ── Real video preview (or audio waveform card) ────────────────
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.s2,
+                AppSpacing.md,
+                AppSpacing.s2,
               ),
-              const SizedBox(width: AppSpacing.s3),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: theme.textTheme.bodyLarge),
-                    const SizedBox(height: 2),
-                    Text(
-                      description,
-                      style: theme.textTheme.bodySmall?.copyWith(color: hc.text2),
+              child: widget.result.isVideo
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadius.lg),
+                      child: Container(
+                        color: Colors.black,
+                        alignment: Alignment.center,
+                        child: _ready && activeVideo != null
+                            ? GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _togglePlay,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    AspectRatio(
+                                      aspectRatio:
+                                          activeVideo.value.aspectRatio > 0
+                                              ? activeVideo.value.aspectRatio
+                                              : 16 / 9,
+                                      child: KeyedSubtree(
+                                        key: ValueKey(_showClean),
+                                        child: IgnorePointer(
+                                          child: activeVideo.surface(),
+                                        ),
+                                      ),
+                                    ),
+                                    AnimatedOpacity(
+                                      opacity: _playing ? 0.0 : 1.0,
+                                      duration: AppDuration.micro,
+                                      child: Container(
+                                        width: 60,
+                                        height: 60,
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.55,
+                                          ),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.play_arrow_rounded,
+                                          color: Colors.white,
+                                          size: 36,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : const CircularProgressIndicator(
+                                color: Colors.white,
+                              ),
+                      ),
+                    )
+                  : Center(
+                      child: Container(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        decoration: BoxDecoration(
+                          color: hc.surface,
+                          borderRadius: BorderRadius.circular(AppRadius.lg),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: hc.accentSoft,
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.md,
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    _showClean
+                                        ? Icons.graphic_eq_rounded
+                                        : Icons.audiotrack_rounded,
+                                    color: hc.accent,
+                                    size: 20,
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.s3),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _showClean
+                                            ? l.audioVocalsOnly
+                                            : l.audioOriginalLabel,
+                                        style: theme.textTheme.bodyLarge
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                      Text(
+                                        _showClean
+                                            ? l.audioVocalsOnlyDesc
+                                            : l.audioOriginalDesc,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(color: hc.text2),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            HaynWaveform(
+                              seed: widget.result.originalPath.hashCode +
+                                  (_showClean ? 1 : 0),
+                              barCount: 56,
+                              height: 76,
+                              cursorFraction: _positionFrac,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ],
-                ),
-              ),
-              if (isPrimary)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.s2, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: hc.successSoft,
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                  ),
-                  child: Text(
-                    newBadge,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: hc.successColor,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-            ],
+            ),
           ),
-          const SizedBox(height: AppSpacing.md),
-          HaynWaveform(
-            seed: seed,
-            barCount: 56,
-            height: 64,
-            cursorFraction: cursorFraction,
+
+          // ── Scrubber + A/B toggle + Save actions ──────────────────────
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.s2,
+                AppSpacing.md,
+                AppSpacing.md,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Playback bar
+                  Row(
+                    children: [
+                      IconButton(
+                        icon: Icon(
+                          _playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                        ),
+                        onPressed: _togglePlay,
+                      ),
+                      Text(
+                        _fmt(_position),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: hc.text2,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      Expanded(
+                        child: Slider(
+                          value: _positionFrac.clamp(0.0, 1.0),
+                          onChanged: _seekToFraction,
+                        ),
+                      ),
+                      Text(
+                        _fmt(_duration),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: hc.text2,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: AppSpacing.s2),
+
+                  // Instant synced A/B toggle (Original vs Without music)
+                  HaynSegmentedPill<bool>(
+                    value: _showClean,
+                    onChanged: _switchMode,
+                    items: [
+                      HaynSegmentItem(
+                        value: false,
+                        label: l.audioOriginalLabel,
+                      ),
+                      HaynSegmentItem(
+                        value: true,
+                        label: l.audioVocalsOnly,
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: AppSpacing.md),
+
+                  HaynPrimaryButton(
+                    label: widget.result.isVideo || Platform.isAndroid
+                        ? l.commonSave
+                        : l.audioShareResult,
+                    icon: widget.result.isVideo || Platform.isAndroid
+                        ? Icons.check_rounded
+                        : Icons.ios_share_rounded,
+                    onPressed: _saving ? null : _save,
+                    size: HaynButtonSize.large,
+                  ),
+
+                  const SizedBox(height: AppSpacing.s2),
+
+                  HaynSecondaryButton(
+                    label: l.audioDiscardRedo,
+                    icon: Icons.refresh_rounded,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
       ),

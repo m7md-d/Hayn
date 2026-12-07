@@ -1,0 +1,24 @@
+TIGER-DnR (Time-frequency Interleaved Gain Extraction and Reconstruction)
+Source: https://huggingface.co/JusperLee/TIGER-DnR
+Code:   https://github.com/JusperLee/TIGER
+Paper:  Mohan Xu, Kai Li, Guo Chen, Xiaolin Hu, "TIGER: Time-frequency Interleaved
+        Gain Extraction and Reconstruction for Efficient Speech Separation",
+        ICLR 2025 (arXiv:2410.01469).
+
+License:
+- Pretrained model weights (JusperLee/TIGER-DnR): Apache License 2.0
+- Source architecture (JusperLee/TIGER): MIT License
+
+Derived artifacts bundled in Hayn:
+- ios/Runner/Models/tiger_dnr/tiger_{enc,sep_step,dec}_T256.mlmodelc (CoreML FP16)
+- android/app/src/main/assets/models/tiger_dnr/tiger_{enc,sep_step,dec}_T256.tflite (LiteRT FP32)
+
+Modifications for mobile NPU execution:
+- Extracted the single music-separation branch (1,407,282 parameters) whose complex
+  masks satisfy mixture consistency (M_music + M_effect + M_dialog = 1 + 0j), so
+  non-music audio (dialogue + SFX + ambient) is obtained via clean = mix - alpha * music.
+- Moved STFT/iSTFT outside the neural graph (native vDSP on iOS, FFT on Android).
+- Replaced adaptive_avg_pool1d with exact static projection matrices for T=256 frames.
+- Split the 8-iteration shared-weight separator into a 1-step graph to eliminate 8x
+  weight duplication and keep graph size small for Apple Neural Engine and LiteRT.
+- Converted 6D reshape to equivalent 5D reshape for CoreML compatibility.

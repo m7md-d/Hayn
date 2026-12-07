@@ -8,6 +8,8 @@ import '../../features/animated/presentation/animate_from_photos_screen.dart';
 import '../../features/animated/presentation/animate_from_video_screen.dart';
 import '../../features/animated/presentation/extract_frames_screen.dart';
 import '../../features/animated/presentation/still_frame_screen.dart';
+import '../../features/audio/data/music_removal_task.dart';
+import '../../features/audio/data/native_music_remover.dart';
 import '../../features/audio/presentation/separate_audio_result_screen.dart';
 import '../../features/audio/presentation/separate_audio_screen.dart';
 import '../../features/image_ops/domain/compress_edit_spec.dart';
@@ -148,18 +150,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/audio-separate/:id',
-        pageBuilder: (ctx, state) => MaterialPage(
-          fullscreenDialog: true,
-          child: SeparateAudioScreen(assetId: state.pathParameters['id']!),
-        ),
+        builder: (_, state) =>
+            SeparateAudioScreen(assetId: state.pathParameters['id']!),
       ),
       GoRoute(
-        path: '/audio-result/:id',
-        pageBuilder: (ctx, state) => MaterialPage(
-          fullscreenDialog: true,
-          child: SeparateAudioResultScreen(
-            assetId: state.pathParameters['id']!,
-          ),
+        path: '/audio-separate-file',
+        builder: (_, state) =>
+            SeparateAudioScreen(audioFile: state.extra! as PickedAudioFile),
+      ),
+      GoRoute(
+        path: '/audio-result',
+        builder: (_, state) => SeparateAudioResultScreen(
+          result: state.extra! as MusicRemovalResult,
         ),
       ),
       GoRoute(
