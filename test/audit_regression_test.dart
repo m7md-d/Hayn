@@ -734,4 +734,42 @@ void main() {
       expect(cardRect.bottom, lessThanOrEqualTo(settingsRect.top));
     },
   );
+
+  testWidgets(
+    'CompressScreen expands small non-tiled comparison panes to fill HaynComparisonViewer',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final thumb = Uint8List.fromList(
+        img.encodePng(img.Image(width: 40, height: 30)),
+      );
+      final asset = _FakeThumbAsset('small-pane-asset', thumb);
+      AssetEntityCache.put('small-pane-asset', asset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            theme: AppTheme.light,
+            home: const CompressScreen(assetIds: ['small-pane-asset']),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final viewerSize = tester.getSize(find.byType(HaynComparisonViewer));
+      final paneImages = find.descendant(
+        of: find.byType(HaynComparisonViewer),
+        matching: find.byType(Image),
+      );
+      expect(paneImages, findsWidgets);
+      expect(tester.getSize(paneImages.first), viewerSize);
+    },
+  );
 }
