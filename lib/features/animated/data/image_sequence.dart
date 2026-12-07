@@ -190,20 +190,12 @@ class _AvifCodec implements ui.Codec {
 
   Future<ui.FrameInfo> _readFrame() async {
     final frame = await animationAvifCodec.getNextFrame(key: _key);
-    // libavif returns straight RGBA. Flutter's raw image decoder expects
-    // premultiplied pixels.
+    // flutter_avif already returns premultiplied RGBA for Flutter's decoder.
     final rgba = Uint8List.fromList(frame.data);
     if (frame.width <= 0 ||
         frame.height <= 0 ||
         rgba.length != frame.width * frame.height * 4) {
       throw const FormatException('Invalid AVIF frame');
-    }
-    for (var i = 0; i < rgba.length; i += 4) {
-      final a = rgba[i + 3];
-      if (a == 255) continue;
-      for (var channel = i; channel < i + 3; channel++) {
-        rgba[channel] = (rgba[channel] * a + 127) ~/ 255;
-      }
     }
     final image = Completer<ui.Image>();
     final target = _targetSize(frame.width, frame.height, maxEdge);

@@ -29,7 +29,7 @@ cleanup() {
   container=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>/dev/null) || container=""
   local stamp
   stamp=$(date +%Y%m%d-%H%M%S)
-  for kind in preservation orientation video-editor photo-animation; do
+  for kind in preservation orientation video-editor photo-animation animation-qa; do
     if [ -n "$container" ] && [ -d "$container/Documents/$kind-results" ]; then
       local out="$ROOT/build/ios-$kind/$stamp"
       mkdir -p "$out"
@@ -93,6 +93,15 @@ fi
 if [ -f build/perf-fixtures/photo-12mp.jpg ]; then
   cp build/perf-fixtures/photo-12mp.jpg "$CONTAINER/Documents/preservation-fixtures/"
 fi
+if [ -n "${HAYN_ANIMATION_QA_FIXTURE:-}" ]; then
+  cp "$HAYN_ANIMATION_QA_FIXTURE" "$CONTAINER/Documents/animation-qa-source.mp4"
+fi
+case "$TARGET" in
+  *animation_qa_test.dart|*animation_editor_test.dart)
+    cp native/darklib/tests/fixtures/android_heifwriter_grid.heic \
+      "$CONTAINER/Documents/animation-qa-input.heic"
+    ;;
+esac
 xcrun simctl shutdown "$UDID"
 # iOS 26 ignores simctl's legacy auth_version=1. Patch only our throwaway
 # device, while offline, as in the existing screenshot runner.
