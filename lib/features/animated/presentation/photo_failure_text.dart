@@ -1,11 +1,25 @@
 import '../../../app/l10n/app_localizations.dart';
 import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/task_runner.dart';
+import '../../image_ops/data/image_upscale_task.dart';
 import '../data/photo_animation_task.dart';
 import '../data/export_still_frame_task.dart';
 
 extension PhotoTaskFailureText on TaskState {
   String? photoFailureMessage(AppLocalizations l) {
+    if (task is ImageUpscaleTask && status == TaskStatus.failed) {
+      return switch (error) {
+        InsufficientMemory() => l.photoMemoryFailed,
+        ImageUpscaleFailure.read => l.upscaleReadFailed,
+        ImageUpscaleFailure.unsupported => l.upscaleUnsupported,
+        ImageUpscaleFailure.animated => l.upscaleAnimated,
+        ImageUpscaleFailure.hdr => l.upscaleHdr,
+        ImageUpscaleFailure.tooLarge => l.upscaleTooLarge,
+        ImageUpscaleFailure.encode => l.upscaleEncodeFailed,
+        ImageUpscaleFailure.save => l.upscaleSaveFailed,
+        _ => l.upscaleEngineFailed,
+      };
+    }
     if (task is ExportStillFrameTask && error is InsufficientMemory) {
       return l.photoMemoryFailed;
     }

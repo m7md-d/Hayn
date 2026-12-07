@@ -2953,6 +2953,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Audio'**
   String get videoAudio;
+
+  /// No description provided for @toolUpscale.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscale photo'**
+  String get toolUpscale;
+
+  /// No description provided for @upscaleReadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the current photo.'**
+  String get upscaleReadFailed;
+
+  /// No description provided for @upscaleUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This image format is unsupported for upscaling.'**
+  String get upscaleUnsupported;
+
+  /// No description provided for @upscaleAnimated.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscaling supports still photos only.'**
+  String get upscaleAnimated;
+
+  /// No description provided for @upscaleHdr.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscaling currently supports 8-bit SDR photos only.'**
+  String get upscaleHdr;
+
+  /// No description provided for @upscaleTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'The upscaled photo would exceed the pixel limit.'**
+  String get upscaleTooLarge;
+
+  /// No description provided for @upscaleEncodeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not encode the upscaled photo as PNG.'**
+  String get upscaleEncodeFailed;
+
+  /// No description provided for @upscaleSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the upscaled copy to your library.'**
+  String get upscaleSaveFailed;
+
+  /// No description provided for @upscaleEngineFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The upscaling engine could not process the photo.'**
+  String get upscaleEngineFailed;
 }
 
 class _AppLocalizationsDelegate

@@ -12,6 +12,7 @@ import 'api/inspect.dart';
 import 'api/metadata.dart';
 import 'api/region.dart';
 import 'api/simple.dart';
+import 'api/upscale.dart';
 import 'api/verify.dart';
 import 'api/video.dart';
 import 'dart:async';
@@ -34,8 +35,18 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   });
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_ImageUpscaleJobPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_RegionReaderPtr => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader;
+
+  @protected
+  ImageUpscaleJob
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+    dynamic raw,
+  );
 
   @protected
   RegionReader
@@ -44,8 +55,20 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  ImageUpscaleJob
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+    dynamic raw,
+  );
+
+  @protected
   RegionReader
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader(
+    dynamic raw,
+  );
+
+  @protected
+  ImageUpscaleJob
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     dynamic raw,
   );
 
@@ -112,6 +135,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   ImageFormat dco_decode_image_format(dynamic raw);
 
   @protected
+  ImageUpscalePlan dco_decode_image_upscale_plan(dynamic raw);
+
+  @protected
   List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
 
   @protected
@@ -163,6 +189,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   VideoCompressRegion? dco_decode_opt_box_autoadd_video_compress_region(
     dynamic raw,
   );
+
+  @protected
+  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
   Presence dco_decode_presence(dynamic raw);
@@ -231,14 +260,32 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   VideoQuality dco_decode_video_quality(dynamic raw);
 
   @protected
+  ImageUpscaleJob
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RegionReader
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader(
     SseDeserializer deserializer,
   );
 
   @protected
+  ImageUpscaleJob
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RegionReader
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ImageUpscaleJob
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     SseDeserializer deserializer,
   );
 
@@ -311,6 +358,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   ImageFormat sse_decode_image_format(SseDeserializer deserializer);
 
   @protected
+  ImageUpscalePlan sse_decode_image_upscale_plan(SseDeserializer deserializer);
+
+  @protected
   List<Uint8List> sse_decode_list_list_prim_u_8_strict(
     SseDeserializer deserializer,
   );
@@ -368,6 +418,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   VideoCompressRegion? sse_decode_opt_box_autoadd_video_compress_region(
     SseDeserializer deserializer,
   );
+
+  @protected
+  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   Presence sse_decode_presence(SseDeserializer deserializer);
@@ -447,6 +500,13 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+    ImageUpscaleJob self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader(
     RegionReader self,
     SseSerializer serializer,
@@ -454,8 +514,22 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+    ImageUpscaleJob self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader(
     RegionReader self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+    ImageUpscaleJob self,
     SseSerializer serializer,
   );
 
@@ -534,6 +608,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   void sse_encode_image_format(ImageFormat self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_image_upscale_plan(
+    ImageUpscalePlan self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_list_prim_u_8_strict(
@@ -629,6 +709,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  void sse_encode_opt_list_prim_u_8_strict(
+    Uint8List? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_presence(Presence self, SseSerializer serializer);
 
   @protected
@@ -719,6 +805,22 @@ class DarkLibWire implements BaseWire {
   DarkLibWire.fromExternalLibrary(ExternalLibrary lib);
 
   void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+        ptr,
+      );
+
+  void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader(
     int ptr,
   ) => wasmModule
@@ -741,6 +843,16 @@ external DarkLibWasmModule get wasmModule;
 @JS()
 @anonymous
 extension type DarkLibWasmModule._(JSObject _) implements JSObject {
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
+    int ptr,
+  );
+
   external void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader(
     int ptr,

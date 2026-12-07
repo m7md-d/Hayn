@@ -15,6 +15,7 @@ enum TaskType {
   surgicalReplace,
   audioSeparate,
   dummy,
+  upscale,
 }
 
 abstract class MediaTask {

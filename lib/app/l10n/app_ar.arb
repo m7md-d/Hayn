@@ -589,5 +589,14 @@
   "videoFrameRate": "الإطارات",
   "videoCompressUnavailable": "ما يمكن ضغط هذا الفيديو هنا",
   "videoCompressUnavailableDesc": "الجوال ما فيه مرمّز عتادي له، أو تعذّرت قراءة الملف.",
-  "videoAudio": "الصوت"
+  "videoAudio": "الصوت",
+  "toolUpscale": "رفع دقة الصورة",
+  "upscaleReadFailed": "تعذّرت قراءة النسخة الحالية من الصورة.",
+  "upscaleUnsupported": "صيغة الصورة غير مدعومة في رفع الدقة.",
+  "upscaleAnimated": "رفع الدقة متاح للصور الثابتة فقط.",
+  "upscaleHdr": "رفع الدقة متاح حاليًا لصور SDR بعمق ٨ بت فقط.",
+  "upscaleTooLarge": "ستتجاوز الصورة الناتجة الحد الأقصى لعدد البكسلات.",
+  "upscaleEncodeFailed": "تعذّر ترميز الصورة الناتجة بصيغة PNG.",
+  "upscaleSaveFailed": "تعذّر حفظ النسخة المحسّنة في الألبوم.",
+  "upscaleEngineFailed": "تعذّرت معالجة الصورة بمحرك رفع الدقة."
 }
