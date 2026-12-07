@@ -1162,23 +1162,20 @@ class AppLocalizationsAr extends AppLocalizations {
   String get audioResetToAuto => 'العودة للتلقائي';
 
   @override
-  String get audioStrengthLight => 'خفيف — الموسيقى مسموعة قليلًا';
+  String get audioStrengthLight => 'خفيف — خفض لطيف للموسيقى';
 
   @override
-  String get audioStrengthBalanced => 'متوازن — موصى به';
+  String get audioStrengthBalanced => 'متوازن — خفض واضح مع طابع طبيعي';
 
   @override
-  String get audioStrengthAggressive => 'قوي — أفضل عزل، أبطأ';
+  String get audioStrengthAggressive =>
+      'كامل — إزالة الموسيقى وإبقاء الكلام والمؤثرات';
 
   @override
   String get audioEstimatedTime => 'الوقت المتوقّع';
 
   @override
-  String get audioTip =>
-      'قوة أعلى = وقت أطول. وصّل الشاحن للمقاطع الطويلة وأبقِ الشاشة مضاءة.';
-
-  @override
-  String get audioStartSeparation => 'بدء الفصل';
+  String get audioStartSeparation => 'إزالة الموسيقى';
 
   @override
   String get audioCompareResult => 'مقارنة النتيجة';
@@ -1187,13 +1184,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get audioOriginalLabel => 'الأصلي';
 
   @override
-  String get audioOriginalDesc => 'موسيقى + أصوات';
+  String get audioOriginalDesc => 'موسيقى + كلام ومؤثرات';
 
   @override
-  String get audioVocalsOnly => 'الأصوات فقط';
+  String get audioVocalsOnly => 'بدون موسيقى';
 
   @override
-  String get audioVocalsOnlyDesc => 'أُزيلت الموسيقى';
+  String get audioVocalsOnlyDesc => 'الحوار والمؤثرات والبيئة محفوظة';
 
   @override
   String get audioNewBadge => 'جديد';
@@ -1202,11 +1199,22 @@ class AppLocalizationsAr extends AppLocalizations {
   String get audioDiscardRedo => 'تجاهل وإعادة';
 
   @override
-  String get audioCompareInstructions =>
-      'اضغط تشغيل على أيٍّ من المقطعين للمقارنة. الأصوات فقط هي ما سيُحفظ.';
+  String get audioGeneratedOnDevice => 'عُولج محليًا على هذا الجهاز.';
 
   @override
-  String get audioGeneratedOnDevice => 'أُنتج على هذا الجهاز.';
+  String get audioPickFile => 'اختيار ملف صوتي';
+
+  @override
+  String get audioProcessing => 'جارٍ إزالة الموسيقى…';
+
+  @override
+  String get audioShareResult => 'مشاركة';
+
+  @override
+  String get audioSavedToLibrary => 'حُفظ في المكتبة';
+
+  @override
+  String get audioFailed => 'تعذّرت إزالة الموسيقى من هذا الملف';
 
   @override
   String get animatedRange => 'النطاق';

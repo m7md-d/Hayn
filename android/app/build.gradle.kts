@@ -65,4 +65,8 @@ dependencies {
     // which is why it adds only ~138 KB; keep them in step.
     implementation("androidx.media3:media3-transformer:1.9.2")
     implementation("androidx.media3:media3-effect:1.9.2")
+    // On-device music removal (TIGER-DnR, docs/29): LiteRT CompiledModel API
+    // with automatic NPU -> GPU -> XNNPACK CPU fallback.
+    implementation("com.google.ai.edge.litert:litert:2.3.2")
+    implementation("com.google.ai.edge.litert:litert-gpu:2.3.2")
 }

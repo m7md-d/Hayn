@@ -348,6 +348,12 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
           ),
         if (video)
           HaynSheetAction(
+            label: l.toolSeparateMusic,
+            icon: Icons.graphic_eq_rounded,
+            onTap: () => context.push('/audio-separate/$path'),
+          ),
+        if (video)
+          HaynSheetAction(
             label: l.toolExtractFrames,
             icon: Icons.burst_mode_rounded,
             onTap: () => context.push('/extract-frames/$path'),

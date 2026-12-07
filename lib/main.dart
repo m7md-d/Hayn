@@ -14,6 +14,10 @@ Future<void> main() async {
       const ['DarkLib image models'],
       await rootBundle.loadString('native/darklib/models/NOTICE.txt'),
     );
+    yield LicenseEntryWithLineBreaks(
+      const ['TIGER-DnR music removal model'],
+      await rootBundle.loadString('tool/music_removal/NOTICE.txt'),
+    );
   });
 
   // Pre-load onboarding flag so the first frame already knows whether to

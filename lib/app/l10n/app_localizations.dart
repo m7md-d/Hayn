@@ -2039,19 +2039,19 @@ abstract class AppLocalizations {
   /// No description provided for @audioStrengthLight.
   ///
   /// In en, this message translates to:
-  /// **'Light — music slightly audible'**
+  /// **'Light — music softly lowered'**
   String get audioStrengthLight;
 
   /// No description provided for @audioStrengthBalanced.
   ///
   /// In en, this message translates to:
-  /// **'Balanced — recommended'**
+  /// **'Balanced — lowers music naturally'**
   String get audioStrengthBalanced;
 
   /// No description provided for @audioStrengthAggressive.
   ///
   /// In en, this message translates to:
-  /// **'Aggressive — best isolation, slower'**
+  /// **'Full — removes music, keeps speech & SFX'**
   String get audioStrengthAggressive;
 
   /// No description provided for @audioEstimatedTime.
@@ -2060,16 +2060,10 @@ abstract class AppLocalizations {
   /// **'Estimated time'**
   String get audioEstimatedTime;
 
-  /// No description provided for @audioTip.
-  ///
-  /// In en, this message translates to:
-  /// **'Higher strength = longer time. Plug in for long clips and keep the screen on.'**
-  String get audioTip;
-
   /// No description provided for @audioStartSeparation.
   ///
   /// In en, this message translates to:
-  /// **'Start separation'**
+  /// **'Remove music'**
   String get audioStartSeparation;
 
   /// No description provided for @audioCompareResult.
@@ -2087,19 +2081,19 @@ abstract class AppLocalizations {
   /// No description provided for @audioOriginalDesc.
   ///
   /// In en, this message translates to:
-  /// **'Music + voices'**
+  /// **'Music + speech & SFX'**
   String get audioOriginalDesc;
 
   /// No description provided for @audioVocalsOnly.
   ///
   /// In en, this message translates to:
-  /// **'Voices only'**
+  /// **'Without music'**
   String get audioVocalsOnly;
 
   /// No description provided for @audioVocalsOnlyDesc.
   ///
   /// In en, this message translates to:
-  /// **'Music removed'**
+  /// **'Speech, SFX & ambient kept'**
   String get audioVocalsOnlyDesc;
 
   /// No description provided for @audioNewBadge.
@@ -2114,17 +2108,41 @@ abstract class AppLocalizations {
   /// **'Discard & redo'**
   String get audioDiscardRedo;
 
-  /// No description provided for @audioCompareInstructions.
-  ///
-  /// In en, this message translates to:
-  /// **'Tap play on either track to compare. The voices-only version is what you save.'**
-  String get audioCompareInstructions;
-
   /// No description provided for @audioGeneratedOnDevice.
   ///
   /// In en, this message translates to:
-  /// **'Generated on this device.'**
+  /// **'Processed on this device.'**
   String get audioGeneratedOnDevice;
+
+  /// No description provided for @audioPickFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose audio file'**
+  String get audioPickFile;
+
+  /// No description provided for @audioProcessing.
+  ///
+  /// In en, this message translates to:
+  /// **'Removing music…'**
+  String get audioProcessing;
+
+  /// No description provided for @audioShareResult.
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get audioShareResult;
+
+  /// No description provided for @audioSavedToLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to library'**
+  String get audioSavedToLibrary;
+
+  /// No description provided for @audioFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not remove music from this file'**
+  String get audioFailed;
 
   /// No description provided for @animatedRange.
   ///

@@ -143,6 +143,50 @@ import VideoToolbox
       }
     }
 
+    // On-device music removal (TIGER-DnR CoreML FP16 on Apple Neural Engine, docs/29).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HaynMusicRemoval") {
+      let channel = FlutterMethodChannel(
+        name: "hayn/music_removal",
+        binaryMessenger: registrar.messenger()
+      )
+      channel.setMethodCallHandler { call, result in
+        let args = call.arguments as? [String: Any]
+        switch call.method {
+        case "capabilities":
+          result(MusicRemoverNative.shared.capabilities())
+        case "process":
+          guard let id = args?["id"] as? String,
+                let inputPath = args?["inputPath"] as? String,
+                let outputAudioPath = args?["outputAudioPath"] as? String else {
+            result(FlutterError(code: "args", message: "missing arguments", details: nil))
+            return
+          }
+          let strength = (args?["strength"] as? NSNumber)?.doubleValue ?? 1.0
+          MusicRemoverNative.shared.start(
+            id: id,
+            inputPath: inputPath,
+            outputAudioPath: outputAudioPath,
+            strength: strength
+          ) { out, error in
+            if let error {
+              result(FlutterError(code: error == "cancelled" ? "cancelled" : "process", message: error, details: nil))
+            } else {
+              result(out)
+            }
+          }
+        case "progress":
+          result(MusicRemoverNative.shared.progress(for: args?["id"] as? String ?? ""))
+        case "cancel":
+          MusicRemoverNative.shared.cancel(id: args?["id"] as? String ?? "")
+          result(nil)
+        case "pickAudioFile":
+          MusicRemoverNative.shared.pickAudioFile(result: result)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
+    }
+
     // ImageIO image channel:
     //   • stripLossless: drop EXIF/GPS from HEIC/AVIF WITHOUT re-encoding
     //     (CGImageDestinationAddImageFromSource copies the coded image as-is).

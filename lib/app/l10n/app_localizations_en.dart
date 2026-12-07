@@ -1123,23 +1123,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get audioResetToAuto => 'Reset to Auto';
 
   @override
-  String get audioStrengthLight => 'Light — music slightly audible';
+  String get audioStrengthLight => 'Light — music softly lowered';
 
   @override
-  String get audioStrengthBalanced => 'Balanced — recommended';
+  String get audioStrengthBalanced => 'Balanced — lowers music naturally';
 
   @override
-  String get audioStrengthAggressive => 'Aggressive — best isolation, slower';
+  String get audioStrengthAggressive =>
+      'Full — removes music, keeps speech & SFX';
 
   @override
   String get audioEstimatedTime => 'Estimated time';
 
   @override
-  String get audioTip =>
-      'Higher strength = longer time. Plug in for long clips and keep the screen on.';
-
-  @override
-  String get audioStartSeparation => 'Start separation';
+  String get audioStartSeparation => 'Remove music';
 
   @override
   String get audioCompareResult => 'Compare result';
@@ -1148,13 +1145,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get audioOriginalLabel => 'Original';
 
   @override
-  String get audioOriginalDesc => 'Music + voices';
+  String get audioOriginalDesc => 'Music + speech & SFX';
 
   @override
-  String get audioVocalsOnly => 'Voices only';
+  String get audioVocalsOnly => 'Without music';
 
   @override
-  String get audioVocalsOnlyDesc => 'Music removed';
+  String get audioVocalsOnlyDesc => 'Speech, SFX & ambient kept';
 
   @override
   String get audioNewBadge => 'NEW';
@@ -1163,11 +1160,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get audioDiscardRedo => 'Discard & redo';
 
   @override
-  String get audioCompareInstructions =>
-      'Tap play on either track to compare. The voices-only version is what you save.';
+  String get audioGeneratedOnDevice => 'Processed on this device.';
 
   @override
-  String get audioGeneratedOnDevice => 'Generated on this device.';
+  String get audioPickFile => 'Choose audio file';
+
+  @override
+  String get audioProcessing => 'Removing music…';
+
+  @override
+  String get audioShareResult => 'Share';
+
+  @override
+  String get audioSavedToLibrary => 'Saved to library';
+
+  @override
+  String get audioFailed => 'Could not remove music from this file';
 
   @override
   String get animatedRange => 'Range';
