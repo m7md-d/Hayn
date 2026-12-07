@@ -75,84 +75,93 @@ class PhotoAnimationTask extends MediaTask {
 
   @override
   Stream<TaskEvent> run() async* {
-    if (!_recompress && itemCount < 2)
+    if (!_recompress && itemCount < 2) {
       throw const PhotoExportFailure(PhotoExportStage.source);
-    yield const TaskProgress(progress: 0, phase: 'prepare');
-    final dir = _dir = await (await getTemporaryDirectory()).createTemp(
-      'photo-animation-',
-    );
-    final frames = _recompress ? await _readSourceSequence(dir) : <File>[];
-    for (var i = 0; !_recompress && i < itemCount; i++) {
-      if (_cancelled) return;
-      final asset = await AssetEntity.fromId(plan.frames[i].id);
-      if (asset == null || asset.type != AssetType.image) {
-        throw PhotoExportFailure(PhotoExportStage.source, i + 1);
-      }
-      final frame = File('${dir.path}/$i.${_frameExtension(plan.format)}');
-      await HeavyWork.instance.run(
-        ticket: _ticket.child(),
-        estimateBytes:
-            asset.width * asset.height * 12 + plan.width * plan.height * 16,
-        body: () async {
-          final source = await CurrentAssetBytes.read(asset);
-          if (source == null || _cancelled) {
-            throw PhotoExportFailure(PhotoExportStage.source, i + 1);
-          }
-          final upright = await NativeImageEncoder.bakeUpright(
-            source: source,
-            keepMetadata: false,
-            keepOriginalTime: false,
-            toSdr: true,
-            maxEdge:
-                (math.max(plan.width, plan.height) /
-                        math.min(
-                          plan.frames[i].framing.crop.width,
-                          plan.frames[i].framing.crop.height,
-                        ))
-                    .ceil(),
-            colours: BakeColours.srgb,
-          );
-          if (upright == null) {
-            throw PhotoExportFailure(PhotoExportStage.source, i + 1);
-          }
-          final pixels = await renderPhotoFrame(
-            upright,
-            plan.frames[i],
-            plan.width,
-            plan.height,
-            rawRgba: plan.format == PhotoFormat.avif,
-          );
-          await _writeFrame(frame, pixels);
-        },
-      );
-      frames.add(frame);
-      yield TaskProgress(progress: .7 * (i + 1) / itemCount, phase: 'process');
     }
-    if (_cancelled) return;
-    final filename = '$id.${plan.format.name}';
-    final output = File('${dir.path}/$filename');
-    final result = await _encodeFrames(frames, dir, output);
-    if (_cancelled) return;
-    yield const TaskProgress(progress: .95, phase: 'save');
-    if (_cancelled) return;
-    final creationDate = DateTime.now();
-    // PhotoKit identifies AVIF sequences as public.avis when passed Data
-    // and rejects them (3302). Importing the .avif file stores it unchanged.
-    final saved = Platform.isIOS && plan.format == PhotoFormat.avif
-        ? await GallerySaver.saveImageFile(
-            output,
-            filename: filename,
-            creationDate: creationDate,
-          )
-        : await GallerySaver.saveImage(
-            result,
-            filename: filename,
-            creationDate: creationDate,
-          );
-    if (saved == null) throw const PhotoExportFailure(PhotoExportStage.save);
-    outputAssetIds.add(saved.id);
-    irreversibleDone = true;
-    yield const TaskSucceeded();
+    yield const TaskProgress(progress: 0, phase: 'prepare');
+    try {
+      final dir = _dir = await (await getTemporaryDirectory()).createTemp(
+        'photo-animation-',
+      );
+      final frames = _recompress ? await _readSourceSequence(dir) : <File>[];
+      for (var i = 0; !_recompress && i < itemCount; i++) {
+        if (_cancelled) return;
+        final asset = await AssetEntity.fromId(plan.frames[i].id);
+        if (asset == null || asset.type != AssetType.image) {
+          throw PhotoExportFailure(PhotoExportStage.source, i + 1);
+        }
+        final frame = File('${dir.path}/$i.${_frameExtension(plan.format)}');
+        await HeavyWork.instance.run(
+          ticket: _ticket.child(),
+          estimateBytes:
+              asset.width * asset.height * 12 + plan.width * plan.height * 16,
+          body: () async {
+            final source = await CurrentAssetBytes.read(asset);
+            if (_cancelled) throw HeavyWorkWithdrawn();
+            if (source == null) {
+              throw PhotoExportFailure(PhotoExportStage.source, i + 1);
+            }
+            final upright = await NativeImageEncoder.bakeUpright(
+              source: source,
+              keepMetadata: false,
+              keepOriginalTime: false,
+              toSdr: true,
+              maxEdge:
+                  (math.max(plan.width, plan.height) /
+                          math.min(
+                            plan.frames[i].framing.crop.width,
+                            plan.frames[i].framing.crop.height,
+                          ))
+                      .ceil(),
+              colours: BakeColours.srgb,
+            );
+            if (upright == null) {
+              throw PhotoExportFailure(PhotoExportStage.source, i + 1);
+            }
+            final pixels = await renderPhotoFrame(
+              upright,
+              plan.frames[i],
+              plan.width,
+              plan.height,
+              rawRgba: plan.format == PhotoFormat.avif,
+            );
+            await _writeFrame(frame, pixels);
+          },
+        );
+        frames.add(frame);
+        yield TaskProgress(
+          progress: .7 * (i + 1) / itemCount,
+          phase: 'process',
+        );
+      }
+      if (_cancelled) return;
+      final filename = '$id.${plan.format.name}';
+      final output = File('${dir.path}/$filename');
+      final result = await _encodeFrames(frames, dir, output);
+      if (_cancelled) return;
+      yield const TaskProgress(progress: .95, phase: 'save');
+      if (_cancelled) return;
+      final creationDate = DateTime.now();
+      // PhotoKit identifies AVIF sequences as public.avis when passed Data
+      // and rejects them (3302). Importing the .avif file stores it unchanged.
+      final saved = Platform.isIOS && plan.format == PhotoFormat.avif
+          ? await GallerySaver.saveImageFile(
+              output,
+              filename: filename,
+              creationDate: creationDate,
+            )
+          : await GallerySaver.saveImage(
+              result,
+              filename: filename,
+              creationDate: creationDate,
+            );
+      if (saved == null) throw const PhotoExportFailure(PhotoExportStage.save);
+      outputAssetIds.add(saved.id);
+      irreversibleDone = true;
+      yield const TaskSucceeded();
+    } on HeavyWorkWithdrawn {
+      if (!_cancelled) rethrow;
+    }
   }
 
   /// Uses the export encoder and verifier with the current settings, but
@@ -394,12 +403,12 @@ class PhotoAnimationTask extends MediaTask {
   }
 
   Future<void> _ffmpeg(List<String> args) async {
-    if (_cancelled) throw const PhotoExportFailure(PhotoExportStage.encode);
+    if (_cancelled) throw HeavyWorkWithdrawn();
     final run = _run = await FfmpegRunner.run(args);
     if (_cancelled) await run.cancel();
-    if (!await run.success) {
-      throw const PhotoExportFailure(PhotoExportStage.encode);
-    }
+    final succeeded = await run.success;
+    if (_cancelled) throw HeavyWorkWithdrawn();
+    if (!succeeded) throw const PhotoExportFailure(PhotoExportStage.encode);
   }
 
   @override

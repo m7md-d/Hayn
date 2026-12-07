@@ -65,6 +65,7 @@ class _SecondsDialogState extends State<_SecondsDialog> {
     final invalid =
         value == null || (widget.format == PhotoFormat.gif && value! % 10 != 0);
     return AlertDialog(
+      scrollable: true,
       title: Text(l.photoSecondsField),
       content: TextField(
         autofocus: true,
