@@ -141,3 +141,5 @@ Hayn. Full text in [LICENSE](LICENSE).
 - [docs/SUPPORT.md](docs/SUPPORT.md) — targets, MSRV, the no-armv7 rationale
 - [docs/BUILD.md](docs/BUILD.md) — build, cross-compile, FFI codegen
 - [CONTRIBUTING.md](CONTRIBUTING.md) — conventions and the green gate
+
+Still-image upscaling is available through `engine::upscale`. See the [model notice](models/NOTICE.txt) and [backend contract](../../docs/28-IMAGE-UPSCALE.md).

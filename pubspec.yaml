@@ -69,7 +69,9 @@ flutter:
   uses-material-design: true
   generate: true
   # Localisation is gen-l10n from lib/app/l10n (see l10n.yaml) — not runtime
-  # assets. The bundled ONNX model under assets/ lands with the audio phase.
+  # assets. DarkLib bundles image model weights in its native library.
+  assets:
+    - native/darklib/models/NOTICE.txt
 
   # Fonts are BUNDLED (IBM Plex Sans Arabic, OFL) — the app is offline-only
   # (CLAUDE.md §2), so it must never fetch fonts at runtime. See assets/fonts/.

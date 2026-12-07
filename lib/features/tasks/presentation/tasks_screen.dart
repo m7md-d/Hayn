@@ -200,6 +200,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
 String taskTitleFor(TaskType t, AppLocalizations l) => switch (t) {
   TaskType.compress || TaskType.convert => l.toolCompress,
   TaskType.crop => l.toolCrop,
+  TaskType.upscale => l.toolUpscale,
   TaskType.stripMetadata => l.toolStripMetadata,
   TaskType.stripAudio => l.toolRemoveAudio,
   TaskType.extractFrames => l.toolExtractFrames,
@@ -209,6 +210,7 @@ String taskTitleFor(TaskType t, AppLocalizations l) => switch (t) {
 IconData taskIconFor(TaskType t) => switch (t) {
   TaskType.compress || TaskType.convert => Icons.compress_rounded,
   TaskType.crop => Icons.crop_rounded,
+  TaskType.upscale => Icons.high_quality_outlined,
   TaskType.stripMetadata => Icons.cleaning_services_rounded,
   TaskType.stripAudio => Icons.volume_off_rounded,
   TaskType.extractFrames => Icons.burst_mode_rounded,

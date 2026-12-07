@@ -8,6 +8,8 @@ the engine API may change between minor versions.
 ## [Unreleased]
 
 ### Added
+- Offline still-image upscaling with a replaceable Rust backend. Fallin Soft
+  runs at native ×2 through RTen and produces PNG.
 - **One intermediate form for metadata** (Hayn IMG-26): every writer goes
   through `metadata::carry::for_target`, so a conversion between any two
   containers loses only what the target cannot hold at all. JPEG's Extended

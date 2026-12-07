@@ -16,6 +16,7 @@ import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/task_runner.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../image_ops/data/gallery_saver.dart';
+import '../../image_ops/data/image_upscale_task.dart';
 import '../../image_ops/data/metadata.dart';
 import '../../image_ops/data/original_rendition.dart';
 import '../../image_ops/data/output_name.dart';
@@ -190,12 +191,6 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     _ctrl!.jumpToPage(i);
   }
 
-  void _action(String name) {
-    HapticFeedback.lightImpact();
-    final l = AppLocalizations.of(context);
-    HaynSnack.info(context, l.assetDetailComingSoon(name));
-  }
-
   // ── App-bar "more" → asset actions (share / duplicate / delete) ────────────
 
   /// Hand the original file to the OS share sheet (native, no network).
@@ -336,19 +331,37 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     }
     if (!mounted || _curId != id) return;
     final l = AppLocalizations.of(context);
-    if (!video && !animated) {
-      _action(l.selectionMore);
-      return;
-    }
     await showHaynActionSheet(
-      context: context, cancelLabel: l.commonCancel,
+      context: context,
+      cancelLabel: l.commonCancel,
       actions: [
-        HaynSheetAction(label: l.stillExtract, icon: Icons.photo_outlined,
-          onTap: () => context.push('/still-frame/$path')),
-        if (video) HaynSheetAction(label: l.toolExtractFrames, icon: Icons.burst_mode_rounded,
-          onTap: () => context.push('/extract-frames/$path')),
+        if (!video && !animated)
+          HaynSheetAction(
+            label: l.toolUpscale,
+            icon: Icons.high_quality_outlined,
+            onTap: () => unawaited(_upscale(id)),
+          ),
+        if (video || animated)
+          HaynSheetAction(
+            label: l.stillExtract,
+            icon: Icons.photo_outlined,
+            onTap: () => context.push('/still-frame/$path'),
+          ),
+        if (video)
+          HaynSheetAction(
+            label: l.toolExtractFrames,
+            icon: Icons.burst_mode_rounded,
+            onTap: () => context.push('/extract-frames/$path'),
+          ),
       ],
     );
+  }
+
+  Future<void> _upscale(String id) async {
+    final task = ImageUpscaleTask(sourceAssetId: id);
+    await ref.read(taskRunnerProvider.notifier).enqueue(task);
+    if (!mounted) return;
+    unawaited(context.push('/task/${task.id}'));
   }
 
   void _crop() {

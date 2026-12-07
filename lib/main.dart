@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/app.dart';
 import 'core/capabilities/format_capabilities.dart';
@@ -7,6 +9,12 @@ import 'features/onboarding/providers/onboarding_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(
+      const ['DarkLib image models'],
+      await rootBundle.loadString('native/darklib/models/NOTICE.txt'),
+    );
+  });
 
   // Pre-load onboarding flag so the first frame already knows whether to
   // show the welcome flow or jump straight to the app.

@@ -1727,4 +1727,32 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get videoAudio => 'الصوت';
+
+  @override
+  String get toolUpscale => 'رفع دقة الصورة';
+
+  @override
+  String get upscaleReadFailed => 'تعذّرت قراءة النسخة الحالية من الصورة.';
+
+  @override
+  String get upscaleUnsupported => 'صيغة الصورة غير مدعومة في رفع الدقة.';
+
+  @override
+  String get upscaleAnimated => 'رفع الدقة متاح للصور الثابتة فقط.';
+
+  @override
+  String get upscaleHdr => 'رفع الدقة متاح حاليًا لصور SDR بعمق ٨ بت فقط.';
+
+  @override
+  String get upscaleTooLarge =>
+      'ستتجاوز الصورة الناتجة الحد الأقصى لعدد البكسلات.';
+
+  @override
+  String get upscaleEncodeFailed => 'تعذّر ترميز الصورة الناتجة بصيغة PNG.';
+
+  @override
+  String get upscaleSaveFailed => 'تعذّر حفظ النسخة المحسّنة في الألبوم.';
+
+  @override
+  String get upscaleEngineFailed => 'تعذّرت معالجة الصورة بمحرك رفع الدقة.';
 }

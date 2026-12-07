@@ -1,0 +1,9 @@
+Fallin Soft ×2 by renarchi, from Re-SISR (Fallin, Legacy).
+https://github.com/renarchi/Re-SISR/releases/tag/Fallin
+
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+DarkLib distributes a converted RTen graph. Five constant negative-padding
+operations were rewritten as equivalent Slice operations. The learned
+weights were not changed.

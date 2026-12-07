@@ -1683,4 +1683,37 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get videoAudio => 'Audio';
+
+  @override
+  String get toolUpscale => 'Upscale photo';
+
+  @override
+  String get upscaleReadFailed => 'Could not read the current photo.';
+
+  @override
+  String get upscaleUnsupported =>
+      'This image format is unsupported for upscaling.';
+
+  @override
+  String get upscaleAnimated => 'Upscaling supports still photos only.';
+
+  @override
+  String get upscaleHdr =>
+      'Upscaling currently supports 8-bit SDR photos only.';
+
+  @override
+  String get upscaleTooLarge =>
+      'The upscaled photo would exceed the pixel limit.';
+
+  @override
+  String get upscaleEncodeFailed =>
+      'Could not encode the upscaled photo as PNG.';
+
+  @override
+  String get upscaleSaveFailed =>
+      'Could not save the upscaled copy to your library.';
+
+  @override
+  String get upscaleEngineFailed =>
+      'The upscaling engine could not process the photo.';
 }
