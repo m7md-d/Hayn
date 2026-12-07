@@ -3007,6 +3007,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The upscaling engine could not process the photo.'**
   String get upscaleEngineFailed;
+
+  /// No description provided for @upscaleComputing.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscaling…'**
+  String get upscaleComputing;
+
+  /// No description provided for @upscaleAfterLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscaled'**
+  String get upscaleAfterLabel;
 }
 
 class _AppLocalizationsDelegate

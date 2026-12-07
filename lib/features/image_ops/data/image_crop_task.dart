@@ -53,10 +53,12 @@ class ImageCropTask extends MediaTask {
     this.keepOriginalTime = true,
     this.bitDepth = 0,
     this.replaceOriginal = false,
+    EncodedImage? precomputed,
     TrashRepository? trash,
     FormatCapabilities? caps,
     InPlaceReplacer? replacer,
   }) : id = 'crop-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}',
+       _precomputed = precomputed,
        _trash = trash,
        _replacer = replacer,
        _caps = caps ?? FormatCapabilities.detect();
@@ -75,6 +77,7 @@ class ImageCropTask extends MediaTask {
   final TrashRepository? _trash;
   final FormatCapabilities _caps;
   final InPlaceReplacer? _replacer;
+  EncodedImage? _precomputed;
 
 
   @override
@@ -131,28 +134,34 @@ class ImageCropTask extends MediaTask {
       }
     }
 
+    final reuse = _precomputed;
+    _precomputed = null;
     final EncodedImage? encoded;
-    try {
-      encoded = await crop(
-        src,
-        rotationQuarters: rotationQuarters,
-        flipH: flipH,
-        flipV: flipV,
-        cropFraction: cropFraction,
-        format: target,
-        quality: quality,
-        keepMetadata: keepMetadata,
-        keepOriginalTime: keepOriginalTime,
-        bitDepth: bitDepth,
-        caps: _caps,
-        ticket: _ticket = HeavyWorkTicket(),
-        cancelled: () => _cancelled,
-        // An in-place edit keeps the original's format family: no silent
-        // fall back to another format (EDIT-13).
-        allowFormatFallback: !inPlace,
-      );
-    } on HeavyWorkWithdrawn {
-      return; // cancelled while it waited its turn
+    if (reuse != null && inPlace == replaceOriginal && target == format) {
+      encoded = reuse;
+    } else {
+      try {
+        encoded = await crop(
+          src,
+          rotationQuarters: rotationQuarters,
+          flipH: flipH,
+          flipV: flipV,
+          cropFraction: cropFraction,
+          format: target,
+          quality: quality,
+          keepMetadata: keepMetadata,
+          keepOriginalTime: keepOriginalTime,
+          bitDepth: bitDepth,
+          caps: _caps,
+          ticket: _ticket = HeavyWorkTicket(),
+          cancelled: () => _cancelled,
+          // An in-place edit keeps the original's format family: no silent
+          // fall back to another format (EDIT-13).
+          allowFormatFallback: !inPlace,
+        );
+      } on HeavyWorkWithdrawn {
+        return; // cancelled while it waited its turn
+      }
     }
     if (encoded == null || _cancelled) return;
     var output = encoded;

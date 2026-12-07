@@ -10,6 +10,7 @@ import '../../features/animated/presentation/extract_frames_screen.dart';
 import '../../features/animated/presentation/still_frame_screen.dart';
 import '../../features/audio/presentation/separate_audio_result_screen.dart';
 import '../../features/audio/presentation/separate_audio_screen.dart';
+import '../../features/image_ops/domain/compress_edit_spec.dart';
 import '../../features/image_ops/presentation/compress_screen.dart';
 import '../../features/image_ops/presentation/crop_screen.dart';
 import '../../features/library/presentation/asset_detail_screen.dart';
@@ -89,6 +90,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (ctx, state) => MaterialPage(
           fullscreenDialog: true,
           child: CropScreen(assetId: state.pathParameters['id']!),
+        ),
+      ),
+      GoRoute(
+        path: '/upscale/:id',
+        pageBuilder: (ctx, state) => MaterialPage(
+          fullscreenDialog: true,
+          child: CompressScreen(
+            assetIds: [state.pathParameters['id']!],
+            edit: const UpscaleCompressEdit(),
+          ),
         ),
       ),
       GoRoute(

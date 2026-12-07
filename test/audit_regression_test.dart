@@ -21,7 +21,9 @@ import 'package:hayn/features/image_ops/data/native_image_encoder.dart';
 import 'package:hayn/features/image_ops/data/native_in_place_editor.dart';
 import 'package:hayn/features/image_ops/data/region_image.dart';
 import 'package:hayn/features/image_ops/data/source_facts.dart';
+import 'package:hayn/features/image_ops/presentation/compress_screen.dart';
 import 'package:hayn/features/image_ops/presentation/crop_screen.dart';
+import 'package:hayn/shared/widgets/widgets.dart';
 import 'package:hayn/features/image_ops/presentation/widgets/crop_canvas.dart';
 import 'package:hayn/features/image_ops/presentation/widgets/region_tiles.dart';
 import 'package:hayn/features/library/domain/entities/library_sort_filter.dart';
@@ -613,8 +615,13 @@ void main() {
   );
 
   testWidgets(
-    'CropScreen opens export options sheet instead of saving immediately, preserves edits on dismiss, and forwards chosen options on save',
+    'CropScreen opens CompressScreen instead of saving immediately, preserves edits on back, and forwards chosen options on save',
     (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       SharedPreferences.setMockInitialValues({});
       final thumb = Uint8List.fromList(
         img.encodePng(img.Image(width: 40, height: 30)),
@@ -644,25 +651,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('3000 × 4000'), findsOneWidget);
 
-      // Tap Continue: must open Save options sheet and NOT enqueue yet!
+      // Tap Continue: must open CompressScreen with comparison & options and NOT enqueue yet!
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(find.text('Save options'), findsOneWidget);
+      expect(find.byType(CompressScreen), findsOneWidget);
+      expect(find.byType(HaynComparisonViewer), findsOneWidget);
+      expect(find.text('Auto'), findsOneWidget);
+      expect(find.text('Advanced'), findsOneWidget);
+      expect(find.text('Edit original'), findsOneWidget);
+      expect(find.text('Save as copy'), findsOneWidget);
       expect(runner.enqueued, isEmpty);
 
-      // Dismiss the sheet (back/barrier tap): edits remain intact on CropScreen.
-      Navigator.of(tester.element(find.text('Save options'))).pop();
+      // Go back: edits remain intact on CropScreen.
+      Navigator.of(tester.element(find.byType(CompressScreen))).pop();
       await tester.pumpAndSettle();
-      expect(find.text('Save options'), findsNothing);
+      expect(find.byType(CompressScreen), findsNothing);
       expect(find.text('3000 × 4000'), findsOneWidget);
       expect(runner.enqueued, isEmpty);
 
-      // Open Save options again: defaults to Edit original, switch to Save as copy & back.
+      // Open CompressScreen again and tap Save: forwards crop & options to ImageCropTask.
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(find.text('Edit original'), findsOneWidget);
-      expect(find.text('Save as copy'), findsOneWidget);
-      await tester.tap(find.text('Save'));
+      await tester.tap(find.text('Save').last);
       await tester.pumpAndSettle();
 
       expect(runner.enqueued, hasLength(1));
@@ -683,6 +693,45 @@ void main() {
       // Flush HaynSnack's auto-dismiss timer before teardown.
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'CompressScreen places size comparison card directly below Auto/Advanced pill and above Advanced settings',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final thumb = Uint8List.fromList(
+        img.encodePng(img.Image(width: 40, height: 30)),
+      );
+      final asset = _FakeThumbAsset('compress-layout-asset', thumb);
+      AssetEntityCache.put('compress-layout-asset', asset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            theme: AppTheme.light,
+            home: const CompressScreen(assetIds: ['compress-layout-asset']),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
+
+      final pillRect = tester.getRect(find.text('Auto'));
+      final settingsRect = tester.getRect(find.byType(HaynAdvancedSettingsCard));
+      final cardRect = tester.getRect(find.text("Couldn't compress this image").last);
+      expect(cardRect.top, greaterThanOrEqualTo(pillRect.bottom));
+      expect(cardRect.bottom, lessThanOrEqualTo(settingsRect.top));
     },
   );
 }

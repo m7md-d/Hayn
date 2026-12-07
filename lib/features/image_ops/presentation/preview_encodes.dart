@@ -16,6 +16,7 @@ class PreviewRequest {
     required this.keepMetadata,
     required this.keepOriginalTime,
     required this.bitDepth,
+    this.replaceOriginal = false,
   });
 
   final String assetId;
@@ -24,6 +25,7 @@ class PreviewRequest {
   final bool keepMetadata;
   final bool keepOriginalTime;
   final int bitDepth;
+  final bool replaceOriginal;
 
   @override
   bool operator ==(Object other) =>
@@ -33,7 +35,8 @@ class PreviewRequest {
       other.quality == quality &&
       other.keepMetadata == keepMetadata &&
       other.keepOriginalTime == keepOriginalTime &&
-      other.bitDepth == bitDepth;
+      other.bitDepth == bitDepth &&
+      other.replaceOriginal == replaceOriginal;
 
   @override
   int get hashCode => Object.hash(
@@ -43,6 +46,7 @@ class PreviewRequest {
     keepMetadata,
     keepOriginalTime,
     bitDepth,
+    replaceOriginal,
   );
 }
 

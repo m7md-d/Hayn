@@ -123,16 +123,19 @@ class OriginalReplacement {
     required String filename,
     required bool keepMetadata,
     required bool Function() cancelled,
+    bool requireSmaller = true,
+    (int, int)? expectedSize,
+    bool forceCarryDate = false,
   }) async {
-    if (encoded.bytes.length >= source.length) {
+    if (requireSmaller && encoded.bytes.length >= source.length) {
       _record(MediaDiagnosticCode.notSmaller);
       return (ReplaceOutcome.notSmaller, null);
     }
-    final expected = await _uprightSize(source);
+    final expected = expectedSize ?? await _uprightSize(source);
     if (_android) {
       var output = encoded;
       // MediaStore re-derives DATE_TAKEN from the written file (EDIT-11).
-      if (!keepMetadata) {
+      if (!keepMetadata || forceCarryDate) {
         final dated = await _carryDate(source, encoded.bytes);
         if (dated == null) {
           throw const InPlaceFailure(null, 'capture date could not be kept');

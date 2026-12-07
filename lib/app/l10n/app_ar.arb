@@ -598,5 +598,7 @@
   "upscaleTooLarge": "ستتجاوز الصورة الناتجة الحد الأقصى لعدد البكسلات.",
   "upscaleEncodeFailed": "تعذّر ترميز الصورة الناتجة بصيغة PNG.",
   "upscaleSaveFailed": "تعذّر حفظ النسخة المحسّنة في الألبوم.",
-  "upscaleEngineFailed": "تعذّرت معالجة الصورة بمحرك رفع الدقة."
+  "upscaleEngineFailed": "تعذّرت معالجة الصورة بمحرك رفع الدقة.",
+  "upscaleComputing": "جاري رفع الدقة…",
+  "upscaleAfterLabel": "بعد رفع الدقة"
 }
