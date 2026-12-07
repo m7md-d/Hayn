@@ -618,5 +618,7 @@
   "upscaleTooLarge": "The upscaled photo would exceed the pixel limit.",
   "upscaleEncodeFailed": "Could not encode the upscaled photo as PNG.",
   "upscaleSaveFailed": "Could not save the upscaled copy to your library.",
-  "upscaleEngineFailed": "The upscaling engine could not process the photo."
+  "upscaleEngineFailed": "The upscaling engine could not process the photo.",
+  "upscaleComputing": "Upscaling…",
+  "upscaleAfterLabel": "Upscaled"
 }

@@ -6,7 +6,10 @@ import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/features/image_ops/data/current_asset_bytes.dart';
+import 'package:hayn/features/image_ops/domain/compress_edit_spec.dart';
+import 'package:hayn/features/image_ops/presentation/compress_screen.dart';
 import 'package:hayn/features/library/presentation/asset_detail_screen.dart';
+import 'package:hayn/shared/widgets/widgets.dart';
 import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -14,7 +17,7 @@ import 'package:photo_manager/photo_manager.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('photo action runs DarkLib and imports a separate PNG', (
+  testWidgets('upscale opens CompressScreen comparison and imports a PNG copy', (
     tester,
   ) async {
     expect((await PhotoManager.requestPermissionExtend()).hasAccess, isTrue);
@@ -37,8 +40,14 @@ void main() {
           builder: (_, _) => AssetDetailScreen(assetId: original.id),
         ),
         GoRoute(
-          path: '/task/:id',
-          builder: (_, _) => const Scaffold(body: Text('Task opened')),
+          path: '/upscale/:id',
+          pageBuilder: (_, state) => MaterialPage(
+            fullscreenDialog: true,
+            child: CompressScreen(
+              assetIds: [state.pathParameters['id']!],
+              edit: const UpscaleCompressEdit(),
+            ),
+          ),
         ),
       ],
     );
@@ -61,7 +70,36 @@ void main() {
       await _until(tester, () => find.text('Upscale photo').evaluate().isNotEmpty);
       await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.text('Upscale photo'));
-      await _until(tester, () => find.text('Task opened').evaluate().isNotEmpty);
+
+      await _until(tester, () => find.byType(CompressScreen).evaluate().isNotEmpty);
+      await _until(
+        tester,
+        () =>
+            find.byType(HaynComparisonViewer).evaluate().isNotEmpty &&
+            find.text('Upscaled').evaluate().isNotEmpty &&
+            find.text('Upscaling…').evaluate().isEmpty &&
+            find.text('Compressing…').evaluate().isEmpty,
+      );
+
+      await tester.tap(find.text('Advanced'));
+      await _until(
+        tester,
+        () => find.byType(HaynAdvancedSettingsCard).evaluate().isNotEmpty,
+      );
+      await tester.tap(find.byIcon(Icons.expand_more_rounded).last);
+      await _until(tester, () => find.text('PNG').evaluate().isNotEmpty);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.ensureVisible(find.text('PNG').last);
+      await tester.tap(find.text('PNG').last);
+      await tester.pump(const Duration(milliseconds: 100));
+      Navigator.of(tester.element(find.text('PNG').last)).pop();
+      await tester.pump(const Duration(milliseconds: 500));
+      await _until(
+        tester,
+        () => find.text('Compressing…').evaluate().isEmpty,
+      );
+
+      await tester.tap(find.text('Save').first);
       await _until(tester, () {
         final tasks = container.read(taskRunnerProvider);
         return tasks.isNotEmpty && tasks.single.status != TaskStatus.running;

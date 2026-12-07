@@ -1716,4 +1716,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get upscaleEngineFailed =>
       'The upscaling engine could not process the photo.';
+
+  @override
+  String get upscaleComputing => 'Upscaling…';
+
+  @override
+  String get upscaleAfterLabel => 'Upscaled';
 }

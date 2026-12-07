@@ -2,14 +2,23 @@ import 'dart:typed_data';
 
 import 'package:photo_manager/photo_manager.dart';
 
+import '../../../core/capabilities/format_capabilities.dart';
 import '../../../core/darklib/darklib.dart';
 import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
 import '../../../src/rust/api/upscale.dart';
+import '../../settings/providers/preferences_providers.dart';
+import '../../trash/data/trash_repository.dart';
+import '../domain/image_format_policy.dart';
 import 'current_asset_bytes.dart';
 import 'gallery_saver.dart';
+import 'image_encoder.dart';
+import 'in_place_replacer.dart';
 import 'native_image_encoder.dart';
+import 'original_replacement.dart';
+import 'output_name.dart';
+import 'source_facts.dart';
 
 enum ImageUpscaleFailure {
   read,
@@ -33,10 +42,40 @@ enum ImageUpscaleFailure {
 }
 
 class ImageUpscaleTask extends MediaTask {
-  ImageUpscaleTask({required this.sourceAssetId});
+  ImageUpscaleTask({
+    required this.sourceAssetId,
+    this.format = DefaultFormat.auto,
+    this.quality = 80,
+    this.keepMetadata = true,
+    this.keepOriginalTime = false,
+    this.bitDepth = 0,
+    this.replaceOriginal = false,
+    EncodedImage? precomputed,
+    Uint8List? upscaledBytes,
+    this.platformDecode = false,
+    TrashRepository? trash,
+    FormatCapabilities? caps,
+  }) : _precomputed = precomputed,
+       _upscaledBytes = upscaledBytes,
+       _trash = trash,
+       _caps = caps ?? FormatCapabilities.detect();
 
   @override
   final String sourceAssetId;
+  final DefaultFormat format;
+  final int quality;
+  final bool keepMetadata;
+  final bool keepOriginalTime;
+  final int bitDepth;
+  final bool replaceOriginal;
+  final bool platformDecode;
+  final TrashRepository? _trash;
+  final FormatCapabilities _caps;
+
+  // Released as soon as taken so a finished task never retains whole images.
+  EncodedImage? _precomputed;
+  Uint8List? _upscaledBytes;
+
   @override
   final String id = 'upscale-${DateTime.now().microsecondsSinceEpoch}';
   @override
@@ -45,6 +84,67 @@ class ImageUpscaleTask extends MediaTask {
   final _ticket = HeavyWorkTicket();
   ImageUpscaleJob? _job;
   bool _cancelled = false;
+
+  /// Encodes an already-upscaled PNG [upscaledPng] into the requested target
+  /// format and optionally transplants non-pixel metadata from [originalSource].
+  static Future<EncodedImage> encodeUpscaled({
+    required Uint8List upscaledPng,
+    required Uint8List originalSource,
+    required bool platformDecode,
+    required DefaultFormat format,
+    required int quality,
+    required bool keepMetadata,
+    required bool keepOriginalTime,
+    required int bitDepth,
+    required FormatCapabilities caps,
+    SourceFacts? upscaledFacts,
+    HeavyWorkTicket? ticket,
+    bool allowFormatFallback = true,
+  }) async {
+    final facts = upscaledFacts ?? await SourceInspector.inspect(upscaledPng);
+    final target = ImageFormatPolicy.resolve(
+      choice: format,
+      hasAlpha: facts.alpha,
+      caps: caps,
+      giant: facts.giant,
+    );
+    final result = await ImageEncoder.encode(
+      source: upscaledPng,
+      target: target.format,
+      allowFormatFallback: allowFormatFallback,
+      quality: quality,
+      facts: facts,
+      keepMetadata: keepMetadata,
+      keepOriginalTime: keepOriginalTime,
+      bitDepth: bitDepth,
+      ticket: ticket,
+    );
+    if (!keepMetadata || platformDecode) {
+      return result;
+    }
+    var carried = await ImageEncoder.carryMetadata(
+      originalSource,
+      result.bytes,
+      keepMetadata: true,
+    );
+    if (carried == null || carried.isEmpty) {
+      return result;
+    }
+    if (!keepOriginalTime && !NativeImageEncoder.android) {
+      final undated = await NativeImageEncoder.stripDates(carried);
+      if (undated != null && undated.isNotEmpty) {
+        carried = undated;
+      }
+    }
+    return EncodedImage(
+      carried,
+      result.format,
+      backend: result.backend,
+      requestedFormat: result.requestedFormat,
+      diagnostics: result.diagnostics,
+      hdr: result.hdr,
+    );
+  }
 
   @override
   Stream<TaskEvent> run() async* {
@@ -67,56 +167,141 @@ class ImageUpscaleTask extends MediaTask {
       throw ImageUpscaleFailure.read;
     }
     if (_cancelled) return;
-    if (!await DarkLibCore.ensureReady()) throw ImageUpscaleFailure.engine;
-    final ImageUpscalePlan plan;
-    try {
-      plan = await planImageUpscale(source: source);
-    } on String catch (code) {
-      throw ImageUpscaleFailure.fromNative(code);
-    }
-    if (_cancelled) return;
 
-    yield const TaskProgress(progress: .2, phase: 'process');
-    final bytes = await HeavyWork.instance.run(
-      ticket: _ticket,
-      estimateBytes: plan.workingBytes + source.lengthInBytes * 2,
-      body: () async {
-        if (_cancelled) return null;
-        final Uint8List? normalized;
-        if (plan.platformDecode) {
-          normalized = await NativeImageEncoder.bakeUpright(
-            source: source,
-            keepMetadata: false,
-            keepOriginalTime: false,
-            colours: BakeColours.srgb,
-          );
-          if (normalized == null) throw ImageUpscaleFailure.read;
-        } else {
-          normalized = null;
-        }
-        if (_cancelled) return null;
-        final job = _job = ImageUpscaleJob();
+    final keepTime = replaceOriginal || keepOriginalTime;
+    var usedPlatformDecode = platformDecode;
+    EncodedImage? encoded = _precomputed;
+    _precomputed = null;
+    Uint8List? upscaledPng = _upscaledBytes;
+    _upscaledBytes = null;
+
+    if (encoded == null) {
+      if (upscaledPng == null) {
+        if (!await DarkLibCore.ensureReady()) throw ImageUpscaleFailure.engine;
+        final ImageUpscalePlan plan;
         try {
-          return await job.process(source: source, normalized: normalized);
+          plan = await planImageUpscale(source: source);
         } on String catch (code) {
-          if (_cancelled && code == 'cancelled') return null;
           throw ImageUpscaleFailure.fromNative(code);
-        } finally {
-          _job = null;
-          job.dispose();
         }
-      },
-    );
-    if (_cancelled || bytes == null) return;
+        if (_cancelled) return;
+        usedPlatformDecode = plan.platformDecode;
+
+        yield const TaskProgress(progress: .2, phase: 'process');
+        upscaledPng = await HeavyWork.instance.run(
+          ticket: _ticket,
+          estimateBytes: plan.workingBytes + source.lengthInBytes * 2,
+          body: () async {
+            if (_cancelled) return null;
+            final Uint8List? normalized;
+            if (plan.platformDecode) {
+              normalized = await NativeImageEncoder.bakeUpright(
+                source: source,
+                keepMetadata: false,
+                keepOriginalTime: false,
+                colours: BakeColours.srgb,
+              );
+              if (normalized == null) throw ImageUpscaleFailure.read;
+            } else {
+              normalized = null;
+            }
+            if (_cancelled) return null;
+            final job = _job = ImageUpscaleJob();
+            try {
+              return await job.process(source: source, normalized: normalized);
+            } on String catch (code) {
+              if (_cancelled && code == 'cancelled') return null;
+              throw ImageUpscaleFailure.fromNative(code);
+            } finally {
+              _job = null;
+              job.dispose();
+            }
+          },
+        );
+        if (_cancelled || upscaledPng == null) return;
+      }
+
+      yield const TaskProgress(progress: .7, phase: 'encode');
+      encoded = await encodeUpscaled(
+        upscaledPng: upscaledPng,
+        originalSource: source,
+        platformDecode: usedPlatformDecode,
+        format: format,
+        quality: quality,
+        keepMetadata: keepMetadata,
+        keepOriginalTime: keepTime,
+        bitDepth: bitDepth,
+        caps: _caps,
+        allowFormatFallback: format == DefaultFormat.auto,
+      );
+      upscaledPng = null;
+      if (_cancelled) return;
+    }
 
     yield const TaskProgress(progress: .9, phase: 'save');
     if (_cancelled) return;
+
+    final replacing = replaceOriginal
+        ? OriginalReplacement(trash: _trash)
+        : null;
+    if (replacing != null) {
+      if (!await replacing.prepare([sourceAssetId])) {
+        yield const TaskCancelled();
+        return;
+      }
+      final eligible = await replacing.eligible(sourceAssetId, source);
+      if (eligible) {
+        try {
+          final expectedSize = await InPlaceReplacer.uprightSize(encoded.bytes);
+          final (outcome, holder) = await replacing.replace(
+            original: InPlaceOriginal(
+              assetId: sourceAssetId,
+              filename: await asset.titleAsync,
+              createdDateMs: asset.createDateTime.millisecondsSinceEpoch,
+              modifiedDateMs: asset.modifiedDateTime.millisecondsSinceEpoch,
+              latitude: asset.latitude,
+              longitude: asset.longitude,
+              mimeType: asset.mimeType,
+              width: asset.width,
+              height: asset.height,
+            ),
+            source: source,
+            encoded: encoded,
+            filename: await outputFilename(
+              asset,
+              encoded.extension,
+              suffix: 'upscale',
+            ),
+            keepMetadata: keepMetadata,
+            cancelled: () => _cancelled,
+            requireSmaller: false,
+            expectedSize: expectedSize,
+            forceCarryDate: usedPlatformDecode,
+          );
+          if (outcome == ReplaceOutcome.declined) {
+            await replacing.finish();
+            yield const TaskCancelled();
+            return;
+          }
+          if (outcome == ReplaceOutcome.replaced) {
+            irreversibleDone = true;
+            outputAssetIds.add(holder ?? sourceAssetId);
+            await replacing.finish();
+            yield const TaskSucceeded();
+            return;
+          }
+        } finally {
+          await replacing.finish();
+        }
+      }
+    }
+
     final saved = await GallerySaver.saveImage(
-      bytes,
-      filename: '$id.png',
-      creationDate: asset.createDateTime,
-      latitude: asset.latitude,
-      longitude: asset.longitude,
+      encoded.bytes,
+      filename: await outputFilename(asset, encoded.extension, suffix: 'upscale'),
+      creationDate: keepTime ? asset.createDateTime : DateTime.now(),
+      latitude: keepMetadata ? asset.latitude : null,
+      longitude: keepMetadata ? asset.longitude : null,
     );
     if (saved == null) throw ImageUpscaleFailure.save;
     outputAssetIds.add(saved.id);
