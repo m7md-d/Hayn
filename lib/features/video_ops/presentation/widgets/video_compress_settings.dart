@@ -1,30 +1,32 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:photo_manager/photo_manager.dart';
 
-import '../../../app/l10n/app_localizations.dart';
-import '../../../app/theme/app_theme_extension.dart';
-import '../../../app/theme/design_tokens.dart';
-import '../../../core/diagnostics/media_diagnostics.dart';
-import '../../../shared/widgets/widgets.dart';
-import '../../../src/rust/api/video.dart' as rust;
-import '../data/video_compress_task.dart';
-import '../data/video_failure.dart';
-import '../data/video_selection.dart';
-import '../data/video_source.dart';
-import 'video_failure_text.dart';
+import '../../../../app/l10n/app_localizations.dart';
+import '../../../../app/theme/app_theme_extension.dart';
+import '../../../../app/theme/design_tokens.dart';
+import '../../../../core/diagnostics/media_diagnostics.dart';
+import '../../../../shared/widgets/widgets.dart';
+import '../../../../src/rust/api/video.dart' as rust;
+import '../../data/video_compress_task.dart';
+import '../../data/video_failure.dart';
+import '../../data/video_selection.dart';
+import '../video_failure_text.dart';
 
-class CompressVideoScreen extends StatefulWidget {
-  const CompressVideoScreen({
+/// The video compression settings with their size estimate, as one section
+/// of the video editor. Reports the request each time a plan for it settles,
+/// and null while one is pending or failed.
+class VideoCompressSettings extends StatefulWidget {
+  const VideoCompressSettings({
     required this.asset,
     required this.path,
     required this.facts,
     required this.selection,
+    required this.onChanged,
     this.initialRequest,
     super.key,
   });
@@ -32,14 +34,17 @@ class CompressVideoScreen extends StatefulWidget {
   final String path;
   final AssetEntity asset;
   final rust.VideoFacts facts;
+
+  /// Trim and crop; the estimate and choices follow them.
   final VideoSelection selection;
+  final ValueChanged<rust.VideoCompressRequest?> onChanged;
   final rust.VideoCompressRequest? initialRequest;
 
   @override
-  State<CompressVideoScreen> createState() => _CompressVideoScreenState();
+  State<VideoCompressSettings> createState() => _VideoCompressSettingsState();
 }
 
-class _CompressVideoScreenState extends State<CompressVideoScreen> {
+class _VideoCompressSettingsState extends State<VideoCompressSettings> {
   rust.VideoEncoders? _encoders;
   rust.VideoCompressOptions? _options;
   rust.VideoCompressPlan? _plan;
@@ -56,27 +61,11 @@ class _CompressVideoScreenState extends State<CompressVideoScreen> {
   int _planSeq = 0;
   int? _sourceBytes;
   Timer? _bitrateUpdate;
-  late final Future<Uint8List?> _preview;
 
   @override
   void initState() {
     super.initState();
-    _preview = _loadPreview();
     unawaited(_load());
-  }
-
-  Future<Uint8List?> _loadPreview() async {
-    try {
-      return await VideoSource.previewFrame(
-        widget.asset,
-        path: widget.path,
-        width: widget.facts.width,
-        height: widget.facts.height,
-      );
-    } catch (_) {
-      VideoFailure.preview.record(MediaOperation.display);
-      return null;
-    }
   }
 
   Future<void> _load() async {
@@ -94,7 +83,7 @@ class _CompressVideoScreenState extends State<CompressVideoScreen> {
         region: widget.selection.compressionRegion(widget.facts),
       );
       if (!mounted) return;
-      final initial = widget.initialRequest;
+      final initial = _options == null ? widget.initialRequest : _request;
       setState(() {
         _sourceBytes = sourceBytes;
         _encoders = enc;
@@ -154,6 +143,7 @@ class _CompressVideoScreenState extends State<CompressVideoScreen> {
           _plan = plan;
           _planning = false;
         });
+        widget.onChanged(_request);
       }
     } catch (error) {
       if (seq == _planSeq) _showFailure(error);
@@ -164,6 +154,7 @@ class _CompressVideoScreenState extends State<CompressVideoScreen> {
     final failure = VideoFailure.from(error, VideoFailure.compressionSettings);
     failure.record(MediaOperation.probe);
     if (!mounted) return;
+    widget.onChanged(null);
     setState(() {
       _error = failure;
       _planning = false;
@@ -178,10 +169,21 @@ class _CompressVideoScreenState extends State<CompressVideoScreen> {
       _error = null;
       _planning = true;
     });
+    widget.onChanged(null);
     if (defer) {
       _bitrateUpdate = Timer(const Duration(milliseconds: 140), _replan);
     } else {
       unawaited(_replan());
+    }
+  }
+
+  @override
+  void didUpdateWidget(VideoCompressSettings old) {
+    super.didUpdateWidget(old);
+    if (old.selection.trim != widget.selection.trim ||
+        old.selection.crop != widget.selection.crop) {
+      // The choices themselves depend on the region (sizes it can keep).
+      unawaited(_load());
     }
   }
 
@@ -209,10 +211,6 @@ class _CompressVideoScreenState extends State<CompressVideoScreen> {
     final lo = math.log(p.minBitrate.toDouble());
     final hi = math.log(p.maxBitrate.toDouble());
     return BigInt.from(math.exp(lo + (hi - lo) * t).round());
-  }
-
-  void _apply() {
-    Navigator.of(context).pop(_request);
   }
 
   String _bitrateLabel(AppLocalizations l, BigInt bitrate) => l.taskVideoKbps(
@@ -301,18 +299,18 @@ class _CompressVideoScreenState extends State<CompressVideoScreen> {
     final plan = _plan;
     final error = _error;
     if (options == null || plan == null) {
-      return HaynScaffold(
-        appBar: HaynModalAppBar(title: l.videoCompressionSettings),
-        body: error == null
-            ? const Center(child: CircularProgressIndicator(strokeWidth: 2.4))
-            : HaynErrorState(
-                icon: Icons.videocam_off_outlined,
-                title: l.videoCompressUnavailable,
-                message: error.message(l),
-                retryLabel: l.commonRetry,
-                onRetry: error == VideoFailure.noEncoder ? null : _load,
+      return error == null
+          ? const Padding(
+              padding: EdgeInsets.all(AppSpacing.lg),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2.4)),
+            )
+          : _SettingsCard(
+              child: HaynListCell(
+                label: l.videoCompressUnavailable,
+                description: error.message(l),
+                onTap: error == VideoFailure.noEncoder ? null : _load,
               ),
-      );
+            );
     }
 
     final fpsChoices = options.advancedFrameRates.toSet()
@@ -331,7 +329,6 @@ class _CompressVideoScreenState extends State<CompressVideoScreen> {
     };
 
     final estimate = _CompressionEstimate(
-      preview: _preview,
       target: _bytes(l, plan.estimatedBytes.toInt()),
       source: _bytes(l, _sourceBytes!),
       resolution: '${plan.width} × ${plan.height}',
@@ -340,169 +337,119 @@ class _CompressVideoScreenState extends State<CompressVideoScreen> {
       updating: _planning,
     );
 
-    return HaynScaffold(
-      appBar: HaynModalAppBar(title: l.videoCompressionSettings),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          AppSpacing.s2,
-          AppSpacing.md,
-          AppSpacing.s2,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        estimate,
+        const SizedBox(height: AppSpacing.lg),
+        Text(l.compressQuality, style: theme.textTheme.titleMedium),
+        const SizedBox(height: AppSpacing.s2),
+        Wrap(
+          spacing: AppSpacing.s2,
+          children: [
+            for (final choice in qualityLabels.entries)
+              ChoiceChip(
+                label: Text(choice.value),
+                selected: _bitrate == null && _quality == choice.key,
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                onSelected: (_) => _pickQuality(choice.key),
+              ),
+          ],
         ),
-        child: HaynPrimaryButton(
-          label: l.videoCompressionApply,
-          onPressed: !_planning && error == null ? _apply : null,
+        const SizedBox(height: AppSpacing.s2),
+        _SettingsCard(
+          child: _choiceRow(
+            label: l.videoResolution,
+            value: _shortSide,
+            choices: {
+              0: l.videoCompressionKeep,
+              for (final side in options.shortSides) side: '${side}p',
+            },
+            onChanged: (side) => _shortSide = side,
+          ),
         ),
-      ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          // On short screens or with large accessibility text, let the
-          // summary scroll with the controls so every setting fits.
-          final pinnedEstimate =
-              constraints.maxHeight >= 430 &&
-              MediaQuery.textScalerOf(context).scale(16) <= 24;
-          final settings = ListView(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              AppSpacing.s2,
-              AppSpacing.md,
-              AppSpacing.md,
-            ),
+        const SizedBox(height: AppSpacing.md),
+        _SettingsCard(
+          child: Column(
             children: [
-              if (!pinnedEstimate) ...[
-                estimate,
-                const SizedBox(height: AppSpacing.lg),
+              Semantics(
+                expanded: _advanced,
+                child: HaynListCell(
+                  label: l.videoCompressionAdvanced,
+                  description: _bitrate == null
+                      ? null
+                      : l.videoCompressionCustomBitrate,
+                  onTap: () => setState(() => _advanced = !_advanced),
+                  trailing: Icon(
+                    _advanced
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                  ),
+                ),
+              ),
+              if (_advanced) ...[
+                const Divider(height: 1),
+                _choiceRow(
+                  label: l.videoEditorCodec,
+                  value: _codec,
+                  choices: {for (final c in options.codecs) c: _codecLabel(c)},
+                  onChanged: (codec) => _codec = codec,
+                ),
+                if (fpsChoices.isNotEmpty)
+                  _choiceRow(
+                    label: l.videoFrameRate,
+                    value: _fps,
+                    choices: {
+                      0: l.videoCompressionKeepWithValue(
+                        l.taskVideoFps(originalFps),
+                      ),
+                      for (final f in fpsChoices.toList()..sort())
+                        f: l.taskVideoFps('$f'),
+                    },
+                    onChanged: (fps) => _fps = fps,
+                  ),
+                if (options.audioBitrates.isNotEmpty)
+                  _choiceRow(
+                    label: l.videoAudio,
+                    value: _audioBitrate,
+                    choices: {
+                      BigInt.zero: l.videoCompressionKeep,
+                      for (final b in options.audioBitrates)
+                        b: 'AAC · ${_bitrateLabel(l, b)}',
+                    },
+                    onChanged: (audio) => _audioBitrate = audio,
+                  ),
+                if (plan.maxBitrate > plan.minBitrate)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.s2,
+                      AppSpacing.md,
+                      AppSpacing.s2,
+                    ),
+                    child: HaynValueSlider(
+                      label: l.videoBitrate,
+                      valueLabel: _bitrateLabel(l, bitrate),
+                      value: _toSlider(plan, bitrate),
+                      min: 0,
+                      max: 1,
+                      onChanged: (t) => _set(
+                        () => _bitrate = _fromSlider(plan, t),
+                        defer: true,
+                      ),
+                    ),
+                  ),
               ],
-              Text(l.compressQuality, style: theme.textTheme.titleMedium),
-              const SizedBox(height: AppSpacing.s2),
-              Wrap(
-                spacing: AppSpacing.s2,
-                children: [
-                  for (final choice in qualityLabels.entries)
-                    ChoiceChip(
-                      label: Text(choice.value),
-                      selected: _bitrate == null && _quality == choice.key,
-                      materialTapTargetSize: MaterialTapTargetSize.padded,
-                      onSelected: (_) => _pickQuality(choice.key),
-                    ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.s2),
-              _SettingsCard(
-                child: _choiceRow(
-                  label: l.videoResolution,
-                  value: _shortSide,
-                  choices: {
-                    0: l.videoCompressionKeep,
-                    for (final side in options.shortSides) side: '${side}p',
-                  },
-                  onChanged: (side) => _shortSide = side,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _SettingsCard(
-                child: Column(
-                  children: [
-                    Semantics(
-                      expanded: _advanced,
-                      child: HaynListCell(
-                        label: l.videoCompressionAdvanced,
-                        description: _bitrate == null
-                            ? null
-                            : l.videoCompressionCustomBitrate,
-                        onTap: () => setState(() => _advanced = !_advanced),
-                        trailing: Icon(
-                          _advanced
-                              ? Icons.keyboard_arrow_up_rounded
-                              : Icons.keyboard_arrow_down_rounded,
-                        ),
-                      ),
-                    ),
-                    if (_advanced) ...[
-                      const Divider(height: 1),
-                      _choiceRow(
-                        label: l.videoEditorCodec,
-                        value: _codec,
-                        choices: {
-                          for (final c in options.codecs) c: _codecLabel(c),
-                        },
-                        onChanged: (codec) => _codec = codec,
-                      ),
-                      if (fpsChoices.isNotEmpty)
-                        _choiceRow(
-                          label: l.videoFrameRate,
-                          value: _fps,
-                          choices: {
-                            0: l.videoCompressionKeepWithValue(
-                              l.taskVideoFps(originalFps),
-                            ),
-                            for (final f in fpsChoices.toList()..sort())
-                              f: l.taskVideoFps('$f'),
-                          },
-                          onChanged: (fps) => _fps = fps,
-                        ),
-                      if (options.audioBitrates.isNotEmpty)
-                        _choiceRow(
-                          label: l.videoAudio,
-                          value: _audioBitrate,
-                          choices: {
-                            BigInt.zero: l.videoCompressionKeep,
-                            for (final b in options.audioBitrates)
-                              b: 'AAC · ${_bitrateLabel(l, b)}',
-                          },
-                          onChanged: (audio) => _audioBitrate = audio,
-                        ),
-                      if (plan.maxBitrate > plan.minBitrate)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            AppSpacing.md,
-                            AppSpacing.s2,
-                            AppSpacing.md,
-                            AppSpacing.s2,
-                          ),
-                          child: HaynValueSlider(
-                            label: l.videoBitrate,
-                            valueLabel: _bitrateLabel(l, bitrate),
-                            value: _toSlider(plan, bitrate),
-                            min: 0,
-                            max: 1,
-                            onChanged: (t) => _set(
-                              () => _bitrate = _fromSlider(plan, t),
-                              defer: true,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ],
-                ),
-              ),
-              if (error != null)
-                HaynListCell(
-                  label: l.commonRetry,
-                  description: error.message(l),
-                  onTap: () => _set(() {}),
-                ),
             ],
-          );
-          if (!pinnedEstimate) return settings;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.s2,
-                  AppSpacing.md,
-                  AppSpacing.s2,
-                ),
-                child: estimate,
-              ),
-              Expanded(child: settings),
-            ],
-          );
-        },
-      ),
+          ),
+        ),
+        if (error != null)
+          HaynListCell(
+            label: l.commonRetry,
+            description: error.message(l),
+            onTap: () => _set(() {}),
+          ),
+      ],
     );
   }
 }
@@ -522,7 +469,6 @@ class _SettingsCard extends StatelessWidget {
 
 class _CompressionEstimate extends StatelessWidget {
   const _CompressionEstimate({
-    required this.preview,
     required this.target,
     required this.source,
     required this.resolution,
@@ -532,7 +478,6 @@ class _CompressionEstimate extends StatelessWidget {
   });
 
   final String target;
-  final Future<Uint8List?> preview;
   final String source;
   final String resolution;
   final String codec;
@@ -553,30 +498,6 @@ class _CompressionEstimate extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  child: ColoredBox(
-                    color: hc.surfaceSunken,
-                    child: SizedBox(
-                      width: 56,
-                      height: 56,
-                      child: FutureBuilder<Uint8List?>(
-                        future: preview,
-                        builder: (context, snapshot) {
-                          final bytes = snapshot.data;
-                          return bytes == null
-                              ? Icon(Icons.movie_outlined, color: hc.text2)
-                              : Image.memory(
-                                  bytes,
-                                  fit: BoxFit.contain,
-                                  semanticLabel: l.videoCompressionPreview,
-                                );
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.s3),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

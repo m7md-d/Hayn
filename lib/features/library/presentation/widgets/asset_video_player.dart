@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,10 +13,12 @@ import 'video_playback.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // AssetVideoPlayer — in-app playback for a single video AssetEntity.
 //
-// Layout: video filled to the available width with its aspect ratio. Tap
-// toggles play/pause; a mute button sits in the corner unless the host owns
-// the sound state ([muted], the viewer's app bar). A thin progress bar
-// at the bottom shows playhead position; tapping anywhere on it seeks.
+// Layout: video filled to the available width with its aspect ratio. With
+// [onTap] the host owns taps outside the centre button (the viewer shows or
+// hides its controls) and the button plays and pauses; without it a tap
+// anywhere plays and pauses. A mute button sits in the corner unless the host
+// owns the sound state ([muted], the viewer's app bar). The timeline sits at
+// the bottom, or wherever the host puts it ([controls]).
 //
 // Controller is created lazily once the underlying File resolves from
 // photo_manager. Releases on dispose.
@@ -32,6 +35,9 @@ class AssetVideoPlayer extends StatefulWidget {
     this.end,
     this.previewPosition,
     this.allowFullscreen = false,
+    this.onTap,
+    this.controlsVisible = true,
+    this.controls,
     super.key,
   });
   final AssetEntity asset;
@@ -41,6 +47,17 @@ class AssetVideoPlayer extends StatefulWidget {
   final Duration? end;
   final Duration? previewPosition;
   final bool allowFullscreen;
+
+  /// Taps outside the play button; null makes any tap play and pause.
+  final VoidCallback? onTap;
+
+  /// With [onTap]: whether the host shows its controls, and so this
+  /// player's play button.
+  final bool controlsVisible;
+
+  /// Where a host that draws the timeline itself receives this player's
+  /// controls; the player then draws none, except in fullscreen.
+  final VideoControlsSlot? controls;
 
   /// Sound state set by a host that shows its own mute control; null keeps
   /// the player's corner button.
@@ -60,12 +77,44 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
   bool _fullscreen = false;
   final _surfaceKey = GlobalKey();
   final _fullscreenMute = ValueNotifier<bool>(false);
+  final _fullscreenChrome = ValueNotifier<bool>(true);
+
+  /// The play button fades out after a short while untouched during
+  /// playback, as players do.
+  static const _idleAfter = Duration(milliseconds: 2500);
+  Timer? _idle;
+  bool _buttonIdle = false;
+
+  void _wake() {
+    _idle?.cancel();
+    if (_buttonIdle && mounted) setState(() => _buttonIdle = false);
+    _idle = Timer(_idleAfter, () {
+      if (mounted && _ctrl?.value.isPlaying == true) {
+        setState(() => _buttonIdle = true);
+      }
+    });
+  }
+
   late bool _muted = widget.muted ?? false;
 
   @override
   void initState() {
     super.initState();
     _init();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A screen or sheet opened over this one stops playback. Fullscreen is
+    // also a route over it, but it shows this same controller.
+    final c = _ctrl;
+    if (ModalRoute.of(context)?.isCurrent == false &&
+        !_fullscreen &&
+        c != null &&
+        c.value.isPlaying) {
+      c.pause();
+    }
   }
 
   @override
@@ -84,6 +133,40 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
     } else if (c != null && old.start != widget.start) {
       c.seekTo(widget.start);
     }
+    if (widget.controlsVisible && !old.controlsVisible) _wake();
+    if (old.controls != widget.controls) {
+      _unpublish(old.controls);
+      _publish();
+    } else if (old.allowFullscreen != widget.allowFullscreen ||
+        old.start != widget.start ||
+        old.end != widget.end) {
+      _publish();
+    }
+  }
+
+  void _publish() {
+    final slot = widget.controls;
+    final c = _ctrl;
+    if (slot == null || c == null || !_ready) return;
+    final mine = VideoControls._(
+      owner: this,
+      playback: c,
+      start: widget.start,
+      end: () => _end(c),
+      seek: _seekFraction,
+      fullscreen: widget.allowFullscreen ? () => _showFullscreen(c) : null,
+    );
+    // The host rebuilds on the change; never during this build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.controls == slot) slot.value = mine;
+    });
+  }
+
+  void _unpublish(VideoControlsSlot? slot) {
+    if (slot == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (slot.value?._owner == this) slot.value = null;
+    });
   }
 
   Future<void> _seekPreview(VideoPlayback controller, Duration at) async {
@@ -116,6 +199,7 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
         _ready = true;
         _initialising = false;
       });
+      _publish();
     } catch (error) {
       await ctrl?.close();
       final readFailed = !openedFile || error is FileSystemException;
@@ -165,6 +249,7 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       }
       if (mounted) await c.play();
     }
+    _wake();
   }
 
   void _toggleMute() {
@@ -183,6 +268,7 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
     if (_fullscreen) return;
     final navigator = Navigator.of(context, rootNavigator: true);
     _fullscreenMute.value = _muted;
+    _fullscreenChrome.value = true;
     setState(() => _fullscreen = true);
     try {
       final closed = navigator.push<void>(
@@ -193,17 +279,23 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
             backgroundColor: Colors.black,
             body: SizedBox.expand(
               child: SafeArea(
-                child: ValueListenableBuilder<bool>(
-                  valueListenable: _fullscreenMute,
-                  builder: (context, muted, _) => ListenableBuilder(
-                    listenable: controller,
-                    builder: (context, _) => _player(
-                      context,
-                      controller,
-                      fullscreen: true,
-                      muted: muted,
-                      onFullscreen: navigator.pop,
-                    ),
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([
+                    _fullscreenMute,
+                    _fullscreenChrome,
+                    controller,
+                  ]),
+                  builder: (context, _) => _player(
+                    context,
+                    controller,
+                    fullscreen: true,
+                    muted: _fullscreenMute.value,
+                    chrome: _fullscreenChrome.value,
+                    onTapOutside: () {
+                      _fullscreenChrome.value = !_fullscreenChrome.value;
+                      if (_fullscreenChrome.value) _wake();
+                    },
+                    onFullscreen: navigator.pop,
                   ),
                 ),
               ),
@@ -238,7 +330,10 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       c.removeListener(_onTick);
       c.close();
     }
+    _idle?.cancel();
+    _unpublish(widget.controls);
     _fullscreenMute.dispose();
+    _fullscreenChrome.dispose();
     super.dispose();
   }
 
@@ -263,6 +358,8 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       c,
       fullscreen: false,
       muted: _muted,
+      chrome: widget.onTap == null || widget.controlsVisible,
+      onTapOutside: widget.onTap,
       onFullscreen: widget.allowFullscreen ? () => _showFullscreen(c) : null,
     );
   }
@@ -272,12 +369,28 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
     VideoPlayback c, {
     required bool fullscreen,
     required bool muted,
+    required bool chrome,
+    VoidCallback? onTapOutside,
     VoidCallback? onFullscreen,
   }) {
-    final l = AppLocalizations.of(context);
+    final playing = c.value.isPlaying;
+    // Without a host for outside taps, the button shows only while paused
+    // and the whole frame plays and pauses.
+    final showButton = onTapOutside == null
+        ? !playing
+        : chrome && !(playing && _buttonIdle);
+    final ownTimeline = fullscreen || widget.controls == null;
+    Widget fade(bool visible, Widget child) => IgnorePointer(
+      ignoring: !visible,
+      child: AnimatedOpacity(
+        opacity: visible ? 1 : 0,
+        duration: AppDuration.fast,
+        child: child,
+      ),
+    );
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: _togglePlay,
+      onTap: onTapOutside ?? _togglePlay,
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -288,11 +401,13 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
             surfaceKey: _surfaceKey,
           ),
 
-          // Play overlay (only when paused).
-          AnimatedOpacity(
-            opacity: c.value.isPlaying ? 0 : 1,
-            duration: AppDuration.fast,
-            child: _PlayOverlay(),
+          fade(
+            showButton,
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _togglePlay,
+              child: _PlayOverlay(playing: playing),
+            ),
           ),
 
           // Mute toggle in top-end corner, when the host has none.
@@ -301,46 +416,71 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
               top: 16,
               end: 16,
               child: SafeArea(
-                child: _MuteButton(muted: muted, onTap: _toggleMute),
-              ),
-            ),
-
-          if (onFullscreen != null)
-            PositionedDirectional(
-              top: 16,
-              start: 16,
-              child: SafeArea(
-                child: IconButton(
-                  tooltip: fullscreen
-                      ? l.videoExitFullscreen
-                      : l.videoFullscreen,
-                  onPressed: onFullscreen,
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.black54,
-                    foregroundColor: Colors.white,
-                  ),
-                  icon: Icon(
-                    fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
-                  ),
+                child: fade(
+                  chrome,
+                  _MuteButton(muted: muted, onTap: _toggleMute),
                 ),
               ),
             ),
 
-          // Bottom progress bar — thin tappable bar.
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: _VideoProgressBar(
-              controller: c,
-              start: widget.start,
-              end: _end(c),
-              onSeek: _seekFraction,
+          if (ownTimeline)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: fade(
+                chrome,
+                VideoPlaybackBar(
+                  playback: c,
+                  start: widget.start,
+                  end: _end(c),
+                  onSeek: _seekFraction,
+                  onFullscreen: onFullscreen,
+                  fullscreen: fullscreen,
+                  padding: const EdgeInsets.only(bottom: 16),
+                ),
+              ),
             ),
-          ),
         ],
       ),
     );
+  }
+}
+
+/// What a host needs to draw a player's timeline itself.
+class VideoControls {
+  VideoControls._({
+    required Object owner,
+    required this.playback,
+    required this.start,
+    required this.end,
+    required this.seek,
+    this.fullscreen,
+  }) : _owner = owner;
+
+  final Object _owner;
+  final VideoPlayback playback;
+  final Duration start;
+  final Duration Function() end;
+  final ValueChanged<double> seek;
+  final VoidCallback? fullscreen;
+}
+
+/// The host's end of [AssetVideoPlayer.controls]. A player may clear it
+/// after the host is gone; that is ignored.
+class VideoControlsSlot extends ValueNotifier<VideoControls?> {
+  VideoControlsSlot() : super(null);
+  bool _disposed = false;
+
+  @override
+  set value(VideoControls? next) {
+    if (!_disposed) super.value = next;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }
 
@@ -420,6 +560,9 @@ class _PlayerError extends StatelessWidget {
 }
 
 class _PlayOverlay extends StatelessWidget {
+  const _PlayOverlay({required this.playing});
+  final bool playing;
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -430,8 +573,8 @@ class _PlayOverlay extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
-      child: const Icon(
-        Icons.play_arrow_rounded,
+      child: Icon(
+        playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
         color: Colors.white,
         size: 44,
       ),
@@ -467,93 +610,96 @@ class _MuteButton extends StatelessWidget {
   }
 }
 
-class _VideoProgressBar extends StatelessWidget {
-  const _VideoProgressBar({
-    required this.controller,
+/// Elapsed time, the seek bar, total time and the fullscreen button.
+/// Always left to right, as video timelines are in every language.
+class VideoPlaybackBar extends StatelessWidget {
+  const VideoPlaybackBar({
+    required this.playback,
     required this.start,
     required this.end,
     required this.onSeek,
+    this.onFullscreen,
+    this.fullscreen = false,
+    this.padding = EdgeInsets.zero,
+    super.key,
   });
-  final VideoPlayback controller;
+  final VideoPlayback playback;
   final Duration start;
   final Duration end;
   final ValueChanged<double> onSeek;
+  final VoidCallback? onFullscreen;
+
+  /// Shows the exit icon instead of the enter one.
+  final bool fullscreen;
+  final EdgeInsetsGeometry padding;
+
+  static const _time = TextStyle(
+    color: Colors.white,
+    fontSize: 11,
+    fontFeatures: [FontFeature.tabularFigures()],
+    shadows: [Shadow(blurRadius: 4, color: Colors.black54)],
+  );
 
   @override
   Widget build(BuildContext context) {
-    final value = controller.value;
-    final length = end - start;
-    final elapsed = value.position - start;
-    final fraction = length <= Duration.zero
-        ? 0.0
-        : elapsed.inMicroseconds / length.inMicroseconds;
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragUpdate: (d) {
-        final box = context.findRenderObject() as RenderBox?;
-        if (box == null) return;
-        onSeek(d.localPosition.dx / box.size.width);
-      },
-      onTapDown: (d) {
-        final box = context.findRenderObject() as RenderBox?;
-        if (box == null) return;
-        onSeek(d.localPosition.dx / box.size.width);
-      },
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        child: Row(
-          children: [
-            Text(
-              _format(
-                elapsed.isNegative
-                    ? Duration.zero
-                    : (elapsed > length ? length : elapsed),
-              ),
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Stack(
-                alignment: Alignment.centerLeft,
-                children: [
-                  Container(
-                    height: 3,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+    final l = AppLocalizations.of(context);
+    return ListenableBuilder(
+      listenable: playback,
+      builder: (context, _) {
+        final length = end - start;
+        final elapsed = playback.value.position - start;
+        final fraction = length <= Duration.zero
+            ? 0.0
+            : elapsed.inMicroseconds / length.inMicroseconds;
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Padding(
+            padding: padding,
+            child: Row(
+              children: [
+                const SizedBox(width: 16),
+                Text(
+                  _format(
+                    elapsed.isNegative
+                        ? Duration.zero
+                        : (elapsed > length ? length : elapsed),
                   ),
-                  FractionallySizedBox(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: fraction.clamp(0.0, 1.0),
-                    child: Container(
-                      height: 3,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
+                  style: _time,
+                ),
+                Expanded(
+                  child: _SeekBar(
+                    fraction: fraction.clamp(0.0, 1.0),
+                    onSeek: onSeek,
                   ),
-                ],
-              ),
+                ),
+                Text(
+                  _format(length.isNegative ? Duration.zero : length),
+                  style: _time,
+                ),
+                if (onFullscreen != null)
+                  IconButton(
+                    tooltip: fullscreen
+                        ? l.videoExitFullscreen
+                        : l.videoFullscreen,
+                    onPressed: onFullscreen,
+                    color: Colors.white,
+                    iconSize: 22,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 44,
+                      height: 44,
+                    ),
+                    icon: Icon(
+                      fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                    ),
+                  )
+                else
+                  const SizedBox(width: 16),
+              ],
             ),
-            const SizedBox(width: 8),
-            Text(
-              _format(length.isNegative ? Duration.zero : length),
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -561,5 +707,55 @@ class _VideoProgressBar extends StatelessWidget {
     final m = d.inMinutes;
     final s = (d.inSeconds % 60).toString().padLeft(2, '0');
     return '$m:$s';
+  }
+}
+
+/// A thin bar with a tall touch area; taps and drags seek within it.
+class _SeekBar extends StatelessWidget {
+  const _SeekBar({required this.fraction, required this.onSeek});
+  final double fraction;
+  final ValueChanged<double> onSeek;
+
+  @override
+  Widget build(BuildContext context) {
+    void seek(Offset local) {
+      final box = context.findRenderObject() as RenderBox?;
+      if (box == null || box.size.width <= 0) return;
+      onSeek(local.dx / box.size.width);
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (d) => seek(d.localPosition),
+      onHorizontalDragUpdate: (d) => seek(d.localPosition),
+      child: SizedBox(
+        height: 44,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              Container(
+                height: 3,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              FractionallySizedBox(
+                widthFactor: fraction,
+                child: Container(
+                  height: 3,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

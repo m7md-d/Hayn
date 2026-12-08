@@ -20,11 +20,14 @@ import '../../image_ops/data/avif_codec.dart';
 import 'photo_frame_render.dart';
 import '../../image_ops/data/gallery_saver.dart';
 import '../../image_ops/data/native_image_encoder.dart';
+import '../../../src/rust/api/video.dart' as rust;
 import '../../video_ops/data/ffmpeg_runner.dart';
+import '../../video_ops/data/video_selection.dart';
+import '../../video_ops/data/video_source.dart';
 import 'photo_animation.dart';
 import 'image_sequence.dart';
 
-enum PhotoExportStage { source, encode, verify, save }
+enum PhotoExportStage { source, hdr, encode, verify, save }
 
 class PhotoExportFailure implements Exception {
   const PhotoExportFailure(this.stage, [this.frame]);
@@ -39,6 +42,7 @@ class PhotoAnimationTask extends MediaTask {
       format = plan.format,
       maxEdge = null,
       _recompress = false,
+      _video = null,
       quality = plan.quality;
 
   PhotoAnimationTask.recompress({
@@ -46,9 +50,25 @@ class PhotoAnimationTask extends MediaTask {
     required this.format,
     required this.maxEdge,
     required this.quality,
-  }) : _recompress = true;
+  }) : _recompress = true,
+       _video = null;
+
+  /// A trimmed and cropped stretch of a video, sampled at [fps]. The task
+  /// owns [stagedInput] and releases it when done.
+  PhotoAnimationTask.fromVideo({
+    required this.sourceAssetId,
+    required File stagedInput,
+    required VideoSelection selection,
+    required int fps,
+    required this.format,
+    required this.maxEdge,
+    required this.quality,
+  }) : _recompress = false,
+       _video = (input: stagedInput, selection: selection, fps: fps);
 
   final bool _recompress;
+  final ({File input, VideoSelection selection, int fps})? _video;
+  bool get fromVideo => _video != null;
   PhotoAnimation? _plan;
   PhotoAnimation get plan => _plan!;
   final PhotoFormat format;
@@ -57,7 +77,7 @@ class PhotoAnimationTask extends MediaTask {
   @override
   final String id = 'photos-${DateTime.now().microsecondsSinceEpoch}';
   @override
-  int get itemCount => _recompress ? 1 : plan.frames.length;
+  int get itemCount => _recompress || fromVideo ? 1 : plan.frames.length;
   @override
   final String sourceAssetId;
   @override
@@ -75,7 +95,7 @@ class PhotoAnimationTask extends MediaTask {
 
   @override
   Stream<TaskEvent> run() async* {
-    if (!_recompress && itemCount < 2) {
+    if (!_recompress && !fromVideo && itemCount < 2) {
       throw const PhotoExportFailure(PhotoExportStage.source);
     }
     yield const TaskProgress(progress: 0, phase: 'prepare');
@@ -83,8 +103,12 @@ class PhotoAnimationTask extends MediaTask {
       final dir = _dir = await (await getTemporaryDirectory()).createTemp(
         'photo-animation-',
       );
-      final frames = _recompress ? await _readSourceSequence(dir) : <File>[];
-      for (var i = 0; !_recompress && i < itemCount; i++) {
+      final frames = _recompress
+          ? await _readSourceSequence(dir)
+          : fromVideo
+          ? await _readVideoSequence(dir)
+          : <File>[];
+      for (var i = 0; !_recompress && !fromVideo && i < itemCount; i++) {
         if (_cancelled) return;
         final asset = await AssetEntity.fromId(plan.frames[i].id);
         if (asset == null || asset.type != AssetType.image) {
@@ -294,6 +318,121 @@ class PhotoAnimationTask extends MediaTask {
     );
   }
 
+  /// Decodes the selected stretch with FFmpeg (crop, frame rate, size), then
+  /// converts each frame to what the format's encoder takes.
+  Future<List<File>> _readVideoSequence(Directory dir) async {
+    final video = _video!;
+    final facts = await rust.videoFacts(path: video.input.path);
+    // PQ (16), HLG (18) and Dolby Vision need tone mapping that the FFmpeg
+    // build lacks; their pixels must not be encoded as sRGB.
+    if (facts.transfer == 16 || facts.transfer == 18 || facts.dolbyVision) {
+      throw const PhotoExportFailure(PhotoExportStage.hdr);
+    }
+    String seconds(Duration d) =>
+        (d.inMicroseconds / Duration.microsecondsPerSecond).toStringAsFixed(6);
+    String fraction(double v) => v.toStringAsFixed(6);
+    final trim = video.selection.trim;
+    final crop = video.selection.crop;
+    final edge = maxEdge;
+    final filters = [
+      if (crop != null && crop != VideoSelection.fullFrame)
+        'crop=trunc(iw*${fraction(crop.width)}/2)*2'
+            ':trunc(ih*${fraction(crop.height)}/2)*2'
+            ':trunc(iw*${fraction(crop.left)})'
+            ':trunc(ih*${fraction(crop.top)})',
+      'fps=${video.fps}',
+      if (edge != null)
+        "scale='min(iw,$edge)':'min(ih,$edge)'"
+            ':force_original_aspect_ratio=decrease:force_divisible_by=2',
+    ];
+    final decoded = await Directory('${dir.path}/decoded').create();
+    await _ffmpeg([
+      if (trim != null) ...[
+        '-ss',
+        seconds(trim.start),
+        '-t',
+        seconds(trim.end - trim.start),
+      ],
+      '-i',
+      video.input.path,
+      '-map',
+      '0:V:0',
+      '-an',
+      '-vf',
+      filters.join(','),
+      '${decoded.path}/%06d.png',
+    ]);
+    final pngs = (await decoded.list().toList()).whereType<File>().toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+    if (pngs.length < 2)
+      throw const PhotoExportFailure(PhotoExportStage.source);
+    final first = await _decodePng(await pngs.first.readAsBytes());
+    final width = first.width;
+    final height = first.height;
+    first.dispose();
+    final files = <File>[];
+    await HeavyWork.instance.run(
+      ticket: _ticket.child(),
+      estimateBytes: width * height * 16,
+      body: () async {
+        for (var i = 0; i < pngs.length; i++) {
+          if (_cancelled) throw HeavyWorkWithdrawn();
+          final png = await pngs[i].readAsBytes();
+          final file = File('${dir.path}/$i.${_frameExtension(format)}');
+          switch (format) {
+            case PhotoFormat.gif:
+              await file.writeAsBytes(png);
+            case PhotoFormat.webp:
+              await _writeFrame(file, png);
+            case PhotoFormat.avif:
+              final image = await _decodePng(png);
+              try {
+                if (image.width != width || image.height != height) {
+                  throw PhotoExportFailure(PhotoExportStage.source, i + 1);
+                }
+                final rgba = await image.toByteData(
+                  format: ui.ImageByteFormat.rawStraightRgba,
+                );
+                if (rgba == null) {
+                  throw const PhotoExportFailure(PhotoExportStage.encode);
+                }
+                await file.writeAsBytes(
+                  rgba.buffer.asUint8List(
+                    rgba.offsetInBytes,
+                    rgba.lengthInBytes,
+                  ),
+                );
+              } finally {
+                image.dispose();
+              }
+          }
+          await pngs[i].delete();
+          files.add(file);
+        }
+      },
+    );
+    await decoded.delete(recursive: true);
+    final delayMs = (1000 / video.fps).round();
+    _plan = PhotoAnimation(
+      frames: [for (final _ in files) PhotoFrame(sourceAssetId, delayMs)],
+      format: format,
+      width: width,
+      height: height,
+      creatingFromPhotos: false,
+      quality: quality,
+    );
+    return files;
+  }
+
+  static Future<ui.Image> _decodePng(Uint8List png) async {
+    final codec = await ui.instantiateImageCodec(png);
+    try {
+      return (await codec.getNextFrame()).image;
+    } finally {
+      codec.dispose();
+    }
+  }
+
   Future<void> _writeFrame(File file, Uint8List pixels) async {
     final encoded = format == PhotoFormat.webp
         ? (await DarkLibCore.transcode(
@@ -361,9 +500,9 @@ class PhotoAnimationTask extends MediaTask {
         );
       case PhotoFormat.avif:
         final intermediate = File('${dir.path}/sequence.avif');
-        final isCompression = _recompress;
+        final useQuality = _recompress || fromVideo;
         await Isolate.run(
-          () => _encodeAvif(frames, timeline, intermediate, isCompression),
+          () => _encodeAvif(frames, timeline, intermediate, useQuality),
         );
         final tracks = await FfmpegRunner.animationTracks(
           intermediate.path,
@@ -422,6 +561,7 @@ class PhotoAnimationTask extends MediaTask {
   Future<void> cleanup() async {
     final dir = _dir;
     if (dir != null && await dir.exists()) await dir.delete(recursive: true);
+    await VideoSource.release(_video?.input);
   }
 }
 
@@ -435,7 +575,7 @@ Future<void> _encodeAvif(
   List<File> files,
   PhotoAnimation plan,
   File out,
-  bool isCompression,
+  bool useQuality,
 ) async {
   final frames = <avif.EncodeFrame>[];
   for (var i = 0; i < files.length; i++) {
@@ -452,8 +592,8 @@ Future<void> _encodeAvif(
     speed: 8,
     maxThreads: 2,
     timescale: 1000,
-    maxQuantizer: isCompression ? ((100 - plan.quality) * 0.63).round() : 28,
-    minQuantizer: isCompression ? 0 : 20,
+    maxQuantizer: useQuality ? ((100 - plan.quality) * 0.63).round() : 28,
+    minQuantizer: useQuality ? 0 : 20,
     maxQuantizerAlpha: 0,
     minQuantizerAlpha: 0,
     imageSequence: frames,

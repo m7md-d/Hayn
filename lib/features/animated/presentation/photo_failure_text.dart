@@ -39,6 +39,11 @@ extension PhotoTaskFailureText on TaskState {
     final format = animation.format.name.toUpperCase();
     return switch (error) {
       InsufficientMemory() => l.photoMemoryFailed,
+      // HDR handling awaits the user's decision (docs/14 ANIM-06).
+      PhotoExportFailure(stage: PhotoExportStage.hdr) => l.actionFailed,
+      PhotoExportFailure(stage: PhotoExportStage.source)
+          when animation.fromVideo =>
+        l.videoSourceReadFailed,
       PhotoExportFailure(stage: PhotoExportStage.source, :final frame) =>
         l.photoInputFailed(frame ?? 1),
       PhotoExportFailure(stage: PhotoExportStage.verify) => l.photoVerifyFailed,

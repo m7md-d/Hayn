@@ -91,7 +91,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   @override
   void handleStatusBarTap() {
-    if (!_primaryController.hasClients || _primaryController.offset <= 0) return;
+    if (!_primaryController.hasClients || _primaryController.offset <= 0)
+      return;
     HapticFeedback.selectionClick();
     _primaryController.animateTo(
       0,
@@ -134,213 +135,253 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       // — provide it here so it resolves to the same controller the grid uses.
       controller: _primaryController,
       child: Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      body: Listener(
-        key: _gridListenerKey,
-        onPointerMove: _onDragPointerMove,
-        onPointerUp: _onDragPointerEnd,
-        onPointerCancel: _onDragPointerEnd,
-        child: NotificationListener<ScrollNotification>(
-        onNotification: _onScrollNotification,
-        child: CustomScrollView(
-          controller: _primaryController,
-          // Freeze the list while drag-selecting so a vertical drag selects
-          // tiles instead of scrolling; our own edge auto-scroll handles paging.
-          physics: _dragSelecting
-              ? const NeverScrollableScrollPhysics()
-              : const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                ),
-          slivers: [
-          // ── Pinned title bar — title + actions stay at the top at all
-          // times (no large collapsing title), per the request to keep the
-          // title up with the buttons.
-          SliverAppBar(
-            pinned: true,
-            centerTitle: false,
-            titleSpacing: AppSpacing.md,
-            backgroundColor: theme.scaffoldBackgroundColor,
-            surfaceTintColor: Colors.transparent,
-            shadowColor: hc.border,
-            scrolledUnderElevation: 0.5,
-            automaticallyImplyLeading: false,
-            leading: state.isSelecting
-                ? Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton(
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        notifier.clearSelection();
-                      },
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsetsDirectional.only(
-                            start: AppSpacing.md, end: AppSpacing.s2),
+        backgroundColor: theme.scaffoldBackgroundColor,
+        body: Listener(
+          key: _gridListenerKey,
+          onPointerMove: _onDragPointerMove,
+          onPointerUp: _onDragPointerEnd,
+          onPointerCancel: _onDragPointerEnd,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScrollNotification,
+            // Pulling past the top re-reads the library.
+            child: RefreshIndicator(
+              onRefresh: notifier.refresh,
+              edgeOffset: MediaQuery.paddingOf(context).top + kToolbarHeight,
+              notificationPredicate: (n) => !_dragSelecting && n.depth == 0,
+              child: CustomScrollView(
+                controller: _primaryController,
+                // Freeze the list while drag-selecting so a vertical drag selects
+                // tiles instead of scrolling; our own edge auto-scroll handles paging.
+                physics: _dragSelecting
+                    ? const NeverScrollableScrollPhysics()
+                    : const BouncingScrollPhysics(
+                        parent: AlwaysScrollableScrollPhysics(),
                       ),
-                      child: Text(l.selectionCancel),
-                    ),
-                  )
-                : null,
-            leadingWidth: state.isSelecting ? 80 : null,
-            title: Text(title),
-            actions: state.isSelecting
-                ? [
-                    // Toggle select-all / deselect-all so the user doesn't
-                    // need to tap every tile to act on a full filter.
-                    Builder(builder: (ctx) {
-                      // Selections are single-type, so "all selected" compares
-                      // against entries of the selectable type, not mixed types.
-                      final wantType = state.selectionType ??
-                          (state.filter == MediaFilter.videos
-                              ? AssetType.video
-                              : AssetType.image);
-                      var selectableCount = 0;
-                      for (final e in state.entries) {
-                        if (e.type == wantType) selectableCount++;
-                      }
-                      final allSelected = selectableCount > 0 &&
-                          state.selectedIds.length >= selectableCount;
-                      return IconButton(
-                        tooltip: allSelected
-                            ? l.librarySelectionClearAll
-                            : l.librarySelectAll,
-                        icon: Icon(allSelected
-                            ? Icons.deselect_rounded
-                            : Icons.select_all_rounded),
-                        onPressed: () {
-                          HapticFeedback.selectionClick();
-                          if (allSelected) {
-                            notifier.clearSelection();
-                            // Re-enter selection mode (empty selection) so
-                            // the user stays in the picker.
-                            notifier.enterSelectionMode();
-                          } else {
-                            notifier.selectAll();
-                          }
-                        },
-                      );
-                    }),
-                  ]
-                : [
-                    if (state.permissionStatus ==
-                        LibraryPermissionStatus.limited)
-                      IconButton(
-                        tooltip: l.libraryPermissionButton,
-                        icon: const Icon(Icons.add_photo_alternate_outlined),
-                        onPressed: notifier.openSettings,
-                      ),
-                    // Explicit entry point into selection mode — long-press
-                    // on a tile still works, but a button is faster.
-                    IconButton(
-                      tooltip: l.librarySelectMode,
-                      icon: const Icon(Icons.check_circle_outline_rounded),
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        notifier.enterSelectionMode();
-                      },
-                    ),
-                    IconButton(
-                      tooltip: l.librarySortAndFilter,
-                      icon: Icon(
-                        state.sortFilter.hasAnyActive
-                            ? Icons.filter_alt_rounded
-                            : Icons.tune_rounded,
-                        color: state.sortFilter.hasAnyActive ? hc.accent : null,
-                      ),
-                      onPressed: () => _openSortFilter(context, state, notifier),
-                    ),
-                  ],
-            systemOverlayStyle: theme.brightness == Brightness.dark
-                ? SystemUiOverlayStyle.light
-                : SystemUiOverlayStyle.dark,
-          ),
+                slivers: [
+                  // ── Pinned title bar — title + actions stay at the top at all
+                  // times (no large collapsing title), per the request to keep the
+                  // title up with the buttons.
+                  SliverAppBar(
+                    pinned: true,
+                    centerTitle: false,
+                    titleSpacing: AppSpacing.md,
+                    backgroundColor: theme.scaffoldBackgroundColor,
+                    surfaceTintColor: Colors.transparent,
+                    shadowColor: hc.border,
+                    scrolledUnderElevation: 0.5,
+                    automaticallyImplyLeading: false,
+                    leading: state.isSelecting
+                        ? Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TextButton(
+                              onPressed: () {
+                                HapticFeedback.selectionClick();
+                                notifier.clearSelection();
+                              },
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsetsDirectional.only(
+                                  start: AppSpacing.md,
+                                  end: AppSpacing.s2,
+                                ),
+                              ),
+                              child: Text(l.selectionCancel),
+                            ),
+                          )
+                        : null,
+                    leadingWidth: state.isSelecting ? 80 : null,
+                    title: Text(title),
+                    actions: state.isSelecting
+                        ? [
+                            // Toggle select-all / deselect-all so the user doesn't
+                            // need to tap every tile to act on a full filter.
+                            Builder(
+                              builder: (ctx) {
+                                // Selections are single-type, so "all selected" compares
+                                // against entries of the selectable type, not mixed types.
+                                final wantType =
+                                    state.selectionType ??
+                                    (state.filter == MediaFilter.videos
+                                        ? AssetType.video
+                                        : AssetType.image);
+                                var selectableCount = 0;
+                                for (final e in state.entries) {
+                                  if (e.type == wantType) selectableCount++;
+                                }
+                                final allSelected =
+                                    selectableCount > 0 &&
+                                    state.selectedIds.length >= selectableCount;
+                                return IconButton(
+                                  tooltip: allSelected
+                                      ? l.librarySelectionClearAll
+                                      : l.librarySelectAll,
+                                  icon: Icon(
+                                    allSelected
+                                        ? Icons.deselect_rounded
+                                        : Icons.select_all_rounded,
+                                  ),
+                                  onPressed: () {
+                                    HapticFeedback.selectionClick();
+                                    if (allSelected) {
+                                      notifier.clearSelection();
+                                      // Re-enter selection mode (empty selection) so
+                                      // the user stays in the picker.
+                                      notifier.enterSelectionMode();
+                                    } else {
+                                      notifier.selectAll();
+                                    }
+                                  },
+                                );
+                              },
+                            ),
+                          ]
+                        : [
+                            if (state.permissionStatus ==
+                                LibraryPermissionStatus.limited)
+                              IconButton(
+                                tooltip: l.libraryPermissionButton,
+                                icon: const Icon(
+                                  Icons.add_photo_alternate_outlined,
+                                ),
+                                onPressed: notifier.openSettings,
+                              ),
+                            // Explicit entry point into selection mode — long-press
+                            // on a tile still works, but a button is faster.
+                            IconButton(
+                              tooltip: l.librarySelectMode,
+                              icon: const Icon(
+                                Icons.check_circle_outline_rounded,
+                              ),
+                              onPressed: () {
+                                HapticFeedback.selectionClick();
+                                notifier.enterSelectionMode();
+                              },
+                            ),
+                            IconButton(
+                              tooltip: l.librarySortAndFilter,
+                              icon: Icon(
+                                state.sortFilter.hasAnyActive
+                                    ? Icons.filter_alt_rounded
+                                    : Icons.tune_rounded,
+                                color: state.sortFilter.hasAnyActive
+                                    ? hc.accent
+                                    : null,
+                              ),
+                              onPressed: () =>
+                                  _openSortFilter(context, state, notifier),
+                            ),
+                          ],
+                    systemOverlayStyle: theme.brightness == Brightness.dark
+                        ? SystemUiOverlayStyle.light
+                        : SystemUiOverlayStyle.dark,
+                  ),
 
-          // ── Filter pill ─────────────────────────────────────────────────
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(
-                AppSpacing.md, 0, AppSpacing.md, AppSpacing.s3,
-              ),
-              child: HaynSegmentedPill<MediaFilter>(
-                value: state.filter,
-                onChanged: notifier.setFilter,
-                items: [
-                  HaynSegmentItem(value: MediaFilter.all, label: l.filterAll),
-                  HaynSegmentItem(
-                      value: MediaFilter.photos, label: l.filterPhotos),
-                  HaynSegmentItem(
-                      value: MediaFilter.videos, label: l.filterVideos),
+                  // ── Filter pill ─────────────────────────────────────────────────
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        AppSpacing.md,
+                        0,
+                        AppSpacing.md,
+                        AppSpacing.s3,
+                      ),
+                      child: HaynSegmentedPill<MediaFilter>(
+                        value: state.filter,
+                        onChanged: notifier.setFilter,
+                        items: [
+                          HaynSegmentItem(
+                            value: MediaFilter.all,
+                            label: l.filterAll,
+                          ),
+                          HaynSegmentItem(
+                            value: MediaFilter.photos,
+                            label: l.filterPhotos,
+                          ),
+                          HaynSegmentItem(
+                            value: MediaFilter.videos,
+                            label: l.filterVideos,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  // ── Album strip (only when more than one album exists) ──────────
+                  if (state.albums.length > 1 &&
+                      state.permissionStatus != LibraryPermissionStatus.denied)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          bottom: AppSpacing.s3,
+                        ),
+                        child: AlbumStrip(
+                          albums: state.albums,
+                          selectedId: state.selectedAlbumId,
+                          onSelected: notifier.selectAlbum,
+                          onMoreTap: state.albums.length > 5
+                              ? () => _openAlbumPicker(context, state, notifier)
+                              : null,
+                        ),
+                      ),
+                    ),
+
+                  // ── Limited-access banner ───────────────────────────────────────
+                  if (state.permissionStatus == LibraryPermissionStatus.limited)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          AppSpacing.md,
+                          0,
+                          AppSpacing.md,
+                          AppSpacing.s3,
+                        ),
+                        child: HaynInlineBanner(
+                          tone: HaynBannerTone.info,
+                          icon: Icons.lock_outline_rounded,
+                          message: l.libraryPermissionMessage,
+                          action: TextButton(
+                            onPressed: notifier.openSettings,
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              minimumSize: const Size(0, 32),
+                            ),
+                            child: Text(l.libraryPermissionButton),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // ── Content (state-aware) ───────────────────────────────────────
+                  ..._buildContentSlivers(state, l, notifier),
+
+                  // ── Pagination loading footer ─────────────────────────────────
+                  if (state.isLoading && state.entries.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.md,
+                        ),
+                        child: Center(
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: hc.text3,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // Padding for bottom nav / safe area
+                  const SliverPadding(padding: EdgeInsets.only(bottom: 96)),
                 ],
               ),
             ),
           ),
-
-          // ── Album strip (only when more than one album exists) ──────────
-          if (state.albums.length > 1 &&
-              state.permissionStatus != LibraryPermissionStatus.denied)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(
-                    bottom: AppSpacing.s3),
-                child: AlbumStrip(
-                  albums: state.albums,
-                  selectedId: state.selectedAlbumId,
-                  onSelected: notifier.selectAlbum,
-                  onMoreTap: state.albums.length > 5
-                      ? () => _openAlbumPicker(context, state, notifier)
-                      : null,
-                ),
-              ),
-            ),
-
-          // ── Limited-access banner ───────────────────────────────────────
-          if (state.permissionStatus == LibraryPermissionStatus.limited)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(
-                  AppSpacing.md, 0, AppSpacing.md, AppSpacing.s3,
-                ),
-                child: HaynInlineBanner(
-                  tone: HaynBannerTone.info,
-                  icon: Icons.lock_outline_rounded,
-                  message: l.libraryPermissionMessage,
-                  action: TextButton(
-                    onPressed: notifier.openSettings,
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: const Size(0, 32),
-                    ),
-                    child: Text(l.libraryPermissionButton),
-                  ),
-                ),
-              ),
-            ),
-
-          // ── Content (state-aware) ───────────────────────────────────────
-          ..._buildContentSlivers(state, l, notifier),
-
-          // ── Pagination loading footer ─────────────────────────────────
-          if (state.isLoading && state.entries.isNotEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-                child: Center(
-                  child: SizedBox(
-                    width: 22, height: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.2,
-                      color: hc.text3,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
-          // Padding for bottom nav / safe area
-          const SliverPadding(padding: EdgeInsets.only(bottom: 96)),
-        ],
         ),
-        ),
-      ),
       ),
     );
   }
@@ -436,35 +477,31 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             crossAxisSpacing: AppSpacing.gridGap,
             mainAxisSpacing: AppSpacing.gridGap,
           ),
-          delegate: SliverChildBuilderDelegate(
-            (context, index) {
-              final entry = entries[index];
-              return HaynStagger(
-                index: index,
-                // MetaData carries the grid index so drag-select can find the
-                // tile under the finger by hit-testing (no sliver geometry).
-                child: MetaData(
-                  metaData: index,
-                  child: MediaThumbnail(
-                    key: ValueKey(entry.id),
-                    id: entry.id,
-                    type: entry.type,
-                    sizeBytes: entry.sizeBytes,
-                    durationSeconds: entry.durationSeconds,
-                    isSelected: state.selectedIds.contains(entry.id),
-                    isSelecting: state.isSelecting,
-                    // Size badge stays visible during selection now.
-                    showSize: true,
-                    disabled: lockType != null && entry.type != lockType,
-                    onTap: () => _onTap(entry.id, index, entry.type),
-                    onLongPress: () =>
-                        _onLongPress(entry.id, index, entry.type),
-                  ),
+          delegate: SliverChildBuilderDelegate((context, index) {
+            final entry = entries[index];
+            return HaynStagger(
+              index: index,
+              // MetaData carries the grid index so drag-select can find the
+              // tile under the finger by hit-testing (no sliver geometry).
+              child: MetaData(
+                metaData: index,
+                child: MediaThumbnail(
+                  key: ValueKey(entry.id),
+                  id: entry.id,
+                  type: entry.type,
+                  sizeBytes: entry.sizeBytes,
+                  durationSeconds: entry.durationSeconds,
+                  isSelected: state.selectedIds.contains(entry.id),
+                  isSelecting: state.isSelecting,
+                  // Size badge stays visible during selection now.
+                  showSize: true,
+                  disabled: lockType != null && entry.type != lockType,
+                  onTap: () => _onTap(entry.id, index, entry.type),
+                  onLongPress: () => _onLongPress(entry.id, index, entry.type),
                 ),
-              );
-            },
-            childCount: entries.length,
-          ),
+              ),
+            );
+          }, childCount: entries.length),
         ),
       ),
     ];
@@ -480,7 +517,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     // Remember where we entered so we can land the photo the user swiped to at
     // the same spot when the viewer closes.
     _enterIndex = index;
-    _enterOffset = _primaryController.hasClients ? _primaryController.offset : 0;
+    _enterOffset = _primaryController.hasClients
+        ? _primaryController.offset
+        : 0;
     ref.read(detailFocusIndexProvider.notifier).state = index;
     // iOS PhotoKit ids look like `UUID/L0/001` — the slashes would be read as
     // extra path segments and miss the `/asset/:id` route (Android ids are
@@ -503,8 +542,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     if (!_primaryController.hasClients) return;
     final rowDelta =
         (focus ~/ _crossAxisCount) - (_enterIndex ~/ _crossAxisCount);
-    final target = (_enterOffset + rowDelta * _rowStride)
-        .clamp(0.0, _primaryController.position.maxScrollExtent);
+    final target = (_enterOffset + rowDelta * _rowStride).clamp(
+      0.0,
+      _primaryController.position.maxScrollExtent,
+    );
     if ((_primaryController.offset - target).abs() < 0.5) return;
     _primaryController.jumpTo(target);
   }
@@ -554,7 +595,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   /// Hit-test the tile under [localPos] (relative to the grid Listener) and read
   /// its MetaData index — no sliver geometry, robust to the pinned header.
   int? _indexUnderPointer(Offset localPos) {
-    final box = _gridListenerKey.currentContext?.findRenderObject() as RenderBox?;
+    final box =
+        _gridListenerKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return null;
     final result = BoxHitTestResult();
     box.hitTest(result, position: localPos);
@@ -584,7 +626,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   // Auto-scroll while the finger sits near the top/bottom edge during a drag.
   void _maybeAutoScroll(Offset localPos) {
-    final box = _gridListenerKey.currentContext?.findRenderObject() as RenderBox?;
+    final box =
+        _gridListenerKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;
     const edge = 96.0;
     final h = box.size.height;
@@ -600,8 +643,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     }
     _autoScrollDir = dir;
     if (_autoScrollTimer != null) return;
-    _autoScrollTimer =
-        Timer.periodic(const Duration(milliseconds: 16), (_) => _autoScrollTick());
+    _autoScrollTimer = Timer.periodic(
+      const Duration(milliseconds: 16),
+      (_) => _autoScrollTick(),
+    );
   }
 
   void _autoScrollTick() {
@@ -610,8 +655,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       return;
     }
     final pos = _primaryController.position;
-    final next = (_primaryController.offset + _autoScrollDir * 14)
-        .clamp(0.0, pos.maxScrollExtent);
+    final next = (_primaryController.offset + _autoScrollDir * 14).clamp(
+      0.0,
+      pos.maxScrollExtent,
+    );
     if (next == _primaryController.offset) return; // hit an end
     _primaryController.jumpTo(next);
     // Tiles moved under the stationary finger → re-evaluate the run.

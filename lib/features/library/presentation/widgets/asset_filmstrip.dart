@@ -66,8 +66,9 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _centerOnCurrent(animate: false));
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _centerOnCurrent(animate: false),
+    );
   }
 
   @override
@@ -82,11 +83,16 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
 
   void _centerOnCurrent({bool animate = true}) {
     if (!_ctrl.hasClients) return;
-    final target = (widget.currentIndex * _stride)
-        .clamp(0.0, _ctrl.position.maxScrollExtent);
+    final target = (widget.currentIndex * _stride).clamp(
+      0.0,
+      _ctrl.position.maxScrollExtent,
+    );
     if (animate) {
-      _ctrl.animateTo(target,
-          duration: AppDuration.normal, curve: AppCurves.standard);
+      _ctrl.animateTo(
+        target,
+        duration: AppDuration.normal,
+        curve: AppCurves.standard,
+      );
     } else {
       _ctrl.jumpTo(target);
     }
@@ -152,7 +158,8 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
               padding: EdgeInsets.symmetric(
-                horizontal: MediaQuery.sizeOf(context).width / 2 -
+                horizontal:
+                    MediaQuery.sizeOf(context).width / 2 -
                     AssetFilmstrip.tileSize / 2,
                 vertical: 8,
               ),
@@ -208,8 +215,11 @@ class _FilmTile extends StatelessWidget {
               IdThumbnail(id: entry.id, placeholderColor: Colors.white12),
               if (entry.isVideo)
                 const Center(
-                  child: Icon(Icons.play_arrow_rounded,
-                      color: Colors.white, size: 16),
+                  child: Icon(
+                    Icons.play_arrow_rounded,
+                    color: Colors.white,
+                    size: 16,
+                  ),
                 ),
             ],
           ),

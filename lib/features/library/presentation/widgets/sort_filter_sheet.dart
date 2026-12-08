@@ -84,8 +84,14 @@ class _SortFilterSheetBodyState extends State<_SortFilterSheetBody> {
                     options: [
                       _ChipOption(LibrarySort.newestFirst, l.librarySortNewest),
                       _ChipOption(LibrarySort.oldestFirst, l.librarySortOldest),
-                      _ChipOption(LibrarySort.largestFirst, l.librarySortLargest),
-                      _ChipOption(LibrarySort.smallestFirst, l.librarySortSmallest),
+                      _ChipOption(
+                        LibrarySort.largestFirst,
+                        l.librarySortLargest,
+                      ),
+                      _ChipOption(
+                        LibrarySort.smallestFirst,
+                        l.librarySortSmallest,
+                      ),
                     ],
                   ),
 
@@ -95,13 +101,24 @@ class _SortFilterSheetBodyState extends State<_SortFilterSheetBody> {
                   _SectionLabel(label: l.libraryFilterBySize),
                   _OptionChips<LibrarySizeFilter>(
                     value: _draft.sizeFilter,
-                    onSelect: (v) =>
-                        _patch((d) => d.copyWith(sizeFilter: v)),
+                    onSelect: (v) => _patch((d) => d.copyWith(sizeFilter: v)),
                     options: [
-                      _ChipOption(LibrarySizeFilter.any, l.libraryFilterAnySize),
-                      _ChipOption(LibrarySizeFilter.small, l.libraryFilterSmall),
-                      _ChipOption(LibrarySizeFilter.medium, l.libraryFilterMedium),
-                      _ChipOption(LibrarySizeFilter.large, l.libraryFilterLarge),
+                      _ChipOption(
+                        LibrarySizeFilter.any,
+                        l.libraryFilterAnySize,
+                      ),
+                      _ChipOption(
+                        LibrarySizeFilter.small,
+                        l.libraryFilterSmall,
+                      ),
+                      _ChipOption(
+                        LibrarySizeFilter.medium,
+                        l.libraryFilterMedium,
+                      ),
+                      _ChipOption(
+                        LibrarySizeFilter.large,
+                        l.libraryFilterLarge,
+                      ),
                     ],
                   ),
 
@@ -111,8 +128,7 @@ class _SortFilterSheetBodyState extends State<_SortFilterSheetBody> {
                   _SectionLabel(label: l.libraryFilterByFormat),
                   _OptionChips<String?>(
                     value: _draft.formatFilter,
-                    onSelect: (v) =>
-                        _patch((d) => d.copyWith(formatFilter: v)),
+                    onSelect: (v) => _patch((d) => d.copyWith(formatFilter: v)),
                     options: [
                       _ChipOption<String?>(null, l.libraryFilterAnyFormat),
                       _ChipOption<String?>('jpeg', 'JPEG'),

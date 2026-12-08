@@ -5,7 +5,6 @@ import '../shell/app_shell.dart';
 import '../shell/swipeable_tabs.dart';
 import '../../features/about/presentation/about_screen.dart';
 import '../../features/animated/presentation/animate_from_photos_screen.dart';
-import '../../features/animated/presentation/animate_from_video_screen.dart';
 import '../../features/animated/presentation/still_frame_screen.dart';
 import '../../features/audio/data/music_removal_task.dart';
 import '../../features/audio/data/native_music_remover.dart';
@@ -158,7 +157,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/animate/video/:id',
         pageBuilder: (ctx, state) => MaterialPage(
           fullscreenDialog: true,
-          child: AnimateFromVideoScreen(assetId: state.pathParameters['id']!),
+          child: VideoEditorScreen(
+            assetId: state.pathParameters['id']!,
+            animation: true,
+          ),
         ),
       ),
       GoRoute(

@@ -16,11 +16,19 @@ class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
   static const _appVersion = '1.0.0';
-  // Set per build via --dart-define=BUILD_TAG=… so the running build is
-  // identifiable on-device (defaults to 'dev' for plain builds).
-  static const _buildTag =
-      String.fromEnvironment('BUILD_TAG', defaultValue: 'dev');
+  // Set per build via --dart-define=BUILD_TAG=… so a test build is
+  // identifiable on-device. Plain builds ('dev') show the version only.
+  static const _buildTag = String.fromEnvironment(
+    'BUILD_TAG',
+    defaultValue: 'dev',
+  );
   static const _repoUrl = 'https://github.com/m7md-d/hayn';
+
+  /// The privacy policy in the repository, in the app's language.
+  static String privacyUrl(Locale locale) {
+    final lang = locale.languageCode == 'ar' ? 'ar' : 'en';
+    return 'https://github.com/m7md-d/Hayn/blob/main/PRIVACY/PRIVACY.$lang.md';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +40,8 @@ class AboutScreen extends StatelessWidget {
       appBar: HaynDetailAppBar(title: l.aboutTitle),
       body: ListView(
         padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md, vertical: AppSpacing.lg,
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.lg,
         ),
         children: [
           // ── Identity ──────────────────────────────────────────────────
@@ -46,14 +55,18 @@ class AboutScreen extends StatelessWidget {
                   borderRadius: BorderRadius.circular(AppRadius.xl),
                 ),
                 alignment: Alignment.center,
-                child: Icon(Icons.auto_awesome_rounded,
-                    size: 48, color: hc.accent),
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 48,
+                  color: hc.accent,
+                ),
               ),
               const SizedBox(height: AppSpacing.md),
               Text(l.appName, style: theme.textTheme.displaySmall),
               const SizedBox(height: AppSpacing.s1),
               Text(
-                '${l.settingsVersion} $_appVersion · build $_buildTag',
+                '${l.settingsVersion} $_appVersion'
+                '${_buildTag == 'dev' ? '' : ' · build $_buildTag'}',
                 style: theme.textTheme.labelMedium?.copyWith(color: hc.text2),
               ),
               const SizedBox(height: AppSpacing.md),
@@ -69,7 +82,6 @@ class AboutScreen extends StatelessWidget {
           ),
 
           const SizedBox(height: AppSpacing.xl),
-
 
           // ── Source code + licenses (one section) ──────────────────────
           HaynListSection(
@@ -89,6 +101,14 @@ class AboutScreen extends StatelessWidget {
                   applicationName: l.appName,
                   applicationVersion: _appVersion,
                   applicationLegalese: l.aboutLicenseLine,
+                ),
+              ),
+              HaynListCell(
+                leadingIcon: Icons.privacy_tip_outlined,
+                label: l.aboutPrivacyPolicy,
+                onTap: () => _openUrl(
+                  context,
+                  privacyUrl(Localizations.localeOf(context)),
                 ),
               ),
             ],

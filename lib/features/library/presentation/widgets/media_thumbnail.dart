@@ -76,131 +76,139 @@ class MediaThumbnail extends StatelessWidget {
       child: Opacity(
         opacity: disabled ? 0.35 : 1.0,
         child: GestureDetector(
-        onTap: disabled
-            ? null
-            : () {
-                HapticFeedback.selectionClick();
-                onTap();
-              },
-        onLongPress: disabled
-            ? null
-            : () {
-                HapticFeedback.mediumImpact();
-                onLongPress();
-              },
-        child: AnimatedScale(
-          scale: selected ? 0.94 : 1.0,
-          duration: AppDuration.fast,
-          curve: AppCurves.standard,
-          child: Hero(
-            tag: 'asset-$id',
-            // Straight tween (not the Material arc) so the tile scales directly
-            // up into the viewer — matches the detail Hero for a clean flight.
-            createRectTween: (begin, end) => RectTween(begin: begin, end: end),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // 1) Sunken background (visible while loading)
-                Container(color: hc.surfaceSunken),
+          onTap: disabled
+              ? null
+              : () {
+                  HapticFeedback.selectionClick();
+                  onTap();
+                },
+          onLongPress: disabled
+              ? null
+              : () {
+                  HapticFeedback.mediumImpact();
+                  onLongPress();
+                },
+          child: AnimatedScale(
+            scale: selected ? 0.94 : 1.0,
+            duration: AppDuration.fast,
+            curve: AppCurves.standard,
+            child: Hero(
+              tag: 'asset-$id',
+              // Straight tween (not the Material arc) so the tile scales directly
+              // up into the viewer — matches the detail Hero for a clean flight.
+              createRectTween: (begin, end) =>
+                  RectTween(begin: begin, end: end),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // 1) Sunken background (visible while loading)
+                  Container(color: hc.surfaceSunken),
 
-                // 2) Thumbnail image (lazy, by id)
-                IdThumbnail(id: id, placeholderColor: hc.surfaceSunken),
+                  // 2) Thumbnail image (lazy, by id)
+                  IdThumbnail(id: id, placeholderColor: hc.surfaceSunken),
 
-                // 3) Dim overlay during selection (for non-selected items)
-                AnimatedOpacity(
-                  opacity: selecting && !selected ? 1.0 : 0.0,
-                  duration: AppDuration.fast,
-                  child: Container(color: Colors.black.withValues(alpha: 0.18)),
-                ),
-
-                // 4) Selection ring (drawn outside, so it's visible on edges)
-                AnimatedOpacity(
-                  opacity: selected ? 1.0 : 0.0,
-                  duration: AppDuration.fast,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border.all(color: hc.accent, width: 3),
-                    ),
-                  ),
-                ),
-
-                // 5) Corner checkmark — scales in/out.
-                PositionedDirectional(
-                  top: 5,
-                  start: 5,
-                  child: AnimatedScale(
-                    scale: selecting ? 1.0 : 0.0,
+                  // 3) Dim overlay during selection (for non-selected items)
+                  AnimatedOpacity(
+                    opacity: selecting && !selected ? 1.0 : 0.0,
                     duration: AppDuration.fast,
-                    curve: AppCurves.spring,
-                    child: AnimatedContainer(
-                      duration: AppDuration.micro,
-                      curve: AppCurves.standard,
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: selected
-                            ? hc.accent
-                            : Colors.white.withValues(alpha: 0.85),
-                        border: Border.all(
-                          color: selected ? Colors.transparent : hc.text2,
-                          width: 1.2,
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x33000000),
-                            blurRadius: 3,
-                            offset: Offset(0, 1),
-                          ),
-                        ],
-                      ),
-                      alignment: Alignment.center,
-                      child: selected
-                          ? const Icon(Icons.check_rounded,
-                              size: 11, color: Colors.white)
-                          : null,
-                    ),
-                  ),
-                ),
-
-                // 6) File size badge (bottom-start) — stays visible during
-                // selection too (the checkmark sits top-start, so no clash);
-                // users want to see sizes while picking what to process.
-                if (showSize && sizeBytes != null)
-                  PositionedDirectional(
-                    bottom: 5,
-                    start: 5,
                     child: Container(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      color: Colors.black.withValues(alpha: 0.18),
+                    ),
+                  ),
+
+                  // 4) Selection ring (drawn outside, so it's visible on edges)
+                  AnimatedOpacity(
+                    opacity: selected ? 1.0 : 0.0,
+                    duration: AppDuration.fast,
+                    child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        _formatBytes(sizeBytes!),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
+                        border: Border.all(color: hc.accent, width: 3),
                       ),
                     ),
                   ),
 
-                // 7) Video duration badge (bottom-end)
-                if (type == AssetType.video)
+                  // 5) Corner checkmark — scales in/out.
                   PositionedDirectional(
-                    bottom: 5,
-                    end: 5,
-                    child: HaynVideoDurationBadge(duration: durationSeconds),
+                    top: 5,
+                    start: 5,
+                    child: AnimatedScale(
+                      scale: selecting ? 1.0 : 0.0,
+                      duration: AppDuration.fast,
+                      curve: AppCurves.spring,
+                      child: AnimatedContainer(
+                        duration: AppDuration.micro,
+                        curve: AppCurves.standard,
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: selected
+                              ? hc.accent
+                              : Colors.white.withValues(alpha: 0.85),
+                          border: Border.all(
+                            color: selected ? Colors.transparent : hc.text2,
+                            width: 1.2,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x33000000),
+                              blurRadius: 3,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                        alignment: Alignment.center,
+                        child: selected
+                            ? const Icon(
+                                Icons.check_rounded,
+                                size: 11,
+                                color: Colors.white,
+                              )
+                            : null,
+                      ),
+                    ),
                   ),
-              ],
+
+                  // 6) File size badge (bottom-start) — stays visible during
+                  // selection too (the checkmark sits top-start, so no clash);
+                  // users want to see sizes while picking what to process.
+                  if (showSize && sizeBytes != null)
+                    PositionedDirectional(
+                      bottom: 5,
+                      start: 5,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          _formatBytes(sizeBytes!),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // 7) Video duration badge (bottom-end)
+                  if (type == AssetType.video)
+                    PositionedDirectional(
+                      bottom: 5,
+                      end: 5,
+                      child: HaynVideoDurationBadge(duration: durationSeconds),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }

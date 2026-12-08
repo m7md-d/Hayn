@@ -8,7 +8,13 @@ import 'package:video_player/video_player.dart';
 abstract class VideoPlayback extends ValueNotifier<VideoPlayerValue> {
   VideoPlayback(super.value);
 
+  /// Replaces the platform player in widget tests.
+  @visibleForTesting
+  static Future<VideoPlayback> Function(File file)? debugOpen;
+
   static Future<VideoPlayback> open(File file) async {
+    final override = debugOpen;
+    if (override != null) return override(file);
     if (Platform.isIOS) {
       final aperture = await _AperturePlayback.open(file);
       if (aperture != null) return aperture;

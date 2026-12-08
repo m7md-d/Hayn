@@ -49,18 +49,19 @@ class _AlbumPickerSheetState extends State<AlbumPickerSheet> {
     final hc = context.hc;
 
     // First entry = virtual "All"
-    final filtered = <_AlbumRow>[
-      _AlbumRow(id: null, name: l.filterAll, path: null),
-      for (var i = 1; i < widget.albums.length; i++)
-        _AlbumRow(
-          id: widget.albums[i].id,
-          name: widget.albums[i].name,
-          path: widget.albums[i],
-        ),
-    ].where((row) {
-      if (_query.isEmpty) return true;
-      return row.name.toLowerCase().contains(_query.toLowerCase());
-    }).toList();
+    final filtered =
+        <_AlbumRow>[
+          _AlbumRow(id: null, name: l.filterAll, path: null),
+          for (var i = 1; i < widget.albums.length; i++)
+            _AlbumRow(
+              id: widget.albums[i].id,
+              name: widget.albums[i].name,
+              path: widget.albums[i],
+            ),
+        ].where((row) {
+          if (_query.isEmpty) return true;
+          return row.name.toLowerCase().contains(_query.toLowerCase());
+        }).toList();
 
     return FractionallySizedBox(
       heightFactor: 0.9,
@@ -70,7 +71,10 @@ class _AlbumPickerSheetState extends State<AlbumPickerSheet> {
             HaynSheetHeader(title: l.libraryAlbumsTitle),
             Padding(
               padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md, 0, AppSpacing.md, AppSpacing.s3,
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                AppSpacing.s3,
               ),
               child: TextField(
                 onChanged: (v) => setState(() => _query = v),
@@ -91,7 +95,8 @@ class _AlbumPickerSheetState extends State<AlbumPickerSheet> {
                     )
                   : ListView.separated(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md),
+                        horizontal: AppSpacing.md,
+                      ),
                       itemCount: filtered.length,
                       separatorBuilder: (_, __) =>
                           Divider(color: hc.border, height: 1, thickness: 0.5),
@@ -200,9 +205,12 @@ class _AlbumRowWidgetState extends State<_AlbumRowWidget> {
               child: isAll
                   ? Icon(Icons.photo_library_rounded, color: hc.text2, size: 22)
                   : _thumb == null
-                      ? null
-                      : Image.memory(_thumb!,
-                          fit: BoxFit.cover, gaplessPlayback: true),
+                  ? null
+                  : Image.memory(
+                      _thumb!,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                    ),
             ),
             const SizedBox(width: AppSpacing.s3),
             Expanded(

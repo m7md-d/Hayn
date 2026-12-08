@@ -194,6 +194,7 @@
   "aboutSourceCode": "Source code",
   "aboutSourceCodeDesc": "Read, fork, and self-build",
   "aboutLicenseLine": "Licensed under GPL-3.0",
+  "aboutPrivacyPolicy": "Privacy policy",
 
   "onboardingWelcomeTitle": "Welcome to Hayn",
   "onboardingWelcomeMessage": "A media studio that runs entirely on your device.",
@@ -201,8 +202,6 @@
   "onboardingPrivacyMessage": "No network, no tracking. Everything happens on your phone.",
   "onboardingPermissionTitle": "Access your photos",
   "onboardingPermissionMessage": "We need access so you can browse and edit your media. Nothing is uploaded.",
-  "onboardingPermissionGrant": "Grant access",
-  "onboardingSkip": "Maybe later",
   "onboardingContinue": "Continue",
   "onboardingGetStarted": "Get started",
 
@@ -571,10 +570,6 @@
   "videoQualityHigh": "High",
   "videoQualityMedium": "Medium",
   "videoQualityLow": "Low",
-  "videoSaveOptions": "Save options",
-  "videoCompressionPreview": "Video preview",
-  "videoCompressionSettings": "Compression settings",
-  "videoCompressionApply": "Apply settings",
   "videoCompressionAdvanced": "Advanced settings",
   "videoCompressionKeep": "Keep original",
   "videoCompressionKeepWithValue": "Original · {value}",

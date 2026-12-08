@@ -62,12 +62,12 @@ class LibraryEntry {
 
   /// Build a spine row from an already-materialised entity (legacy/album path).
   static LibraryEntry fromAsset(AssetEntity a) => LibraryEntry(
-        id: a.id,
-        type: a.type,
-        sizeBytes: AssetSizeCache.get(a.id),
-        durationSeconds: a.videoDuration.inSeconds,
-        created: a.createDateTime,
-      );
+    id: a.id,
+    type: a.type,
+    sizeBytes: AssetSizeCache.get(a.id),
+    durationSeconds: a.videoDuration.inSeconds,
+    created: a.createDateTime,
+  );
 }
 
 class LibraryState {
@@ -147,14 +147,16 @@ class LibraryState {
     // pass neither `assets` nor `sortFilter`, so they carry the existing list
     // by reference — the hot path never re-sorts. An explicit `displayAssets`
     // forces a refresh (used after warming sizes, where only the cache moved).
-    final nextDisplay = displayAssets ??
+    final nextDisplay =
+        displayAssets ??
         ((assets != null || sortFilter != null)
             ? _computeDisplay(nextAssets, nextSort)
             : this.displayAssets);
     // The grid spine: index-backed loads pass `entries` explicitly (the whole
     // library); otherwise it mirrors displayAssets and is carried by reference
     // whenever displayAssets is (so selection toggles never rebuild it).
-    final nextEntries = entries ??
+    final nextEntries =
+        entries ??
         (identical(nextDisplay, this.displayAssets)
             ? this.entries
             : [for (final a in nextDisplay) LibraryEntry.fromAsset(a)]);
@@ -162,8 +164,8 @@ class LibraryState {
     final nextLock = nextSelected.isEmpty
         ? null
         : (identical(selectionLockType, _absent)
-            ? this.selectionLockType
-            : selectionLockType as AssetType?);
+              ? this.selectionLockType
+              : selectionLockType as AssetType?);
     return LibraryState(
       permissionStatus: permissionStatus ?? this.permissionStatus,
       filter: filter ?? this.filter,
@@ -213,8 +215,7 @@ class LibraryState {
         if (s == null) return true; // keep until we know
         return switch (sortFilter.sizeFilter) {
           LibrarySizeFilter.small => s < 1024 * 1024,
-          LibrarySizeFilter.medium =>
-            s >= 1024 * 1024 && s < 10 * 1024 * 1024,
+          LibrarySizeFilter.medium => s >= 1024 * 1024 && s < 10 * 1024 * 1024,
           LibrarySizeFilter.large => s >= 10 * 1024 * 1024,
           LibrarySizeFilter.any => true,
         };
@@ -378,6 +379,18 @@ class LibraryNotifier extends Notifier<LibraryState> {
     unawaited(_ensureSync(refresh: true));
   }
 
+  /// Pull to refresh: re-reads the albums and the library now, as on a
+  /// return to the app, and completes once the view is up to date.
+  Future<void> refresh() async {
+    if (state.permissionStatus == LibraryPermissionStatus.denied) {
+      await requestPermissionAndRetry();
+      return;
+    }
+    _changeDebounce?.cancel();
+    await _loadAlbumsAndAssets();
+    await _ensureSync(refresh: true);
+  }
+
   Future<void> requestPermissionAndRetry() async {
     state = state.copyWith(
       permissionStatus: LibraryPermissionStatus.unknown,
@@ -405,10 +418,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   Future<void> selectAlbum(String? albumId) async {
     if (state.selectedAlbumId == albumId) return;
-    state = state.copyWith(
-      selectedAlbumId: albumId,
-      isLoading: true,
-    );
+    state = state.copyWith(selectedAlbumId: albumId, isLoading: true);
     await _reload();
   }
 
@@ -512,14 +522,17 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // won't blow up. Inside an album (or before the index is ready) the whole
     // album is read in pages, not only the grid's loaded pages.
     final lock = state.selectionType;
-    final wantType = lock ??
+    final wantType =
+        lock ??
         (state.filter == MediaFilter.videos
             ? AssetType.video
             : AssetType.image);
     final typeIdx = wantType.index;
     if (_indexReady && state.selectedAlbumId == null) {
       final q = queryParamsFor(state.filter, state.sortFilter);
-      final ids = await ref.read(mediaIndexDatabaseProvider).matchingIds(
+      final ids = await ref
+          .read(mediaIndexDatabaseProvider)
+          .matchingIds(
             typeFilter: typeIdx,
             minSize: q.minSize,
             maxSize: q.maxSize,
@@ -626,8 +639,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
       state = state.copyWith(
         entries: state.entries.where((e) => !ids.contains(e.id)).toList(),
         assets: state.assets.where((a) => !ids.contains(a.id)).toList(),
-        displayAssets:
-            state.displayAssets.where((a) => !ids.contains(a.id)).toList(),
+        displayAssets: state.displayAssets
+            .where((a) => !ids.contains(a.id))
+            .toList(),
         totalCount: (state.totalCount - ids.length).clamp(0, 1 << 31).toInt(),
       );
     }
@@ -747,8 +761,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final fresh = firstMissing.isEmpty
         ? const <String, int>{}
         : await ref
-            .read(mediaIndexServiceProvider)
-            .resolveSizesFor(firstMissing);
+              .read(mediaIndexServiceProvider)
+              .resolveSizesFor(firstMissing);
 
     int? sizeOf(MediaAsset r) {
       final s = r.sizeBytes;
@@ -866,10 +880,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
       };
 
   static RequestType _requestType(MediaFilter f) => switch (f) {
-        MediaFilter.all => RequestType.common,
-        MediaFilter.photos => RequestType.image,
-        MediaFilter.videos => RequestType.video,
-      };
+    MediaFilter.all => RequestType.common,
+    MediaFilter.photos => RequestType.image,
+    MediaFilter.videos => RequestType.video,
+  };
 
   /// Pure mapping from the high-level filter/sort to index query params. Kept
   /// static + free of state so it can be unit-tested directly. Size-bucket
@@ -881,7 +895,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
     List<String> formatNeedles,
     AssetSortColumn sortColumn,
     bool descending,
-  }) queryParamsFor(MediaFilter filter, LibrarySortFilter sf) {
+  })
+  queryParamsFor(MediaFilter filter, LibrarySortFilter sf) {
     final typeFilter = switch (filter) {
       MediaFilter.all => null,
       MediaFilter.photos => AssetType.image.index,
@@ -932,15 +947,17 @@ class LibraryNotifier extends Notifier<LibraryState> {
   }
 }
 
-final libraryProvider =
-    NotifierProvider<LibraryNotifier, LibraryState>(LibraryNotifier.new);
+final libraryProvider = NotifierProvider<LibraryNotifier, LibraryState>(
+  LibraryNotifier.new,
+);
 
 /// Exposes the Library grid's scroll controller so the shell can jump it to the
 /// top when the user re-taps the active Library tab. This is the reliable
 /// substitute for the iOS status-bar tap, which the new scene-based iOS
 /// template does not deliver to the app (flutter/flutter#182403).
-final libraryScrollControllerProvider =
-    StateProvider<ScrollController?>((ref) => null);
+final libraryScrollControllerProvider = StateProvider<ScrollController?>(
+  (ref) => null,
+);
 
 /// The spine index the detail viewer is currently showing. The grid seeds it on
 /// open and reads it back when the viewer pops, so exiting returns you to the

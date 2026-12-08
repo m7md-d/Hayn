@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_runner.dart';
+import '../../animated/data/photo_animation_task.dart';
 import '../data/video_compress_task.dart';
 import '../data/video_edit_task.dart';
 import '../data/video_failure.dart';
@@ -74,7 +75,9 @@ extension VideoTaskFailureText on TaskState {
 }
 
 extension MediaTaskItemCount on MediaTask {
-  String itemCountLabel(AppLocalizations l) => this is VideoTask
+  String itemCountLabel(AppLocalizations l) =>
+      this is VideoTask ||
+          (this is PhotoAnimationTask && (this as PhotoAnimationTask).fromVideo)
       ? l.taskVideoItemsCount(itemCount)
       : l.taskItemsCount(itemCount);
 }

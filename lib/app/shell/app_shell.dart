@@ -82,39 +82,33 @@ class _AppShellState extends ConsumerState<AppShell> {
     (id) => context.push('$base/${Uri.encodeComponent(id)}'),
   );
 
-  /// Selection "more" → share / delete the whole selection.
-  Future<void> _selectionMore(
+  /// Selection "more" → animate photos, share or delete the whole selection.
+  List<SelectionMoreAction> _selectionMore(
     BuildContext context,
     List<String> ids,
     AppLocalizations l,
-  ) async {
-    if (ids.isEmpty) return;
-    HapticFeedback.lightImpact();
-    await showHaynActionSheet(
-      context: context,
-      cancelLabel: l.commonCancel,
-      actions: [
-        if (ids.length >= 2 &&
-            ref.read(libraryProvider).selectionType == AssetType.image)
-          HaynSheetAction(
-            label: l.toolAnimateFromPhotos,
-            icon: Icons.collections_outlined,
-            onTap: () => context.push('/animate/photos', extra: ids),
-          ),
-        HaynSheetAction(
-          label: l.actionShare,
-          icon: Icons.ios_share_rounded,
-          onTap: () => _shareSelection(context, ids, l),
-        ),
-        HaynSheetAction(
-          label: l.commonDelete,
-          icon: Icons.delete_outline_rounded,
-          destructive: true,
-          onTap: () => _deleteSelection(context, ids, l),
-        ),
-      ],
-    );
-  }
+  ) => [
+    if (ids.length >= 2 &&
+        ref.read(libraryProvider).selectionType == AssetType.image)
+      (
+        icon: Icons.collections_outlined,
+        label: l.toolAnimateFromPhotos,
+        onTap: () => context.push('/animate/photos', extra: ids),
+        destructive: false,
+      ),
+    (
+      icon: Icons.ios_share_rounded,
+      label: l.actionShare,
+      onTap: () => _shareSelection(context, ids, l),
+      destructive: false,
+    ),
+    (
+      icon: Icons.delete_outline_rounded,
+      label: l.commonDelete,
+      onTap: () => _deleteSelection(context, ids, l),
+      destructive: true,
+    ),
+  ];
 
   /// Delete the selection from the device gallery. iOS shows ONE batch
   /// confirmation; on confirm we drop them from the index/view at once.
@@ -246,9 +240,9 @@ class _AppShellState extends ConsumerState<AppShell> {
                     ref.read(libraryProvider.notifier).clearSelection();
                   }
                 },
-                onMore: () => _selectionMore(
+                moreActions: () => _selectionMore(
                   context,
-                  libraryState.selectedIds.toList(),
+                  ref.read(libraryProvider).selectedIds.toList(),
                   l,
                 ),
               )

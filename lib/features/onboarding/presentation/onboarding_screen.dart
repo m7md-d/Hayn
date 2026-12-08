@@ -41,24 +41,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         curve: AppCurves.standard,
       );
     } else {
-      // Last page: just complete (handled by Grant / Skip buttons)
+      // Last page: the one button leads straight to the system prompt, with
+      // no way around it (App Review guideline 5.1.1(iv)).
+      HapticFeedback.lightImpact();
+      await PhotoManager.requestPermissionExtend();
+      await _complete();
     }
   }
 
   Future<void> _complete() async {
     await ref.read(onboardingCompletedProvider.notifier).complete();
     // Router will redirect to / once the flag flips.
-  }
-
-  Future<void> _grantAccess() async {
-    HapticFeedback.lightImpact();
-    await PhotoManager.requestPermissionExtend();
-    await _complete();
-  }
-
-  Future<void> _skip() async {
-    HapticFeedback.selectionClick();
-    await _complete();
   }
 
   @override
@@ -102,29 +95,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             const SizedBox(height: AppSpacing.lg),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-              child: AnimatedSwitcher(
-                duration: AppDuration.fast,
-                child: _page < _pageCount - 1
-                    ? HaynPrimaryButton(
-                        key: const ValueKey('continue'),
-                        label: l.onboardingContinue,
-                        onPressed: _next,
-                      )
-                    : Column(
-                        key: const ValueKey('final'),
-                        children: [
-                          HaynPrimaryButton(
-                            label: l.onboardingPermissionGrant,
-                            onPressed: _grantAccess,
-                            icon: Icons.lock_open_rounded,
-                          ),
-                          const SizedBox(height: AppSpacing.s2),
-                          HaynPlainButton(
-                            label: l.onboardingSkip,
-                            onPressed: _skip,
-                          ),
-                        ],
-                      ),
+              child: HaynPrimaryButton(
+                label: l.onboardingContinue,
+                onPressed: _next,
               ),
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -198,8 +171,10 @@ class _AnimatedHeroState extends State<_AnimatedHero>
     duration: AppDuration.slow,
   )..forward();
 
-  late final Animation<double> _scale = Tween<double>(begin: 0.82, end: 1.0)
-      .animate(CurvedAnimation(parent: _ctrl, curve: AppCurves.spring));
+  late final Animation<double> _scale = Tween<double>(
+    begin: 0.82,
+    end: 1.0,
+  ).animate(CurvedAnimation(parent: _ctrl, curve: AppCurves.spring));
 
   late final Animation<double> _fade = CurvedAnimation(
     parent: _ctrl,

@@ -23,7 +23,7 @@ import 'package:hayn/features/library/presentation/providers/library_provider.da
 import 'package:hayn/features/library/presentation/widgets/asset_video_player.dart';
 import 'package:hayn/features/video_ops/data/ffmpeg_runner.dart';
 import 'package:hayn/features/video_ops/data/video_selection.dart';
-import 'package:hayn/features/video_ops/presentation/trim_video_screen.dart';
+import 'package:hayn/features/video_ops/presentation/widgets/video_trim_controls.dart';
 import 'package:hayn/features/video_ops/presentation/widgets/video_timeline.dart';
 import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
@@ -243,35 +243,33 @@ void main() {
         filename: 'trim-source.mp4',
       ))!;
       final timestamps = await FfmpegRunner.stillFrameTimes(file.path);
-      final result = Completer<VideoTrim?>();
+      expect(asset, isNotNull);
+      final result = ValueNotifier<VideoTrim?>(null);
+      addTearDown(result.dispose);
       await _mount(
         tester,
         Builder(
           builder: (context) => TextButton(
-            onPressed: () async {
-              result.complete(
-                await Navigator.of(context).push<VideoTrim>(
-                  MaterialPageRoute(
-                    builder: (_) => TrimVideoScreen(
-                      asset: asset,
-                      duration: const Duration(seconds: 8),
-                      frameDuration: const Duration(microseconds: 33333),
-                      path: file.path,
-                    ),
-                  ),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => _TrimHost(
+                  duration: const Duration(seconds: 8),
+                  frameDuration: const Duration(microseconds: 33333),
+                  path: file.path,
+                  result: result,
                 ),
-              );
-            },
+              ),
+            ),
             child: const Text('Open trim'),
           ),
         ),
       );
       await tester.tap(find.text('Open trim'));
-      await _wait(tester, find.byType(TrimVideoScreen));
+      await _wait(tester, find.byType(_TrimHost));
       await _waitFor(
         tester,
-        () => tester.getTopLeft(find.byType(TrimVideoScreen)).dx.abs() < 1.0,
-        reason: 'TrimVideoScreen transition settled',
+        () => tester.getTopLeft(find.byType(_TrimHost)).dx.abs() < 1.0,
+        reason: 'trim host transition settled',
       );
       final thumbnail = find.descendant(
         of: find.byType(VideoTimeline),
@@ -285,9 +283,7 @@ void main() {
       await gesture.up();
       await tester.pump();
       expect(end, findsOneWidget);
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-      final trim = (await result.future)!;
+      final trim = result.value!;
       expect(trim.start, greaterThan(Duration.zero));
       expect(timestamps, contains(trim.start.inMicroseconds));
       expect(trim.end, const Duration(seconds: 8));
@@ -303,18 +299,13 @@ void main() {
       expect(await FfmpegRunner.durationMs(file.path), 3000);
 
       var selectionHaptics = 0;
-      final asset = (await GallerySaver.saveVideo(
-        file,
-        filename: 'trim-variable-source.mp4',
-      ))!;
       await _mount(
         tester,
         Builder(
           builder: (context) => TextButton(
             onPressed: () => Navigator.of(context).push<void>(
               MaterialPageRoute(
-                builder: (_) => TrimVideoScreen(
-                  asset: asset,
+                builder: (_) => _TrimHost(
                   duration: const Duration(seconds: 3),
                   frameDuration: const Duration(milliseconds: 100),
                   path: file.path,
@@ -326,11 +317,11 @@ void main() {
         ),
       );
       await tester.tap(find.text('Open variable trim'));
-      await _wait(tester, find.byType(TrimVideoScreen));
+      await _wait(tester, find.byType(_TrimHost));
       await _waitFor(
         tester,
-        () => tester.getTopLeft(find.byType(TrimVideoScreen)).dx.abs() < 1.0,
-        reason: 'TrimVideoScreen transition settled',
+        () => tester.getTopLeft(find.byType(_TrimHost)).dx.abs() < 1.0,
+        reason: 'trim host transition settled',
       );
       double selected() =>
           tester.widget<VideoTimeline>(find.byType(VideoTimeline)).start;
@@ -927,4 +918,55 @@ Future<void> _waitFor(
     await tester.pump(const Duration(milliseconds: 50));
   }
   expect(predicate(), isTrue, reason: reason);
+}
+
+/// The editor's trim controls on their own, keeping the last range.
+class _TrimHost extends StatefulWidget {
+  const _TrimHost({
+    required this.duration,
+    required this.frameDuration,
+    required this.path,
+    this.result,
+  });
+  final Duration duration;
+  final Duration frameDuration;
+  final String path;
+  final ValueNotifier<VideoTrim?>? result;
+
+  @override
+  State<_TrimHost> createState() => _TrimHostState();
+}
+
+class _TrimHostState extends State<_TrimHost> {
+  static double _s(Duration d) => d.inMicroseconds / 1e6;
+  late double _start = 0;
+  late double _end = _s(widget.duration);
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            VideoTrimControls(
+              path: widget.path,
+              duration: _s(widget.duration),
+              minimumLength: _s(widget.frameDuration),
+              start: _start,
+              end: _end,
+              onChanged: (start, end, _) => setState(() {
+                _start = start;
+                _end = end;
+                Duration at(double v) =>
+                    Duration(microseconds: (v * 1e6).round());
+                widget.result?.value = (start: at(start), end: at(end));
+              }),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
