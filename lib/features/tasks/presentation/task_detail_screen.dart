@@ -77,7 +77,7 @@ class TaskDetailScreen extends ConsumerWidget {
     final srcId = task.task.sourceAssetId;
 
     return HaynScaffold(
-      appBar: HaynDetailAppBar(title: taskTitleFor(task.task.type, l)),
+      appBar: HaynDetailAppBar(title: taskTitleFor(task.task, l)),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
@@ -126,7 +126,7 @@ class TaskDetailScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            taskTitleFor(task.task.type, l),
+                            taskTitleFor(task.task, l),
                             style: theme.textTheme.titleLarge,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -227,7 +227,8 @@ class TaskDetailScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          task.photoFailureMessage(l) ?? task.videoFailureMessage(l) ??
+                          task.photoFailureMessage(l) ??
+                              task.videoFailureMessage(l) ??
                               (task.error is StripUnsupportedFormat
                                   ? l.stripHeicUnsupported
                                   : task.error is IncompleteBatch
@@ -275,7 +276,9 @@ class TaskDetailScreen extends ConsumerWidget {
               onPressed: () async {
                 HapticFeedback.lightImpact();
                 if (task.task is PhotoAnimationTask) {
-                  context.push('/asset/${Uri.encodeComponent(task.task.outputAssetIds.first)}');
+                  context.push(
+                    '/asset/${Uri.encodeComponent(task.task.outputAssetIds.first)}',
+                  );
                   return;
                 }
                 final r = await openTaskOutput(task.task);

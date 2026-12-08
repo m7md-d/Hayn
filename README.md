@@ -7,7 +7,7 @@
 <p align="center">Compress, convert and clean the photos and videos on your phone. Everything runs on the device.</p>
 
 <p align="center">
-  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-1D4ED8">
+  <img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-1D4ED8">
   <img alt="Flutter 3.44+" src="https://img.shields.io/badge/Flutter-3.44%2B-02569B?logo=flutter&logoColor=white">
   <img alt="Dart 3.12+" src="https://img.shields.io/badge/Dart-3.12%2B-0175C2?logo=dart&logoColor=white">
   <img alt="Rust image core" src="https://img.shields.io/badge/image%20core-Rust-B7410E?logo=rust&logoColor=white">
@@ -27,7 +27,7 @@ release Android build does not request the internet permission.
 
 ## Status
 
-Pre-release, version 0.1.0.
+Pre-release, version 1.0.0.
 
 | Area | State |
 |---|---|

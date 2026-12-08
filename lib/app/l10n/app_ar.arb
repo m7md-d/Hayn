@@ -194,6 +194,7 @@
   "aboutSourceCode": "الشيفرة المصدرية",
   "aboutSourceCodeDesc": "اقرأها، انسخها، أو ابنِها بنفسك",
   "aboutLicenseLine": "مرخَّص تحت GPL-3.0",
+  "aboutPrivacyPolicy": "سياسة الخصوصية",
 
   "onboardingWelcomeTitle": "أهلًا بك في هين",
   "onboardingWelcomeMessage": "استوديو ميديا يعمل بالكامل على جهازك.",
@@ -201,8 +202,6 @@
   "onboardingPrivacyMessage": "لا اتصال بالشبكة ولا تتبّع. كل شيء يحدث على هاتفك.",
   "onboardingPermissionTitle": "الوصول إلى صورك",
   "onboardingPermissionMessage": "نحتاج الإذن لتتصفّح وسائطك وتعدّلها. لا شيء يُرفع إلى الإنترنت.",
-  "onboardingPermissionGrant": "منح الإذن",
-  "onboardingSkip": "لاحقًا",
   "onboardingContinue": "متابعة",
   "onboardingGetStarted": "هيا نبدأ",
 
@@ -552,10 +551,6 @@
   "videoQualityHigh": "عالية",
   "videoQualityMedium": "متوسطة",
   "videoQualityLow": "منخفضة",
-  "videoSaveOptions": "خيارات الحفظ",
-  "videoCompressionPreview": "معاينة الفيديو",
-  "videoCompressionSettings": "إعدادات الضغط",
-  "videoCompressionApply": "اعتماد الإعدادات",
   "videoCompressionAdvanced": "إعدادات متقدمة",
   "videoCompressionKeep": "مثل الأصل",
   "videoCompressionKeepWithValue": "الأصل · {value}",

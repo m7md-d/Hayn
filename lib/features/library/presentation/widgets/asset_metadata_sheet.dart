@@ -106,10 +106,10 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
 
       final make = tags['Image Make']?.printable.trim();
       final model = tags['Image Model']?.printable.trim();
-      final camera = [make, model]
-          .where((s) => s != null && s.isNotEmpty)
-          .join(' ')
-          .trim();
+      final camera = [
+        make,
+        model,
+      ].where((s) => s != null && s.isNotEmpty).join(' ').trim();
 
       // Exposure line: ƒ2.8 · 1/120s · 26mm — only the parts that exist.
       final parts = <String>[];
@@ -165,9 +165,8 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
           final exif = facts?.exif;
           final lat = asset.latitude;
           final lng = asset.longitude;
-          final hasLocation = lat != null &&
-              lng != null &&
-              !(lat == 0 && lng == 0);
+          final hasLocation =
+              lat != null && lng != null && !(lat == 0 && lng == 0);
 
           // Bit rate (video) — derived from size + duration; a real technical
           // fact without needing to probe codecs.
@@ -271,14 +270,17 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
                     title: (facts?.filename ?? '').isEmpty
                         ? asset.id
                         : facts!.filename!,
-                    subtitle: _formatDate(asset.createDateTime,
-                        Localizations.localeOf(context).languageCode),
+                    subtitle: _formatDate(
+                      asset.createDateTime,
+                      Localizations.localeOf(context).languageCode,
+                    ),
                   ),
 
                   // ── Basics ───────────────────────────────────────────────
                   Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                    ),
                     child: HaynListSection(
                       children: [
                         if (facts?.format != null)
@@ -321,19 +323,23 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
                   // ── Technical (nerdy bits, scrolled to) ──────────────────
                   if (technical.isNotEmpty) ...[
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(AppSpacing.md,
-                          AppSpacing.md, AppSpacing.md, AppSpacing.s2),
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.md,
+                        AppSpacing.md,
+                        AppSpacing.md,
+                        AppSpacing.s2,
+                      ),
                       child: Text(
                         l.metaTechnical,
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelMedium
-                            ?.copyWith(color: hc.text3),
+                        style: Theme.of(
+                          context,
+                        ).textTheme.labelMedium?.copyWith(color: hc.text3),
                       ),
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md),
+                        horizontal: AppSpacing.md,
+                      ),
                       child: HaynListSection(children: technical),
                     ),
                   ],
@@ -365,7 +371,9 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
 
   /// Uppercased file extension (HEIC, JPG, MOV…), falling back to nothing.
   static String? _formatLabel(String? titleAsync, String? title) {
-    final name = (titleAsync?.isNotEmpty ?? false) ? titleAsync! : (title ?? '');
+    final name = (titleAsync?.isNotEmpty ?? false)
+        ? titleAsync!
+        : (title ?? '');
     final dot = name.lastIndexOf('.');
     if (dot >= 0 && dot < name.length - 1) {
       return name.substring(dot + 1).toUpperCase();

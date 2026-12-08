@@ -25,8 +25,9 @@ class SwipeableTabs extends StatefulWidget {
 }
 
 class _SwipeableTabsState extends State<SwipeableTabs> {
-  late final PageController _ctrl =
-      PageController(initialPage: widget.currentIndex);
+  late final PageController _ctrl = PageController(
+    initialPage: widget.currentIndex,
+  );
 
   // True while a tab-tap animateToPage is in flight. The sweep crosses every
   // page in between (Settings → Tools → Library) and PageView reports each
@@ -53,9 +54,9 @@ class _SwipeableTabsState extends State<SwipeableTabs> {
               curve: AppCurves.standard,
             )
             .whenComplete(() {
-          // A newer jump may have superseded this one; it owns the flag.
-          if (token == _jumpToken) _jumping = false;
-        });
+              // A newer jump may have superseded this one; it owns the flag.
+              if (token == _jumpToken) _jumping = false;
+            });
       }
     }
   }
@@ -83,7 +84,8 @@ class _SwipeableTabsState extends State<SwipeableTabs> {
     // LTR — exactly the bug we hit. So we force the Directionality we want
     // and leave reverse at its default.
     final locale = Localizations.maybeLocaleOf(context);
-    final isRTL = locale?.languageCode == 'ar' ||
+    final isRTL =
+        locale?.languageCode == 'ar' ||
         Directionality.of(context) == TextDirection.rtl;
 
     return Directionality(
@@ -92,8 +94,9 @@ class _SwipeableTabsState extends State<SwipeableTabs> {
         onNotification: _onScrollEnd,
         child: PageView(
           controller: _ctrl,
-          physics: const PageScrollPhysics()
-              .applyTo(const ClampingScrollPhysics()),
+          physics: const PageScrollPhysics().applyTo(
+            const ClampingScrollPhysics(),
+          ),
           onPageChanged: (i) {
             if (!_jumping && i != widget.currentIndex) widget.onPageChanged(i);
           },

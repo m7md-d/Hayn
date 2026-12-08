@@ -140,12 +140,15 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   void dispose() {
     _ctrl?.dispose();
     _infoToggle.dispose();
+    _videoControls.dispose();
     super.dispose();
   }
 
   void _toggleUi() {
-    HapticFeedback.selectionClick();
-    setState(() => _uiVisible = !_uiVisible);
+    setState(() {
+      _uiVisible = !_uiVisible;
+      _more = const [];
+    });
   }
 
   void _onPageChanged(int i) {
@@ -162,8 +165,10 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       if (i >= 0 && i < _entries.length) {
         _currentAssetId = _entries[i].id;
       }
-      // A fresh asset starts with no info-sheet pull-in.
+      // A fresh asset starts with no info-sheet pull-in, and "more" closed:
+      // its tools were for the previous one.
       _infoProgress = 0;
+      _more = const [];
     });
     // Report the focused index so closing the viewer returns the grid here.
     ref.read(detailFocusIndexProvider.notifier).state = i;
@@ -328,7 +333,24 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     context.push('/compress', extra: [_curId]);
   }
 
+  /// The current video's timeline, drawn above the filmstrip so it stays put
+  /// whatever the video's shape.
+  final _videoControls = VideoControlsSlot();
+
+  /// The extra tools "more" shows for the current asset; empty when closed.
+  List<_BarAction> _more = const [];
+
+  void _closeMore() {
+    if (_more.isNotEmpty) setState(() => _more = const []);
+  }
+
   Future<void> _moreTools() async {
+    if (_more.isNotEmpty) {
+      HapticFeedback.selectionClick();
+      _closeMore();
+      return;
+    }
+    HapticFeedback.lightImpact();
     final id = _curId;
     final path = Uri.encodeComponent(id);
     final video = _entries[_currentIndex].isVideo;
@@ -338,41 +360,49 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
         final asset = await AssetEntityCache.load(id);
         animated = asset != null && await loadAnimatedAsset(asset) != null;
       } catch (_) {
-        MediaDiagnostics.record(MediaBackend.gallery, MediaOperation.display,
-            MediaDiagnosticCode.exception);
+        MediaDiagnostics.record(
+          MediaBackend.gallery,
+          MediaOperation.display,
+          MediaDiagnosticCode.exception,
+        );
       }
     }
     if (!mounted || _curId != id) return;
     final l = AppLocalizations.of(context);
-    await showHaynActionSheet(
-      context: context,
-      cancelLabel: l.commonCancel,
-      actions: [
+    void open(String route) {
+      HapticFeedback.lightImpact();
+      _closeMore();
+      context.push(route);
+    }
+
+    setState(
+      () => _more = [
         if (!video && !animated)
-          HaynSheetAction(
-            label: l.toolUpscale,
-            icon: Icons.high_quality_outlined,
-            onTap: () => _upscale(path),
+          (
+            Icons.high_quality_outlined,
+            l.toolUpscale,
+            () => open('/upscale/$path'),
           ),
         if (video || animated)
-          HaynSheetAction(
-            label: l.stillExtract,
-            icon: Icons.photo_outlined,
-            onTap: () => context.push('/still-frame/$path'),
+          (
+            Icons.photo_outlined,
+            l.stillExtract,
+            () => open('/still-frame/$path'),
           ),
         if (video)
-          HaynSheetAction(
-            label: l.toolSeparateMusic,
-            icon: Icons.graphic_eq_rounded,
-            onTap: () => context.push('/audio-separate/$path'),
+          (
+            Icons.gif_box_outlined,
+            l.toolAnimateFromVideo,
+            () => open('/animate/video/$path'),
+          ),
+        if (video)
+          (
+            Icons.graphic_eq_rounded,
+            l.toolSeparateMusic,
+            () => open('/audio-separate/$path'),
           ),
       ],
     );
-  }
-
-  void _upscale(String path) {
-    HapticFeedback.lightImpact();
-    context.push('/upscale/$path');
   }
 
   void _crop() {
@@ -433,9 +463,9 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     );
     if (!ok || !mounted) return;
     unawaited(
-      ref.read(taskRunnerProvider.notifier).enqueue(
-            StripMetadataTask(assetIds: [id]),
-          ),
+      ref
+          .read(taskRunnerProvider.notifier)
+          .enqueue(StripMetadataTask(assetIds: [id])),
     );
     HaynSnack.success(context, l.stripMetadataQueued(1));
   }
@@ -455,9 +485,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     if (_entries.isEmpty) {
       return const Scaffold(
         backgroundColor: Colors.black,
-        body: Center(
-          child: CircularProgressIndicator(color: Colors.white),
-        ),
+        body: Center(child: CircularProgressIndicator(color: Colors.white)),
       );
     }
     // Follow the active asset when the spine shifts (e.g. a newly saved item
@@ -550,7 +578,11 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
             // the PageView is frozen so a horizontal pinch motion never gets
             // hijacked as a swipe to the next asset. Same while its details
             // sheet is up, so the sheet never stays over another photo.
-            physics: _zoomLocked || _infoProgress > 0 || _deletePending || _leavingId != null
+            physics:
+                _zoomLocked ||
+                    _infoProgress > 0 ||
+                    _deletePending ||
+                    _leavingId != null
                 ? const NeverScrollableScrollPhysics()
                 : const BouncingScrollPhysics(),
             itemCount: _entries.length,
@@ -565,10 +597,15 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                 onMutedChanged: (muted) => setState(() => _muted = muted),
                 infoToggle: _infoToggle,
                 onTap: _toggleUi,
+                uiVisible: _uiVisible,
+                videoControls: i == _currentIndex ? _videoControls : null,
                 onInfoProgressChanged: i == _currentIndex
                     ? (p) {
                         if (_infoProgress == p) return;
-                        setState(() => _infoProgress = p);
+                        setState(() {
+                          _infoProgress = p;
+                          if (p > 0) _more = const [];
+                        });
                       }
                     : null,
                 onZoomLockedChanged: i == _currentIndex
@@ -601,10 +638,16 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
           // Bottom: filmstrip + action bar. Fades out while the inline info
           // sheet rises so they don't share the bottom region.
           Positioned(
-            left: 0, right: 0, bottom: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
             child: IgnorePointer(
               // The filmstrip changes photos too; locked with the pager.
-              ignoring: !_uiVisible || _infoProgress > 0 || _deletePending || _leavingId != null,
+              ignoring:
+                  !_uiVisible ||
+                  _infoProgress > 0 ||
+                  _deletePending ||
+                  _leavingId != null,
               child: AnimatedSlide(
                 duration: AppDuration.normal,
                 curve: AppCurves.standard,
@@ -619,6 +662,18 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      ValueListenableBuilder<VideoControls?>(
+                        valueListenable: _videoControls,
+                        builder: (context, controls, _) => controls == null
+                            ? const SizedBox.shrink()
+                            : VideoPlaybackBar(
+                                playback: controls.playback,
+                                start: controls.start,
+                                end: controls.end(),
+                                onSeek: controls.seek,
+                                onFullscreen: controls.fullscreen,
+                              ),
+                      ),
                       if (_entries.length > 1)
                         AssetFilmstrip(
                           entries: _entries,
@@ -635,6 +690,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                         // (its own topic) — distinct from the app-bar dots
                         // which are asset actions (share/duplicate/delete).
                         onMore: _moreTools,
+                        more: _more,
                         // Dedicated video routes: each operation has its
                         // own screen. The unified editor (/video-edit/{id})
                         // has no entry until its modes have engines
@@ -677,10 +733,18 @@ class _AssetPage extends StatefulWidget {
     required this.onMutedChanged,
     required this.infoToggle,
     required this.onTap,
+    this.uiVisible = true,
+    this.videoControls,
     this.onInfoProgressChanged,
     this.onZoomLockedChanged,
     super.key,
   });
+
+  /// Whether the viewer shows its controls; a video's play button follows.
+  final bool uiVisible;
+
+  /// Set for the current page: its video's timeline goes to the viewer.
+  final VideoControlsSlot? videoControls;
 
   final LibraryEntry entry;
   final bool isActive;
@@ -706,8 +770,7 @@ class _AssetPage extends StatefulWidget {
 /// page ignores the rest of that touch.
 enum _DragMode { idle, dismissDown, infoUp, horizontal }
 
-class _AssetPageState extends State<_AssetPage>
-    with TickerProviderStateMixin {
+class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
   Uint8List? _lowResBytes;
   Uint8List? _hiResBytes;
   ImageProvider? _animation;
@@ -767,10 +830,7 @@ class _AssetPageState extends State<_AssetPage>
       vsync: this,
       duration: AppDuration.normal,
     );
-    _infoAnim = AnimationController(
-      vsync: this,
-      duration: AppDuration.normal,
-    );
+    _infoAnim = AnimationController(vsync: this, duration: AppDuration.normal);
     _txCtrl.addListener(_syncZoomLock);
     widget.infoToggle.addListener(_onInfoToggle);
 
@@ -792,32 +852,28 @@ class _AssetPageState extends State<_AssetPage>
   void _aspectFrom(Uint8List bytes) {
     final stream = MemoryImage(bytes).resolve(ImageConfiguration.empty);
     late final ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (info, _) {
-        stream.removeListener(listener);
-        final w = info.image.width, h = info.image.height;
-        if (mounted && _aspect == null && w > 0 && h > 0) {
-          setState(() => _aspect = w / h);
-        }
-      },
-      onError: (_, __) => stream.removeListener(listener),
-    );
+    listener = ImageStreamListener((info, _) {
+      stream.removeListener(listener);
+      final w = info.image.width, h = info.image.height;
+      if (mounted && _aspect == null && w > 0 && h > 0) {
+        setState(() => _aspect = w / h);
+      }
+    }, onError: (_, __) => stream.removeListener(listener));
     stream.addListener(listener);
   }
 
-  Widget _playAnimation(ImageProvider animation, Uint8List? poster) =>
-      Image(
-        image: animation,
-        fit: BoxFit.contain,
-        frameBuilder: (_, child, frame, sync) => frame != null || sync
-            ? child
-            : poster == null
-            ? const Center(child: _LoadingBlock())
-            : Image.memory(poster, fit: BoxFit.contain),
-        errorBuilder: (_, __, ___) => poster == null
-            ? const Center(child: _UnshowableBlock())
-            : Image.memory(poster, fit: BoxFit.contain),
-      );
+  Widget _playAnimation(ImageProvider animation, Uint8List? poster) => Image(
+    image: animation,
+    fit: BoxFit.contain,
+    frameBuilder: (_, child, frame, sync) => frame != null || sync
+        ? child
+        : poster == null
+        ? const Center(child: _LoadingBlock())
+        : Image.memory(poster, fit: BoxFit.contain),
+    errorBuilder: (_, __, ___) => poster == null
+        ? const Center(child: _UnshowableBlock())
+        : Image.memory(poster, fit: BoxFit.contain),
+  );
 
   /// The photo's display frame: as large as fits, at the photo's aspect.
   Widget _framed(Widget renditions) => _aspect == null
@@ -871,8 +927,9 @@ class _AssetPageState extends State<_AssetPage>
       }
       Uint8List? data;
       try {
-        data = await _entity!
-            .thumbnailDataWithSize(const ThumbnailSize.square(1080));
+        data = await _entity!.thumbnailDataWithSize(
+          const ThumbnailSize.square(1080),
+        );
       } catch (_) {
         data = null;
       }
@@ -902,8 +959,11 @@ class _AssetPageState extends State<_AssetPage>
     if (!mounted || widget.entry.id != id) return;
     final region = _region;
     if (region != null) {
-      final sample =
-          OriginalRendition.sampleFor(region.width, region.height, 1080);
+      final sample = OriginalRendition.sampleFor(
+        region.width,
+        region.height,
+        1080,
+      );
       final whole = Rect.fromLTWH(
         0,
         0,
@@ -1113,10 +1173,11 @@ class _AssetPageState extends State<_AssetPage>
     final last = _firstPointerLast ?? e.position;
     final start = _firstPointerStart ?? e.position;
     final delta = last - start;
-    final dt = (e.timeStamp - (_firstPointerStartTime ?? e.timeStamp))
-        .inMicroseconds;
+    final dt =
+        (e.timeStamp - (_firstPointerStartTime ?? e.timeStamp)).inMicroseconds;
     final velocityDy = dt > 0
-        ? (delta.dy * 1000000) / dt // px/sec from total travel
+        ? (delta.dy * 1000000) /
+              dt // px/sec from total travel
         : 0.0;
 
     switch (_dragMode) {
@@ -1129,8 +1190,7 @@ class _AssetPageState extends State<_AssetPage>
         }
         break;
       case _DragMode.infoUp:
-        if (_infoY > _infoThreshold ||
-            velocityDy < -_infoVelocityThreshold) {
+        if (_infoY > _infoThreshold || velocityDy < -_infoVelocityThreshold) {
           _animateInfoTo(_infoMaxHeight);
         } else {
           _animateInfoTo(0);
@@ -1149,12 +1209,15 @@ class _AssetPageState extends State<_AssetPage>
     _dismissAnim.value = 0;
     final tween = Tween<double>(begin: start, end: 0).animate(
       CurvedAnimation(
-          parent: _dismissAnim, curve: const Cubic(0.3, 1.5, 0.4, 1)),
+        parent: _dismissAnim,
+        curve: const Cubic(0.3, 1.5, 0.4, 1),
+      ),
     );
     void listener() {
       if (!mounted) return;
       setState(() => _dismissDy = tween.value);
     }
+
     _dismissAnim.addListener(listener);
     _dismissAnim.forward().whenComplete(() {
       _dismissAnim.removeListener(listener);
@@ -1169,14 +1232,16 @@ class _AssetPageState extends State<_AssetPage>
       _infoLoaded = true;
     }
     _infoAnim.value = 0;
-    final tween = Tween<double>(begin: start, end: target).animate(
-      CurvedAnimation(parent: _infoAnim, curve: AppCurves.emphasized),
-    );
+    final tween = Tween<double>(
+      begin: start,
+      end: target,
+    ).animate(CurvedAnimation(parent: _infoAnim, curve: AppCurves.emphasized));
     void listener() {
       if (!mounted) return;
       setState(() => _infoY = tween.value);
       _notifyInfoProgress();
     }
+
     _infoAnim.addListener(listener);
     _infoAnim.forward().whenComplete(() {
       _infoAnim.removeListener(listener);
@@ -1200,12 +1265,13 @@ class _AssetPageState extends State<_AssetPage>
 
   void _applyZoomAnim() {
     if (_animFrom == null || _animTo == null) return;
-    _txCtrl.value =
-        Matrix4Tween(begin: _animFrom, end: _animTo).evaluate(_zoomAnim);
+    _txCtrl.value = Matrix4Tween(
+      begin: _animFrom,
+      end: _animTo,
+    ).evaluate(_zoomAnim);
   }
 
   void _onDoubleTap(TapDownDetails details) {
-    if (widget.entry.isVideo) return;
     final current = _txCtrl.value.getMaxScaleOnAxis();
     if (current > 1.05) {
       _animateTo(Matrix4.identity());
@@ -1271,14 +1337,14 @@ class _AssetPageState extends State<_AssetPage>
         // Rubber-band visuals — only the dismiss-down gesture moves the image
         // and fades the background. The info-up gesture leaves the image
         // alone and only animates the inline sheet below.
-        final dragProgress =
-            (_dismissDy / _dismissThreshold).clamp(0.0, 1.0);
+        final dragProgress = (_dismissDy / _dismissThreshold).clamp(0.0, 1.0);
         final dragScale = 1.0 - dragProgress * 0.15;
         final bgDim = 1.0 - dragProgress;
         final infoProgress = (_infoY / _infoMaxHeight).clamp(0.0, 1.0);
 
         final imageContent = Center(
-          child: Hero(            tag: 'asset-${widget.entry.id}',
+          child: Hero(
+            tag: 'asset-${widget.entry.id}',
             // Straight rect tween → the tapped photo scales directly up to fill
             // the screen. (The default Material arc made it swoop, which read as
             // a janky entry.)
@@ -1289,67 +1355,73 @@ class _AssetPageState extends State<_AssetPage>
                     muted: widget.muted,
                     onMutedChanged: widget.onMutedChanged,
                     allowFullscreen: true,
+                    onTap: widget.onTap,
+                    controlsVisible: widget.uiVisible,
+                    controls: widget.videoControls,
                   )
                 : _animation != null && widget.isActive
                 ? _framed(_playAnimation(_animation!, bytesToShow))
-                : _framed(Stack(
-                    alignment: Alignment.center,
-                    fit: _aspect != null ? StackFit.expand : StackFit.loose,
-                    children: [
-                      if (_lowResBytes != null)
-                        Image.memory(
-                          _lowResBytes!,
-                          fit: BoxFit.contain,
-                          gaplessPlayback: true,
-                          filterQuality: FilterQuality.low,
-                        ),
-                      AnimatedSwitcher(
-                        duration: AppDuration.normal,
-                        switchInCurve: AppCurves.decelerate,
-                        // Same frame as the placeholder beneath it.
-                        layoutBuilder: (current, previous) => Stack(
-                          alignment: Alignment.center,
-                          fit: _aspect != null
-                              ? StackFit.expand
-                              : StackFit.loose,
-                          children: [...previous, ?current],
-                        ),
-                        child: _hiResBytes == null
-                            ? const SizedBox.shrink(key: ValueKey('hi-empty'))
-                            : Image.memory(
-                                _hiResBytes!,
-                                key: const ValueKey('hi-loaded'),
-                                fit: BoxFit.contain,
-                                gaplessPlayback: true,
-                                filterQuality: FilterQuality.high,
-                              ),
-                      ),
-                      if (_baseImage != null)
-                        RawImage(
-                          image: _baseImage,
-                          fit: BoxFit.contain,
-                          filterQuality: FilterQuality.high,
-                        ),
-                      // The original's tiles in view, on top once zoomed in.
-                      if (_region != null && _animation == null)
-                        Positioned.fill(
-                          child: RegionTiles(
-                            region: _region!,
-                            transform: _txCtrl,
-                            baseLongEdge: 1080,
+                : _framed(
+                    Stack(
+                      alignment: Alignment.center,
+                      fit: _aspect != null ? StackFit.expand : StackFit.loose,
+                      children: [
+                        if (_lowResBytes != null)
+                          Image.memory(
+                            _lowResBytes!,
+                            fit: BoxFit.contain,
+                            gaplessPlayback: true,
+                            filterQuality: FilterQuality.low,
                           ),
+                        AnimatedSwitcher(
+                          duration: AppDuration.normal,
+                          switchInCurve: AppCurves.decelerate,
+                          // Same frame as the placeholder beneath it.
+                          layoutBuilder: (current, previous) => Stack(
+                            alignment: Alignment.center,
+                            fit: _aspect != null
+                                ? StackFit.expand
+                                : StackFit.loose,
+                            children: [...previous, ?current],
+                          ),
+                          child: _hiResBytes == null
+                              ? const SizedBox.shrink(key: ValueKey('hi-empty'))
+                              : Image.memory(
+                                  _hiResBytes!,
+                                  key: const ValueKey('hi-loaded'),
+                                  fit: BoxFit.contain,
+                                  gaplessPlayback: true,
+                                  filterQuality: FilterQuality.high,
+                                ),
                         ),
-                      // Or the bounded original where tiles are unavailable.
-                      if (_fullResBytes != null && _animation == null)
-                        Image(
-                          image: fullResImage(_fullResBytes!),
-                          fit: BoxFit.contain,
-                          gaplessPlayback: true,
-                          filterQuality: FilterQuality.high,
-                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                        ),
-                    ],
-                  )),
+                        if (_baseImage != null)
+                          RawImage(
+                            image: _baseImage,
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.high,
+                          ),
+                        // The original's tiles in view, on top once zoomed in.
+                        if (_region != null && _animation == null)
+                          Positioned.fill(
+                            child: RegionTiles(
+                              region: _region!,
+                              transform: _txCtrl,
+                              baseLongEdge: 1080,
+                            ),
+                          ),
+                        // Or the bounded original where tiles are unavailable.
+                        if (_fullResBytes != null && _animation == null)
+                          Image(
+                            image: fullResImage(_fullResBytes!),
+                            fit: BoxFit.contain,
+                            gaplessPlayback: true,
+                            filterQuality: FilterQuality.high,
+                            errorBuilder: (_, __, ___) =>
+                                const SizedBox.shrink(),
+                          ),
+                      ],
+                    ),
+                  ),
           ),
         );
 
@@ -1384,8 +1456,10 @@ class _AssetPageState extends State<_AssetPage>
               widget.onTap();
             }
           },
-          onDoubleTapDown: _onDoubleTap,
-          onDoubleTap: () {},
+          // Double-tap zooms photos only. Registering it on a video would
+          // hold every single tap until the double-tap window passes.
+          onDoubleTapDown: widget.entry.isVideo ? null : _onDoubleTap,
+          onDoubleTap: widget.entry.isVideo ? null : () {},
           child: viewer,
         );
 
@@ -1589,10 +1663,10 @@ class _LoadingBlock extends StatelessWidget {
   const _LoadingBlock();
   @override
   Widget build(BuildContext context) => const SizedBox(
-        width: 80,
-        height: 80,
-        child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
-      );
+    width: 80,
+    height: 80,
+    child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1626,10 +1700,7 @@ class _DetailAppBar extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Colors.black.withValues(alpha: 0.55),
-            Colors.transparent,
-          ],
+          colors: [Colors.black.withValues(alpha: 0.55), Colors.transparent],
         ),
       ),
       child: AppBar(
@@ -1689,24 +1760,31 @@ class _DetailAppBar extends StatelessWidget {
             itemBuilder: (ctx) {
               final l = AppLocalizations.of(ctx);
               final hc = ctx.hc;
-              PopupMenuItem<int> item(int v, IconData icon, String label,
-                      {Color? color}) =>
-                  PopupMenuItem<int>(
-                    value: v,
-                    child: Row(
-                      children: [
-                        Icon(icon, size: 20, color: color ?? hc.text2),
-                        const SizedBox(width: AppSpacing.s3),
-                        Text(label, style: TextStyle(color: color)),
-                      ],
-                    ),
-                  );
+              PopupMenuItem<int> item(
+                int v,
+                IconData icon,
+                String label, {
+                Color? color,
+              }) => PopupMenuItem<int>(
+                value: v,
+                child: Row(
+                  children: [
+                    Icon(icon, size: 20, color: color ?? hc.text2),
+                    const SizedBox(width: AppSpacing.s3),
+                    Text(label, style: TextStyle(color: color)),
+                  ],
+                ),
+              );
               return [
                 item(0, Icons.ios_share_rounded, l.actionShare),
                 item(1, Icons.copy_rounded, l.actionDuplicate),
                 const PopupMenuDivider(),
-                item(2, Icons.delete_outline_rounded, l.commonDelete,
-                    color: hc.dangerColor),
+                item(
+                  2,
+                  Icons.delete_outline_rounded,
+                  l.commonDelete,
+                  color: hc.dangerColor,
+                ),
               ];
             },
           ),
@@ -1721,6 +1799,8 @@ class _DetailAppBar extends StatelessWidget {
 // Translucent black with edge fade-in, down to the screen's bottom edge.
 // ─────────────────────────────────────────────────────────────────────────────
 
+typedef _BarAction = (IconData icon, String label, VoidCallback onTap);
+
 class _DetailActionBar extends StatelessWidget {
   const _DetailActionBar({
     required this.isVideo,
@@ -1728,6 +1808,7 @@ class _DetailActionBar extends StatelessWidget {
     required this.onCrop,
     required this.onStrip,
     required this.onMore,
+    this.more = const [],
     this.onTrim,
     this.onCropVideo,
     this.onRemoveAudio,
@@ -1735,6 +1816,10 @@ class _DetailActionBar extends StatelessWidget {
   });
 
   final bool isVideo;
+
+  /// The tools "more" reveals, as a second row of the same buttons above
+  /// the bar. Empty while it is closed.
+  final List<_BarAction> more;
   // Image-mode callbacks. Used as fallbacks when the corresponding video
   // callback isn't supplied.
   final VoidCallback onCompress;
@@ -1750,51 +1835,66 @@ class _DetailActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final actions = isVideo
+    final moreButton = (
+      more.isEmpty ? Icons.more_horiz_rounded : Icons.close_rounded,
+      l.selectionMore,
+      onMore,
+    );
+    final List<_BarAction> actions = isVideo
         ? [
             (Icons.content_cut_rounded, l.toolTrim, onTrim ?? onCompress),
             (Icons.crop_rounded, l.toolCropVideo, onCropVideo ?? onCrop),
-            (Icons.compress_rounded, l.toolCompressVideo,
-                onCompressVideo ?? onCompress),
-            (Icons.volume_off_rounded, l.toolRemoveAudio,
-                onRemoveAudio ?? onStrip),
-            (Icons.more_horiz_rounded, l.selectionMore, onMore),
+            (
+              Icons.compress_rounded,
+              l.toolCompressVideo,
+              onCompressVideo ?? onCompress,
+            ),
+            (
+              Icons.volume_off_rounded,
+              l.toolRemoveAudio,
+              onRemoveAudio ?? onStrip,
+            ),
+            moreButton,
           ]
         : [
             (Icons.compress_rounded, l.toolCompress, onCompress),
             (Icons.crop_rounded, l.toolCrop, onCrop),
             (Icons.auto_fix_high_rounded, l.toolStripMetadata, onStrip),
-            (Icons.more_horiz_rounded, l.selectionMore, onMore),
+            moreButton,
           ];
+    // The extra tools sit in the bar's own columns, ending above "more".
+    Widget row(List<_BarAction> items) => Row(
+      children: [
+        for (var i = items.length; i < actions.length; i++) const Spacer(),
+        for (final (icon, label, cb) in items)
+          Expanded(
+            child: _DetailActionButton(icon: icon, label: label, onTap: cb),
+          ),
+      ],
+    );
 
     // The backdrop runs under the home indicator to the screen's bottom edge;
-    // only the buttons sit above the inset.
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          colors: [
-            Colors.black.withValues(alpha: 0.6),
-            Colors.transparent,
-          ],
+    // only the buttons sit above the inset. "More" lays its tools over what
+    // is above the bar (the filmstrip), so nothing moves.
+    return HaynBarTray(
+      open: more.isNotEmpty,
+      tray: ColoredBox(
+        color: Colors.black.withValues(alpha: 0.88),
+        child: row(more),
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            colors: [Colors.black.withValues(alpha: 0.6), Colors.transparent],
+          ),
         ),
-      ),
-      padding: EdgeInsets.only(
-        top: AppSpacing.md,
-        bottom: AppSpacing.s2 + MediaQuery.paddingOf(context).bottom,
-      ),
-      child: Row(
-        children: [
-          for (final (icon, label, cb) in actions)
-            Expanded(
-              child: _DetailActionButton(
-                icon: icon,
-                label: label,
-                onTap: cb,
-              ),
-            ),
-        ],
+        padding: EdgeInsets.only(
+          top: AppSpacing.md,
+          bottom: AppSpacing.s2 + MediaQuery.paddingOf(context).bottom,
+        ),
+        child: row(actions),
       ),
     );
   }

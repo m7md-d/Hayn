@@ -1052,6 +1052,12 @@ abstract class AppLocalizations {
   /// **'Licensed under GPL-3.0'**
   String get aboutLicenseLine;
 
+  /// No description provided for @aboutPrivacyPolicy.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy policy'**
+  String get aboutPrivacyPolicy;
+
   /// No description provided for @onboardingWelcomeTitle.
   ///
   /// In en, this message translates to:
@@ -1087,18 +1093,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'We need access so you can browse and edit your media. Nothing is uploaded.'**
   String get onboardingPermissionMessage;
-
-  /// No description provided for @onboardingPermissionGrant.
-  ///
-  /// In en, this message translates to:
-  /// **'Grant access'**
-  String get onboardingPermissionGrant;
-
-  /// No description provided for @onboardingSkip.
-  ///
-  /// In en, this message translates to:
-  /// **'Maybe later'**
-  String get onboardingSkip;
 
   /// No description provided for @onboardingContinue.
   ///
@@ -2731,30 +2725,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Low'**
   String get videoQualityLow;
-
-  /// No description provided for @videoSaveOptions.
-  ///
-  /// In en, this message translates to:
-  /// **'Save options'**
-  String get videoSaveOptions;
-
-  /// No description provided for @videoCompressionPreview.
-  ///
-  /// In en, this message translates to:
-  /// **'Video preview'**
-  String get videoCompressionPreview;
-
-  /// No description provided for @videoCompressionSettings.
-  ///
-  /// In en, this message translates to:
-  /// **'Compression settings'**
-  String get videoCompressionSettings;
-
-  /// No description provided for @videoCompressionApply.
-  ///
-  /// In en, this message translates to:
-  /// **'Apply settings'**
-  String get videoCompressionApply;
 
   /// No description provided for @videoCompressionAdvanced.
   ///

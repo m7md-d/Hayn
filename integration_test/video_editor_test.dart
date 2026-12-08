@@ -17,7 +17,8 @@ import 'package:hayn/features/video_ops/data/video_compress_task.dart';
 import 'package:hayn/features/video_ops/data/video_edit_task.dart';
 import 'package:hayn/features/video_ops/data/video_selection.dart';
 import 'package:hayn/features/video_ops/data/video_source.dart';
-import 'package:hayn/features/video_ops/presentation/compress_video_screen.dart';
+import 'package:hayn/features/video_ops/presentation/widgets/video_compress_settings.dart';
+import 'package:hayn/shared/widgets/widgets.dart';
 import 'package:hayn/features/video_ops/presentation/video_editor_screen.dart';
 import 'package:hayn/features/video_ops/presentation/widgets/video_timeline.dart';
 import 'package:hayn/src/rust/api/video.dart' as rust;
@@ -112,11 +113,31 @@ void main() {
     );
     await tester.tap(find.text('Open editor'));
     await tester.pumpAndSettle();
+    // The trim is on the editor itself; no screen to confirm.
     tester
         .widget<VideoTimeline>(find.byType(VideoTimeline))
         .onChanged(2.5, 7.5);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Done'));
+  }
+
+  Finder saveButton() => find.widgetWithText(HaynPrimaryButton, 'Save');
+
+  /// The app bar's Save: always on screen, enabled exactly when the bottom
+  /// button is.
+  Finder barSave() => find.widgetWithText(TextButton, 'Save');
+
+  Future<void> tapSave(WidgetTester tester) async {
+    await tester.scrollUntilVisible(
+      saveButton(),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).last,
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(saveButton());
     await tester.pumpAndSettle();
   }
 
@@ -190,60 +211,57 @@ void main() {
       addTearDown(container.dispose);
       await openEditor(tester, container, source);
       expect(container.read(taskRunnerProvider), isEmpty);
+      // Crop opens its canvas in place of the player, on the same screen.
       await tester.tap(find.text('Crop'));
       await tester.pumpAndSettle();
       final cropCanvas = tester.widget<CropCanvas>(find.byType(CropCanvas));
       expect((cropCanvas.imageWidth, cropCanvas.imageHeight), (1280, 720));
       cropCanvas.onChange(crop);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-      final save = find.widgetWithText(TextButton, 'Save');
-      final options = find.byTooltip('Save options');
-      expect(tester.widget<TextButton>(save).onPressed, isNotNull);
-      expect(find.text('Done'), findsNothing);
-      final anchor = tester.getRect(options);
-      await tester.tap(options);
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
-      final copyItem = find.widgetWithText(PopupMenuItem<bool>, 'Save as copy');
-      expect(copyItem, findsOneWidget);
-      expect(tester.getTopLeft(copyItem).dy, closeTo(anchor.bottom, 32));
+      expect(find.text('960 × 720'), findsOneWidget);
+      final original = find.text('Edit original');
+      final copyChoice = find.text('Save as copy');
+      expect(original, findsOneWidget);
+      expect(copyChoice, findsOneWidget);
+      expect(tester.widget<TextButton>(barSave()).onPressed, isNotNull);
       await File(
-        '${results.path}/video-save-options.png',
-      ).writeAsBytes(await binding.takeScreenshot('video-save-options'));
-      Navigator.of(tester.element(copyItem)).pop();
+        '${results.path}/video-editor-crop.png',
+      ).writeAsBytes(await binding.takeScreenshot('video-editor-crop'));
+
+      // Compression on: its settings join the screen and only a copy is
+      // possible. Its request is given directly, whatever the simulator's
+      // encoders allow.
+      await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Compress'));
-      await tester.pumpAndSettle();
-      // Select a compression recipe independently of simulator encoder support.
-      Navigator.of(tester.element(find.byType(CompressVideoScreen))).pop(
-        rust.VideoCompressRequest(
-          codec: rust.VideoCodec.avc,
-          shortSide: 0,
-          fps: 0,
-          videoBitrate: BigInt.zero,
-          quality: rust.VideoQuality.high,
-          audioBitrate: BigInt.zero,
-        ),
-      );
+      expect(find.byType(VideoCompressSettings), findsOneWidget);
+      tester
+          .widget<VideoCompressSettings>(find.byType(VideoCompressSettings))
+          .onChanged(
+            rust.VideoCompressRequest(
+              codec: rust.VideoCodec.avc,
+              shortSide: 0,
+              fps: 0,
+              videoBitrate: BigInt.zero,
+              quality: rust.VideoQuality.high,
+              audioBitrate: BigInt.zero,
+            ),
+          );
       await tester.pumpAndSettle();
       expect(container.read(taskRunnerProvider), isEmpty);
-      final copyButton = find.widgetWithText(TextButton, 'Save as copy');
-      expect(tester.widget<TextButton>(copyButton).onPressed, isNotNull);
-      expect(save, findsNothing);
-      expect(options, findsNothing);
+      expect(original, findsNothing);
+      expect(tester.widget<TextButton>(barSave()).onPressed, isNotNull);
       await File(
-        '${results.path}/video-save-copy-only.png',
-      ).writeAsBytes(await binding.takeScreenshot('video-save-copy-only'));
-      await tester.tap(find.byTooltip('Clear Compress'));
+        '${results.path}/video-editor-compress.png',
+      ).writeAsBytes(await binding.takeScreenshot('video-editor-compress'));
+
+      // Off again: the save choice returns; save a copy.
+      await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
-      expect(tester.widget<TextButton>(save).onPressed, isNotNull);
+      expect(find.byType(VideoCompressSettings), findsNothing);
+      await tester.tap(copyChoice);
+      await tester.pumpAndSettle();
       expect(container.read(taskRunnerProvider), isEmpty);
-      await tester.tap(options);
-      await tester.pumpAndSettle();
-      await tester.tap(copyItem);
-      await tester.pumpAndSettle();
+      await tapSave(tester);
       final saved = await savedTask(tester, container);
       expect(saved.task.outputAssetIds.single, isNot(source.id));
       final copy = (await AssetEntity.fromId(
@@ -262,8 +280,7 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     await openEditor(tester, container, source);
-    await tester.tap(find.widgetWithText(TextButton, 'Save'));
-    await tester.pumpAndSettle();
+    await tapSave(tester);
     final saved = await savedTask(tester, container);
     expect(saved.task.outputAssetIds, [source.id]);
     expect(find.byType(BottomSheet), findsNothing);
@@ -288,9 +305,9 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     await openEditor(tester, container, source);
-    expect(find.byTooltip('Save options'), findsNothing);
-    await tester.tap(find.widgetWithText(TextButton, 'Save as copy'));
-    await tester.pumpAndSettle();
+    // Photos denies edits: no choice to edit the original is offered.
+    expect(find.text('Edit original'), findsNothing);
+    await tapSave(tester);
     final saved = await savedTask(tester, container);
     expect(saved.task.outputAssetIds.single, isNot(source.id));
     expect(find.byType(BottomSheet), findsNothing);

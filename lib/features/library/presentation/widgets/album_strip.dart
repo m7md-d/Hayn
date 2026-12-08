@@ -53,7 +53,10 @@ class AlbumStrip extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsetsDirectional.fromSTEB(
-          AppSpacing.md, 0, AppSpacing.md, 0,
+          AppSpacing.md,
+          0,
+          AppSpacing.md,
+          0,
         ),
         itemCount: chips.length + (onMoreTap != null ? 1 : 0),
         separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.s2),
@@ -97,7 +100,8 @@ class _MoreChip extends StatelessWidget {
       onTap: onTap,
       child: Container(
         padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: AppSpacing.s3, vertical: AppSpacing.s2,
+          horizontal: AppSpacing.s3,
+          vertical: AppSpacing.s2,
         ),
         decoration: BoxDecoration(
           color: hc.surface2,
@@ -126,7 +130,11 @@ class _MoreChip extends StatelessWidget {
 }
 
 class _AlbumChipData {
-  const _AlbumChipData({required this.id, required this.label, this.isAll = false});
+  const _AlbumChipData({
+    required this.id,
+    required this.label,
+    this.isAll = false,
+  });
   final String? id;
   final String label;
   final bool isAll;
@@ -180,7 +188,11 @@ class _AlbumChip extends StatelessWidget {
                 color: selected ? hc.onAccent : hc.text2,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
               ),
-              child: Text(data.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+              child: Text(
+                data.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),

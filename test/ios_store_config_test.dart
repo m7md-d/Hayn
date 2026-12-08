@@ -1,0 +1,46 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+// App Store Connect rejects an upload whose binary calls a required-reason
+// API (ITMS-91053) without the app's privacy manifest declaring it. These
+// checks read the iOS project files, so they run without Xcode.
+void main() {
+  test('privacy manifest is a Runner resource and covers systemUptime', () {
+    final manifest = File('ios/Runner/PrivacyInfo.xcprivacy');
+    expect(manifest.existsSync(), isTrue);
+    final project = File(
+      'ios/Runner.xcodeproj/project.pbxproj',
+    ).readAsStringSync();
+    expect(project, contains('/* PrivacyInfo.xcprivacy in Resources */,'));
+
+    final usesUptime = Directory('ios/Runner')
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.swift'))
+        .any((f) => f.readAsStringSync().contains('systemUptime'));
+    if (usesUptime) {
+      expect(
+        manifest.readAsStringSync(),
+        contains('NSPrivacyAccessedAPICategorySystemBootTime'),
+      );
+    }
+  });
+
+  test('Info.plist declares no encryption and both languages', () {
+    final plist = File('ios/Runner/Info.plist').readAsStringSync();
+    expect(
+      plist,
+      matches(RegExp(r'<key>ITSAppUsesNonExemptEncryption</key>\s*<false/>')),
+    );
+    expect(
+      plist,
+      matches(
+        RegExp(
+          r'<key>CFBundleLocalizations</key>\s*<array>\s*'
+          r'<string>ar</string>\s*<string>en</string>\s*</array>',
+        ),
+      ),
+    );
+  });
+}

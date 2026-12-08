@@ -13,8 +13,7 @@ import 'package:hayn/features/video_ops/data/video_compress_task.dart';
 import 'package:hayn/features/video_ops/data/video_selection.dart';
 import 'package:hayn/features/video_ops/data/video_source.dart';
 import 'package:hayn/features/video_ops/data/video_task.dart';
-import 'package:hayn/features/video_ops/presentation/compress_video_screen.dart';
-import 'package:hayn/shared/widgets/widgets.dart';
+import 'package:hayn/features/video_ops/presentation/widgets/video_compress_settings.dart';
 import 'package:hayn/src/rust/api/video.dart' as rust;
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
@@ -180,55 +179,37 @@ void main() {
         filename: 'hayn-settings-preview.mp4',
       ))!;
       rust.VideoCompressRequest? draft;
-      await tester.pumpWidget(
-        MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.dark,
-          locale: const Locale('ar'),
-          supportedLocales: AppLocalizations.supportedLocales,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          builder: (context, child) =>
-              Center(child: SizedBox(width: 340, child: child)),
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: TextButton(
-                onPressed: () async {
-                  final request = await Navigator.of(context)
-                      .push<rust.VideoCompressRequest>(
-                        MaterialPageRoute(
-                          builder: (_) => CompressVideoScreen(
-                            asset: source,
-                            path: input,
-                            facts: facts,
-                            selection: const VideoSelection(),
-                            initialRequest: draft,
-                          ),
-                        ),
-                      );
-                  if (request != null) draft = request;
-                },
-                child: const Text('Open'),
+      Widget host(rust.VideoCompressRequest? initial) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.dark,
+        locale: const Locale('ar'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        builder: (context, child) =>
+            Center(child: SizedBox(width: 340, child: child)),
+        home: Scaffold(
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              VideoCompressSettings(
+                key: ValueKey(initial),
+                asset: source,
+                path: input,
+                facts: facts,
+                selection: const VideoSelection(),
+                initialRequest: initial,
+                onChanged: (request) => draft = request,
               ),
-            ),
+            ],
           ),
         ),
       );
-      await tester.tap(find.text('Open'));
+      await tester.pumpWidget(host(null));
       await tester.pumpAndSettle();
 
-      final apply = find.widgetWithText(
-        HaynPrimaryButton,
-        l.videoCompressionApply,
-      );
       final settings = find.byType(ListView);
-      expect(apply.hitTestable(), findsOneWidget);
+      expect(draft, isNotNull);
       expect(find.text(l.compressEstimatedSize), findsOneWidget);
-      final preview = tester.widget<Image>(
-        find.byWidgetPredicate(
-          (w) => w is Image && w.semanticLabel == l.videoCompressionPreview,
-        ),
-      );
-      expect(preview.image, isA<MemoryImage>());
       final sizeLabels = find.textContaining(RegExp(r'\d [KMG]?B$'));
       expect(sizeLabels, findsNWidgets(2));
       for (final label in tester.widgetList<Text>(sizeLabels)) {
@@ -278,42 +259,33 @@ void main() {
 
       final slider = find.byType(Slider);
       await tester.scrollUntilVisible(slider, 120, scrollable: scrollable);
-      expect(apply.hitTestable(), findsOneWidget);
-      expect(find.text(l.compressEstimatedSize).hitTestable(), findsOneWidget);
       final slide = tester.widget<Slider>(slider);
       slide.onChanged!(.35);
       slide.onChanged!(.8);
       await tester.pump();
-      expect(tester.widget<HaynPrimaryButton>(apply).onPressed, isNull);
+      // No request while the new bit rate is being planned.
+      expect(draft, isNull);
       await tester.pumpAndSettle();
-      expect(tester.widget<HaynPrimaryButton>(apply).onPressed, isNotNull);
+      expect(draft, isNotNull);
       await File(
         '${results.path}/compression-settings-advanced-ar.png',
       ).writeAsBytes(
         await binding.takeScreenshot('compression-settings-advanced-ar'),
       );
-      await tester.tap(apply);
-      await tester.pumpAndSettle();
       expect(draft!.quality, rust.VideoQuality.low);
       expect(draft!.shortSide, 480);
       expect(draft!.fps, 24);
       expect(draft!.codec, rust.VideoCodec.avc);
       expect(draft!.audioBitrate, BigInt.from(64000));
       expect(draft!.videoBitrate, greaterThan(BigInt.zero));
-      final applied = draft;
+      final applied = draft!;
 
-      await tester.tap(find.text('Open'));
+      // Shown again (the editor rebuilt), the settings start from the request.
+      await tester.pumpWidget(host(applied));
       await tester.pumpAndSettle();
       expect(find.text(l.videoCompressionCustomBitrate), findsOneWidget);
       expect(find.text(l.taskVideoFps('24')), findsWidgets);
-      await tester.tap(find.widgetWithText(ChoiceChip, l.videoQualityHigh));
-      await tester.pumpAndSettle();
-      final context = tester.element(find.byType(CompressVideoScreen));
-      await tester.tap(
-        find.byTooltip(MaterialLocalizations.of(context).closeButtonTooltip),
-      );
-      await tester.pumpAndSettle();
-      expect(draft, same(applied));
+      expect(draft!.fps, 24);
       expect(tester.takeException(), isNull);
     },
     skip: !Platform.isIOS,

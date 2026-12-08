@@ -188,15 +188,21 @@ class TasksScreen extends ConsumerWidget {
 
 // Maps a task type to its localised, human-readable title — so the queue
 // reads "Compress · 3 images", not an opaque "compress-1a2b3c" id.
-String taskTitleFor(TaskType t, AppLocalizations l) => switch (t) {
-  TaskType.compress || TaskType.convert => l.toolCompress,
-  TaskType.crop => l.toolCrop,
-  TaskType.upscale => l.toolUpscale,
-  TaskType.stripMetadata => l.toolStripMetadata,
-  TaskType.stripAudio => l.toolRemoveAudio,
-  TaskType.extractFrames => l.stillExtract,
-  _ => l.tasksTitle,
-};
+String taskTitleFor(MediaTask task, AppLocalizations l) {
+  // Animations name their source; recompressing one is a plain compress.
+  if (task is PhotoAnimationTask && task.type != TaskType.compress) {
+    return task.fromVideo ? l.toolAnimateFromVideo : l.toolAnimateFromPhotos;
+  }
+  return switch (task.type) {
+    TaskType.compress || TaskType.convert => l.toolCompress,
+    TaskType.crop => l.toolCrop,
+    TaskType.upscale => l.toolUpscale,
+    TaskType.stripMetadata => l.toolStripMetadata,
+    TaskType.stripAudio => l.toolRemoveAudio,
+    TaskType.extractFrames => l.stillExtract,
+    _ => l.tasksTitle,
+  };
+}
 
 IconData taskIconFor(TaskType t) => switch (t) {
   TaskType.compress || TaskType.convert => Icons.compress_rounded,
@@ -306,7 +312,7 @@ class _TaskCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        taskTitleFor(task.type, l),
+                        taskTitleFor(task, l),
                         style: theme.textTheme.bodyLarge?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),

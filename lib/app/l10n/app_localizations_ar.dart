@@ -559,6 +559,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get aboutLicenseLine => 'مرخَّص تحت GPL-3.0';
 
   @override
+  String get aboutPrivacyPolicy => 'سياسة الخصوصية';
+
+  @override
   String get onboardingWelcomeTitle => 'أهلًا بك في هين';
 
   @override
@@ -578,12 +581,6 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get onboardingPermissionMessage =>
       'نحتاج الإذن لتتصفّح وسائطك وتعدّلها. لا شيء يُرفع إلى الإنترنت.';
-
-  @override
-  String get onboardingPermissionGrant => 'منح الإذن';
-
-  @override
-  String get onboardingSkip => 'لاحقًا';
 
   @override
   String get onboardingContinue => 'متابعة';
@@ -1587,18 +1584,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get videoQualityLow => 'منخفضة';
-
-  @override
-  String get videoSaveOptions => 'خيارات الحفظ';
-
-  @override
-  String get videoCompressionPreview => 'معاينة الفيديو';
-
-  @override
-  String get videoCompressionSettings => 'إعدادات الضغط';
-
-  @override
-  String get videoCompressionApply => 'اعتماد الإعدادات';
 
   @override
   String get videoCompressionAdvanced => 'إعدادات متقدمة';

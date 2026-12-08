@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../app/theme/design_tokens.dart';
-import 'buttons.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Bottom sheets — single helper with the app's drag handle, radius and surface
@@ -45,7 +44,10 @@ Future<T?> showHaynSheet<T>({
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        children: [const HaynSheetHandle(), Flexible(child: builder(ctx))],
+        children: [
+          const HaynSheetHandle(),
+          Flexible(child: builder(ctx)),
+        ],
       ),
     ),
   );
@@ -57,16 +59,16 @@ class HaynSheetHandle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: AppSpacing.s2, bottom: AppSpacing.s1),
-        child: Container(
-          width: 40,
-          height: 5,
-          decoration: BoxDecoration(
-            color: context.hc.border,
-            borderRadius: BorderRadius.circular(2.5),
-          ),
-        ),
-      );
+    padding: const EdgeInsets.only(top: AppSpacing.s2, bottom: AppSpacing.s1),
+    child: Container(
+      width: 40,
+      height: 5,
+      decoration: BoxDecoration(
+        color: context.hc.border,
+        borderRadius: BorderRadius.circular(2.5),
+      ),
+    ),
+  );
 }
 
 class HaynSheetHeader extends StatelessWidget {
@@ -94,10 +96,16 @@ class HaynSheetHeader extends StatelessWidget {
     return Padding(
       padding: alignLeft
           ? const EdgeInsets.fromLTRB(
-              AppSpacing.md, AppSpacing.s2, AppSpacing.s2, AppSpacing.s3,
+              AppSpacing.md,
+              AppSpacing.s2,
+              AppSpacing.s2,
+              AppSpacing.s3,
             )
           : const EdgeInsetsDirectional.fromSTEB(
-              AppSpacing.md, AppSpacing.s2, AppSpacing.s2, AppSpacing.s3,
+              AppSpacing.md,
+              AppSpacing.s2,
+              AppSpacing.s2,
+              AppSpacing.s3,
             ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -251,7 +259,11 @@ class _PickerSheetBodyState<T> extends State<_PickerSheetBody<T>> {
                             borderRadius: BorderRadius.circular(AppRadius.sm),
                           ),
                           alignment: Alignment.center,
-                          child: Icon(widget.options[i].icon, size: 18, color: hc.accent),
+                          child: Icon(
+                            widget.options[i].icon,
+                            size: 18,
+                            color: hc.accent,
+                          ),
                         ),
                         const SizedBox(width: AppSpacing.s3),
                       ],
@@ -262,25 +274,33 @@ class _PickerSheetBodyState<T> extends State<_PickerSheetBody<T>> {
                             Row(
                               children: [
                                 Flexible(
-                                  child: Text(widget.options[i].label,
-                                      style: theme.textTheme.bodyLarge),
+                                  child: Text(
+                                    widget.options[i].label,
+                                    style: theme.textTheme.bodyLarge,
+                                  ),
                                 ),
                                 if (widget.options[i].warning != null) ...[
                                   const SizedBox(width: AppSpacing.s2),
                                   Flexible(
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 6, vertical: 2),
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
                                       decoration: BoxDecoration(
                                         color: hc.warningSoft,
                                         borderRadius: BorderRadius.circular(
-                                            AppRadius.sm),
+                                          AppRadius.sm,
+                                        ),
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Icon(Icons.warning_amber_rounded,
-                                              size: 11, color: hc.warningColor),
+                                          Icon(
+                                            Icons.warning_amber_rounded,
+                                            size: 11,
+                                            color: hc.warningColor,
+                                          ),
                                           const SizedBox(width: 3),
                                           Flexible(
                                             child: Text(
@@ -289,9 +309,9 @@ class _PickerSheetBodyState<T> extends State<_PickerSheetBody<T>> {
                                               overflow: TextOverflow.ellipsis,
                                               style: theme.textTheme.labelSmall
                                                   ?.copyWith(
-                                                color: hc.warningColor,
-                                                fontWeight: FontWeight.w600,
-                                              ),
+                                                    color: hc.warningColor,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
                                             ),
                                           ),
                                         ],
@@ -327,10 +347,12 @@ class _PickerSheetBodyState<T> extends State<_PickerSheetBody<T>> {
                       // Instant, like a native iOS list. A fade would also be
                       // frozen half-drawn by the theme/locale reveal snapshot.
                       Opacity(
-                        opacity:
-                            widget.options[i].value == _selected ? 1 : 0,
-                        child: Icon(Icons.check_rounded,
-                            color: hc.accent, size: 22),
+                        opacity: widget.options[i].value == _selected ? 1 : 0,
+                        child: Icon(
+                          Icons.check_rounded,
+                          color: hc.accent,
+                          size: 22,
+                        ),
                       ),
                     ],
                   ),
@@ -351,92 +373,4 @@ class _PickerSheetBodyState<T> extends State<_PickerSheetBody<T>> {
       ),
     );
   }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// HaynActionSheet — iOS-flavored sheet with a primary or destructive action,
-// optional title + message.
-// ─────────────────────────────────────────────────────────────────────────────
-
-class HaynSheetAction {
-  const HaynSheetAction({
-    required this.label,
-    required this.onTap,
-    this.icon,
-    this.destructive = false,
-  });
-  final String label;
-  final VoidCallback onTap;
-  final IconData? icon;
-  final bool destructive;
-}
-
-Future<void> showHaynActionSheet({
-  required BuildContext context,
-  String? title,
-  String? message,
-  required List<HaynSheetAction> actions,
-  required String cancelLabel,
-}) {
-  return showHaynSheet<void>(
-    context: context,
-    builder: (ctx) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (title != null || message != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                child: Column(
-                  children: [
-                    if (title != null)
-                      Text(title,
-                          style: Theme.of(ctx).textTheme.titleLarge,
-                          textAlign: TextAlign.center),
-                    if (message != null) ...[
-                      const SizedBox(height: AppSpacing.s1),
-                      Text(
-                        message,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
-                              color: ctx.hc.text2,
-                              height: 1.4,
-                            ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            for (final action in actions) ...[
-              action.destructive
-                  ? HaynDestructiveButton(
-                      label: action.label,
-                      icon: action.icon,
-                      onPressed: () {
-                        Navigator.of(ctx).pop();
-                        action.onTap();
-                      },
-                    )
-                  : HaynPrimaryButton(
-                      label: action.label,
-                      icon: action.icon,
-                      onPressed: () {
-                        Navigator.of(ctx).pop();
-                        action.onTap();
-                      },
-                    ),
-              const SizedBox(height: AppSpacing.s2),
-            ],
-            HaynSecondaryButton(
-              label: cancelLabel,
-              onPressed: () => Navigator.of(ctx).pop(),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 }

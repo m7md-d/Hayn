@@ -47,6 +47,11 @@ class _Library extends LibraryNotifier {
   void publish(List<LibraryEntry> entries) =>
       state = state.copyWith(entries: entries);
 
+  int refreshes = 0;
+
+  @override
+  Future<void> refresh() async => refreshes++;
+
   @override
   Future<void> removeAssets(Set<String> ids) async {
     publish(state.entries.where((entry) => !ids.contains(entry.id)).toList());
@@ -335,6 +340,51 @@ void main() {
       expect(find.text(l.onboardingPrivacyTitle), findsOneWidget);
       expect(find.text(l.onboardingPrivacyMessage), findsOneWidget);
     });
+
+    testWidgets('permission page has one continue button ($lang)', (
+      tester,
+    ) async {
+      final state = container(_Library(const LibraryState()), _Tasks([]));
+      addTearDown(state.dispose);
+      await prepare(
+        tester,
+        state,
+        home: const OnboardingScreen(),
+        locale: Locale(lang),
+      );
+      final pages = tester.widget<PageView>(find.byType(PageView)).controller!;
+      pages.jumpToPage(2);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final l = AppLocalizations.of(
+        tester.element(find.byType(OnboardingScreen)),
+      );
+      expect(find.byType(HaynPlainButton), findsNothing);
+      expect(
+        find.widgetWithText(HaynPrimaryButton, l.onboardingContinue),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('about links the privacy policy ($lang)', (tester) async {
+      final state = container(_Library(const LibraryState()), _Tasks([]));
+      addTearDown(state.dispose);
+      await prepare(
+        tester,
+        state,
+        home: const AboutScreen(),
+        locale: Locale(lang),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      final l = AppLocalizations.of(tester.element(find.byType(AboutScreen)));
+      expect(find.text(l.aboutPrivacyPolicy), findsOneWidget);
+      expect(
+        AboutScreen.privacyUrl(Locale(lang)),
+        endsWith('/PRIVACY/PRIVACY.$lang.md'),
+      );
+      // Plain builds pass no BUILD_TAG: the version line must not say "dev".
+      expect(find.textContaining('· build'), findsNothing);
+    });
   }
 
   for (final selection in [false, true]) {
@@ -392,6 +442,96 @@ void main() {
       },
     );
   }
+
+  for (final selection in [false, true]) {
+    testWidgets(
+      'more opens a row of tools in the ${selection ? 'selection' : 'viewer'} bar',
+      (tester) async {
+        final entries = selection
+            ? const [
+                LibraryEntry(id: 'a', type: AssetType.image),
+                LibraryEntry(id: 'b', type: AssetType.image),
+              ]
+            : const [LibraryEntry(id: 'video', type: AssetType.video)];
+        final library = _Library(LibraryState(entries: entries));
+        final state = container(library, _Tasks([]));
+        addTearDown(state.dispose);
+        await prepare(
+          tester,
+          state,
+          home: selection ? null : const AssetDetailScreen(assetId: 'video'),
+        );
+        if (selection) {
+          library.enterSelectionMode();
+          library.toggleSelection('a', AssetType.image);
+          library.toggleSelection('b', AssetType.image);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+        }
+        final l = AppLocalizations.of(
+          tester.element(
+            find.byType(selection ? SelectionToolbar : AssetDetailScreen),
+          ),
+        );
+        final tools = selection
+            ? [l.toolAnimateFromPhotos, l.actionShare, l.commonDelete]
+            : [l.stillExtract, l.toolAnimateFromVideo, l.toolSeparateMusic];
+        for (final tool in tools) {
+          expect(find.text(tool), findsNothing);
+        }
+        final more = find.text(l.selectionMore);
+        final barAt = tester.getRect(more);
+        await tester.tap(more);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        for (final tool in tools) {
+          expect(find.text(tool), findsOneWidget);
+          // Laid over what is above the bar.
+          expect(tester.getRect(find.text(tool)).bottom, lessThan(barAt.top));
+        }
+        // The bar stays where it was, and no sheet of buttons opens.
+        expect(tester.getRect(more), barAt);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byType(HaynPrimaryButton), findsNothing);
+
+        await tester.tap(more);
+        await tester.pump();
+        // It leaves with a motion, not at once.
+        expect(find.text(tools.first), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 300));
+        for (final tool in tools) {
+          expect(find.text(tool), findsNothing);
+        }
+        await tester.pump(const Duration(seconds: 4));
+      },
+    );
+  }
+
+  testWidgets('pulling past the top of the library refreshes it', (
+    tester,
+  ) async {
+    final library = _Library(
+      const LibraryState(
+        entries: [LibraryEntry(id: 'a', type: AssetType.image)],
+      ),
+    );
+    final state = container(library, _Tasks([]));
+    addTearDown(state.dispose);
+    await prepare(tester, state);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(library.refreshes, 0);
+    await tester.fling(
+      find.byType(CustomScrollView).first,
+      const Offset(0, 400),
+      1000,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(library.refreshes, 1);
+    await tester.pump(const Duration(seconds: 4));
+  });
 
   testWidgets(
     'UI-16: SeparateAudioScreen stops loading and shows error for missing video',

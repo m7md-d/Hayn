@@ -15,6 +15,7 @@
 		F0283F773B054AFCBE7E6309 /* VideoAperturePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0283F763B054AFCBE7E6309 /* VideoAperturePlayer.swift */; };
 		A1B2C3D4E5F60718293A4B5C /* MusicRemoverNative.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5D /* MusicRemoverNative.swift */; };
 		A1B2C3D4E5F60718293A4B5E /* Models in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5F /* Models */; };
+		B1C2D3E4F5A60718293A4B61 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B1C2D3E4F5A60718293A4B60 /* PrivacyInfo.xcprivacy */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
@@ -61,6 +62,7 @@
 		F0283F763B054AFCBE7E6309 /* VideoAperturePlayer.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = VideoAperturePlayer.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B5D /* MusicRemoverNative.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MusicRemoverNative.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B5F /* Models */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Models; sourceTree = "<group>"; };
+		B1C2D3E4F5A60718293A4B60 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
 		794CF6AE0EDAC117E09ACDEB /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
@@ -174,6 +176,7 @@
 				F0283F763B054AFCBE7E6309 /* VideoAperturePlayer.swift */,
 				A1B2C3D4E5F60718293A4B5D /* MusicRemoverNative.swift */,
 				A1B2C3D4E5F60718293A4B5F /* Models */,
+				B1C2D3E4F5A60718293A4B60 /* PrivacyInfo.xcprivacy */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -286,6 +289,7 @@
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
 				A1B2C3D4E5F60718293A4B5E /* Models in Resources */,
+				B1C2D3E4F5A60718293A4B61 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

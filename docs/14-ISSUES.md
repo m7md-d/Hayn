@@ -1407,7 +1407,7 @@
 | UI-22 | P3 | **أزرار حفظ مكررة على الشاشة نفسها.** تابع بعد قص صورة على مساحة 430×1180. يظهر «حفظ» في الشريط العلوي وفي أسفل الخيارات، وكلاهما يستدعي `_apply`. [زر الشريط](../lib/features/image_ops/presentation/compress_screen.dart#L1014) · [زر الخيارات](../lib/features/image_ops/presentation/compress_screen.dart#L1277) | وجهة الحفظ والإجراء الأساسي واضحان، واختبار الواجهة يحدد زر التنفيذ دون اختيار أول أو آخر تطابق. |
 | UI-23 | P2 | **معاينة «بدون صوت» تُهيأ بصوت مشغّل.** افتح إزالة الصوت. الشارة ظاهرة، بينما يُبنى المشغّل دون `muted` ويطلب مستوى الصوت 1 افتراضيًا. فحصت خاصية المشغّل داخل الشاشة وتهيئته في المصدر. أُزيلت الشاشة لصالح [حوار التأكيد](../lib/features/video_ops/presentation/confirm_remove_audio.dart). | الإلغاء يبقي العارض، والتأكيد يضيف مهمة حفظ نسخة صامتة. |
 | UI-24 | P3 | **وصف المهام غير متسق.** قائمة المهام تعرض «فيديو واحد» فقط للعمليات التي ترث `VideoTask`، بينما «إزالة الصوت» و«استخراج إطارات الفيديو» تظهران كصورة واحدة. تلميح زر المهام في واجهة عربية يظهر `Tasks`. [وصف المهمة](../lib/features/video_ops/presentation/video_failure_text.dart#L76) · [التبويب](../lib/app/shell/app_shell.dart) | نوع المصدر في القائمة والتفاصيل يطابق العملية وتلميح الزر يتبع لغة الواجهة. |
-| UI-25 | P3 | **«عن التطبيق» يعرض نسخة مختلفة عن الحزمة.** الصفحة تعرض `1.0.0` من ثابت Dart، ونسخة البناء الافتراضية في pubspec هي `0.1.0+1`. [عن التطبيق](../lib/features/about/presentation/about_screen.dart#L18) · [الإصدار](../pubspec.yaml#L4) | تعرض الصفحة نسخة الحزمة ورقم بنائها الحاليين. |
+| UI-25 | P3 | **أُغلق (2026-12-09، STORE-06) · «عن التطبيق» يعرض نسخة مختلفة عن الحزمة.** الصفحة تعرض `1.0.0` من ثابت Dart، ونسخة البناء الافتراضية في pubspec هي `0.1.0+1`. [عن التطبيق](../lib/features/about/presentation/about_screen.dart#L18) · [الإصدار](../pubspec.yaml#L4) | تعرض الصفحة نسخة الحزمة ورقم بنائها الحاليين. |
 | UI-26 | P2 | **إعدادات إزالة الموسيقى تتجاوز الشاشة مع تكبير النص.** افتح ملف صوت على مساحة 320×568، بالعربية ونص 200%. تجاوز أسفل الشاشة 94 بكسل. مرت ثماني شاشات أخرى في نفس فحص تجاوز RenderFlex الأولي. [شاشة إزالة الموسيقى](../lib/features/audio/presentation/separate_audio_screen.dart#L227) | يصل المستخدم إلى بدء إزالة الموسيقى في هذا المقاس بعد إزالة منزلق القوة وتشغيل القوة الكاملة دائمًا. |
 | UI-27 | P3 | **زر «ضغط» يفتح خطوة مختلفة حسب المدخل.** حدّد فيديو من المكتبة واضغط «ضغط»، فيُفتح المحرر العام دون اختيار أداة. افتح الفيديو نفسه في العارض واضغط «ضغط»، فيطلب الموجّه فتح أداة الضغط مباشرة. رصد الاختبار `initialTool` في المسارين باستخدام موجّه التطبيق الفعلي. [مدخل التحديد](../lib/app/shell/app_shell.dart#L197) · [مدخل العارض](../lib/features/library/presentation/asset_detail_screen.dart#L375) · [الموجّه](../lib/app/router/app_router.dart#L135) | يفتح الإجراء المسمّى «ضغط» خطوة الضغط من المدخلين. |
 
@@ -1429,6 +1429,136 @@
 - **فهرسة `VideoTimeline`:** تسلسل `_index(path)` قبل طلب المصغرات الأولية في [video_timeline.dart](../lib/features/video_ops/presentation/widgets/video_timeline.dart#L60) منع تداخل جلسات FFprobeKit وFFmpegKit؛ نجحت كافة اختبارات التكامل `12/12` على الهاتفين الفعليين.
 - **منع تضخم التخزين وتسرّب الملفات المؤقتة:** فُحص مسار تضخم «المستندات والبيانات» على الهاتف (سببه الرئيسي مخلفات اختبارات التكامل في `Documents/` التي لا يحذفها iOS عبر التحديث، إضافةً إلى تسربات مؤقتة حقيقية في الإنتاج). أُضيف [AppTempCleanup](../lib/core/storage/app_temp_cleanup.dart) لمسح مخلفات Hayn المؤقتة وكاش `photo_manager` عند الإقلاع عبر [app.dart](../lib/app/app.dart#L31) مع إبقاء كاش OpenCL (`litert_gpu_cache`)، وأُضيفت `purgeOrphanedBackups()` في [trash_repository.dart](../lib/features/trash/data/trash_repository.dart#L232) لحذف النسخ اليتيمة غير المرجعية في `hayn_trash` بعد الاسترداد، كما عولج حذف `hayn_clean_audio_*.wav` و`hayn_fallback_pcm_*.wav` الفوري في [music_removal_task.dart](../lib/features/audio/data/music_removal_task.dart)، وحذف `hayn_audio_*` عند مغادرة [separate_audio_screen.dart](../lib/features/audio/presentation/separate_audio_screen.dart)، وترتيب إغلاق المشغّلات قبل حذف المؤقتات في [separate_audio_result_screen.dart](../lib/features/audio/presentation/separate_audio_result_screen.dart)، واستخدام [MediaSizeChannel](../lib/features/library/presentation/widgets/asset_metadata_sheet.dart#L70) في نافذة التفاصيل لمنع تصدير الفيديو كاملًا، وتقليم نسخ المشاركة القديمة في [current_asset_bytes.dart](../lib/features/image_ops/data/current_asset_bytes.dart#L57). مغطى باختبارات [app_temp_cleanup_test.dart](../test/app_temp_cleanup_test.dart).
 - تفاصيل الاختبارات والقيود في [متابعة الواجهات](30-UI-FOLLOWUP.md#التنفيذ-والتحقق).
+
+## جاهزية App Store — 2026-12-09
+
+البنود التي وافق عليها المستخدم من فحص متطلبات أبل. الاختبارات: [ios_store_config_test.dart](../test/ios_store_config_test.dart) (حالتان) وثلاث حالات لكل لغة في [ui_followup_test.dart](../test/ui_followup_test.dart). فشلت قبل التعديل ونجحت بعده. نجحت مجموعة Flutter كاملة (372)، وبناء iOS release بلا توقيع (`Runner.app` ‏81.4MB حسب Flutter).
+
+### STORE-01 · P1 · لا ملف خصوصية للتطبيق
+
+- **الحالة:** أُصلح، ومختبر في البناء. لم يُرفع إلى App Store Connect بعد.
+- **السبب:** [AppDelegate.swift](../ios/Runner/AppDelegate.swift) يستدعي `ProcessInfo.systemUptime` (فئة System boot time). وDarkLib وFFmpeg بلا ملف خصوصية، ويستدعيان في الغالب `stat`/`fstat`. App Store Connect يرفض الرفع بـITMS-91053 إذا لم يعلن التطبيق سبب هذه الاستدعاءات.
+- **الإصلاح:** [PrivacyInfo.xcprivacy](../ios/Runner/PrivacyInfo.xcprivacy) يعلن `SystemBootTime` (`35F9.1`) و`FileTimestamp` (`C617.1`)، بلا تتبّع ولا بيانات مجموعة، ومضاف إلى Resources في هدف Runner. وُجد الملف في `Runner.app` بعد البناء.
+- **معيار الإغلاق:** أول رفع إلى TestFlight يمر بلا رسالة ITMS-91053. أي API تذكره الرسالة يُضاف بسببه.
+
+### STORE-02 · P2 · مفتاحا التشفير واللغات
+
+- **الحالة:** أُصلح، ومختبر في البناء.
+- **الإصلاح:** `ITSAppUsesNonExemptEncryption = false` و`CFBundleLocalizations = [ar, en]` في [Info.plist](../ios/Runner/Info.plist). قُرئت القيمتان من `Runner.app/Info.plist`.
+
+### STORE-03 · P1 · لا رابط لسياسة الخصوصية
+
+- **الحالة:** أُصلح محليًا.
+- **السبب:** التوجيه 5.1.1(i) يطلب رابط السياسة داخل التطبيق.
+- **الإصلاح:** السياسة في [PRIVACY/PRIVACY.ar.md](../PRIVACY/PRIVACY.ar.md) و[PRIVACY/PRIVACY.en.md](../PRIVACY/PRIVACY.en.md). خلية «سياسة الخصوصية» في [عن التطبيق](../lib/features/about/presentation/about_screen.dart) تفتح نسخة لغة التطبيق على فرع `main`.
+- **معيار الإغلاق:** الرابطان يفتحان من التطبيق بعد وصول المجلد إلى `main` في المستودع العام.
+
+### STORE-04 · P2 · شاشة ما قبل إذن الصور فيها مخرج
+
+- **الحالة:** أُصلح، ومختبر محليًا.
+- **السبب:** آخر صفحة في [التعريف](../lib/features/onboarding/presentation/onboarding_screen.dart) كان فيها «منح الإذن» و«لاحقًا». التوجيه 5.1.1(iv) يرفض رسالة تسبق طلب الإذن إن أمكن تخطيه منها.
+- **الإصلاح:** زر واحد «متابعة» يطلب الإذن ثم يكمل التعريف. حُذف النصان `onboardingPermissionGrant` و`onboardingSkip`.
+
+### STORE-05 · P2 · ملفات InfoPlist.strings خارج هدف Runner
+
+- **الحالة:** مفتوح، لم يوافق المستخدم على صيغة الإصلاح.
+- **الدليل:** `ar.lproj/InfoPlist.strings` و`en.lproj/InfoPlist.strings` غير مذكورين في `project.pbxproj`، و`knownRegions` فيها `en` و`Base` فقط. `Runner.app` المبني ليس فيه إلا `Base.lproj`، فنص إذن الصور العربي لا يظهر. و`NSPhotoLibraryAddUsageDescription` غير موجود في ملفّي الترجمة.
+- **معيار الإغلاق:** يظهر `ar.lproj/InfoPlist.strings` داخل `Runner.app`، ويعرض الآيفون بالعربية نص الإذن العربي.
+
+### STORE-06 · P3 · الإصدار ووسم البناء
+
+- **الحالة:** أُصلح، ومختبر محليًا. يغلق UI-25.
+- **الإصلاح:** `version: 1.0.0+1` في [pubspec.yaml](../pubspec.yaml)، فيطابق `1.0.0` في «عن التطبيق». لا يُعرض `· build …` إلا إذا مُرِّر `BUILD_TAG`. قرأ البناء `CFBundleShortVersionString = 1.0.0` و`CFBundleVersion = 1`. وتأخذ Android ‏`versionName` من الإصدار نفسه.
+
+## «المزيد» والفيديو والتحريك — 2026-12-09
+
+### UI-29 · P3 · «المزيد» يفتح ورقة أزرار زرقاء لا تشبه الشريط
+
+- **الحالة:** أُصلح، ومختبر محليًا وعلى المحاكي.
+- **السبب:** «المزيد» في شريط العارض وفي شريط التحديد كان يفتح `showHaynActionSheet`: أزرار ملء العرض بلون التمييز. بلاغ المستخدم مع لقطة من الآيفون: الخيارات امتداد للشريط فيجب أن تشبهه.
+- **الإصلاح:** «المزيد» يُظهر صفًا بأزرار الشريط نفسها (`_DetailActionButton` في [العارض](../lib/features/library/presentation/asset_detail_screen.dart)، و`_ToolbarAction` في [شريط التحديد](../lib/features/library/presentation/widgets/selection_toolbar.dart))، فوق ما يعلو الشريط مباشرة، وينتهي فوق زر «المزيد» الذي يصير رمز إغلاق. يظهر ويختفي بتلاشٍ وانزلاق (180 مللي ثانية) عبر [HaynBarTray](../lib/shared/widgets/bar_tray.dart) (`OverlayPortal`)، فلا يتحرك الشريط ولا الشريط المصغّر ولا الشبكة. يُغلق بالضغط مرة ثانية، أو باختيار أداة، أو بالانتقال لعنصر آخر، أو بإخفاء الواجهة. «حذف» بلون الخطر. حُذف `showHaynActionSheet` و`HaynSheetAction` لأنه لم يبقَ لهما مستدعٍ.
+- **المتابعة (2026-12-09):** النسخة الأولى وضعت الصف داخل الشريط فارتفع الشريط المصغّر والشبكة، وظهر بلا حركة. بلّغ المستخدم عن الاثنين.
+- **الاختبار:** `more opens a row of tools in the viewer/selection bar` في [ui_followup_test.dart](../test/ui_followup_test.dart): الأدوات فوق حافة الشريط، وزر «المزيد» في موضعه، والصف يبقى أثناء خروجه ثم يختفي.
+
+### UI-30 · P3 · شريط الفيديو وزر ملء الشاشة يتبعان أبعاد الفيديو
+
+- **الحالة:** أُصلح، ومختبر محليًا وعلى المحاكي.
+- **السبب:** الشريط وزر ملء الشاشة كانا داخل [AssetVideoPlayer](../lib/features/library/presentation/widgets/asset_video_player.dart) فوق أسفل الصورة، فيتغير موضعهما مع أبعاد كل فيديو. والصف يتبع اتجاه اللغة، فكان الزر يسارًا في العربية والشريط يمتلئ من اليسار والوقتان معكوسان. بلاغ المستخدم: الزر يمين في كل اللغات، والشريط ثابت فوق شريط الوسائط.
+- **الإصلاح:** `VideoPlaybackBar` مستقل، من اليسار لليمين دائمًا: الوقت المنقضي، والشريط، والمدة، ثم الزر يمينًا. المشغّل في العارض يسلّم أدواته عبر `VideoControlsSlot` للصفحة الحالية، فيرسم العارض الشريط فوق الشريط المصغّر بموضع ثابت. منطقة السحب صارت الشريط نفسه بارتفاع 44 بدل الصف كله، فلا يحسب الوقتان ضمن الموضع. في ملء الشاشة وفي شاشات التحرير يبقى الشريط أسفل المشغّل.
+- **الاختبار:** في [video_player_route_test.dart](../test/video_player_route_test.dart): `the fullscreen button sits at the end of the timeline`، و`the fullscreen button stays on the right in Arabic`، و`a host slot takes the timeline out of the player`.
+
+### UI-32 · P2 · اللمس في أي مكان يوقف الفيديو
+
+- **الحالة:** أُصلح، ومختبر محليًا وعلى المحاكي.
+- **السبب:** المشغّل كان يلتقط كل لمسة ويبدّل التشغيل، فلا يمكن إخفاء أدوات العارض أثناء الفيديو.
+- **الإصلاح:** في العارض، اللمس خارج زر الوسط يُظهر الأدوات أو يخفيها والفيديو مستمر، وزر الوسط يشغّل ويوقف (يظهر «إيقاف مؤقت» أثناء التشغيل) ويختفي مع الأدوات. وفي ملء الشاشة السلوك نفسه للمس والأدوات. شاشات التحرير بلا أدوات تخفى، فيبقى اللمس فيها يشغّل ويوقف.
+- **الاختبار:** `a tap outside the centre goes to the host, not the video` و`hidden host controls hide the centre button`. وعلى المحاكي: لمس جانب الفيديو أثناء التشغيل أخفى الأدوات واستمر من 0:06 إلى 0:12.
+- **المتابعة (2026-12-09، بلاغ المستخدم):**
+  - اهتزاز عند إخفاء الأدوات: `_toggleUi` كان يطلب `selectionClick`. حُذف.
+  - بطء الاستجابة: الصفحة تسجّل النقر المزدوج للتكبير حتى للفيديو (والمعالج يعود فورًا للفيديو)، فيحجز Flutter كل نقرة نحو 300 مللي ثانية انتظارًا لنقرة ثانية. صار النقر المزدوج للصور فقط.
+  - زر التشغيل لا يختفي: صار يتلاشى بعد 2.5 ث بلا لمس أثناء التشغيل، ويعود مع ظهور الأدوات أو عند الإيقاف. الاختبار: `the play button fades after a short idle during playback`.
+
+### UI-33 · محرر الفيديو موزع على ثلاث نوافذ
+
+- **الحالة:** أُصلح. مختبر محليًا؛ نتيجة المحاكي أدناه.
+- **السبب:** المحرر كان قائمة تفتح نافذة للقص وأخرى لقص الحواف وثالثة للضغط. بلاغ المستخدم: يكون مثل ضغط الصور، شاشة واحدة بإعداداتها.
+- **الإصلاح:** [VideoEditorScreen](../lib/features/video_ops/presentation/video_editor_screen.dart) شاشة واحدة على نمط ضغط الصور: المعاينة وشريط القص ثابتان أعلاها، وتحتهما قسم «قص الحواف» (يفتح لوحة القص مكان المشغّل مع نسب الأبعاد)، ومفتاح «ضغط» تظهر تحته إعداداته وتقدير الحجم، أو خيارات الصورة المتحركة في وضعها، ثم «تعديل الأصل / حفظ كنسخة» وزر الحفظ. الأجزاء صارت عناصر: [VideoTrimControls](../lib/features/video_ops/presentation/widgets/video_trim_controls.dart) و[VideoCompressSettings](../lib/features/video_ops/presentation/widgets/video_compress_settings.dart) (يعيد التخطيط حين يتغير القص). حُذفت `TrimVideoScreen` و`CropVideoScreen` و`CompressVideoScreen` وأربعة نصوص بقيت بلا استخدام. مسارات `/trim` و`/crop-video` و`/compress-video` تفتح الشاشة نفسها، الأخيرتان بلوحة القص أو بالضغط مفعّلًا.
+- **الاختبار:** حُدّثت `video_editor_test.dart` و`video_compression_regression_test.dart` واختبارا القص في `integration_test/ui_followup_test.dart` للشكل الجديد.
+
+### UI-31 · السحب للتحديث في المكتبة
+
+- **الحالة:** منفذ، ومختبر محليًا.
+- **التنفيذ:** السحب لأسفل من أعلى المكتبة يُظهر `RefreshIndicator` (السهم الدائر) ويستدعي `LibraryNotifier.refresh`: يعيد قراءة الألبومات والصفحة الأولى، ثم مزامنة الفهرس كما عند الرجوع للتطبيق. معطّل أثناء التحديد بالسحب.
+- **الاختبار:** `pulling past the top of the library refreshes it` في [ui_followup_test.dart](../test/ui_followup_test.dart). على المحاكي انتهى التحديث قبل أن تلتقطه الصورة، فلم يُتحقق من موضع السهم بصريًا.
+
+### VID-22 · P2 · الفيديو يستمر بالتشغيل خلف الأدوات
+
+- **الحالة:** أُصلح، ومختبر محليًا. لم يُجرَّب على الهاتف.
+- **السبب:** [AssetVideoPlayer](../lib/features/library/presentation/widgets/asset_video_player.dart) لا يعرف أن شاشة فُتحت فوقه، فيبقى الصوت والتشغيل عند فتح القص أو الضغط.
+- **الإصلاح:** يتوقف المشغّل حين لا يعود مساره الحالي (`ModalRoute.isCurrent`)، إلا في ملء الشاشة لأنه يعرض المشغّل نفسه. يشمل العارض ومحرر الفيديو.
+- **الاختبار:** `opening a screen over the player pauses it` في [video_player_route_test.dart](../test/video_player_route_test.dart). فشل قبل الإصلاح (`Expected: false, Actual: true`) ونجح بعده.
+
+### VID-23 · P2 · فيديو MP4 المجزأ لا يفتح في الضغط والقص ويعمل في العارض
+
+- **الحالة:** السبب مثبت. الإصلاح ينتظر قرار المستخدم في الطريقة.
+- **الدليل:** الفيديوهان من المستخدم (`55141734-…MOV` و`DF0BC8AE-…MP4`، في جذر المشروع ولا يدخلان المستودع) كلاهما MP4 مجزأ: جداول العينات في `moov` فارغة، والعينات في صناديق `moof` (19 و5 مقاطع). `ffprobe` لا يعطي عدد إطارات (`nb_frames=N/A`). أداة DarkVid ‏`cargo run --example video_edit -- <الملف>` تعيد `Err(Unsupported("fragmented mp4"))` للاثنين، من [edit.rs](../native/darkvid/src/edit.rs) في `scan`. وعلى محاكي iPhone 18 Pro يعرض هين للفيديو نفسه «هين ما يقدر يقرأ بنية هذا الفيديو للتعديل.» بعد «قص». العارض يشغّله لأن AVPlayer يقرأ الصيغة المجزأة.
+- **سبب الرفض:** قرار تصميم موثق في [بحث الفيديو §4](27-VIDEO-RESEARCH.md#4-المحرك-مكتبة-darkvid-native-darkvid-2026-12-02): المحرر يرفض MP4 المجزأ بسبب مصنف.
+- **معيار الإغلاق:** يفتح الفيديوهان في القص والضغط، ويُحفظ القص بلا إعادة ترميز، ويطابق الناتج المصدر عند قارئ مستقل.
+- **قرار المستخدم (2026-12-09):** يتعلم DarkVid قراءة MP4 المجزأ. الخطة والملفات والمخاطر في التقرير، وتنتظر الموافقة قبل التنفيذ. وإعادة ترتيب الملفين بـ`ffmpeg -c copy` جعلت `inspect` ينجح (19.06 و19.00 ث)، فالعائق الوحيد هو القراءة.
+
+### ANIM-06 · فيديو إلى صورة متحركة
+
+- **الحالة:** منفذ. نتيجة المحاكي أدناه.
+- **التنفيذ:** «المزيد ← فيديو إلى متحرّكة» في العارض يفتح [محرر الفيديو](../lib/features/video_ops/presentation/video_editor_screen.dart) بوضع `animation`: قص المدة وقص الحواف من شاشاتهما الحالية، ثم الصيغة (WebP وAVIF وGIF) ومعدل الإطارات والضلع الأطول والجودة. يبدأ بأول 10 ثوانٍ وبضلع 720 إن كان الفيديو أكبر. المهمة [PhotoAnimationTask.fromVideo](../lib/features/animated/data/photo_animation_task.dart) تفك المقطع بـFFmpeg (قص، `fps`، تحجيم) ثم تمر بمرمّز تحريك الصور ومُحققه وحفظه نفسها.
+- **HDR:** المهمة ترفض فيديو PQ أو HLG أو Dolby Vision قبل الفك (`PhotoExportStage.hdr`) وتعرض الرسالة العامة «حدث خطأ ما»، حتى يقرر المستخدم.
+- **قياس 2026-12-09:** FFmpeg المشحون نفسه (8.1.2 min، بلا `zscale`) فيه إدارة الألوان في swscale (`libswscale/cms.c`)، و`scale` يقبل `out_transfer` و`out_primaries` و`intent`. شُغّل بنسخة macOS من الحزمة نفسها عبر FFmpegKit:
+  - عينة HLG وPQ صنعها CoreImage من صورة SDR (مستقلة عن FFmpeg): التحويل الافتراضي يطابق الأصل بـ33.8 و33.4 dB، وأشرطة ألوان HDR بـ26.2 و25.8 dB. بلا تحويل (المسار الحالي) 12–18 dB، والألوان باهتة.
+  - فيديو iPhone 13 Pro حقيقي (HLG وDolby Vision، 4K): مقارنة بنسخة SDR من AVFoundation في 4 لقطات، `intent=perceptual` بين 20.5 و25.9 dB و`saturation` بين 21.8 و29.3، والافتراضي 13.3–16.2 لأنه يقص الإضاءات العالية، وبلا تحويل 17.8–21.3.
+  - الكلفة: 0 بايت. الوقت لـ10 ث بـ15 إطارًا و720 على Apple M6: ‏5.87 و6.15 ث بلا تحويل، و6.58 و6.80 مع `perceptual` (+11%). لم يُقس على هاتف.
+- **مقارنة الحلول (2026-12-09):** 12 طريقة على 7 لقطات. PSNR بالـdB مقابل الأصل (صورة وأشرطة صُنعت HDR بـCoreImage) أو مقابل نسخة SDR من AVFoundation (فيديو iPhone 13 Pro حقيقي). `cms_*` هو swscale بنواياه، و`tm_*` فلتر `tonemap` بعد تخطيط خطي بـswscale (كلاهما في المكتبة الحالية)، و`z_*` هو `zscale` من بناء FFmpegKit ‏`video` (جُرّب على المحاكي بإعادة وسم شريحة arm64). الصور في `build/hdr-tonemap-comparison.png`.
+
+  | الطريقة | صورة HLG | صورة PQ | أشرطة HLG | أشرطة PQ | حقيقي 3ث | حقيقي 6ث | حقيقي 9.5ث |
+  |---|---|---|---|---|---|---|---|
+  | بلا تحويل (الحالي) | 18.0 | 12.4 | 16.4 | 12.8 | 19.4 | 18.1 | 18.6 |
+  | cms_relative | 34.0 | 33.8 | 26.2 | 25.8 | 14.8 | 13.3 | 15.0 |
+  | cms_perceptual | 14.8 | 12.7 | 16.1 | 14.4 | 21.7 | 20.5 | 21.8 |
+  | cms_saturation | 11.3 | 7.2 | 12.5 | 9.3 | 23.0 | 21.9 | 21.8 |
+  | tm_hable | 12.5 | 12.5 | 14.4 | 14.5 | 21.8 | 21.9 | 21.6 |
+  | tm_mobius | 26.2 | 25.9 | 21.8 | 21.5 | 17.1 | 14.8 | 16.7 |
+  | tm_reinhard | 20.4 | 20.3 | 20.0 | 20.1 | 18.9 | 16.8 | 18.5 |
+  | tm_clip | 28.5 | 28.4 | 22.7 | 22.1 | 14.5 | 13.0 | 14.8 |
+  | z_hable (npl 100) | 17.8 | 17.9 | 20.0 | 19.8 | 20.4 | 18.5 | 20.0 |
+  | z_hable (npl 203) | 12.3 | 12.3 | 14.6 | 14.5 | 23.8 | 22.8 | 23.8 |
+  | z_mobius | 19.9 | 19.7 | 19.7 | 19.6 | 13.7 | 11.7 | 13.1 |
+  | z_reinhard | 22.4 | 22.2 | 21.4 | 21.5 | 14.8 | 13.1 | 14.4 |
+
+  - الحجم: بناء `video` يزيد شريحة iOS arm64 من 14.5 إلى 18.8 MB، وملف Android AAR ‏2.3.0 من 39.4 إلى 62.6 MB لكل المعماريات، ولا بناء `video` للإصدار 2.2.2 المثبت. ويضيف مكتبات (zimg وdav1d وlibass وfreetype وغيرها، رخصها في الحزمة).
+  - الوقت على المحاكي لـ10 ث: بلا تحويل 6.3–6.7 ث، وcms 6.5–7.1، وtm_hable 7.3–7.8، وz_hable 6.6–6.7.
+  - القرار للمستخدم.
+- **الاختبار:** `video stretch exports trimmed and cropped webp/avif/gif` في [photo_animation_test.dart](../integration_test/photo_animation_test.dart): فيديو ألوانه معروفة، قص ثانية واحدة ونصف الإطار، والتحقق من 10 إطارات بأبعاد 64×96 ومدة 100 مللي ثانية ولون أخضر بلا أثر للنصف المقصوص.
+- **النتيجة (2026-12-09):** نجحت مجموعة `photo_animation_test.dart` كاملة على محاكي iOS مؤقت (12 من 12، منها الحالات الثلاث الجديدة). ومن الواجهة على محاكي iPhone 18 Pro: «المزيد» ثم «فيديو إلى متحرّكة» ثم «تصدير» لفيديو 8 ثوانٍ بـWebP و25 إطارًا/ث وضلع 720 اكتملت في نحو 22 ثانية وحُفظت في Photos.
+- **وُجد أثناءه:** مهام التحريك كانت تظهر في قائمة المهام بعنوان «المهام»، لأن `taskTitleFor` لم يعرف أنواعها، وهذا يشمل تحريك الصور أيضًا. صار العنوان «فيديو إلى متحرّكة» أو «صور إلى متحرّكة» حسب المصدر، ووصف العدد «فيديو واحد» للفيديو. الاختبار: [task_title_test.dart](../test/task_title_test.dart).
+- **باقٍ:** الشاشة القديمة `animate_from_video_screen.dart` و`AnimateGifFromVideoTask` لم يعد يستدعيهما شيء، وتنتظران قرار المستخدم. والتقدم يبقى عند «prepare — 0%» أثناء فك FFmpeg، ثم يقفز.
 
 ## أمور أُصلحت أو استُبعدت — لا تُفتح من جديد بلا دليل
 

@@ -7,6 +7,7 @@
 export 'advanced_settings_card.dart';
 export 'app_bars.dart';
 export 'badges.dart';
+export 'bar_tray.dart';
 export 'buttons.dart';
 export 'comparison_viewer.dart';
 export 'controls.dart';

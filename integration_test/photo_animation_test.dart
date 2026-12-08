@@ -16,7 +16,10 @@ import 'package:hayn/features/animated/data/export_still_frame_task.dart';
 import 'package:hayn/features/animated/data/still_frame_source.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/features/image_ops/data/gallery_saver.dart';
+import 'package:hayn/features/animated/data/image_sequence.dart';
 import 'package:hayn/features/video_ops/data/ffmpeg_runner.dart';
+import 'package:hayn/features/video_ops/data/video_selection.dart';
+import 'package:hayn/features/video_ops/data/video_source.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -234,6 +237,98 @@ void main() {
       await dir.delete(recursive: true);
     }
   });
+
+  for (final format in PhotoFormat.values) {
+    testWidgets('video stretch exports trimmed and cropped ${format.name}', (
+      _,
+    ) async {
+      final dir = await (await getTemporaryDirectory()).createTemp(
+        'video-animation-',
+      );
+      try {
+        // Magenta left half; the right half is red, then green, then blue,
+        // one second each at 10 fps.
+        final video = File('${dir.path}/stretch.mov');
+        final run = await FfmpegRunner.run([
+          for (final colour in ['red', 'lime', 'blue']) ...[
+            '-f',
+            'lavfi',
+            '-i',
+            'color=$colour:s=64x96:r=10:d=1',
+          ],
+          '-f',
+          'lavfi',
+          '-i',
+          'color=magenta:s=64x96:r=10:d=3',
+          '-filter_complex',
+          '[0:v][1:v][2:v]concat=n=3:v=1:a=0[r];[3:v][r]hstack',
+          '-c:v',
+          'mjpeg',
+          video.path,
+        ]);
+        expect(await run.success, isTrue);
+        final asset = await GallerySaver.saveVideo(
+          video,
+          filename: 'stretch.mov',
+        );
+        expect(asset, isNotNull);
+        final staged = await VideoSource.current(asset!);
+        final task = PhotoAnimationTask.fromVideo(
+          sourceAssetId: asset.id,
+          stagedInput: staged,
+          selection: const VideoSelection(
+            trim: (
+              start: Duration(milliseconds: 1000),
+              end: Duration(milliseconds: 2000),
+            ),
+            crop: Rect.fromLTRB(.5, 0, 1, 1),
+          ),
+          fps: 10,
+          format: format,
+          maxEdge: null,
+          quality: 90,
+        );
+        try {
+          expect((await task.run().toList()).last, isA<TaskSucceeded>());
+          final result = (await AssetEntity.fromId(
+            task.outputAssetIds.single,
+          ))!;
+          final bytes = (await result.originBytes)!;
+          final codec = await openImageSequence(bytes);
+          try {
+            expect(codec.frameCount, 10);
+            for (var i = 0; i < codec.frameCount; i++) {
+              final frame = await codec.getNextFrame();
+              try {
+                expect((frame.image.width, frame.image.height), (64, 96));
+                expect(frame.duration, const Duration(milliseconds: 100));
+                final pixels = (await frame.image.toByteData(
+                  format: ui.ImageByteFormat.rawRgba,
+                ))!;
+                for (final x in [2, 32, 61]) {
+                  final at = (48 * 64 + x) * 4;
+                  expect(pixels.getUint8(at + 1), greaterThan(200));
+                  expect(pixels.getUint8(at), lessThan(60));
+                  expect(pixels.getUint8(at + 2), lessThan(60));
+                }
+              } finally {
+                frame.image.dispose();
+              }
+            }
+          } finally {
+            codec.dispose();
+          }
+          // Cleanup releases the staged copy of the video.
+          await task.cleanup();
+          expect(await staged.exists(), isFalse);
+        } finally {
+          await task.cleanup();
+        }
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    });
+  }
 }
 
 Future<void> _expectViewerFrames(

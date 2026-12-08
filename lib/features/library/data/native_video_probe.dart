@@ -8,7 +8,11 @@ import 'package:flutter/services.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 
 class VideoProbeInfo {
-  const VideoProbeInfo({required this.codec, required this.fps, required this.frames});
+  const VideoProbeInfo({
+    required this.codec,
+    required this.fps,
+    required this.frames,
+  });
   final String codec;
   final double fps;
   final int frames;

@@ -8,6 +8,7 @@ import '../../../../core/batch/batch_savings_estimator.dart';
 import '../../../../core/capabilities/format_capabilities.dart';
 import '../../../../data/index/index_providers.dart';
 import '../../../settings/providers/preferences_providers.dart';
+import '../../../../shared/widgets/bar_tray.dart';
 import '../providers/library_provider.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -25,7 +26,15 @@ import '../providers/library_provider.dart';
 // and uses the user's default format + quality as the projection target.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class SelectionToolbar extends ConsumerWidget {
+/// A tool that "more" reveals above the toolbar.
+typedef SelectionMoreAction = ({
+  IconData icon,
+  String label,
+  VoidCallback onTap,
+  bool destructive,
+});
+
+class SelectionToolbar extends ConsumerStatefulWidget {
   const SelectionToolbar({
     required this.hasSelection,
     required this.isVideo,
@@ -34,7 +43,7 @@ class SelectionToolbar extends ConsumerWidget {
     required this.onVideoEdit,
     required this.onTrim,
     required this.onRemoveAudio,
-    required this.onMore,
+    required this.moreActions,
     super.key,
   });
 
@@ -52,113 +61,150 @@ class SelectionToolbar extends ConsumerWidget {
   final VoidCallback onVideoEdit;
   final VoidCallback onTrim;
   final VoidCallback onRemoveAudio;
-  final VoidCallback onMore;
+
+  /// Built when "more" opens, so it reflects the selection at that moment.
+  final List<SelectionMoreAction> Function() moreActions;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SelectionToolbar> createState() => _SelectionToolbarState();
+}
+
+class _SelectionToolbarState extends ConsumerState<SelectionToolbar> {
+  List<SelectionMoreAction> _more = const [];
+
+  @override
+  void didUpdateWidget(SelectionToolbar old) {
+    super.didUpdateWidget(old);
+    // Its tools were for the previous selection.
+    if (!widget.hasSelection || old.isVideo != widget.isVideo) {
+      _more = const [];
+    }
+  }
+
+  void _toggleMore() =>
+      setState(() => _more = _more.isEmpty ? widget.moreActions() : const []);
+
+  @override
+  Widget build(BuildContext context) {
     final hc = context.hc;
     final l = AppLocalizations.of(context);
-
-    return Container(
-      decoration: BoxDecoration(
-        color: hc.surface,
-        border: Border(
-          top: BorderSide(color: hc.border, width: AppHairline.thickness),
-        ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // ── Savings chip (image selections only — it's a compression
-            // estimate; videos go through their own pipeline). ────────────
-            if (hasSelection && !isVideo)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md, AppSpacing.s2, AppSpacing.md, 0,
-                ),
-                child: const _SavingsChip(),
-              ),
-            // ── Action row — image vs video. ─────────────────────────────
-            SizedBox(
-              height: 64,
-              child: isVideo
-                  ? Row(
-                      children: [
-                        Expanded(
-                          child: _ToolbarAction(
-                            icon: Icons.video_settings_rounded,
-                            label: l.selectionCompress,
-                            tone: _ToolbarTone.primary,
-                            enabled: hasSelection,
-                            batchSupported: false,
-                            onTap: onVideoEdit,
-                          ),
-                        ),
-                        Expanded(
-                          child: _ToolbarAction(
-                            icon: Icons.content_cut_rounded,
-                            label: l.toolTrim,
-                            enabled: hasSelection,
-                            batchSupported: false,
-                            onTap: onTrim,
-                          ),
-                        ),
-                        Expanded(
-                          child: _ToolbarAction(
-                            icon: Icons.music_off_rounded,
-                            label: l.toolRemoveAudio,
-                            enabled: hasSelection,
-                            batchSupported: false,
-                            onTap: onRemoveAudio,
-                          ),
-                        ),
-                        Expanded(
-                          child: _ToolbarAction(
-                            icon: Icons.more_horiz_rounded,
-                            label: l.selectionMore,
-                            enabled: hasSelection,
-                            batchSupported: true,
-                            onTap: onMore,
-                          ),
-                        ),
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        Expanded(
-                          child: _ToolbarAction(
-                            icon: Icons.compress_rounded,
-                            label: l.selectionCompress,
-                            tone: _ToolbarTone.primary,
-                            enabled: hasSelection,
-                            batchSupported: true,
-                            onTap: onCompress,
-                          ),
-                        ),
-                        Expanded(
-                          child: _ToolbarAction(
-                            icon: Icons.auto_fix_high_rounded,
-                            label: l.selectionStripMetadata,
-                            enabled: hasSelection,
-                            batchSupported: true,
-                            onTap: onStripMetadata,
-                          ),
-                        ),
-                        Expanded(
-                          child: _ToolbarAction(
-                            icon: Icons.more_horiz_rounded,
-                            label: l.selectionMore,
-                            enabled: hasSelection,
-                            batchSupported: true,
-                            onTap: onMore,
-                          ),
-                        ),
-                      ],
-                    ),
+    final hasSelection = widget.hasSelection;
+    final more = _ToolbarAction(
+      icon: _more.isEmpty ? Icons.more_horiz_rounded : Icons.close_rounded,
+      label: l.selectionMore,
+      enabled: hasSelection,
+      batchSupported: true,
+      onTap: _toggleMore,
+    );
+    final actions = widget.isVideo
+        ? [
+            _ToolbarAction(
+              icon: Icons.video_settings_rounded,
+              label: l.selectionCompress,
+              tone: _ToolbarTone.primary,
+              enabled: hasSelection,
+              batchSupported: false,
+              onTap: widget.onVideoEdit,
             ),
-          ],
+            _ToolbarAction(
+              icon: Icons.content_cut_rounded,
+              label: l.toolTrim,
+              enabled: hasSelection,
+              batchSupported: false,
+              onTap: widget.onTrim,
+            ),
+            _ToolbarAction(
+              icon: Icons.music_off_rounded,
+              label: l.toolRemoveAudio,
+              enabled: hasSelection,
+              batchSupported: false,
+              onTap: widget.onRemoveAudio,
+            ),
+            more,
+          ]
+        : [
+            _ToolbarAction(
+              icon: Icons.compress_rounded,
+              label: l.selectionCompress,
+              tone: _ToolbarTone.primary,
+              enabled: hasSelection,
+              batchSupported: true,
+              onTap: widget.onCompress,
+            ),
+            _ToolbarAction(
+              icon: Icons.auto_fix_high_rounded,
+              label: l.selectionStripMetadata,
+              enabled: hasSelection,
+              batchSupported: true,
+              onTap: widget.onStripMetadata,
+            ),
+            more,
+          ];
+    // The extra tools sit in the toolbar's own columns, ending above "more".
+    final extra = [
+      for (var i = _more.length; i < actions.length; i++) const Spacer(),
+      for (final action in _more)
+        Expanded(
+          child: _ToolbarAction(
+            icon: action.icon,
+            label: action.label,
+            tone: action.destructive
+                ? _ToolbarTone.danger
+                : _ToolbarTone.neutral,
+            enabled: hasSelection,
+            batchSupported: true,
+            onTap: () {
+              setState(() => _more = const []);
+              action.onTap();
+            },
+          ),
+        ),
+    ];
+
+    final decoration = BoxDecoration(
+      color: hc.surface,
+      border: Border(
+        top: BorderSide(color: hc.border, width: AppHairline.thickness),
+      ),
+    );
+    // "More" lays its tools over the grid above the toolbar, so the toolbar
+    // and the grid stay where they are.
+    return HaynBarTray(
+      open: _more.isNotEmpty,
+      tray: DecoratedBox(
+        decoration: decoration,
+        child: SizedBox(height: 64, child: Row(children: extra)),
+      ),
+      child: Container(
+        decoration: decoration,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // ── Savings chip (image selections only — it's a compression
+              // estimate; videos go through their own pipeline). ────────────
+              if (hasSelection && !widget.isVideo)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.s2,
+                    AppSpacing.md,
+                    0,
+                  ),
+                  child: const _SavingsChip(),
+                ),
+              // ── Action row — image vs video. ─────────────────────────────
+              SizedBox(
+                height: 64,
+                child: Row(
+                  children: [
+                    for (final action in actions) Expanded(child: action),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -182,12 +228,16 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
   int? _lastKey;
 
   Future<BatchSavingsEstimate> _estimate(
-      List<String> ids, DefaultFormat format, int quality) async {
+    List<String> ids,
+    DefaultFormat format,
+    int quality,
+  ) async {
     // Mime-aware facts from the index, so the chip classifies each source the
     // SAME way the compress screen does — spanning the WHOLE selection (even
     // select-all over thousands), not just the loaded grid pages.
-    final rows =
-        await ref.read(mediaIndexDatabaseProvider).estimateFactsFor(ids);
+    final rows = await ref
+        .read(mediaIndexDatabaseProvider)
+        .estimateFactsFor(ids);
     final facts = [
       for (final r in rows)
         BatchSavingsEstimator.factsFrom(
@@ -199,7 +249,10 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
         ),
     ];
     return BatchSavingsEstimator.estimate(
-        facts: facts, format: format, quality: quality);
+      facts: facts,
+      format: format,
+      quality: quality,
+    );
   }
 
   @override
@@ -208,8 +261,9 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
     // models the real codec too, so both land on the same number.
     final caps = ref.watch(formatCapabilitiesProvider);
     final raw = ref.watch(defaultFormatProvider);
-    final format =
-        raw == DefaultFormat.auto ? DefaultFormat.resolveAuto(caps) : raw;
+    final format = raw == DefaultFormat.auto
+        ? DefaultFormat.resolveAuto(caps)
+        : raw;
     final quality = qualityIntFor(ref.watch(defaultQualityProvider));
     final ids = ref.watch(libraryProvider.select((s) => s.selectedIds));
     final key = Object.hash(Object.hashAllUnordered(ids), format, quality);
@@ -226,7 +280,8 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
         if (!snap.hasData) {
           return _ChipShell(
             child: SizedBox(
-              width: 12, height: 12,
+              width: 12,
+              height: 12,
               child: CircularProgressIndicator(
                 strokeWidth: 1.6,
                 color: hc.text3,
@@ -270,8 +325,7 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: hc.successSoft,
                   borderRadius: BorderRadius.circular(AppRadius.full),
@@ -312,7 +366,9 @@ class _ChipShell extends StatelessWidget {
       alignment: AlignmentDirectional.centerStart,
       child: Container(
         padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.s3, vertical: 6),
+          horizontal: AppSpacing.s3,
+          vertical: 6,
+        ),
         decoration: BoxDecoration(
           color: hc.surfaceSunken,
           borderRadius: BorderRadius.circular(AppRadius.full),
@@ -329,7 +385,7 @@ class _ChipShell extends StatelessWidget {
 // for the next round of tools).
 // ─────────────────────────────────────────────────────────────────────────────
 
-enum _ToolbarTone { neutral, primary }
+enum _ToolbarTone { neutral, primary, danger }
 
 class _ToolbarAction extends StatefulWidget {
   const _ToolbarAction({
@@ -359,19 +415,22 @@ class _ToolbarActionState extends State<_ToolbarAction> {
   Widget build(BuildContext context) {
     final hc = context.hc;
     final theme = Theme.of(context);
-    final baseColor =
-        widget.tone == _ToolbarTone.primary ? hc.accent : hc.text2;
+    final baseColor = switch (widget.tone) {
+      _ToolbarTone.primary => hc.accent,
+      _ToolbarTone.danger => hc.dangerColor,
+      _ToolbarTone.neutral => hc.text2,
+    };
     final color = widget.enabled
         ? baseColor
         : baseColor.withValues(alpha: 0.35);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTapDown:
-          widget.enabled ? (_) => setState(() => _pressed = true) : null,
+      onTapDown: widget.enabled ? (_) => setState(() => _pressed = true) : null,
       onTapUp: widget.enabled ? (_) => setState(() => _pressed = false) : null,
-      onTapCancel:
-          widget.enabled ? () => setState(() => _pressed = false) : null,
+      onTapCancel: widget.enabled
+          ? () => setState(() => _pressed = false)
+          : null,
       onTap: widget.enabled
           ? () {
               HapticFeedback.lightImpact();
@@ -406,8 +465,7 @@ class _ToolbarActionState extends State<_ToolbarAction> {
                           decoration: BoxDecoration(
                             color: hc.warningColor,
                             shape: BoxShape.circle,
-                            border: Border.all(
-                                color: hc.surface, width: 1.5),
+                            border: Border.all(color: hc.surface, width: 1.5),
                           ),
                         ),
                       ),

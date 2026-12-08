@@ -1,35 +1,54 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../app/l10n/app_localizations.dart';
+import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
+import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_runner.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../../src/rust/api/video.dart' as rust;
+import '../../animated/data/image_sequence.dart';
+import '../../animated/data/photo_animation.dart';
+import '../../animated/data/photo_animation_task.dart';
+import '../../image_ops/presentation/widgets/aspect_ratio_chips.dart';
+import '../../image_ops/presentation/widgets/crop_canvas.dart';
 import '../../library/presentation/widgets/asset_video_player.dart';
 import '../data/video_compress_task.dart';
 import '../data/video_edit_task.dart';
 import '../data/video_failure.dart';
 import '../data/video_selection.dart';
 import '../data/video_source.dart';
-import 'compress_video_screen.dart';
-import 'crop_video_screen.dart';
-import 'trim_video_screen.dart';
 import 'video_failure_text.dart';
+import 'widgets/video_compress_settings.dart';
+import 'widgets/video_trim_controls.dart';
 
+/// The setting the editor opens on: crop opens the crop canvas, compress
+/// turns compression on. Every setting stays on the one screen.
 enum VideoEditorTool { trim, crop, compress }
 
 class VideoEditorScreen extends ConsumerStatefulWidget {
-  const VideoEditorScreen({required this.assetId, this.initialTool, super.key});
+  const VideoEditorScreen({
+    required this.assetId,
+    this.initialTool,
+    this.animation = false,
+    super.key,
+  });
 
   final String assetId;
   final VideoEditorTool? initialTool;
+
+  /// Exports the trimmed and cropped video as an animated image instead of
+  /// a video. Compression gives way to the animation's format and size.
+  final bool animation;
 
   @override
   ConsumerState<VideoEditorScreen> createState() => _VideoEditorScreenState();
@@ -44,11 +63,32 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
   VideoFailure? _failure;
   bool _downloading = false;
 
-  VideoTrim? _trim;
-  Rect? _crop;
-  rust.VideoCompressRequest? _compress;
+  /// The staged file's path; stays known while the file is handed to a task.
+  String? _path;
 
-  bool get _hasChanges => _trim != null || _crop != null || _compress != null;
+  VideoTrim? _trim;
+  Duration? _previewPosition;
+  Rect? _crop;
+  bool _cropping = false;
+  CropAspectRatio _ratio = CropAspectRatio.free;
+  Uint8List? _frame;
+  bool _frameFailed = false;
+
+  bool _compressing = false;
+
+  /// The settled compression request; null while it is planned or failed.
+  rust.VideoCompressRequest? _compress;
+  bool _replace = true;
+
+  // Animation output.
+  static const _animationFps = [10, 15, 20, 25];
+  static const _animationEdges = [360, 480, 720, 1080];
+  PhotoFormat _format = PhotoFormat.webp;
+  int _fps = 15;
+  int? _edge;
+  double _quality = 80;
+
+  bool get _hasChanges => _trim != null || _crop != null || _compressing;
   VideoSelection get _selection => VideoSelection(trim: _trim, crop: _crop);
 
   @override
@@ -94,15 +134,19 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
         _asset = asset;
         _revision = revision;
         _file = staged;
+        _path = staged!.path;
         _facts = facts;
         _canSave = canSave;
+        if (widget.animation) _animationDefaults(facts);
       });
       staged = null;
-      final initialTool = widget.initialTool;
-      if (initialTool != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) unawaited(_open(initialTool));
-        });
+      switch (widget.initialTool) {
+        case VideoEditorTool.crop:
+          _setCropping(true);
+        case VideoEditorTool.compress:
+          setState(() => _compressing = !widget.animation);
+        case VideoEditorTool.trim || null:
+          break;
       }
     } catch (error) {
       final failure = VideoFailure.from(error, stage);
@@ -113,68 +157,61 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     }
   }
 
+  /// Ten seconds at most, at no more frames than the source has, and no
+  /// longer than 720 pixels to start with.
+  void _animationDefaults(rust.VideoFacts facts) {
+    const limit = Duration(seconds: 10);
+    if (facts.durationUs > limit.inMicroseconds) {
+      _trim = (start: Duration.zero, end: limit);
+    }
+    _fps = _animationFps.lastWhere(
+      (fps) => fps <= facts.fps.round(),
+      orElse: () => _animationFps.first,
+    );
+    _edge = math.max(facts.width, facts.height) > 720 ? 720 : null;
+  }
+
   @override
   void dispose() {
     unawaited(VideoSource.release(_file));
     super.dispose();
   }
 
-  Future<T?> _push<T>(Widget child) =>
-      Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => child));
-
-  Future<void> _open(VideoEditorTool tool) async {
-    final asset = _asset!;
+  /// Shows the crop canvas in place of the player; the frame it crops is
+  /// read once.
+  Future<void> _setCropping(bool on) async {
+    setState(() => _cropping = on);
+    if (!on || _frame != null) return;
     final facts = _facts!;
-    final path = _file!.path;
-    switch (tool) {
-      case VideoEditorTool.trim:
-        final duration = Duration(microseconds: facts.durationUs);
-        final trim = await _push<VideoTrim>(
-          TrimVideoScreen(
-            asset: asset,
-            path: path,
-            duration: duration,
-            frameDuration: Duration(
-              microseconds: facts.frameUs > 0 ? facts.frameUs : 40000,
-            ),
-            initialTrim: _trim,
-            crop: _crop,
-          ),
-        );
-        if (!mounted || trim == null) return;
-        setState(
-          () => _trim = trim.start == Duration.zero && trim.end == duration
-              ? null
-              : trim,
-        );
-      case VideoEditorTool.crop:
-        final crop = await _push<Rect>(
-          CropVideoScreen(
-            asset: asset,
-            path: path,
-            width: facts.width,
-            height: facts.height,
-            initialCrop: _crop,
-          ),
-        );
-        if (!mounted || crop == null) return;
-        setState(() => _crop = crop == VideoSelection.fullFrame ? null : crop);
-      case VideoEditorTool.compress:
-        final request = await _push<rust.VideoCompressRequest>(
-          CompressVideoScreen(
-            asset: asset,
-            path: path,
-            facts: facts,
-            selection: _selection,
-            initialRequest: _compress,
-          ),
-        );
-        if (!mounted || request == null) return;
-        setState(() => _compress = request);
+    setState(() => _frameFailed = false);
+    try {
+      final data = await VideoSource.previewFrame(
+        _asset!,
+        path: _path!,
+        width: facts.width,
+        height: facts.height,
+      );
+      if (data == null || data.isEmpty) throw VideoFailure.preview;
+      if (mounted) setState(() => _frame = data);
+    } catch (error) {
+      VideoFailure.from(
+        error,
+        VideoFailure.preview,
+      ).record(MediaOperation.thumbnail);
+      if (mounted) setState(() => _frameFailed = true);
     }
   }
 
-  bool get _canSaveHere => _canSave && _compress == null;
+  bool get _canSaveHere => _canSave && !_compressing;
+
+  bool get _ready =>
+      _file != null &&
+      (widget.animation ||
+          (_hasChanges && (!_compressing || _compress != null)));
+
+  void _act() => widget.animation
+      ? _exportAnimation()
+      : _save(saveOriginal: _canSaveHere && _replace);
 
   Future<void> _save({required bool saveOriginal}) async {
     final input = _file;
@@ -182,7 +219,8 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
       return;
     }
     final l = AppLocalizations.of(context);
-    final compression = _compress;
+    final compression = _compressing ? _compress : null;
+    if (_compressing && compression == null) return;
     final selection = _selection;
     final task = compression != null
         ? VideoCompressTask(
@@ -207,6 +245,31 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
             sourceRevision: _revision,
             stagedInput: input,
           );
+    await _enqueue(task, input, l.videoEditQueued);
+  }
+
+  Future<void> _exportAnimation() async {
+    final input = _file;
+    if (input == null) return;
+    final l = AppLocalizations.of(context);
+    await _enqueue(
+      PhotoAnimationTask.fromVideo(
+        sourceAssetId: widget.assetId,
+        stagedInput: input,
+        selection: _selection,
+        fps: _fps,
+        format: _format,
+        maxEdge: _edge,
+        quality: _quality.round(),
+      ),
+      input,
+      l.animatedExportQueued,
+    );
+  }
+
+  /// Hands the staged file to [task]; it comes back here if queueing fails.
+  Future<void> _enqueue(MediaTask task, File input, String queued) async {
+    final l = AppLocalizations.of(context);
     setState(() => _file = null);
     try {
       await ref.read(taskRunnerProvider.notifier).enqueue(task);
@@ -220,7 +283,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
       return;
     }
     if (!mounted) return;
-    HaynSnack.success(context, l.videoEditQueued);
+    HaynSnack.success(context, queued);
     Navigator.of(context).pop();
   }
 
@@ -230,42 +293,12 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     final asset = _asset;
     final facts = _facts;
     final failure = _failure;
+    final actionLabel = widget.animation ? l.animatedExport : l.commonSave;
     return HaynScaffold(
       appBar: HaynModalAppBar(
-        title: l.videoEditorTitle,
-        actions: [
-          if (facts != null)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: AppSpacing.s2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextButton(
-                    onPressed: _hasChanges && _file != null
-                        ? () => _save(saveOriginal: _canSaveHere)
-                        : null,
-                    child: Text(
-                      _canSaveHere ? l.commonSave : l.cropSaveModeCopy,
-                    ),
-                  ),
-                  if (_canSaveHere)
-                    PopupMenuButton<bool>(
-                      tooltip: l.videoSaveOptions,
-                      enabled: _hasChanges && _file != null,
-                      position: PopupMenuPosition.under,
-                      icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                      onSelected: (_) => _save(saveOriginal: false),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: false,
-                          child: Text(l.cropSaveModeCopy),
-                        ),
-                      ],
-                    ),
-                ],
-              ),
-            ),
-        ],
+        title: widget.animation ? l.toolAnimateFromVideo : l.videoEditorTitle,
+        onDone: facts != null && _ready ? _act : null,
+        doneLabel: actionLabel,
       ),
       body: failure != null
           ? HaynErrorState(
@@ -284,47 +317,86 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
             )
           : asset == null || facts == null
           ? HaynLoadingState(message: _downloading ? l.videoDownloading : null)
+          // As in image compression: the preview and the trim stay fixed at
+          // the top; the settings and the save choice scroll below.
           : Column(
               children: [
-                Expanded(
-                  child: ColoredBox(
-                    color: Colors.black,
-                    child: AssetVideoPlayer(
-                      asset: asset,
-                      path: _file?.path,
-                      crop: _crop,
-                      start: _trim?.start ?? Duration.zero,
-                      end:
-                          _trim?.end ??
-                          Duration(microseconds: facts.durationUs),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.s2,
+                    AppSpacing.md,
+                    0,
+                  ),
+                  child: AspectRatio(
+                    aspectRatio: 4 / 3,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadius.lg),
+                      child: ColoredBox(
+                        color: Colors.black,
+                        child: _cropping
+                            ? _cropCanvas(facts)
+                            : AssetVideoPlayer(
+                                asset: asset,
+                                path: _path,
+                                crop: _crop,
+                                start: _trim?.start ?? Duration.zero,
+                                end:
+                                    _trim?.end ??
+                                    Duration(microseconds: facts.durationUs),
+                                previewPosition: _previewPosition,
+                              ),
+                      ),
                     ),
                   ),
                 ),
-                SafeArea(
-                  top: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.s3,
+                    AppSpacing.md,
+                    AppSpacing.s2,
+                  ),
+                  child: _trimControls(facts),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.s2,
+                      AppSpacing.md,
+                      AppSpacing.lg + MediaQuery.paddingOf(context).bottom,
+                    ),
                     children: [
-                      _tool(
-                        VideoEditorTool.trim,
-                        l.toolTrim,
-                        Icons.content_cut_rounded,
-                        active: _trim != null,
-                        clear: () => setState(() => _trim = null),
-                      ),
-                      _tool(
-                        VideoEditorTool.crop,
-                        l.toolCropVideo,
-                        Icons.crop_rounded,
-                        active: _crop != null,
-                        clear: () => setState(() => _crop = null),
-                      ),
-                      _tool(
-                        VideoEditorTool.compress,
-                        l.toolCompressVideo,
-                        Icons.compress_rounded,
-                        active: _compress != null,
-                        clear: () => setState(() => _compress = null),
+                      _cropSection(facts),
+                      const SizedBox(height: AppSpacing.md),
+                      if (widget.animation)
+                        _animationOptions(facts)
+                      else
+                        ..._compressSection(asset, facts),
+                      if (!widget.animation && _canSaveHere) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        HaynSegmentedPill<bool>(
+                          value: _replace,
+                          onChanged: (v) => setState(() => _replace = v),
+                          items: [
+                            HaynSegmentItem(
+                              value: true,
+                              label: l.cropSaveModeOriginal,
+                            ),
+                            HaynSegmentItem(
+                              value: false,
+                              label: l.cropSaveModeCopy,
+                            ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.lg),
+                      HaynPrimaryButton(
+                        label: actionLabel,
+                        icon: Icons.check_rounded,
+                        onPressed: _ready ? _act : null,
+                        size: HaynButtonSize.large,
                       ),
                     ],
                   ),
@@ -334,25 +406,228 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     );
   }
 
-  Widget _tool(
-    VideoEditorTool tool,
-    String label,
-    IconData icon, {
-    required bool active,
-    required VoidCallback clear,
-  }) {
-    return ListTile(
-      leading: Icon(icon),
-      selected: active,
-      title: Text(label),
-      trailing: active
-          ? IconButton(
-              tooltip: AppLocalizations.of(context).videoEditClear(label),
-              onPressed: clear,
-              icon: const Icon(Icons.close_rounded),
-            )
-          : const Icon(Icons.chevron_right_rounded),
-      onTap: _file == null ? null : () => _open(tool),
+  Widget _trimControls(rust.VideoFacts facts) {
+    double seconds(Duration d) =>
+        d.inMicroseconds / Duration.microsecondsPerSecond;
+    Duration at(double s) =>
+        Duration(microseconds: (s * Duration.microsecondsPerSecond).round());
+    final duration = Duration(microseconds: facts.durationUs);
+    return VideoTrimControls(
+      path: _path!,
+      duration: seconds(duration),
+      minimumLength: seconds(
+        Duration(microseconds: facts.frameUs > 0 ? facts.frameUs : 40000),
+      ),
+      start: seconds(_trim?.start ?? Duration.zero),
+      end: seconds(_trim?.end ?? duration),
+      onChanged: (start, end, moved) => setState(() {
+        final trim = (start: at(start), end: at(end));
+        _trim = trim.start == Duration.zero && trim.end == duration
+            ? null
+            : trim;
+        _previewPosition = at(moved);
+      }),
     );
   }
+
+  Widget _cropCanvas(rust.VideoFacts facts) {
+    final l = AppLocalizations.of(context);
+    final frame = _frame;
+    if (_frameFailed) {
+      return HaynErrorState(
+        title: l.toolCropVideo,
+        message: l.videoPreviewFailed,
+        retryLabel: l.commonRetry,
+        onRetry: () => _setCropping(true),
+      );
+    }
+    if (frame == null) {
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2.4));
+    }
+    return CropCanvas(
+      imageBytes: frame,
+      imageWidth: facts.width,
+      imageHeight: facts.height,
+      rotationQuarters: 0,
+      flipH: false,
+      flipV: false,
+      aspectRatio: aspectRatioValue(
+        _ratio,
+        imageWidth: facts.width,
+        imageHeight: facts.height,
+        rotationQuarters: 0,
+      ),
+      initialFraction: _crop,
+      onChange: (r) =>
+          setState(() => _crop = r == VideoSelection.fullFrame ? null : r),
+    );
+  }
+
+  Widget _cropSection(rust.VideoFacts facts) {
+    final l = AppLocalizations.of(context);
+    final crop = _crop;
+    final pixels = crop == null
+        ? Rect.fromLTWH(0, 0, facts.width.toDouble(), facts.height.toDouble())
+        : VideoSelection.encoderCrop(crop, facts.width, facts.height);
+    return _SectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          HaynListCell(
+            leadingIcon: Icons.crop_rounded,
+            label: l.toolCropVideo,
+            value: '${pixels.width.toInt()} × ${pixels.height.toInt()}',
+            onTap: () => _setCropping(!_cropping),
+            trailing: crop != null
+                ? IconButton(
+                    tooltip: l.videoEditClear(l.toolCropVideo),
+                    onPressed: () => setState(() {
+                      _crop = null;
+                      _ratio = CropAspectRatio.free;
+                      _cropping = false;
+                    }),
+                    icon: const Icon(Icons.close_rounded),
+                  )
+                : Icon(
+                    _cropping
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                  ),
+          ),
+          if (_cropping)
+            AspectRatioChips(
+              value: _ratio,
+              onChanged: (v) => setState(() => _ratio = v),
+            ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _compressSection(AssetEntity asset, rust.VideoFacts facts) {
+    final l = AppLocalizations.of(context);
+    return [
+      _SectionCard(
+        child: HaynListCell(
+          leadingIcon: Icons.compress_rounded,
+          label: l.toolCompressVideo,
+          onTap: () => setState(() {
+            _compressing = !_compressing;
+            _compress = null;
+          }),
+          trailing: Switch.adaptive(
+            value: _compressing,
+            onChanged: (v) => setState(() {
+              _compressing = v;
+              _compress = null;
+            }),
+          ),
+        ),
+      ),
+      if (_compressing) ...[
+        const SizedBox(height: AppSpacing.md),
+        VideoCompressSettings(
+          asset: asset,
+          path: _path!,
+          facts: facts,
+          selection: _selection,
+          initialRequest: _compress,
+          onChanged: (request) {
+            if (mounted) setState(() => _compress = request);
+          },
+        ),
+      ],
+    ];
+  }
+
+  Widget _animationOptions(rust.VideoFacts facts) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final crop = _crop ?? VideoSelection.fullFrame;
+    final source = Size(facts.width * crop.width, facts.height * crop.height);
+    final output = fitAnimationSize(source, _edge);
+    Widget chips(String title, List<Widget> children) => Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.s2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: theme.textTheme.titleSmall),
+          Wrap(spacing: AppSpacing.s2, children: children),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        0,
+        AppSpacing.md,
+        AppSpacing.s2,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          chips(l.animatedFormat, [
+            for (final format in PhotoFormat.values)
+              ChoiceChip(
+                label: Text(
+                  format == PhotoFormat.webp
+                      ? 'WebP'
+                      : format.name.toUpperCase(),
+                ),
+                selected: format == _format,
+                onSelected: (_) => setState(() => _format = format),
+              ),
+          ]),
+          chips(l.animatedFrameRate, [
+            for (final fps in _animationFps)
+              ChoiceChip(
+                label: Text('$fps ${l.animatedFpsUnit}'),
+                selected: fps == _fps,
+                onSelected: (_) => setState(() => _fps = fps),
+              ),
+          ]),
+          chips(
+            '${l.photoResolution} · ${output.width.round()} × '
+            '${output.height.round()}',
+            [
+              ChoiceChip(
+                label: Text(l.stillOriginalSize),
+                selected: _edge == null,
+                onSelected: (_) => setState(() => _edge = null),
+              ),
+              for (final edge in _animationEdges)
+                if (edge < source.longestSide)
+                  ChoiceChip(
+                    label: Text('$edge'),
+                    selected: edge == _edge,
+                    onSelected: (_) => setState(() => _edge = edge),
+                  ),
+            ],
+          ),
+          if (_format != PhotoFormat.gif)
+            HaynValueSlider(
+              value: _quality,
+              min: 1,
+              max: 100,
+              label: l.compressQuality,
+              valueLabel: '${_quality.round()}%',
+              onChanged: (value) => setState(() => _quality = value),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: context.hc.surface,
+    borderRadius: BorderRadius.circular(AppRadius.lg),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
 }

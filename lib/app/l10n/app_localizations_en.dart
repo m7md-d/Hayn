@@ -542,6 +542,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutLicenseLine => 'Licensed under GPL-3.0';
 
   @override
+  String get aboutPrivacyPolicy => 'Privacy policy';
+
+  @override
   String get onboardingWelcomeTitle => 'Welcome to Hayn';
 
   @override
@@ -561,12 +564,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get onboardingPermissionMessage =>
       'We need access so you can browse and edit your media. Nothing is uploaded.';
-
-  @override
-  String get onboardingPermissionGrant => 'Grant access';
-
-  @override
-  String get onboardingSkip => 'Maybe later';
 
   @override
   String get onboardingContinue => 'Continue';
@@ -1550,18 +1547,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get videoQualityLow => 'Low';
-
-  @override
-  String get videoSaveOptions => 'Save options';
-
-  @override
-  String get videoCompressionPreview => 'Video preview';
-
-  @override
-  String get videoCompressionSettings => 'Compression settings';
-
-  @override
-  String get videoCompressionApply => 'Apply settings';
 
   @override
   String get videoCompressionAdvanced => 'Advanced settings';
