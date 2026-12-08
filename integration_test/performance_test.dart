@@ -30,7 +30,7 @@ import 'package:hayn/features/library/presentation/widgets/id_thumbnail.dart';
 import 'package:hayn/features/onboarding/providers/onboarding_provider.dart';
 import 'package:hayn/features/settings/presentation/settings_screen.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
-import 'package:hayn/features/tools/presentation/tools_screen.dart';
+import 'package:hayn/features/tasks/presentation/tasks_screen.dart';
 import 'package:hayn/features/trash/presentation/trash_screen.dart';
 
 // Responsiveness and media speed on a PHYSICAL phone (iOS or Android). A
@@ -400,11 +400,11 @@ void main() {
     await _mountLibrary(tester);
     final l = AppLocalizations.of(tester.element(find.byType(LibraryScreen)));
     final taps = <String, IconData>{
-      'tools': Icons.construction_outlined,
+      'tasks': Icons.task_alt_outlined,
       'settings': Icons.settings_outlined,
       'library': Icons.photo_library_outlined,
     };
-    final pages = {'library': 0, 'tools': 1, 'settings': 2};
+    final pages = {'library': 0, 'tasks': 1, 'settings': 2};
     r['tabTaps'] = await _frames(() async {
       for (final e in taps.entries) {
         final tabs = _tabsPager(tester);
@@ -423,7 +423,7 @@ void main() {
     });
     _checkFrames(r, 'tabTaps');
 
-    // Library → Tools → back, by dragging the pager as a thumb would.
+    // Library → Tasks → back by dragging the pager.
     final tabs = _tabsPager(tester);
     final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
     final rtl =
@@ -458,7 +458,7 @@ void main() {
     _check(r, 'trashFirstFrameMs', _budget.responseMs);
     _checkFrames(r, 'trash');
     expect(find.byType(SettingsScreen), findsOneWidget);
-    expect(find.byType(ToolsScreen, skipOffstage: false), findsOneWidget);
+    expect(find.byType(TasksScreen, skipOffstage: false), findsOneWidget);
     await _unmount(tester);
     _expectWithinBudget(r);
   });

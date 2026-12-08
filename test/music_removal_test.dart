@@ -106,6 +106,9 @@ void main() {
             'chunks': 7,
             'elapsedMs': 950,
             'accelerator': 'CoreML (ANE)',
+            'timingsMs': {
+              'modelLoad': 20, 'audioRead': 10, 'inference': 880, 'audioWrite': 30,
+            },
           };
         case 'progress':
           return 0.5;
@@ -131,6 +134,9 @@ void main() {
     expect(res!.isVideo, isFalse);
     expect(res.accelerator, 'CoreML (ANE)');
     expect(res.elapsedMs, 950);
+    expect(res.timingsMs, {
+      'modelLoad': 20, 'audioRead': 10, 'inference': 880, 'audioWrite': 30,
+    });
     expect(await File(res.outputPath).exists(), isTrue);
   });
 

@@ -12,7 +12,10 @@ import android.util.Log
 import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.TensorBuffer
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -139,7 +142,12 @@ object MusicRemover {
         outputAudioPath: String,
         strength: Float,
     ): Map<String, Any> {
+        val loadStart = System.nanoTime()
         val eng = getOrLoadEngine(context)
+        val loadTime = System.nanoTime() - loadStart
+        var readTime = 0L
+        var inferenceTime = 0L
+        var writeTime = 0L
         File(outputAudioPath).delete()
 
         val extractor = MediaExtractor()
@@ -175,7 +183,11 @@ object MusicRemover {
         decoder.configure(inputFormat, null, null, 0)
         decoder.start()
 
-        val encoder = StreamingAacWriter(outputAudioPath, SAMPLE_RATE, 192_000)
+        val encoder: AudioOutputWriter = if (outputAudioPath.endsWith(".wav", ignoreCase = true)) {
+            StreamingWavWriter(outputAudioPath, SAMPLE_RATE)
+        } else {
+            StreamingAacWriter(outputAudioPath, SAMPLE_RATE, 192_000)
+        }
 
         try {
             val leftPad = CHUNK_SAMPLES / 2
@@ -331,7 +343,9 @@ object MusicRemover {
                     }
                 }
                 if (emitLen > 0) {
+                    val writeStart = System.nanoTime()
                     encoder.writeFloatSamples(emit, emitLen)
+                    writeTime += System.nanoTime() - writeStart
                 }
                 val remaining = outAcc.size - count
                 if (remaining > 0) {
@@ -350,13 +364,17 @@ object MusicRemover {
             while (true) {
                 checkCancelled(id)
                 val offsetInBuf = (nextChunkStart - inBufStart).toInt()
+                val readStart = System.nanoTime()
                 pumpDecoder(offsetInBuf + CHUNK_SAMPLES)
+                readTime += System.nanoTime() - readStart
 
                 if (decoderOutputDone && nextChunkStart >= leftPad.toLong() + totalRealSamples) break
                 if (offsetInBuf + CHUNK_SAMPLES > inCount) break
 
                 System.arraycopy(inBuf, offsetInBuf, chunk, 0, CHUNK_SAMPLES)
+                val inferenceStart = System.nanoTime()
                 val cleanChunk = eng.removeMusicChunk(chunk, strength)
+                inferenceTime += System.nanoTime() - inferenceStart
                 chunksProcessed++
 
                 val relStart = (nextChunkStart - outAccStart).toInt()
@@ -382,13 +400,16 @@ object MusicRemover {
                     inBufStart += dropCount.toLong()
                 }
 
-                val realDone = max(0L, nextChunkStart - leftPad.toLong())
-                progressMap[id] = min(0.95, realDone.toDouble() / estTotalSamples.toDouble())
+                val expectedSamples = if (decoderOutputDone) totalRealSamples else estTotalSamples
+                val expectedChunks = max(1L, (expectedSamples + leftPad + HOP_SAMPLES - 1) / HOP_SAMPLES)
+                progressMap[id] = min(0.95, chunksProcessed.toDouble() / expectedChunks)
                 applyThermalPacing(context)
             }
 
             flushFinalized(leftPad.toLong() + totalRealSamples)
+            val finishStart = System.nanoTime()
             encoder.finish()
+            writeTime += System.nanoTime() - finishStart
             progressMap[id] = 1.0
 
             return mapOf(
@@ -397,6 +418,12 @@ object MusicRemover {
                 "samples" to encoder.totalSamplesWritten.toInt(),
                 "chunks" to chunksProcessed,
                 "accelerator" to eng.acceleratorLabel,
+                "timingsMs" to mapOf(
+                    "modelLoad" to loadTime / 1_000_000L,
+                    "audioRead" to readTime / 1_000_000L,
+                    "inference" to inferenceTime / 1_000_000L,
+                    "audioWrite" to writeTime / 1_000_000L,
+                ),
             )
         } finally {
             runCatching { decoder.stop() }
@@ -432,22 +459,42 @@ private class TigerLiteRtEngine(context: Context) {
     private val encIn: List<TensorBuffer>
     private val encOut: List<TensorBuffer>
     private val sepIn: List<TensorBuffer>
+    private val sepInAlt: List<TensorBuffer>
     private val sepOut: List<TensorBuffer>
+    private val sepPing: TensorBuffer
+    private val sepPong: TensorBuffer
+    private val sepInIter0: List<TensorBuffer>
+    private val sepInEven: List<TensorBuffer>
+    private val sepInOdd: List<TensorBuffer>
+    private val sepOutEven: List<TensorBuffer>
+    private val sepOutOdd: List<TensorBuffer>
     private val decIn: List<TensorBuffer>
     private val decOut: List<TensorBuffer>
 
     private val specRI = FloatArray(2 * MusicRemover.N_FREQ * MusicRemover.N_FRAMES)
     private val musicScratch = FloatArray(MusicRemover.CHUNK_SAMPLES)
-    private val flagFirst = floatArrayOf(1.0f)
-    private val flagNext = floatArrayOf(0.0f)
 
     val acceleratorLabel: String
 
     init {
+        val gpuCacheDir = File(context.cacheDir, "litert_gpu_cache").apply { mkdirs() }.absolutePath
+        fun buildOptions(accelerators: Array<Accelerator>, cacheKey: String?): CompiledModel.Options {
+            val opts = CompiledModel.Options(*accelerators)
+            if (cacheKey != null && accelerators.contains(Accelerator.GPU)) {
+                opts.gpuOptions = CompiledModel.GpuOptions(
+                    precision = CompiledModel.GpuOptions.Precision.FP16,
+                    serializationDir = gpuCacheDir,
+                    modelCacheKey = cacheKey,
+                    serializeProgramCache = true,
+                )
+            }
+            return opts
+        }
+
         val candidates = listOf(
-            "LiteRT (NPU+GPU+CPU)" to CompiledModel.Options(Accelerator.NPU, Accelerator.GPU, Accelerator.CPU),
-            "LiteRT (GPU+CPU)" to CompiledModel.Options(Accelerator.GPU, Accelerator.CPU),
-            "LiteRT (CPU XNNPACK)" to CompiledModel.Options(Accelerator.CPU),
+            "LiteRT (NPU+GPU+CPU)" to arrayOf(Accelerator.NPU, Accelerator.GPU, Accelerator.CPU),
+            "LiteRT (GPU+CPU)" to arrayOf(Accelerator.GPU, Accelerator.CPU),
+            "LiteRT (CPU XNNPACK)" to arrayOf(Accelerator.CPU),
         )
         var chosenLabel = "LiteRT (CPU XNNPACK)"
         var encModel: CompiledModel? = null
@@ -455,11 +502,23 @@ private class TigerLiteRtEngine(context: Context) {
         var decModel: CompiledModel? = null
         var lastError: Throwable? = null
 
-        for ((label, opts) in candidates) {
+        for ((label, accelerators) in candidates) {
             try {
-                val e = CompiledModel.create(context.assets, "models/tiger_dnr/tiger_enc_T256.tflite", opts)
-                val s = CompiledModel.create(context.assets, "models/tiger_dnr/tiger_sep_step_T256.tflite", opts)
-                val d = CompiledModel.create(context.assets, "models/tiger_dnr/tiger_dec_T256.tflite", opts)
+                val e = CompiledModel.create(
+                    context.assets,
+                    "models/tiger_dnr/tiger_enc_T256.tflite",
+                    buildOptions(accelerators, "tiger_enc_T256"),
+                )
+                val s = CompiledModel.create(
+                    context.assets,
+                    "models/tiger_dnr/tiger_sep_step_T256.tflite",
+                    buildOptions(accelerators, "tiger_sep_step_T256"),
+                )
+                val d = CompiledModel.create(
+                    context.assets,
+                    "models/tiger_dnr/tiger_dec_T256.tflite",
+                    buildOptions(accelerators, "tiger_dec_T256"),
+                )
                 encModel = e
                 sepModel = s
                 decModel = d
@@ -481,9 +540,20 @@ private class TigerLiteRtEngine(context: Context) {
         encIn = enc.createInputBuffers()
         encOut = enc.createOutputBuffers()
         sepIn = sep.createInputBuffers()
+        sepInAlt = sep.createInputBuffers()
         sepOut = sep.createOutputBuffers()
         decIn = dec.createInputBuffers()
         decOut = dec.createOutputBuffers()
+
+        val flagFirstBuf = sepIn[2].apply { writeFloat(floatArrayOf(1.0f)) }
+        val flagNextBuf = sepInAlt[2].apply { writeFloat(floatArrayOf(0.0f)) }
+        sepPing = sepIn[0]
+        sepPong = sepOut[0]
+        sepInIter0 = listOf(sepPing, sepIn[1], flagFirstBuf)
+        sepInEven = listOf(sepPing, sepIn[1], flagNextBuf)
+        sepInOdd = listOf(sepPong, sepIn[1], flagNextBuf)
+        sepOutEven = listOf(sepPong)
+        sepOutOdd = listOf(sepPing)
     }
 
     fun removeMusicChunk(chunk: FloatArray, strength: Float): FloatArray {
@@ -493,16 +563,18 @@ private class TigerLiteRtEngine(context: Context) {
         enc.run(encIn, encOut)
         val x0 = encOut[0].readFloat()
 
-        var x = x0
-        for (iter in 0 until 8) {
-            sepIn[0].writeFloat(x)
-            sepIn[1].writeFloat(x0)
-            sepIn[2].writeFloat(if (iter == 0) flagFirst else flagNext)
-            sep.run(sepIn, sepOut)
-            x = sepOut[0].readFloat()
-        }
+        sepPing.writeFloat(x0)
+        sepIn[1].writeFloat(x0)
+        sep.run(sepInIter0, sepOutEven)
+        sep.run(sepInOdd, sepOutOdd)
+        sep.run(sepInEven, sepOutEven)
+        sep.run(sepInOdd, sepOutOdd)
+        sep.run(sepInEven, sepOutEven)
+        sep.run(sepInOdd, sepOutOdd)
+        sep.run(sepInEven, sepOutEven)
+        sep.run(sepInOdd, sepOutOdd)
 
-        decIn[0].writeFloat(x)
+        decIn[0].writeFloat(sepPing.readFloat())
         dec.run(decIn, decOut)
         val maskRI = decOut[0].readFloat()
 
@@ -699,18 +771,110 @@ private class StreamingCubicResampler(srcRate: Int, private val dstRate: Int) {
     }
 }
 
+private interface AudioOutputWriter {
+    val totalSamplesWritten: Long
+    fun writeFloatSamples(samples: FloatArray, count: Int)
+    fun finish()
+    fun release()
+}
+
+/// Streaming Mono 44.1 kHz 16-bit PCM (.wav) writer so FFmpeg owns the single AAC encode
+/// and writes proper MP4 edit-list (elst) priming metadata without 46ms offset.
+private class StreamingWavWriter(
+    private val outputPath: String,
+    sampleRate: Int,
+) : AudioOutputWriter {
+    private val out = BufferedOutputStream(FileOutputStream(outputPath), 65_536)
+    private var pcmScratch = ByteArray(131_072)
+    private var finished = false
+    private var closed = false
+    override var totalSamplesWritten: Long = 0
+        private set
+
+    init {
+        val byteRate = sampleRate * 2
+        val header = byteArrayOf(
+            'R'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte(),
+            0, 0, 0, 0,
+            'W'.code.toByte(), 'A'.code.toByte(), 'V'.code.toByte(), 'E'.code.toByte(),
+            'f'.code.toByte(), 'm'.code.toByte(), 't'.code.toByte(), ' '.code.toByte(),
+            16, 0, 0, 0,
+            1, 0, // PCM
+            1, 0, // Mono
+            (sampleRate and 0xFF).toByte(),
+            ((sampleRate ushr 8) and 0xFF).toByte(),
+            ((sampleRate ushr 16) and 0xFF).toByte(),
+            ((sampleRate ushr 24) and 0xFF).toByte(),
+            (byteRate and 0xFF).toByte(),
+            ((byteRate ushr 8) and 0xFF).toByte(),
+            ((byteRate ushr 16) and 0xFF).toByte(),
+            ((byteRate ushr 24) and 0xFF).toByte(),
+            2, 0, // blockAlign
+            16, 0, // bitsPerSample
+            'd'.code.toByte(), 'a'.code.toByte(), 't'.code.toByte(), 'a'.code.toByte(),
+            0, 0, 0, 0,
+        )
+        out.write(header)
+    }
+
+    override fun writeFloatSamples(samples: FloatArray, count: Int) {
+        if (count <= 0 || finished) return
+        val bytesNeeded = count * 2
+        if (pcmScratch.size < bytesNeeded) pcmScratch = ByteArray(bytesNeeded)
+        for (i in 0 until count) {
+            val s = (samples[i].coerceIn(-1f, 1f) * 32767f).toInt()
+            pcmScratch[i * 2] = (s and 0xFF).toByte()
+            pcmScratch[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
+        }
+        out.write(pcmScratch, 0, bytesNeeded)
+        totalSamplesWritten += count.toLong()
+    }
+
+    override fun finish() {
+        if (finished) return
+        finished = true
+        out.flush()
+        out.close()
+        closed = true
+        val dataBytes = totalSamplesWritten * 2L
+        val riffSize = 36L + dataBytes
+        RandomAccessFile(outputPath, "rw").use { raf ->
+            fun writeIntLe(offset: Long, v: Long) {
+                raf.seek(offset)
+                raf.write(
+                    byteArrayOf(
+                        (v and 0xFF).toByte(),
+                        ((v ushr 8) and 0xFF).toByte(),
+                        ((v ushr 16) and 0xFF).toByte(),
+                        ((v ushr 24) and 0xFF).toByte(),
+                    ),
+                )
+            }
+            writeIntLe(4L, riffSize)
+            writeIntLe(40L, dataBytes)
+        }
+    }
+
+    override fun release() {
+        if (!closed) {
+            closed = true
+            runCatching { out.close() }
+        }
+    }
+}
+
 /// Streaming Mono 44.1 kHz AAC-LC (.m4a) writer using Android MediaCodec + MediaMuxer.
 private class StreamingAacWriter(
     outputPath: String,
     private val sampleRate: Int,
     bitrate: Int,
-) {
+) : AudioOutputWriter {
     private val codec: MediaCodec
     private val muxer: MediaMuxer
     private var trackIndex = -1
     private var muxerStarted = false
     private val info = MediaCodec.BufferInfo()
-    var totalSamplesWritten: Long = 0
+    override var totalSamplesWritten: Long = 0
         private set
 
     init {
@@ -726,7 +890,7 @@ private class StreamingAacWriter(
         muxer = MediaMuxer(outputPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     }
 
-    fun writeFloatSamples(samples: FloatArray, count: Int) {
+    override fun writeFloatSamples(samples: FloatArray, count: Int) {
         var offset = 0
         while (offset < count) {
             drain(endOfStream = false)
@@ -749,7 +913,7 @@ private class StreamingAacWriter(
         drain(endOfStream = false)
     }
 
-    fun finish() {
+    override fun finish() {
         while (true) {
             val inIdx = codec.dequeueInputBuffer(10_000)
             if (inIdx >= 0) {
@@ -788,7 +952,7 @@ private class StreamingAacWriter(
         }
     }
 
-    fun release() {
+    override fun release() {
         runCatching { codec.stop() }
         runCatching { codec.release() }
         if (muxerStarted) runCatching { muxer.stop() }

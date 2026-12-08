@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
+import '../../../../data/index/media_size_channel.dart';
 import '../../../../features/image_ops/data/native_image_info.dart';
 import '../../../../shared/widgets/widgets.dart';
 import '../../data/native_video_probe.dart';
@@ -67,9 +68,13 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
         // leave facts minimal
       }
     } else {
-      final file = await asset.file;
-      if (file != null && await file.exists()) {
-        size = await file.length();
+      final sizes = await MediaSizeChannel.getSizes([asset.id]);
+      size = sizes[asset.id];
+      if (size == null) {
+        final file = await asset.file;
+        if (file != null && await file.exists()) {
+          size = await file.length();
+        }
       }
       if (asset.type == AssetType.video) {
         video = await NativeVideoProbe.probe(asset.id);

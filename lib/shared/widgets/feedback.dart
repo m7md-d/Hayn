@@ -74,7 +74,7 @@ abstract final class HaynSnack {
         onDone: () {
           if (_entry == entry) _entry = null;
           if (_handle == handle) _handle = null;
-          entry.remove();
+          if (entry.mounted) entry.remove();
         },
       ),
     );
@@ -92,11 +92,19 @@ abstract final class HaynSnack {
 class _SnackHandle {
   VoidCallback? _dismiss;
   VoidCallback? _dismissAndRemove;
+  VoidCallback? _onClear;
 
-  void _wire(VoidCallback dismiss, VoidCallback dismissAndRemove) {
+  void _wire(
+    VoidCallback dismiss,
+    VoidCallback dismissAndRemove,
+    VoidCallback onClear,
+  ) {
     _dismiss = dismiss;
     _dismissAndRemove = dismissAndRemove;
+    _onClear = onClear;
   }
+
+  void _clear() => _onClear?.call();
 
   void dismiss() => _dismiss?.call();
   void dismissAndRemove() => _dismissAndRemove?.call();
@@ -140,7 +148,14 @@ class _SnackHostState extends State<_SnackHost>
     _enter = CurvedAnimation(parent: _ctrl, curve: AppCurves.emphasized);
     _opacity = CurvedAnimation(parent: _ctrl, curve: AppCurves.decelerate);
 
-    widget.handle._wire(_dismiss, _dismissImmediate);
+    widget.handle._wire(
+      _dismiss,
+      _dismissImmediate,
+      () {
+        widget.handle._dismiss = null;
+        widget.handle._dismissAndRemove = null;
+      },
+    );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _ctrl.forward();
@@ -154,12 +169,14 @@ class _SnackHostState extends State<_SnackHost>
   }
 
   void _dismissImmediate() {
+    if (!mounted) return;
     _ctrl.stop();
     widget.onDone();
   }
 
   @override
   void dispose() {
+    widget.handle._clear();
     _ctrl.dispose();
     super.dispose();
   }

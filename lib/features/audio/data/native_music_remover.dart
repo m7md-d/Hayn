@@ -37,6 +37,7 @@ class MusicRemovalNativeResult {
     required this.chunks,
     required this.elapsedMs,
     required this.accelerator,
+    this.timingsMs = const {},
   });
 
   final String outputPath;
@@ -45,6 +46,7 @@ class MusicRemovalNativeResult {
   final int chunks;
   final int elapsedMs;
   final String accelerator;
+  final Map<String, int> timingsMs;
 
   double get durationSeconds => sampleRate > 0 ? samples / sampleRate : 0;
   double get realtimeFactor =>
@@ -113,6 +115,7 @@ class NativeMusicRemover {
       if (raw == null) {
         throw StateError('Music removal returned no output');
       }
+      final timings = raw['timingsMs'] as Map? ?? const {};
       return MusicRemovalNativeResult(
         outputPath: (raw['outputPath'] as String?) ?? outputAudioPath,
         sampleRate: (raw['sampleRate'] as num?)?.toInt() ?? 44100,
@@ -120,6 +123,10 @@ class NativeMusicRemover {
         chunks: (raw['chunks'] as num?)?.toInt() ?? 0,
         elapsedMs: (raw['elapsedMs'] as num?)?.toInt() ?? 0,
         accelerator: (raw['accelerator'] as String?) ?? '',
+        timingsMs: {
+          for (final MapEntry(key: key, value: value) in timings.entries)
+            if (key is String && value is int) key: value,
+        },
       );
     } on PlatformException catch (e) {
       if (e.code == 'cancelled') {

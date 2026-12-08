@@ -52,6 +52,7 @@ class _SeparateAudioResultScreenState
   Duration _duration = Duration.zero;
   bool _saving = false;
   bool _switching = false;
+  bool _previewFailed = false;
 
   bool get _ready {
     if (widget.result.isVideo) {
@@ -80,12 +81,8 @@ class _SeparateAudioResultScreenState
     VideoPlayback? orig;
     VideoPlayback? clean;
     try {
-      final opened = await Future.wait([
-        VideoPlayback.open(File(widget.result.originalPath)),
-        VideoPlayback.open(File(widget.result.outputPath)),
-      ]);
-      orig = opened[0];
-      clean = opened[1];
+      orig = await VideoPlayback.open(File(widget.result.originalPath));
+      clean = await VideoPlayback.open(File(widget.result.outputPath));
       if (!mounted) {
         await orig.close();
         await clean.close();
@@ -101,6 +98,9 @@ class _SeparateAudioResultScreenState
     } catch (_) {
       await orig?.close();
       await clean?.close();
+      if (mounted) {
+        setState(() => _previewFailed = true);
+      }
     }
   }
 
@@ -121,7 +121,10 @@ class _SeparateAudioResultScreenState
         });
       }
     } catch (_) {
-      // Leave players idle if OS cannot preview an uncommon container.
+      // Leave Save/Share/Discard usable if OS cannot preview an uncommon file.
+      if (mounted) {
+        setState(() => _previewFailed = true);
+      }
     }
   }
 
@@ -150,16 +153,41 @@ class _SeparateAudioResultScreenState
 
   @override
   void dispose() {
-    _origVideo?.removeListener(_onOrigTick);
-    _cleanVideo?.removeListener(_onCleanTick);
-    unawaited(_origVideo?.close());
-    unawaited(_cleanVideo?.close());
-    _origAudio?.removeListener(_onOrigTick);
-    _cleanAudio?.removeListener(_onCleanTick);
-    _origAudio?.dispose();
-    _cleanAudio?.dispose();
-    unawaited(_cleanupTempFiles());
+    final origVideo = _origVideo;
+    final cleanVideo = _cleanVideo;
+    final origAudio = _origAudio;
+    final cleanAudio = _cleanAudio;
+    origVideo?.removeListener(_onOrigTick);
+    cleanVideo?.removeListener(_onCleanTick);
+    origAudio?.removeListener(_onOrigTick);
+    cleanAudio?.removeListener(_onCleanTick);
+    unawaited(
+      _closePlayersAndCleanup(
+        origVideo: origVideo,
+        cleanVideo: cleanVideo,
+        origAudio: origAudio,
+        cleanAudio: cleanAudio,
+      ),
+    );
     super.dispose();
+  }
+
+  Future<void> _closePlayersAndCleanup({
+    VideoPlayback? origVideo,
+    VideoPlayback? cleanVideo,
+    VideoPlayerController? origAudio,
+    VideoPlayerController? cleanAudio,
+  }) async {
+    final closes = <Future<void>>[
+      if (origVideo != null) origVideo.close().catchError((Object _) {}),
+      if (cleanVideo != null) cleanVideo.close().catchError((Object _) {}),
+      if (origAudio != null) origAudio.dispose().catchError((Object _) {}),
+      if (cleanAudio != null) cleanAudio.dispose().catchError((Object _) {}),
+    ];
+    if (closes.isNotEmpty) {
+      await Future.wait(closes);
+    }
+    await _cleanupTempFiles();
   }
 
   Future<void> _cleanupTempFiles() async {
@@ -400,6 +428,27 @@ class _SeparateAudioResultScreenState
                                   ],
                                 ),
                               )
+                            : _previewFailed
+                            ? Padding(
+                                padding: const EdgeInsets.all(AppSpacing.md),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.error_outline_rounded,
+                                      color: Colors.white70,
+                                      size: 32,
+                                    ),
+                                    const SizedBox(height: AppSpacing.s2),
+                                    Text(
+                                      l.videoPlaybackDecodeFailed,
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(color: Colors.white70),
+                                    ),
+                                  ],
+                                ),
+                              )
                             : const CircularProgressIndicator(
                                 color: Colors.white,
                               ),
@@ -471,6 +520,16 @@ class _SeparateAudioResultScreenState
                               height: 76,
                               cursorFraction: _positionFrac,
                             ),
+                            if (_previewFailed) ...[
+                              const SizedBox(height: AppSpacing.s3),
+                              Text(
+                                l.videoPlaybackDecodeFailed,
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: hc.text2,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -500,7 +559,7 @@ class _SeparateAudioResultScreenState
                               ? Icons.pause_rounded
                               : Icons.play_arrow_rounded,
                         ),
-                        onPressed: _togglePlay,
+                        onPressed: _previewFailed ? null : _togglePlay,
                       ),
                       Text(
                         _fmt(_position),
@@ -512,7 +571,7 @@ class _SeparateAudioResultScreenState
                       Expanded(
                         child: Slider(
                           value: _positionFrac.clamp(0.0, 1.0),
-                          onChanged: _seekToFraction,
+                          onChanged: _previewFailed ? null : _seekToFraction,
                         ),
                       ),
                       Text(

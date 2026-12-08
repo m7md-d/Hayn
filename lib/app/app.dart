@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/storage/app_temp_cleanup.dart';
 import '../features/settings/providers/preferences_providers.dart';
 import '../features/trash/data/trash_repository.dart';
 import 'l10n/app_localizations.dart';
@@ -28,14 +29,29 @@ class _HaynAppState extends ConsumerState<HaynApp> {
     // days before dropping backups so a longer user setting is honoured.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(_purgeExpiredTrash());
+      unawaited(_launchHousekeeping());
     });
+  }
+
+  Future<void> _launchHousekeeping() async {
+    try {
+      await AppTempCleanup.sweepOnLaunch();
+    } catch (_) {}
+    if (!mounted) return;
+    try {
+      await _purgeExpiredTrash();
+    } catch (_) {}
+    if (!mounted) return;
+    try {
+      await ref.read(trashRepositoryProvider).purgeOrphanedBackups();
+    } catch (_) {}
   }
 
   Future<void> _purgeExpiredTrash() async {
     // First keep the backups of replacements a crash interrupted (EDIT-03):
     // committed now, so the purge below dates them from today.
     await ref.read(trashRepositoryProvider).recoverPending();
+    if (!mounted) return;
     final days = await ref.read(trashRetentionProvider.notifier).ensureLoaded();
     if (!mounted) return;
     await ref.read(trashRepositoryProvider).purgeExpired(days);

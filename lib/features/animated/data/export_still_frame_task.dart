@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/isolates/heavy_work.dart';
@@ -17,6 +19,7 @@ class ExportStillFrameTask extends MediaTask {
     required this.index,
     this.videoTimestampUs,
     this.videoRevision,
+    this.additionalFrames = const [],
     this.format = DefaultFormat.png,
     this.quality = 85,
     this.maxEdge,
@@ -25,6 +28,7 @@ class ExportStillFrameTask extends MediaTask {
   final String sourceAssetId;
   final int index;
   final int? videoTimestampUs, videoRevision;
+  final List<({int index, int? timestampUs})> additionalFrames;
   final DefaultFormat format;
   final int quality;
   final int? maxEdge;
@@ -32,6 +36,8 @@ class ExportStillFrameTask extends MediaTask {
   final String id = 'still-${DateTime.now().microsecondsSinceEpoch}';
   @override
   TaskType get type => TaskType.extractFrames;
+  @override
+  int get itemCount => 1 + additionalFrames.length;
   StillFrameSource? _source;
   bool _cancelled = false;
   final _ticket = HeavyWorkTicket();
@@ -41,38 +47,71 @@ class ExportStillFrameTask extends MediaTask {
     yield const TaskProgress(progress: .1, phase: 'prepare');
     final asset = await AssetEntity.fromId(sourceAssetId);
     if (asset == null) throw StillFrameFailure.source;
-    final png = await HeavyWork.instance.run(
-      ticket: _ticket,
-      estimateBytes:
-          asset.width *
-          asset.height *
-          (asset.type == AssetType.video ? 24 : 16),
-      body: () async {
-        try {
-          final source = _source = await StillFrameSource.open(
-            asset,
-            previewEdge: maxEdge,
-            videoTimestampUs: videoTimestampUs,
-            videoRevision: videoRevision,
-          );
-          if (_cancelled) return null;
-          return await source.read(
-            videoTimestampUs == null ? index : 0,
-            previewEdge: maxEdge,
-          );
-        } on UnsupportedError {
-          throw StillFrameFailure.hdr;
-        } catch (_) {
-          throw StillFrameFailure.source;
-        } finally {
-          final source = _source;
-          _source = null;
-          await source?.close();
-        }
-      },
-    );
-    if (_cancelled || png == null) return;
-    yield const TaskProgress(progress: .6, phase: 'process');
+    final frames = [
+      (index: index, timestampUs: videoTimestampUs),
+      ...additionalFrames,
+    ];
+    final timestamps = frames
+        .map((frame) => frame.timestampUs)
+        .nonNulls
+        .toList();
+    final indexedVideo = timestamps.length == frames.length;
+    try {
+      for (var i = 0; i < frames.length; i++) {
+        if (_cancelled) return;
+        final png = await HeavyWork.instance.run(
+          ticket: _ticket.child(),
+          estimateBytes:
+              asset.width *
+              asset.height *
+              (asset.type == AssetType.video ? 24 : 16),
+          body: () async {
+            try {
+              final source = _source ??= await StillFrameSource.open(
+                asset,
+                previewEdge: maxEdge,
+                videoTimestampsUs: indexedVideo ? timestamps : null,
+                videoRevision: videoRevision,
+              );
+              if (_cancelled) return null;
+              return await source.read(
+                indexedVideo ? i : frames[i].index,
+                previewEdge: maxEdge,
+              );
+            } on UnsupportedError {
+              throw StillFrameFailure.hdr;
+            } catch (_) {
+              throw StillFrameFailure.source;
+            }
+          },
+        );
+        if (_cancelled || png == null) return;
+        yield TaskProgress(
+          progress: (i + .6) / frames.length,
+          phase: 'process',
+        );
+        final encoded = await _encode(png);
+        if (_cancelled) return;
+        yield TaskProgress(progress: (i + .9) / frames.length, phase: 'save');
+        if (_cancelled) return;
+        final saved = await GallerySaver.saveImage(
+          encoded.bytes,
+          filename: '$id-${i + 1}.${encoded.extension}',
+          creationDate: DateTime.now(),
+        );
+        if (saved == null) throw StillFrameFailure.save;
+        outputAssetIds.add(saved.id);
+      }
+    } finally {
+      final source = _source;
+      _source = null;
+      await source?.close();
+    }
+    irreversibleDone = true;
+    yield const TaskSucceeded();
+  }
+
+  Future<EncodedImage> _encode(Uint8List png) async {
     final EncodedImage encoded;
     if (format == DefaultFormat.png) {
       encoded = EncodedImage(png, format);
@@ -89,18 +128,7 @@ class ExportStillFrameTask extends MediaTask {
         throw StillFrameFailure.encode;
       }
     }
-    if (_cancelled) return;
-    yield const TaskProgress(progress: .9, phase: 'save');
-    if (_cancelled) return;
-    final saved = await GallerySaver.saveImage(
-      encoded.bytes,
-      filename: '$id.${encoded.extension}',
-      creationDate: DateTime.now(),
-    );
-    if (saved == null) throw StillFrameFailure.save;
-    outputAssetIds.add(saved.id);
-    irreversibleDone = true;
-    yield const TaskSucceeded();
+    return encoded;
   }
 
   @override

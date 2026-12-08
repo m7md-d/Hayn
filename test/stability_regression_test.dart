@@ -13,7 +13,7 @@ import 'package:hayn/features/image_ops/data/image_encoder.dart';
 import 'package:hayn/features/image_ops/data/source_facts.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/features/video_ops/data/animate_gif_task.dart';
-import 'package:hayn/features/video_ops/data/extract_frames_task.dart';
+import 'package:hayn/features/animated/data/export_still_frame_task.dart';
 import 'package:hayn/features/video_ops/data/remove_audio_task.dart';
 
 class _RejectingEncoder extends FlutterImageCompressPlatform {
@@ -178,7 +178,7 @@ void main() {
 
   for (final task in <MediaTask>[
     RemoveAudioTask(assetId: 'missing'),
-    ExtractFramesTask(assetId: 'missing', mode: FrameMode.single),
+    ExportStillFrameTask(sourceAssetId: 'missing', index: 0),
     AnimateGifFromVideoTask(
       assetId: 'missing',
       startSeconds: 0,

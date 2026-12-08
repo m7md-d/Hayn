@@ -70,23 +70,6 @@ class AboutScreen extends StatelessWidget {
 
           const SizedBox(height: AppSpacing.xl),
 
-          // ── Philosophy ────────────────────────────────────────────────
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: hc.surface,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-            ),
-            child: Text(
-              l.aboutPhilosophy,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurface,
-                height: 1.7,
-              ),
-            ),
-          ),
-
-          const SizedBox(height: AppSpacing.md),
 
           // ── Source code + licenses (one section) ──────────────────────
           HaynListSection(

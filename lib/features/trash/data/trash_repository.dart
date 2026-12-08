@@ -229,6 +229,38 @@ class TrashRepository {
         .go();
   }
 
+  /// Delete files in `hayn_trash` no longer referenced by any DB row.
+  Future<int> purgeOrphanedBackups() async {
+    final base = _backupRoot ?? await getApplicationSupportDirectory();
+    final dir = Directory(p.join(base.path, _subdir));
+    if (!await dir.exists()) return 0;
+
+    final rows = await _db.select(_db.trashEntries).get();
+    final referencedPaths = <String>{};
+    final referencedNames = <String>{};
+    for (final row in rows) {
+      if (row.backupPath.isEmpty) continue;
+      referencedPaths.add(p.normalize(row.backupPath));
+      referencedNames.add(p.basename(row.backupPath));
+    }
+
+    var deleted = 0;
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final normPath = p.normalize(entity.path);
+      final name = p.basename(entity.path);
+      if (referencedPaths.contains(normPath) ||
+          referencedNames.contains(name)) {
+        continue;
+      }
+      try {
+        await entity.delete();
+        deleted++;
+      } catch (_) {}
+    }
+    return deleted;
+  }
+
   static String _encodeIds(List<String> ids) =>
       ids.isEmpty ? '[]' : '[${ids.map((e) => '"$e"').join(',')}]';
 

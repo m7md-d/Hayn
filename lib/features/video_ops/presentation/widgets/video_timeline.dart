@@ -1,180 +1,423 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
+import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
+import '../../../../core/diagnostics/media_diagnostics.dart';
+import '../../data/ffmpeg_runner.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// VideoTimeline — the trim scrubber. A long bar with two draggable handles
-// for start/end. The trim range is independent of the keyframe positions.
-//
-// Times are passed in seconds; the parent owns the state and decides what to
-// do with the updated range.
-// ─────────────────────────────────────────────────────────────────────────────
-
-class VideoTimeline extends StatelessWidget {
+class VideoTimeline extends StatefulWidget {
   const VideoTimeline({
+    this.path,
     required this.duration,
     required this.start,
     required this.end,
     required this.onChanged,
     this.minimumLength = 0.5,
-    this.keyframeSecs = const [],
     super.key,
   });
 
-  /// Total clip duration (sec).
+  final String? path;
   final double duration;
-
-  /// Selected start time (sec).
   final double start;
-
-  /// Selected end time (sec).
   final double end;
   final double minimumLength;
-
-  /// Receives the new (start, end).
   final void Function(double start, double end) onChanged;
 
-  /// Keyframe positions in seconds (visualised as ticks).
-  final List<double> keyframeSecs;
+  @override
+  State<VideoTimeline> createState() => _VideoTimelineState();
+}
+
+class _VideoTimelineState extends State<VideoTimeline> {
+  static const _handleWidth = 24.0;
+  static const _stripHeight = 54.0;
+  static const _holdDuration = Duration(milliseconds: 400);
+  static const _stationaryRadius = 6.0;
+  static const _sampleCount = 8;
+
+  late List<double> _boundaries = [0, widget.duration];
+  bool _indexed = false;
+  final _thumbnails = <int, Future<Uint8List?>>{};
+  Future<void> _decoding = Future.value();
+  FfmpegRun? _decodingFrame;
+
+  int? _pointer;
+  bool? _opening;
+  double _pointerX = 0;
+  double _stationaryX = 0;
+  double _anchorTime = 0;
+  double _secondsPerPixel = 0;
+  double _anchorFraction = 0;
+  double? _zoomSpan;
+  double? _dragPosition;
+  Timer? _hold;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.path case final path?) {
+      _decoding = _index(path);
+    }
+  }
+
+  Future<void> _index(String path) async {
+    try {
+      final timestamps = await FfmpegRunner.stillFrameTimes(
+        path,
+        allowHdr: true,
+      );
+      if (!mounted || timestamps.isEmpty) return;
+      final duration = widget.duration;
+      setState(() {
+        _boundaries = [
+          0,
+          for (final time in timestamps)
+            if (time > 0 && time / Duration.microsecondsPerSecond < duration)
+              time / Duration.microsecondsPerSecond,
+          duration,
+        ];
+        _indexed = true;
+      });
+      if (_pointer != null) _waitForHold();
+    } catch (_) {
+      MediaDiagnostics.record(
+        MediaBackend.ffmpeg,
+        MediaOperation.probe,
+        MediaDiagnosticCode.exception,
+      );
+    }
+  }
+
+  double _bound(double time, {required bool open}) {
+    final min = open ? 0.0 : widget.start;
+    final max = open ? widget.end : widget.duration;
+    if (!_indexed) {
+      final length = widget.minimumLength.clamp(0.0, max - min);
+      return time.clamp(open ? min : min + length, open ? max - length : max);
+    }
+    final first = open ? 0 : _atOrAfter(min + .0000005);
+    final last = open ? _atOrAfter(max) - 1 : _boundaries.length - 1;
+    if (first > last) return open ? widget.start : widget.end;
+    final next = _atOrAfter(time).clamp(first, last);
+    final before = math.max(first, next - 1);
+    return (time - _boundaries[before]).abs() < (time - _boundaries[next]).abs()
+        ? _boundaries[before]
+        : _boundaries[next];
+  }
+
+  void _start(PointerDownEvent event, bool open, double width) {
+    if (_pointer != null || width <= 0 || widget.duration <= 0) return;
+    _pointer = event.pointer;
+    _opening = open;
+    _pointerX = event.position.dx;
+    _anchorTime = open ? widget.start : widget.end;
+    _secondsPerPixel = widget.duration / width;
+    _waitForHold();
+  }
+
+  void _waitForHold() {
+    _hold?.cancel();
+    _stationaryX = _pointerX;
+    if (!_indexed || _zoomSpan != null) return;
+    _hold = Timer(_holdDuration, () {
+      final open = _opening;
+      if (open == null) return;
+      _anchorTime = open ? widget.start : widget.end;
+      _anchorFraction = (_anchorTime / widget.duration).clamp(0.0, 1.0);
+      _dragPosition = _anchorTime;
+      final frame = _nearestIndex(_anchorTime);
+      final lastBoundary = _boundaries.length - 1;
+      final first = (frame - 5)
+          .clamp(0, math.max(0, lastBoundary - 10))
+          .toInt();
+      final last = math.min(lastBoundary, first + 10);
+      final span = _boundaries[last] - _boundaries[first];
+      if (span <= 0 || span >= widget.duration) return;
+      setState(() => _zoomSpan = span);
+    });
+  }
+
+  void _move(PointerMoveEvent event, double width) {
+    final open = _opening;
+    if (event.pointer != _pointer || open == null || width <= 0) return;
+    _pointerX = event.position.dx;
+    final span = _zoomSpan;
+    final scale = span == null ? _secondsPerPixel : span / width;
+    final previous = open ? widget.start : widget.end;
+    // Keep sub-frame motion until it crosses a real frame boundary.
+    _dragPosition = ((_dragPosition ?? previous) + event.delta.dx * scale)
+        .clamp(open ? 0.0 : widget.start, open ? widget.end : widget.duration);
+    final snapped = _bound(_dragPosition!, open: open);
+    if (snapped != previous) {
+      if (_indexed) unawaited(HapticFeedback.selectionClick());
+      widget.onChanged(
+        open ? snapped : widget.start,
+        open ? widget.end : snapped,
+      );
+    }
+    if (span == null && (_pointerX - _stationaryX).abs() > _stationaryRadius) {
+      _waitForHold();
+    }
+  }
+
+  void _finish(PointerEvent event) {
+    if (event.pointer != _pointer) return;
+    _hold?.cancel();
+    setState(() {
+      _pointer = null;
+      _opening = null;
+      _zoomSpan = null;
+      _dragPosition = null;
+    });
+  }
+
+  int _atOrAfter(double value) {
+    var low = 0;
+    var high = _boundaries.length;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (_boundaries[mid] < value) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low;
+  }
+
+  int _nearestIndex(double value) {
+    final next = math.min(_boundaries.length - 1, _atOrAfter(value));
+    if (next > 0 &&
+        value - _boundaries[next - 1] <= _boundaries[next] - value) {
+      return next - 1;
+    }
+    return next;
+  }
+
+  Future<Uint8List?> _thumbnail(double seconds) {
+    final timestamp = math.max(
+      0,
+      (seconds * Duration.microsecondsPerSecond).round() - 1,
+    );
+    final cached = _thumbnails.remove(timestamp);
+    if (cached != null) {
+      _thumbnails[timestamp] = cached;
+      return cached;
+    }
+    final next = _decoding.then((_) async {
+      if (!mounted || !_thumbnails.containsKey(timestamp)) return null;
+      try {
+        return await FfmpegRunner.videoStill(
+          widget.path!,
+          timestampUs: timestamp,
+          maxEdge: 160,
+          onStarted: (run) async {
+            _decodingFrame = run;
+            if (!mounted) await run.cancel();
+          },
+        );
+      } catch (_) {
+        // Keep the time selection usable when one thumbnail cannot decode.
+        return null;
+      } finally {
+        _decodingFrame = null;
+      }
+    });
+    _thumbnails[timestamp] = next;
+    if (_thumbnails.length > 28) _thumbnails.remove(_thumbnails.keys.first);
+    _decoding = next.then<void>((_) {});
+    return next;
+  }
+
+  @override
+  void dispose() {
+    _hold?.cancel();
+    unawaited(_decodingFrame?.cancel());
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final hc = context.hc;
+    final l = AppLocalizations.of(context);
+    final span = _zoomSpan ?? widget.duration;
+    if (span <= 0) return const SizedBox(height: _stripHeight);
+    final zoomed = _zoomSpan != null;
+    final left = zoomed
+        ? (_anchorTime - span * _anchorFraction).clamp(
+            0.0,
+            widget.duration - span,
+          )
+        : 0.0;
+
     return LayoutBuilder(
-      builder: (ctx, c) {
-        final w = c.maxWidth;
-        final shortest = minimumLength.clamp(0.0, duration);
-        final startX = (start / duration).clamp(0.0, 1.0) * w;
-        final endX = (end / duration).clamp(0.0, 1.0) * w;
+      builder: (context, constraints) {
+        const inset = _handleWidth / 2;
+        final width = constraints.maxWidth - _handleWidth;
+        if (width <= 0) return const SizedBox(height: _stripHeight);
+        double x(double time) => (time - left) / span * width;
+        final start = x(widget.start).clamp(0.0, width);
+        final end = x(widget.end).clamp(0.0, width);
         return SizedBox(
-          height: 64,
+          height: _stripHeight,
           child: Stack(
+            fit: StackFit.expand,
+            clipBehavior: Clip.none,
             children: [
-              Positioned(top: 24, left: 0, right: 0, child: _Track()),
-              for (final k in keyframeSecs)
+              Positioned.fill(
+                left: inset,
+                right: inset,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  child: ColoredBox(
+                    color: hc.surfaceSunken,
+                    child: widget.path == null
+                        ? null
+                        : _previewStrip(
+                            width: width,
+                            left: left,
+                            span: span,
+                            zoomed: zoomed,
+                          ),
+                  ),
+                ),
+              ),
+              if (start > 0)
                 Positioned(
-                  top: 14,
-                  left: (k / duration).clamp(0.0, 1.0) * w - 1,
-                  child: _Keyframe(),
+                  left: inset,
+                  width: start,
+                  top: 0,
+                  bottom: 0,
+                  child: const ColoredBox(color: Colors.black54),
+                ),
+              if (end < width)
+                Positioned(
+                  left: end + inset,
+                  right: inset,
+                  top: 0,
+                  bottom: 0,
+                  child: const ColoredBox(color: Colors.black54),
                 ),
               Positioned(
-                top: 24,
-                left: startX,
-                width: (endX - startX).clamp(0.0, w),
-                child: _SelectionFill(),
-              ),
-              Positioned(
-                top: 12,
-                bottom: 12,
-                left: startX - 12,
-                child: _Handle(
-                  isStart: true,
-                  onDragUpdate: (dx) {
-                    final newStart = ((startX + dx) / w * duration).clamp(
-                      0.0,
-                      end - shortest,
-                    );
-                    onChanged(newStart, end);
-                  },
+                left: start + inset,
+                width: end - start,
+                top: 0,
+                bottom: 0,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.symmetric(
+                      horizontal: BorderSide(color: hc.accent, width: 2),
+                    ),
+                  ),
                 ),
               ),
-              Positioned(
-                top: 12,
-                bottom: 12,
-                left: endX - 12,
-                child: _Handle(
-                  isStart: false,
-                  onDragUpdate: (dx) {
-                    final newEnd = ((endX + dx) / w * duration).clamp(
-                      start + shortest,
-                      duration,
-                    );
-                    onChanged(start, newEnd);
-                  },
-                ),
-              ),
+              for (final open in [true, false])
+                if (!zoomed || open == _opening)
+                  Positioned(
+                    left: open ? start : end,
+                    width: _handleWidth,
+                    top: 0,
+                    bottom: 0,
+                    child: Semantics(
+                      label: open ? l.videoEditorStart : l.videoEditorEnd,
+                      slider: true,
+                      onIncrease: () => _adjust(open, 1),
+                      onDecrease: () => _adjust(open, -1),
+                      child: Listener(
+                        key: ValueKey(open ? 'trim-start' : 'trim-end'),
+                        onPointerDown: (event) => _start(event, open, width),
+                        onPointerMove: (event) => _move(event, width),
+                        onPointerUp: _finish,
+                        onPointerCancel: _finish,
+                        behavior: HitTestBehavior.opaque,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: hc.accent,
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                          ),
+                          child: const Center(
+                            child: SizedBox(
+                              width: 3,
+                              height: 18,
+                              child: ColoredBox(color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
             ],
           ),
         );
       },
     );
   }
-}
 
-class _Track extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final hc = context.hc;
-    return Container(
-      height: 16,
-      decoration: BoxDecoration(
-        color: hc.surfaceSunken,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-      ),
-    );
-  }
-}
+  Widget _previewStrip({
+    required double width,
+    required double left,
+    required double span,
+    required bool zoomed,
+  }) {
+    if (!zoomed) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < _sampleCount; i++)
+            Expanded(child: _preview(span * (i + .5) / _sampleCount)),
+        ],
+      );
+    }
 
-class _Keyframe extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final hc = context.hc;
-    return Container(width: 2, height: 8, color: hc.text3);
-  }
-}
-
-class _SelectionFill extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final hc = context.hc;
-    return Container(
-      height: 16,
-      decoration: BoxDecoration(
-        color: hc.accentSoft,
-        border: Border.symmetric(
-          horizontal: BorderSide(color: hc.accent, width: 1.5),
-        ),
-      ),
-    );
-  }
-}
-
-class _Handle extends StatelessWidget {
-  const _Handle({required this.isStart, required this.onDragUpdate});
-  final bool isStart;
-  final ValueChanged<double> onDragUpdate;
-
-  @override
-  Widget build(BuildContext context) {
-    final hc = context.hc;
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onHorizontalDragStart: (_) => HapticFeedback.selectionClick(),
-      onHorizontalDragUpdate: (details) => onDragUpdate(details.delta.dx),
-      child: Container(
-        width: 24,
-        height: 40,
-        decoration: BoxDecoration(
-          color: hc.accent,
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x44000000),
-              blurRadius: 4,
-              offset: Offset(0, 2),
-            ),
-          ],
-        ),
-        alignment: Alignment.center,
-        child: Container(
-          width: 3,
-          height: 18,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(2),
+    final atLeft = _atOrAfter(left);
+    final first = atLeft > 0 && _boundaries[atLeft] > left
+        ? atLeft - 1
+        : atLeft;
+    final last = _atOrAfter(
+      left + span,
+    ).clamp(first + 1, _boundaries.length - 1);
+    double x(double time) => ((time - left) / span).clamp(0.0, 1.0) * width;
+    return Stack(
+      children: [
+        for (var i = first; i < last; i++)
+          Positioned(
+            left: x(_boundaries[i]),
+            right: width - x(_boundaries[i + 1]),
+            top: 0,
+            bottom: 0,
+            child: _preview(_boundaries[i]),
           ),
-        ),
-      ),
+      ],
     );
+  }
+
+  Widget _preview(double time) => FutureBuilder<Uint8List?>(
+    future: _thumbnail(time),
+    builder: (context, state) => switch (state.data) {
+      final bytes? => Image.memory(bytes, fit: BoxFit.cover, cacheWidth: 120),
+      null => const SizedBox.expand(),
+    },
+  );
+
+  void _adjust(bool open, int direction) {
+    final previous = open ? widget.start : widget.end;
+    final index = (_nearestIndex(previous) + direction).clamp(
+      0,
+      _boundaries.length - 1,
+    );
+    final next = _bound(
+      _indexed
+          ? _boundaries[index]
+          : previous + direction * widget.minimumLength,
+      open: open,
+    );
+    if (next == previous) return;
+    if (_indexed) unawaited(HapticFeedback.selectionClick());
+    widget.onChanged(open ? next : widget.start, open ? widget.end : next);
   }
 }

@@ -42,9 +42,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tabLibrary => 'Library';
 
   @override
-  String get tabTools => 'Tools';
-
-  @override
   String get tabTasks => 'Tasks';
 
   @override
@@ -177,9 +174,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selectionCancel => 'Cancel';
 
   @override
-  String get toolsTitle => 'Tools';
-
-  @override
   String get toolsSearch => 'Search tools';
 
   @override
@@ -252,7 +246,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolRemoveAudio => 'Remove sound';
 
   @override
-  String get toolRemoveAudioDesc => 'Mute video without quality loss';
+  String get removeAudioConfirmMessage =>
+      'The video will be saved without sound.';
+
+  @override
+  String get removeAudioConfirmAction => 'Save without sound';
 
   @override
   String get videoMute => 'Mute';
@@ -279,12 +277,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolAnimateFromPhotosDesc => 'Stitch frames into a loop';
 
   @override
-  String get toolExtractFrames => 'Extract frames';
-
-  @override
-  String get toolExtractFramesDesc => 'Save still frames from video';
-
-  @override
   String get tasksTitle => 'Tasks';
 
   @override
@@ -306,7 +298,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tasksFilterFailed => 'Failed';
 
   @override
-  String get tasksClearCompleted => 'Clear finished';
+  String get tasksClearCompleted => 'Clear history';
 
   @override
   String get taskCancelButton => 'Cancel';
@@ -482,13 +474,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsAbout => 'About';
 
   @override
-  String get settingsPrivacy =>
-      'Works without internet — no network, no tracking.';
-
-  @override
-  String get settingsPrivacyTitle => 'Privacy';
-
-  @override
   String get settingsLicenses => 'Open-source licenses';
 
   @override
@@ -545,12 +530,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutTitle => 'About Hayn';
 
   @override
-  String get aboutTagline =>
-      'A media studio that runs entirely on your device.';
-
-  @override
-  String get aboutPhilosophy =>
-      'Hayn was built on a simple belief: the tools that touch your photos and videos should stay on your phone — not on someone\'s server. Every operation runs offline, no telemetry leaves the device, and the source is open so you can verify it yourself.';
+  String get aboutTagline => 'Photo and video editing.';
 
   @override
   String get aboutSourceCode => 'Source code';
@@ -1017,16 +997,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cropRatioOriginal => 'Original';
 
   @override
-  String get removeAudioBadge => 'Audio off';
-
-  @override
-  String get removeAudioExplain =>
-      'The video stream is copied untouched. Audio is removed with zero quality loss.';
-
-  @override
-  String get removeAudioActionLabel => 'Save without sound';
-
-  @override
   String get removeAudioQueued => 'Saving without sound';
 
   @override
@@ -1114,28 +1084,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get trashDeleteForeverTooltip => 'Delete forever';
 
   @override
-  String get audioStrengthLabel => 'Separation strength';
-
-  @override
-  String get audioAutoBadge => 'Auto';
-
-  @override
-  String get audioResetToAuto => 'Reset to Auto';
-
-  @override
-  String get audioStrengthLight => 'Light — music softly lowered';
-
-  @override
-  String get audioStrengthBalanced => 'Balanced — lowers music naturally';
-
-  @override
-  String get audioStrengthAggressive =>
-      'Full — removes music, keeps speech & SFX';
-
-  @override
-  String get audioEstimatedTime => 'Estimated time';
-
-  @override
   String get audioStartSeparation => 'Remove music';
 
   @override
@@ -1158,9 +1106,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get audioDiscardRedo => 'Discard & redo';
-
-  @override
-  String get audioGeneratedOnDevice => 'Processed on this device.';
 
   @override
   String get audioPickFile => 'Choose audio file';
@@ -1333,97 +1278,53 @@ class AppLocalizationsEn extends AppLocalizations {
   String get animatedStandard => 'Standard';
 
   @override
-  String get framesInterval => 'Interval';
-
-  @override
-  String get framesFps => 'Frame rate';
-
-  @override
   String get stillOriginalSize => 'Original size';
 
   @override
-  String get stillExtract => 'Extract a frame';
+  String get stillExtract => 'Extract image';
+
+  @override
+  String stillSaveCount(int count) {
+    return 'Save ($count)';
+  }
+
+  @override
+  String get stillPlayVideo => 'Play video';
+
+  @override
+  String audioRemainingSeconds(int seconds) {
+    return 'About $seconds s remaining';
+  }
 
   @override
   String get stillCustomize => 'Customize export';
 
   @override
-  String get stillPrevious => 'Previous frame';
-
-  @override
-  String get stillNext => 'Next frame';
-
-  @override
   String stillFramePosition(int index, int count) {
-    return 'Frame $index of $count';
+    return 'Image $index of $count';
   }
 
   @override
-  String get stillFrameReadFailed => 'Could not read the selected frame.';
+  String get stillFrameReadFailed => 'Could not read the selected image.';
 
   @override
   String get stillFrameEncodeFailed =>
-      'Could not encode the frame in the selected format.';
+      'Could not encode the image in the selected format.';
 
   @override
-  String get stillFrameSaveFailed => 'Could not save the frame to the library.';
+  String get stillFrameSaveFailed => 'Could not save the image to the library.';
 
   @override
   String get stillHdrUnsupported =>
-      'Frame extraction from HDR media is unavailable.';
-
-  @override
-  String get framesSingle => 'Single';
-
-  @override
-  String get framesEvery => 'Every';
-
-  @override
-  String get framesPosition => 'Position';
-
-  @override
-  String get framesSecondsUnit => 's';
-
-  @override
-  String get framesSingleAtTimestamp => 'Single frame at this timestamp';
-
-  @override
-  String get framesPreview => 'Preview';
-
-  @override
-  String framesMore(int count) {
-    return '+$count more';
-  }
-
-  @override
-  String framesSaveCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Save $count frames',
-      one: 'Save 1 frame',
-    );
-    return '$_temp0';
-  }
+      'Image extraction from HDR media is unavailable.';
 
   @override
   String framesSavingCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Saving $count frames…',
-      one: 'Saving 1 frame…',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String framesEstimatedCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '≈ $count frames',
-      one: '≈ 1 frame',
+      other: 'Saving $count images…',
+      one: 'Saving 1 image…',
     );
     return '$_temp0';
   }
@@ -1498,6 +1399,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get videoEditQueueFailed => 'Could not start saving the video.';
+
+  @override
+  String get videoFullscreen => 'Fullscreen';
+
+  @override
+  String get videoExitFullscreen => 'Exit fullscreen';
 
   @override
   String get videoPlaybackReadFailed =>

@@ -11,10 +11,10 @@ import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../core/isolates/task_progress.dart';
+import '../../../core/storage/app_temp_cleanup.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
 import '../../library/presentation/widgets/asset_video_player.dart';
-import '../../video_ops/data/ffmpeg_runner.dart';
 import '../data/music_removal_task.dart';
 import '../data/native_music_remover.dart';
 import 'smooth_progress.dart';
@@ -26,11 +26,8 @@ import 'smooth_progress.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 
 class SeparateAudioScreen extends ConsumerStatefulWidget {
-  const SeparateAudioScreen({
-    this.assetId,
-    this.audioFile,
-    super.key,
-  }) : assert(assetId != null || audioFile != null);
+  const SeparateAudioScreen({this.assetId, this.audioFile, super.key})
+    : assert(assetId != null || audioFile != null);
 
   final String? assetId;
   final PickedAudioFile? audioFile;
@@ -43,9 +40,7 @@ class SeparateAudioScreen extends ConsumerStatefulWidget {
 class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
     with SingleTickerProviderStateMixin {
   AssetEntity? _asset;
-  int? _clipSec;
-  double _strength = 100; // Default Auto = full music removal (1.0x mask)
-  bool _isAuto = true;
+  bool _sourceMissing = false;
 
   bool _running = false;
   double _displayProgress = 0.0;
@@ -68,31 +63,31 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
     if (_isVideo) {
       final id = widget.assetId!;
       _asset = AssetEntityCache.get(id);
-      if (_asset != null) {
-        _clipSec = _asset!.videoDuration.inSeconds;
-      } else {
-        AssetEntityCache.load(id).then((a) {
-          if (mounted && a != null) {
-            setState(() {
-              _asset = a;
-              _clipSec = a.videoDuration.inSeconds;
-            });
-          }
-        });
+      if (_asset == null) {
+        unawaited(_loadVideoAsset(id));
       }
-    } else if (widget.audioFile != null) {
-      FfmpegRunner.durationMs(widget.audioFile!.path).then((ms) {
-        if (mounted && ms != null) {
-          setState(() => _clipSec = (ms / 1000).ceil());
-        }
-      });
     }
+  }
+
+  Future<void> _loadVideoAsset(String id) async {
+    AssetEntity? asset;
+    try {
+      asset = await AssetEntityCache.load(id);
+    } catch (_) {
+      asset = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      _asset = asset;
+      _sourceMissing = asset == null;
+    });
   }
 
   void _onTick(Duration elapsed) {
     _lastElapsed = elapsed;
     final next = _interpolator.tick(elapsed);
-    if ((next - _displayProgress).abs() >= 0.0005 || _interpolator.isSettledAtDone) {
+    if ((next - _displayProgress).abs() >= 0.0005 ||
+        _interpolator.isSettledAtDone) {
       if (mounted) {
         setState(() => _displayProgress = next);
       }
@@ -109,21 +104,20 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
   void dispose() {
     _ticker.dispose();
     unawaited(_activeTask?.cancel());
+    final audioPath = widget.audioFile?.path;
+    if (audioPath != null) {
+      unawaited(_cleanupPickedAudio(audioPath));
+    }
     super.dispose();
   }
 
-  String get _etaLabel {
-    if (_running && _remaining != null) {
-      final s = _remaining!.inSeconds;
-      final m = s ~/ 60;
-      final rem = (s % 60).toString().padLeft(2, '0');
-      return '~$m:$rem';
-    }
-    final clipSec = _clipSec ?? 60;
-    final estSec = (clipSec * 0.25).ceil().clamp(1, 36000);
-    final m = estSec ~/ 60;
-    final s = (estSec % 60).toString().padLeft(2, '0');
-    return '~$m:$s';
+  Future<void> _cleanupPickedAudio(String path) async {
+    try {
+      final tmpDir = await AppTempCleanup.temporaryDirectory();
+      if (AppTempCleanup.isHaynTempAudioFile(path, tmpDir)) {
+        await AppTempCleanup.deleteFileIfExists(path);
+      }
+    } catch (_) {}
   }
 
   Future<void> _start() async {
@@ -139,13 +133,11 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
 
     final task = MusicRemovalTask(
       input: input,
-      strength: _strength / 100.0,
       saveToGallery: false,
       keepResultFiles: true,
     );
 
-    final estSeconds = ((_clipSec ?? 30) * 0.25).clamp(2.0, 600.0);
-    _interpolator.reset(estimatedDurationSeconds: estSeconds);
+    _interpolator.reset();
     _lastElapsed = Duration.zero;
     if (!_ticker.isActive) _ticker.start();
 
@@ -219,7 +211,20 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
     final theme = Theme.of(context);
 
     if (_isVideo && _asset == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return HaynScaffold(
+        appBar: HaynDetailAppBar(title: l.toolSeparateMusic),
+        body: Center(
+          child: _sourceMissing
+              ? Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Text(
+                    l.videoPlaybackReadFailed,
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              : const CircularProgressIndicator(),
+        ),
+      );
     }
 
     final asset = _asset;
@@ -304,107 +309,49 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Strength slider w/ Auto badge
-                  IgnorePointer(
-                    ignoring: _running,
-                    child: Opacity(
-                      opacity: _running ? 0.55 : 1.0,
-                      child: Container(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        decoration: BoxDecoration(
-                          color: hc.surface,
-                          borderRadius: BorderRadius.circular(AppRadius.lg),
-                        ),
-                        child: HaynValueSlider(
-                          label: l.audioStrengthLabel,
-                          valueLabel: _isAuto
-                              ? l.audioAutoBadge
-                              : '${_strength.round()}%',
-                          value: _strength,
-                          min: 10,
-                          max: 100,
-                          divisions: 18,
-                          onChanged: (v) => setState(() {
-                            _strength = v;
-                            _isAuto = v >= 99.5;
-                          }),
-                          helper: _strength < 45
-                              ? l.audioStrengthLight
-                              : _strength < 85
-                                  ? l.audioStrengthBalanced
-                                  : l.audioStrengthAggressive,
-                          trailing: !_isAuto
-                              ? TextButton(
-                                  onPressed: () => setState(() {
-                                    _strength = 100;
-                                    _isAuto = true;
-                                  }),
-                                  style: TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: AppSpacing.s2,
-                                    ),
-                                    minimumSize: const Size(0, 28),
-                                  ),
-                                  child: Text(
-                                    l.audioResetToAuto,
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: AppSpacing.s3),
-
                   // Smooth keyframe-interpolated progress / ETA card
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.s3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: hc.surface2,
-                      borderRadius: BorderRadius.circular(AppRadius.lg),
-                      border: Border.all(color: hc.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.schedule_rounded,
-                              size: 18,
-                              color: hc.text2,
-                            ),
-                            const SizedBox(width: AppSpacing.s2),
-                            Expanded(
-                              child: Text(
-                                _running
-                                    ? l.audioProcessing
-                                    : l.audioEstimatedTime,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: hc.text2,
+                  if (_running)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.s3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: hc.surface2,
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
+                        border: Border.all(color: hc.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.schedule_rounded,
+                                size: 18,
+                                color: hc.text2,
+                              ),
+                              const SizedBox(width: AppSpacing.s2),
+                              Expanded(
+                                child: Text(
+                                  l.audioProcessing,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: hc.text2,
+                                  ),
                                 ),
                               ),
-                            ),
-                            Text(
-                              _running
-                                  ? '${(_displayProgress * 100).round()}%'
-                                  : _etaLabel,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                color: theme.colorScheme.onSurface,
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                              Text(
+                                '${(_displayProgress * 100).round()}%',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  color: theme.colorScheme.onSurface,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                        if (_running) ...[
+                            ],
+                          ),
                           const SizedBox(height: AppSpacing.s2),
                           ClipRRect(
                             borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -413,10 +360,20 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
                               minHeight: 6,
                             ),
                           ),
+                          if (_remaining case final remaining?)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: AppSpacing.s2,
+                              ),
+                              child: Text(
+                                l.audioRemainingSeconds(
+                                  (remaining.inMilliseconds / 1000).ceil(),
+                                ),
+                              ),
+                            ),
                         ],
-                      ],
+                      ),
                     ),
-                  ),
 
                   const SizedBox(height: AppSpacing.s3),
 

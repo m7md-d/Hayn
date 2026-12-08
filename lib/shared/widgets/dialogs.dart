@@ -37,7 +37,6 @@ Future<bool> showHaynDestructiveConfirm({
   required String message,
   required String confirmLabel,
   required String cancelLabel,
-  String? reassurance,
   IconData? icon,
 }) async {
   final result = await showDialog<bool>(
@@ -50,7 +49,6 @@ Future<bool> showHaynDestructiveConfirm({
       cancelLabel: cancelLabel,
       icon: icon ?? Icons.delete_outline_rounded,
       destructive: true,
-      reassurance: reassurance,
     ),
   );
   return result ?? false;
@@ -64,7 +62,6 @@ class _HaynConfirmDialog extends StatelessWidget {
     required this.cancelLabel,
     required this.destructive,
     this.icon,
-    this.reassurance,
   });
 
   final String title;
@@ -73,7 +70,6 @@ class _HaynConfirmDialog extends StatelessWidget {
   final String cancelLabel;
   final bool destructive;
   final IconData? icon;
-  final String? reassurance;
 
   @override
   Widget build(BuildContext context) {
@@ -122,33 +118,6 @@ class _HaynConfirmDialog extends StatelessWidget {
                 height: 1.5,
               ),
             ),
-            if (reassurance != null) ...[
-              const SizedBox(height: AppSpacing.s3),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.s3, vertical: AppSpacing.s2,
-                ),
-                decoration: BoxDecoration(
-                  color: hc.surfaceSunken,
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.restore_rounded, size: 16, color: hc.text2),
-                    const SizedBox(width: AppSpacing.s2),
-                    Expanded(
-                      child: Text(
-                        reassurance!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: hc.text2,
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
             const SizedBox(height: AppSpacing.lg),
             Row(
               children: [

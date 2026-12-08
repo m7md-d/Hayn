@@ -4,8 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:photo_manager/photo_manager.dart'
-    show AssetType, PhotoManager;
+import 'package:photo_manager/photo_manager.dart' show AssetType, PhotoManager;
 import '../../core/isolates/task_runner.dart';
 import '../../features/image_ops/data/strip_metadata_task.dart';
 import '../../features/library/data/native_share.dart';
@@ -17,6 +16,8 @@ import '../theme/motion.dart';
 import '../../features/library/presentation/providers/library_provider.dart';
 import '../../features/library/presentation/widgets/selection_toolbar.dart';
 import '../../shared/widgets/widgets.dart';
+import '../../features/video_ops/presentation/confirm_remove_audio.dart';
+import '../../features/tasks/presentation/widgets/tasks_tab_icon.dart';
 import '../../features/image_ops/data/current_asset_bytes.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -65,7 +66,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   // Video tools are per-video for now (no batch video engine yet). Route a
   // single selected video to its screen; for several, ask to pick one.
-  void _videoRoute(BuildContext context, String base) {
+  void _withSelectedVideo(BuildContext context, ValueChanged<String> action) {
     HapticFeedback.lightImpact();
     final ids = ref.read(libraryProvider).selectedIds.toList();
     if (ids.isEmpty) return;
@@ -73,19 +74,28 @@ class _AppShellState extends ConsumerState<AppShell> {
       HaynSnack.info(context, AppLocalizations.of(context).videoOneAtATime);
       return;
     }
-    context.push('$base/${Uri.encodeComponent(ids.first)}');
+    action(ids.single);
   }
+
+  void _videoRoute(BuildContext context, String base) => _withSelectedVideo(
+    context,
+    (id) => context.push('$base/${Uri.encodeComponent(id)}'),
+  );
 
   /// Selection "more" → share / delete the whole selection.
   Future<void> _selectionMore(
-      BuildContext context, List<String> ids, AppLocalizations l) async {
+    BuildContext context,
+    List<String> ids,
+    AppLocalizations l,
+  ) async {
     if (ids.isEmpty) return;
     HapticFeedback.lightImpact();
     await showHaynActionSheet(
       context: context,
       cancelLabel: l.commonCancel,
       actions: [
-        if (ids.length >= 2 && ref.read(libraryProvider).selectionType == AssetType.image)
+        if (ids.length >= 2 &&
+            ref.read(libraryProvider).selectionType == AssetType.image)
           HaynSheetAction(
             label: l.toolAnimateFromPhotos,
             icon: Icons.collections_outlined,
@@ -109,7 +119,10 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// Delete the selection from the device gallery. iOS shows ONE batch
   /// confirmation; on confirm we drop them from the index/view at once.
   Future<void> _deleteSelection(
-      BuildContext context, List<String> ids, AppLocalizations l) async {
+    BuildContext context,
+    List<String> ids,
+    AppLocalizations l,
+  ) async {
     var deleted = const <String>[];
     try {
       deleted = await PhotoManager.editor.deleteWithIds(ids);
@@ -129,7 +142,10 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// the sheet. Over the cap we ASK first and trim to the first [shareCap], so
   /// the user knows exactly what gets shared instead of a silent subset.
   Future<void> _shareSelection(
-      BuildContext context, List<String> ids, AppLocalizations l) async {
+    BuildContext context,
+    List<String> ids,
+    AppLocalizations l,
+  ) async {
     const shareCap = 12;
     if (ids.length > shareCap) {
       final ok = await showHaynConfirm(
@@ -165,9 +181,15 @@ class _AppShellState extends ConsumerState<AppShell> {
     final libraryState = ref.watch(libraryProvider);
     final isSelecting =
         libraryState.isSelecting && widget.navigationShell.currentIndex == 0;
+    if (widget.navigationShell.currentIndex == 1 &&
+        !ref.watch(tasksAcknowledgedProvider)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.navigationShell.currentIndex == 1) {
+          ref.read(tasksAcknowledgedProvider.notifier).state = true;
+        }
+      });
+    }
 
-    // Task queue is reached via the fixed TasksAppBarButton in each screen's
-    // app bar now (replaces the old draggable floating bubble).
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: widget.navigationShell,
@@ -196,7 +218,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                 },
                 onVideoEdit: () => _videoRoute(context, '/video-edit'),
                 onTrim: () => _videoRoute(context, '/trim'),
-                onRemoveAudio: () => _videoRoute(context, '/remove-audio'),
+                onRemoveAudio: () => _withSelectedVideo(
+                  context,
+                  (id) => unawaited(confirmRemoveAudio(context, ref, id)),
+                ),
                 onStripMetadata: () async {
                   HapticFeedback.lightImpact();
                   final ok = await showHaynDestructiveConfirm(
@@ -206,22 +231,26 @@ class _AppShellState extends ConsumerState<AppShell> {
                     confirmLabel: l.commonContinue,
                     cancelLabel: l.commonCancel,
                     icon: Icons.auto_fix_high_rounded,
-                    reassurance: l.settingsPrivacy,
                   );
                   if (ok && context.mounted) {
                     final ids = libraryState.selectedIds.toList();
                     unawaited(
-                      ref.read(taskRunnerProvider.notifier).enqueue(
-                            StripMetadataTask(assetIds: ids),
-                          ),
+                      ref
+                          .read(taskRunnerProvider.notifier)
+                          .enqueue(StripMetadataTask(assetIds: ids)),
                     );
                     HaynSnack.success(
-                        context, l.stripMetadataQueued(ids.length));
+                      context,
+                      l.stripMetadataQueued(ids.length),
+                    );
                     ref.read(libraryProvider.notifier).clearSelection();
                   }
                 },
-                onMore: () =>
-                    _selectionMore(context, libraryState.selectedIds.toList(), l),
+                onMore: () => _selectionMore(
+                  context,
+                  libraryState.selectedIds.toList(),
+                  l,
+                ),
               )
             : _HaynNavBar(
                 key: const ValueKey('nav-bar'),
@@ -234,9 +263,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                     label: l.tabLibrary,
                   ),
                   _NavDest(
-                    icon: Icons.construction_outlined,
-                    activeIcon: Icons.construction_rounded,
-                    label: l.tabTools,
+                    icon: Icons.task_alt_outlined,
+                    activeIcon: Icons.task_alt_rounded,
+                    label: l.tasksTitle,
+                    showsTaskStatus: true,
                   ),
                   _NavDest(
                     icon: Icons.settings_outlined,
@@ -261,10 +291,12 @@ class _NavDest {
     required this.icon,
     required this.activeIcon,
     required this.label,
+    this.showsTaskStatus = false,
   });
   final IconData icon;
   final IconData activeIcon;
   final String label;
+  final bool showsTaskStatus;
 }
 
 class _HaynNavBar extends StatelessWidget {
@@ -301,46 +333,48 @@ class _HaynNavBar extends StatelessWidget {
         top: false,
         child: SizedBox(
           height: _navHeight,
-          child: LayoutBuilder(builder: (ctx, c) {
-            final tabWidth = c.maxWidth / destinations.length;
-            final indicatorStart =
-                currentIndex * tabWidth + (tabWidth - _indicatorWidth) / 2;
-            const indicatorTop = (_navHeight - _indicatorHeight) / 2;
-            return Stack(
-              children: [
-                // Sliding indicator pill — large enough to wrap icon + label.
-                AnimatedPositionedDirectional(
-                  duration: AppDuration.normal,
-                  curve: AppCurves.emphasized,
-                  start: indicatorStart,
-                  top: indicatorTop,
-                  width: _indicatorWidth,
-                  height: _indicatorHeight,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: hc.accentSoft,
-                      borderRadius: BorderRadius.circular(AppRadius.full),
+          child: LayoutBuilder(
+            builder: (ctx, c) {
+              final tabWidth = c.maxWidth / destinations.length;
+              final indicatorStart =
+                  currentIndex * tabWidth + (tabWidth - _indicatorWidth) / 2;
+              const indicatorTop = (_navHeight - _indicatorHeight) / 2;
+              return Stack(
+                children: [
+                  // Sliding indicator pill — large enough to wrap icon + label.
+                  AnimatedPositionedDirectional(
+                    duration: AppDuration.normal,
+                    curve: AppCurves.emphasized,
+                    start: indicatorStart,
+                    top: indicatorTop,
+                    width: _indicatorWidth,
+                    height: _indicatorHeight,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: hc.accentSoft,
+                        borderRadius: BorderRadius.circular(AppRadius.full),
+                      ),
                     ),
                   ),
-                ),
-                // Tab buttons
-                Row(
-                  children: [
-                    for (var i = 0; i < destinations.length; i++)
-                      Expanded(
-                        child: _NavTab(
-                          dest: destinations[i],
-                          selected: i == currentIndex,
-                          onTap: () => onSelect(i),
-                          theme: theme,
-                          hc: hc,
+                  // Tab buttons
+                  Row(
+                    children: [
+                      for (var i = 0; i < destinations.length; i++)
+                        Expanded(
+                          child: _NavTab(
+                            dest: destinations[i],
+                            selected: i == currentIndex,
+                            onTap: () => onSelect(i),
+                            theme: theme,
+                            hc: hc,
+                          ),
                         ),
-                      ),
-                  ],
-                ),
-              ],
-            );
-          }),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -380,12 +414,18 @@ class _NavTab extends StatelessWidget {
                 child: child,
               ),
             ),
-            child: Icon(
-              selected ? dest.activeIcon : dest.icon,
-              key: ValueKey(selected),
-              size: 22,
-              color: selected ? hc.accent : hc.text3,
-            ),
+            child: dest.showsTaskStatus
+                ? TasksTabIcon(
+                    icon: selected ? dest.activeIcon : dest.icon,
+                    key: ValueKey(selected),
+                    color: selected ? hc.accent : hc.text3,
+                  )
+                : Icon(
+                    selected ? dest.activeIcon : dest.icon,
+                    key: ValueKey(selected),
+                    size: 22,
+                    color: selected ? hc.accent : hc.text3,
+                  ),
           ),
           const SizedBox(height: 4),
           AnimatedDefaultTextStyle(
