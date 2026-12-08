@@ -1,10 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/ffprobe_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_min/ffprobe_session.dart';
 import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
 import 'package:ffmpeg_kit_flutter_new_min/statistics.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../core/diagnostics/media_diagnostics.dart';
 
@@ -145,8 +149,12 @@ abstract final class FfmpegRunner {
 
   /// Presentation timestamps from decoded frames. In particular this does
   /// not infer a frame number from average FPS on variable-rate video.
-  static Future<List<int>> stillFrameTimes(String path) async {
-    final session = await FFprobeKit.executeWithArguments([
+  static Future<List<int>> stillFrameTimes(
+    String path, {
+    bool allowHdr = false,
+  }) async {
+    final completion = Completer<FFprobeSession>();
+    await FFprobeKit.executeWithArgumentsAsync([
       '-v',
       'error',
       '-select_streams',
@@ -157,14 +165,15 @@ abstract final class FfmpegRunner {
       '-of',
       'json',
       path,
-    ]);
+    ], completion.complete);
+    final session = await completion.future;
     if (!ReturnCode.isSuccess(await session.getReturnCode())) {
       throw const FormatException('Video frame timeline unavailable');
     }
     final json = jsonDecode(await session.getOutput() ?? '{}') as Map;
     final streams = json['streams'] as List?;
     final transfer = streams?.firstOrNull?['color_transfer'];
-    if (transfer == 'smpte2084' || transfer == 'arib-std-b67') {
+    if (!allowHdr && (transfer == 'smpte2084' || transfer == 'arib-std-b67')) {
       throw UnsupportedError('HDR still frame requires tone mapping');
     }
     final start = double.tryParse('${json['format']?['start_time']}') ?? 0;
@@ -178,21 +187,80 @@ abstract final class FfmpegRunner {
     return times;
   }
 
+  static Future<Uint8List> videoStill(
+    String path, {
+    required int timestampUs,
+    int? maxEdge,
+    Future<void> Function(FfmpegRun)? onStarted,
+  }) async {
+    final dir = await (await getTemporaryDirectory()).createTemp(
+      'still-frame-',
+    );
+    final output = File('${dir.path}/frame.png');
+    try {
+      final session = await run([
+        '-ss',
+        (timestampUs / Duration.microsecondsPerSecond).toStringAsFixed(6),
+        '-i',
+        path,
+        '-map',
+        '0:V:0',
+        if (maxEdge != null) ...[
+          '-vf',
+          "scale='min(iw,$maxEdge)':'min(ih,$maxEdge)':force_original_aspect_ratio=decrease",
+        ],
+        '-frames:v',
+        '1',
+        output.path,
+      ]);
+      await onStarted?.call(session);
+      if (!await session.success || !await output.exists()) {
+        throw const FormatException('Could not decode video frame');
+      }
+      return await output.readAsBytes();
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  }
+
   /// The clip's duration in milliseconds via ffprobe, or null if unknown
   /// (the progress bar then falls back to indeterminate).
-  static Future<int?> durationMs(String path) async {
+  static Future<int?> durationMs(String path) async =>
+      (await audioTimeline(path)).durationMs;
+
+  /// The first audio stream's position relative to the movie's presentation
+  /// origin. Some decoders return PCM starting at that stream's first sample.
+  static Future<({int? durationMs, int audioStartUs})> audioTimeline(
+    String path,
+  ) async {
     try {
       final session = await FFprobeKit.getMediaInformation(path);
       final info = session.getMediaInformation();
-      final secs = double.tryParse(info?.getDuration() ?? '');
-      return secs == null ? null : (secs * 1000).round();
+      double? time(Object? input) {
+        final value = double.tryParse('$input');
+        return value != null && value.isFinite ? value : null;
+      }
+
+      final duration = time(info?.getDuration());
+      final origin = time(info?.getStartTime()) ?? 0;
+      final audio = info
+          ?.getStreams()
+          .where((stream) => stream.getType() == 'audio')
+          .firstOrNull;
+      final start = time(audio?.getProperty('start_time'));
+      return (
+        durationMs: duration == null ? null : (duration * 1000).round(),
+        audioStartUs: start == null || start <= origin
+            ? 0
+            : ((start - origin) * Duration.microsecondsPerSecond).round(),
+      );
     } catch (_) {
       MediaDiagnostics.record(
         MediaBackend.ffmpeg,
         MediaOperation.probe,
         MediaDiagnosticCode.exception,
       );
-      return null;
+      return (durationMs: null, audioStartUs: 0);
     }
   }
 }

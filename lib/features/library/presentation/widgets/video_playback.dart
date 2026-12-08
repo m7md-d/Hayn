@@ -24,7 +24,9 @@ abstract class VideoPlayback extends ValueNotifier<VideoPlayerValue> {
       await controller.setLooping(false);
       return _PluginPlayback(controller);
     } catch (_) {
-      await controller.dispose();
+      // Do not await dispose() unconditionally: if createWithOptions throws,
+      // VideoPlayerController's internal completer never completes (deadlock).
+      unawaited(controller.dispose().catchError((Object _) {}));
       rethrow;
     }
   }

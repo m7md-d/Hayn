@@ -34,16 +34,43 @@ def adaptive_avg_pool1d_matrix(in_len: int, out_len: int) -> torch.Tensor:
     return mat
 
 
+def nearest_resample_matrix(in_len: int, out_len: int) -> torch.Tensor:
+    mat = torch.zeros(out_len, in_len, dtype=torch.float32)
+    scale = in_len / out_len
+    for o in range(out_len):
+        src = min(in_len - 1, int(o * scale))
+        mat[o, src] = 1.0
+    return mat
+
+
+class StaticInjectionMultiSum(nn.Module):
+    def __init__(self, orig: nn.Module, in_len: int, out_len: int):
+        super().__init__()
+        self.local_embedding = orig.local_embedding
+        self.global_embedding = orig.global_embedding
+        self.global_act = orig.global_act
+        self.act = orig.act
+        buf = nearest_resample_matrix(in_len, out_len) if in_len != out_len else None
+        self.register_buffer("resample_mat", buf)
+
+    def forward(self, x_l: torch.Tensor, x_g: torch.Tensor) -> torch.Tensor:
+        local_feat = self.local_embedding(x_l)
+        sig_act = self.act(self.global_act(x_g))
+        global_feat = self.global_embedding(x_g)
+        if self.resample_mat is not None:
+            sig_act = torch.matmul(sig_act, self.resample_mat.t())
+            global_feat = torch.matmul(global_feat, self.resample_mat.t())
+        return local_feat * sig_act + global_feat
+
+
 class StaticUConvBlock(nn.Module):
     def __init__(self, orig: nn.Module, seq_len: int):
         super().__init__()
         self.proj_1x1 = orig.proj_1x1
         self.depth = orig.depth
         self.spp_dw = orig.spp_dw
-        self.loc_glo_fus = orig.loc_glo_fus
         self.res_conv = orig.res_conv
         self.globalatt = orig.globalatt
-        self.last_layer = orig.last_layer
 
         lens = [seq_len]
         for _ in range(1, self.depth):
@@ -52,6 +79,19 @@ class StaticUConvBlock(nn.Module):
         for idx, length in enumerate(lens):
             buf = adaptive_avg_pool1d_matrix(length, target_len) if length != target_len else None
             self.register_buffer(f"pool_mat_{idx}", buf)
+
+        self.loc_glo_fus = nn.ModuleList([
+            StaticInjectionMultiSum(orig.loc_glo_fus[i], target_len, lens[i])
+            for i in range(self.depth)
+        ])
+        self.last_layer = nn.ModuleList([
+            StaticInjectionMultiSum(
+                orig.last_layer[i],
+                lens[i - 1] if i == self.depth - 2 else lens[i + 1],
+                lens[i],
+            )
+            for i in range(self.depth - 1)
+        ])
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         residual = x
@@ -124,8 +164,8 @@ class TigerDecoder(nn.Module):
         frames = sep.shape[3]
         mrs, mis = [], []
         for i, bw in enumerate(self.band_width):
-            out = self.mask[i](sep[:, :, i, :]).reshape(2, 2, self.num_output, bw, frames)
-            m = out[0] * torch.sigmoid(out[1])
+            out = self.mask[i](sep[:, :, i, :]).reshape(2, 2 * self.num_output, bw, frames)
+            m = (out[0] * torch.sigmoid(out[1])).reshape(2, self.num_output, bw, frames)
             mr, mi = m[0], m[1]
             mr = mr - (mr.sum(dim=0, keepdim=True) - 1.0) / self.num_output
             mi = mi - mi.sum(dim=0, keepdim=True) / self.num_output

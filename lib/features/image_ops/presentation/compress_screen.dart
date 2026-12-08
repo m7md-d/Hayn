@@ -110,6 +110,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   double _encodeMs = 0; // active image's real encode time (anchors the ETA)
   bool _encoding = false;
   bool _encodeFailed = false; // the last preview encode failed (no result)
+  bool _assetMissing = false; // AssetEntity lookup returned null
   Timer? _debounce;
 
   // ── Upscale pre-pass state ────────────────────────────────────────────
@@ -179,10 +180,19 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     if (_ids.isEmpty) return;
     final gen = ++_loadGen;
     final id = _ids[_activeAssetIndex];
-    final entity = await AssetEntityCache.load(id);
+    AssetEntity? entity;
+    try {
+      entity = await AssetEntityCache.load(id);
+    } catch (_) {
+      entity = null;
+    }
     if (!mounted || gen != _loadGen) return;
     if (entity == null) {
-      setState(() => _encodeFailed = true);
+      setState(() {
+        _assetMissing = true;
+        _encodeFailed = true;
+        if (_isUpscale) _upscaleFailure = ImageUpscaleFailure.read;
+      });
       return;
     }
     // Only the dimmed backdrop while encoding: the library may give none
@@ -383,7 +393,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _beforeSize = origin?.length ?? 0;
       _upscaledBytes = null;
       _upscalePlatformDecode = false;
-      _upscaleFailure = null;
+      _upscaleFailure = origin == null ? ImageUpscaleFailure.read : null;
       _upscaleInsufficientMemory = false;
       _upscaling = origin != null;
       _encodeFailed = origin == null;
@@ -822,6 +832,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _info = null;
       _encoding = false;
       _encodeFailed = false;
+      _assetMissing = false;
       _encoded = null;
       _encodedShown = null;
       _beforeRegion?.close();
@@ -994,11 +1005,17 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
         ? autoResolved
         : shownFormat;
     final upscaleError = _upscaleErrorMessage(l);
+    final sourceError =
+        upscaleError ?? (_assetMissing ? l.upscaleReadFailed : null);
+    final placeholderError =
+        sourceError ?? (_encodeFailed ? l.compressPreviewFailed : null);
     final previewLoading =
         _upscaling ||
         (_encoding || (_encoded == null && !_encodeFailed)) &&
-            upscaleError == null;
-    final canSave = !_isUpscale || (!_upscaling && _upscaledBytes != null);
+            sourceError == null;
+    final canSave =
+        (!_isSingle || !_assetMissing) &&
+        (!_isUpscale || (!_upscaling && _upscaledBytes != null));
 
     final title = crop != null
         ? l.toolCrop
@@ -1040,11 +1057,11 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                         borderRadius: BorderRadius.circular(AppRadius.lg),
                       ),
                       child: Center(
-                        child: upscaleError != null
+                        child: placeholderError != null
                             ? Padding(
                                 padding: const EdgeInsets.all(AppSpacing.md),
                                 child: Text(
-                                  upscaleError,
+                                  placeholderError,
                                   textAlign: TextAlign.center,
                                   style: theme.textTheme.bodyMedium?.copyWith(
                                     color: hc.text2,
@@ -1138,11 +1155,11 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
               ),
               child: _RealResultCard(
                 encoding: _upscaling || _encoding,
-                failed: _encodeFailed || upscaleError != null,
+                failed: _encodeFailed || sourceError != null,
                 beforeBytes: _beforeSize,
                 encoded: _encoded,
                 loadingLabel: _upscaling ? l.upscaleComputing : null,
-                errorMessage: upscaleError,
+                errorMessage: sourceError,
               ),
             ),
 
@@ -1281,30 +1298,6 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                       : Icons.compress_rounded,
                   onPressed: canSave ? _apply : null,
                   size: HaynButtonSize.large,
-                ),
-                const SizedBox(height: AppSpacing.s3),
-
-                Center(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.lock_outline_rounded,
-                        size: 12,
-                        color: hc.text3,
-                      ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          l.settingsPrivacy,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: hc.text3,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ],
             ),

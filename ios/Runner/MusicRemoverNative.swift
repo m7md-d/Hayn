@@ -441,7 +441,13 @@ final class MusicRemoverNative: NSObject {
     outputAudioPath: String,
     strength: Float
   ) throws -> [String: Any] {
+    let clock = { DispatchTime.now().uptimeNanoseconds }
+    let loadStart = clock()
     let engine = try getOrLoadEngine()
+    let loadTime = clock() - loadStart
+    var readTime: UInt64 = 0
+    var inferenceTime: UInt64 = 0
+    var writeTime: UInt64 = 0
     let inputURL = URL(fileURLWithPath: inputPath)
     let outputURL = URL(fileURLWithPath: outputAudioPath)
     try? FileManager.default.removeItem(at: outputURL)
@@ -451,7 +457,8 @@ final class MusicRemoverNative: NSObject {
     guard let audioTrack = audioTracks.first else {
       throw MusicRemoverError.noAudioTrack
     }
-    let durationSec = max(CMTimeGetSeconds(asset.duration), 0.1)
+    let trackEnd = CMTimeGetSeconds(CMTimeRangeGetEnd(audioTrack.timeRange))
+    let durationSec = trackEnd.isFinite && trackEnd > 0 ? trackEnd : 0
     let estimatedTotalSamples = max(Int(durationSec * Double(TigerStftProcessor.sampleRate)), 1)
 
     // Streaming reader: downmixes any channel layout to mono 44.1 kHz Float32 on the fly.
@@ -614,7 +621,9 @@ final class MusicRemoverNative: NSObject {
         }
       }
       if !emit.isEmpty {
+        let writeStart = clock()
         try appendSamplesToWriter(emit, count: emit.count)
+        writeTime += clock() - writeStart
       }
       // Shift rolling accumulators left by `count`.
       let remaining = outAcc.count - count
@@ -705,7 +714,9 @@ final class MusicRemoverNative: NSObject {
       }
 
       let offsetInBuf = Int(nextChunkStart - inBufStart)
+      let readStart = clock()
       readMoreFromReader(minNeededInBuf: offsetInBuf + chunkSize)
+      readTime += clock() - readStart
 
       if eof && nextChunkStart >= Int64(leftPad) + totalRealSamples {
         break
@@ -715,7 +726,9 @@ final class MusicRemoverNative: NSObject {
       }
 
       let chunk = Array(inBuf[offsetInBuf..<(offsetInBuf + chunkSize)])
+      let inferenceStart = clock()
       let cleanChunk = try engine.removeMusicChunk(chunk, strength: strength)
+      inferenceTime += clock() - inferenceStart
       chunksProcessed += 1
 
       // Overlap-add into rolling output buffer.
@@ -742,8 +755,9 @@ final class MusicRemoverNative: NSObject {
         inBufStart += Int64(dropCount)
       }
 
-      let realDone = max(Int64(0), nextChunkStart - Int64(leftPad))
-      setProgress(id, min(0.95, Double(realDone) / Double(max(estimatedTotalSamples, 1))))
+      let expectedSamples = eof ? totalRealSamples : Int64(estimatedTotalSamples)
+      let expectedChunks = max(1, (expectedSamples + Int64(leftPad + hopSize - 1)) / Int64(hopSize))
+      setProgress(id, min(0.95, Double(chunksProcessed) / Double(expectedChunks)))
 
       // Thermal pacing for long clips to prevent device overheating.
       switch ProcessInfo.processInfo.thermalState {
@@ -759,10 +773,12 @@ final class MusicRemoverNative: NSObject {
     // Flush remaining tail samples.
     try flushFinalized(upToGlobalPadded: Int64(leftPad) + totalRealSamples)
 
+    let finishStart = clock()
     writerInput.markAsFinished()
     let finishSem = DispatchSemaphore(value: 0)
     writer.finishWriting { finishSem.signal() }
     finishSem.wait()
+    writeTime += clock() - finishStart
 
     if writer.status != .completed {
       throw MusicRemoverError.writerFailed(writer.error?.localizedDescription ?? "finishWriting failed")
@@ -774,6 +790,12 @@ final class MusicRemoverNative: NSObject {
       "samples": Int(writtenSamples),
       "chunks": chunksProcessed,
       "accelerator": "CoreML (ANE)",
+      "timingsMs": [
+        "modelLoad": Int(loadTime / 1_000_000),
+        "audioRead": Int(readTime / 1_000_000),
+        "inference": Int(inferenceTime / 1_000_000),
+        "audioWrite": Int(writeTime / 1_000_000),
+      ],
     ]
   }
 

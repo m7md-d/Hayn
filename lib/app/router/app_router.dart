@@ -6,7 +6,6 @@ import '../shell/swipeable_tabs.dart';
 import '../../features/about/presentation/about_screen.dart';
 import '../../features/animated/presentation/animate_from_photos_screen.dart';
 import '../../features/animated/presentation/animate_from_video_screen.dart';
-import '../../features/animated/presentation/extract_frames_screen.dart';
 import '../../features/animated/presentation/still_frame_screen.dart';
 import '../../features/audio/data/music_removal_task.dart';
 import '../../features/audio/data/native_music_remover.dart';
@@ -16,7 +15,6 @@ import '../../features/image_ops/domain/compress_edit_spec.dart';
 import '../../features/image_ops/presentation/compress_screen.dart';
 import '../../features/image_ops/presentation/crop_screen.dart';
 import '../../features/library/presentation/asset_detail_screen.dart';
-import '../../features/video_ops/presentation/remove_audio_screen.dart';
 import '../../features/video_ops/presentation/video_editor_screen.dart';
 import '../../features/library/presentation/library_screen.dart';
 import '../../features/onboarding/presentation/onboarding_screen.dart';
@@ -24,7 +22,6 @@ import '../../features/onboarding/providers/onboarding_provider.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/tasks/presentation/task_detail_screen.dart';
 import '../../features/tasks/presentation/tasks_screen.dart';
-import '../../features/tools/presentation/tools_screen.dart';
 import '../../features/trash/presentation/trash_screen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -36,7 +33,7 @@ import '../../features/trash/presentation/trash_screen.dart';
 //   /about         — About screen (push from Settings)
 //   /donate        — Donate screen (push from Settings)
 //
-// /  + /tools + /tasks + /settings live under the StatefulShellRoute that
+// / + /tasks + /settings live under the StatefulShellRoute that
 // owns the bottom NavigationBar.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -142,13 +139,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
-        path: '/remove-audio/:id',
-        pageBuilder: (ctx, state) => MaterialPage(
-          fullscreenDialog: true,
-          child: RemoveAudioScreen(assetId: state.pathParameters['id']!),
-        ),
-      ),
-      GoRoute(
         path: '/audio-separate/:id',
         builder: (_, state) =>
             SeparateAudioScreen(assetId: state.pathParameters['id']!),
@@ -190,20 +180,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
-        path: '/extract-frames/:id',
-        pageBuilder: (ctx, state) => MaterialPage(
-          fullscreenDialog: true,
-          child: ExtractFramesScreen(assetId: state.pathParameters['id']!),
-        ),
-      ),
-      GoRoute(
         path: '/task/:id',
         builder: (_, state) =>
             TaskDetailScreen(taskId: state.pathParameters['id']!),
       ),
-      // Tasks list is no longer a bottom-nav branch; it's reachable only via
-      // the floating tasks badge as a full-screen push.
-      GoRoute(path: '/tasks', builder: (_, __) => const TasksScreen()),
       GoRoute(path: '/trash', builder: (_, __) => const TrashScreen()),
       StatefulShellRoute(
         builder: (context, state, navigationShell) =>
@@ -225,7 +205,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           StatefulShellBranch(
             routes: [
-              GoRoute(path: '/tools', builder: (_, __) => const ToolsScreen()),
+              GoRoute(path: '/tasks', builder: (_, __) => const TasksScreen()),
             ],
           ),
           StatefulShellBranch(

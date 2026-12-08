@@ -164,12 +164,6 @@ abstract class AppLocalizations {
   /// **'Library'**
   String get tabLibrary;
 
-  /// No description provided for @tabTools.
-  ///
-  /// In en, this message translates to:
-  /// **'Tools'**
-  String get tabTools;
-
   /// No description provided for @tabTasks.
   ///
   /// In en, this message translates to:
@@ -416,12 +410,6 @@ abstract class AppLocalizations {
   /// **'Cancel'**
   String get selectionCancel;
 
-  /// No description provided for @toolsTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Tools'**
-  String get toolsTitle;
-
   /// No description provided for @toolsSearch.
   ///
   /// In en, this message translates to:
@@ -566,11 +554,17 @@ abstract class AppLocalizations {
   /// **'Remove sound'**
   String get toolRemoveAudio;
 
-  /// No description provided for @toolRemoveAudioDesc.
+  /// No description provided for @removeAudioConfirmMessage.
   ///
   /// In en, this message translates to:
-  /// **'Mute video without quality loss'**
-  String get toolRemoveAudioDesc;
+  /// **'The video will be saved without sound.'**
+  String get removeAudioConfirmMessage;
+
+  /// No description provided for @removeAudioConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Save without sound'**
+  String get removeAudioConfirmAction;
 
   /// No description provided for @videoMute.
   ///
@@ -620,18 +614,6 @@ abstract class AppLocalizations {
   /// **'Stitch frames into a loop'**
   String get toolAnimateFromPhotosDesc;
 
-  /// No description provided for @toolExtractFrames.
-  ///
-  /// In en, this message translates to:
-  /// **'Extract frames'**
-  String get toolExtractFrames;
-
-  /// No description provided for @toolExtractFramesDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Save still frames from video'**
-  String get toolExtractFramesDesc;
-
   /// No description provided for @tasksTitle.
   ///
   /// In en, this message translates to:
@@ -677,7 +659,7 @@ abstract class AppLocalizations {
   /// No description provided for @tasksClearCompleted.
   ///
   /// In en, this message translates to:
-  /// **'Clear finished'**
+  /// **'Clear history'**
   String get tasksClearCompleted;
 
   /// No description provided for @taskCancelButton.
@@ -938,18 +920,6 @@ abstract class AppLocalizations {
   /// **'About'**
   String get settingsAbout;
 
-  /// No description provided for @settingsPrivacy.
-  ///
-  /// In en, this message translates to:
-  /// **'Works without internet — no network, no tracking.'**
-  String get settingsPrivacy;
-
-  /// No description provided for @settingsPrivacyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Privacy'**
-  String get settingsPrivacyTitle;
-
   /// No description provided for @settingsLicenses.
   ///
   /// In en, this message translates to:
@@ -1061,14 +1031,8 @@ abstract class AppLocalizations {
   /// No description provided for @aboutTagline.
   ///
   /// In en, this message translates to:
-  /// **'A media studio that runs entirely on your device.'**
+  /// **'Photo and video editing.'**
   String get aboutTagline;
-
-  /// No description provided for @aboutPhilosophy.
-  ///
-  /// In en, this message translates to:
-  /// **'Hayn was built on a simple belief: the tools that touch your photos and videos should stay on your phone — not on someone\'s server. Every operation runs offline, no telemetry leaves the device, and the source is open so you can verify it yourself.'**
-  String get aboutPhilosophy;
 
   /// No description provided for @aboutSourceCode.
   ///
@@ -1892,24 +1856,6 @@ abstract class AppLocalizations {
   /// **'Original'**
   String get cropRatioOriginal;
 
-  /// No description provided for @removeAudioBadge.
-  ///
-  /// In en, this message translates to:
-  /// **'Audio off'**
-  String get removeAudioBadge;
-
-  /// No description provided for @removeAudioExplain.
-  ///
-  /// In en, this message translates to:
-  /// **'The video stream is copied untouched. Audio is removed with zero quality loss.'**
-  String get removeAudioExplain;
-
-  /// No description provided for @removeAudioActionLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Save without sound'**
-  String get removeAudioActionLabel;
-
   /// No description provided for @removeAudioQueued.
   ///
   /// In en, this message translates to:
@@ -2018,48 +1964,6 @@ abstract class AppLocalizations {
   /// **'Delete forever'**
   String get trashDeleteForeverTooltip;
 
-  /// No description provided for @audioStrengthLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Separation strength'**
-  String get audioStrengthLabel;
-
-  /// No description provided for @audioAutoBadge.
-  ///
-  /// In en, this message translates to:
-  /// **'Auto'**
-  String get audioAutoBadge;
-
-  /// No description provided for @audioResetToAuto.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset to Auto'**
-  String get audioResetToAuto;
-
-  /// No description provided for @audioStrengthLight.
-  ///
-  /// In en, this message translates to:
-  /// **'Light — music softly lowered'**
-  String get audioStrengthLight;
-
-  /// No description provided for @audioStrengthBalanced.
-  ///
-  /// In en, this message translates to:
-  /// **'Balanced — lowers music naturally'**
-  String get audioStrengthBalanced;
-
-  /// No description provided for @audioStrengthAggressive.
-  ///
-  /// In en, this message translates to:
-  /// **'Full — removes music, keeps speech & SFX'**
-  String get audioStrengthAggressive;
-
-  /// No description provided for @audioEstimatedTime.
-  ///
-  /// In en, this message translates to:
-  /// **'Estimated time'**
-  String get audioEstimatedTime;
-
   /// No description provided for @audioStartSeparation.
   ///
   /// In en, this message translates to:
@@ -2107,12 +2011,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Discard & redo'**
   String get audioDiscardRedo;
-
-  /// No description provided for @audioGeneratedOnDevice.
-  ///
-  /// In en, this message translates to:
-  /// **'Processed on this device.'**
-  String get audioGeneratedOnDevice;
 
   /// No description provided for @audioPickFile.
   ///
@@ -2408,18 +2306,6 @@ abstract class AppLocalizations {
   /// **'Standard'**
   String get animatedStandard;
 
-  /// No description provided for @framesInterval.
-  ///
-  /// In en, this message translates to:
-  /// **'Interval'**
-  String get framesInterval;
-
-  /// No description provided for @framesFps.
-  ///
-  /// In en, this message translates to:
-  /// **'Frame rate'**
-  String get framesFps;
-
   /// No description provided for @stillOriginalSize.
   ///
   /// In en, this message translates to:
@@ -2429,8 +2315,26 @@ abstract class AppLocalizations {
   /// No description provided for @stillExtract.
   ///
   /// In en, this message translates to:
-  /// **'Extract a frame'**
+  /// **'Extract image'**
   String get stillExtract;
+
+  /// No description provided for @stillSaveCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Save ({count})'**
+  String stillSaveCount(int count);
+
+  /// No description provided for @stillPlayVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Play video'**
+  String get stillPlayVideo;
+
+  /// No description provided for @audioRemainingSeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'About {seconds} s remaining'**
+  String audioRemainingSeconds(int seconds);
 
   /// No description provided for @stillCustomize.
   ///
@@ -2438,107 +2342,41 @@ abstract class AppLocalizations {
   /// **'Customize export'**
   String get stillCustomize;
 
-  /// No description provided for @stillPrevious.
-  ///
-  /// In en, this message translates to:
-  /// **'Previous frame'**
-  String get stillPrevious;
-
-  /// No description provided for @stillNext.
-  ///
-  /// In en, this message translates to:
-  /// **'Next frame'**
-  String get stillNext;
-
   /// No description provided for @stillFramePosition.
   ///
   /// In en, this message translates to:
-  /// **'Frame {index} of {count}'**
+  /// **'Image {index} of {count}'**
   String stillFramePosition(int index, int count);
 
   /// No description provided for @stillFrameReadFailed.
   ///
   /// In en, this message translates to:
-  /// **'Could not read the selected frame.'**
+  /// **'Could not read the selected image.'**
   String get stillFrameReadFailed;
 
   /// No description provided for @stillFrameEncodeFailed.
   ///
   /// In en, this message translates to:
-  /// **'Could not encode the frame in the selected format.'**
+  /// **'Could not encode the image in the selected format.'**
   String get stillFrameEncodeFailed;
 
   /// No description provided for @stillFrameSaveFailed.
   ///
   /// In en, this message translates to:
-  /// **'Could not save the frame to the library.'**
+  /// **'Could not save the image to the library.'**
   String get stillFrameSaveFailed;
 
   /// No description provided for @stillHdrUnsupported.
   ///
   /// In en, this message translates to:
-  /// **'Frame extraction from HDR media is unavailable.'**
+  /// **'Image extraction from HDR media is unavailable.'**
   String get stillHdrUnsupported;
-
-  /// No description provided for @framesSingle.
-  ///
-  /// In en, this message translates to:
-  /// **'Single'**
-  String get framesSingle;
-
-  /// No description provided for @framesEvery.
-  ///
-  /// In en, this message translates to:
-  /// **'Every'**
-  String get framesEvery;
-
-  /// No description provided for @framesPosition.
-  ///
-  /// In en, this message translates to:
-  /// **'Position'**
-  String get framesPosition;
-
-  /// No description provided for @framesSecondsUnit.
-  ///
-  /// In en, this message translates to:
-  /// **'s'**
-  String get framesSecondsUnit;
-
-  /// No description provided for @framesSingleAtTimestamp.
-  ///
-  /// In en, this message translates to:
-  /// **'Single frame at this timestamp'**
-  String get framesSingleAtTimestamp;
-
-  /// No description provided for @framesPreview.
-  ///
-  /// In en, this message translates to:
-  /// **'Preview'**
-  String get framesPreview;
-
-  /// No description provided for @framesMore.
-  ///
-  /// In en, this message translates to:
-  /// **'+{count} more'**
-  String framesMore(int count);
-
-  /// No description provided for @framesSaveCount.
-  ///
-  /// In en, this message translates to:
-  /// **'{count,plural, =1{Save 1 frame} other{Save {count} frames}}'**
-  String framesSaveCount(int count);
 
   /// No description provided for @framesSavingCount.
   ///
   /// In en, this message translates to:
-  /// **'{count,plural, =1{Saving 1 frame…} other{Saving {count} frames…}}'**
+  /// **'{count,plural, =1{Saving 1 image…} other{Saving {count} images…}}'**
   String framesSavingCount(int count);
-
-  /// No description provided for @framesEstimatedCount.
-  ///
-  /// In en, this message translates to:
-  /// **'{count,plural, =1{≈ 1 frame} other{≈ {count} frames}}'**
-  String framesEstimatedCount(int count);
 
   /// No description provided for @videoEditQueued.
   ///
@@ -2653,6 +2491,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not start saving the video.'**
   String get videoEditQueueFailed;
+
+  /// No description provided for @videoFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Fullscreen'**
+  String get videoFullscreen;
+
+  /// No description provided for @videoExitFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Exit fullscreen'**
+  String get videoExitFullscreen;
 
   /// No description provided for @videoPlaybackReadFailed.
   ///

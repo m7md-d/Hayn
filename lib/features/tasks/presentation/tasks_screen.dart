@@ -18,14 +18,13 @@ import '../../library/presentation/widgets/id_thumbnail.dart';
 import '../../video_ops/presentation/video_failure_text.dart';
 import '../../animated/presentation/photo_failure_text.dart';
 import '../../animated/data/photo_animation_task.dart';
+import '../../audio/data/native_music_remover.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TasksScreen — queue view. Filter pill + list of task cards. Each card shows
 // progress, status, and the appropriate action (cancel / retry / view).
 //
-// When there are no tasks (filtered or otherwise), an empty state explains
-// where tasks come from. The "Clear completed" action appears in the AppBar
-// only when at least one task is in the completed state.
+// The history action is available when there are finished tasks.
 // ─────────────────────────────────────────────────────────────────────────────
 
 enum _TasksFilter { all, running, done, failed }
@@ -34,27 +33,11 @@ final _tasksFilterProvider = StateProvider<_TasksFilter>(
   (ref) => _TasksFilter.all,
 );
 
-class TasksScreen extends ConsumerStatefulWidget {
+class TasksScreen extends ConsumerWidget {
   const TasksScreen({super.key});
 
   @override
-  ConsumerState<TasksScreen> createState() => _TasksScreenState();
-}
-
-class _TasksScreenState extends ConsumerState<TasksScreen> {
-  @override
-  void initState() {
-    super.initState();
-    // Opening the queue dismisses the "all done" badge notification.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        ref.read(tasksAcknowledgedProvider.notifier).state = true;
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final hc = context.hc;
     final theme = Theme.of(context);
@@ -72,6 +55,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       body: CustomScrollView(
+        primary: false,
         physics: const BouncingScrollPhysics(
           parent: AlwaysScrollableScrollPhysics(),
         ),
@@ -83,21 +67,28 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
             surfaceTintColor: Colors.transparent,
             shadowColor: hc.border,
             scrolledUnderElevation: 0.5,
-            // Tasks is now a pushed full-screen route, not a tab — show
-            // the system back button.
-            automaticallyImplyLeading: true,
+            automaticallyImplyLeading: false,
             title: Text(l.tasksTitle),
-            actions: hasFinished
-                ? [
-                    TextButton(
-                      onPressed: () {
-                        HapticFeedback.lightImpact();
-                        ref.read(taskRunnerProvider.notifier).clearFinished();
-                      },
-                      child: Text(l.tasksClearCompleted),
-                    ),
-                  ]
-                : null,
+            actions: [
+              if (hasFinished)
+                TextButton(
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    ref.read(taskRunnerProvider.notifier).clearFinished();
+                  },
+                  child: Text(l.tasksClearCompleted),
+                ),
+              IconButton(
+                tooltip: l.audioPickFile,
+                icon: const Icon(Icons.audio_file_outlined),
+                onPressed: () async {
+                  final picked = await NativeMusicRemover.pickAudioFile();
+                  if (context.mounted && picked != null) {
+                    context.push('/audio-separate-file', extra: picked);
+                  }
+                },
+              ),
+            ],
             expandedHeight: 112,
             systemOverlayStyle: theme.brightness == Brightness.dark
                 ? SystemUiOverlayStyle.light
@@ -203,7 +194,7 @@ String taskTitleFor(TaskType t, AppLocalizations l) => switch (t) {
   TaskType.upscale => l.toolUpscale,
   TaskType.stripMetadata => l.toolStripMetadata,
   TaskType.stripAudio => l.toolRemoveAudio,
-  TaskType.extractFrames => l.toolExtractFrames,
+  TaskType.extractFrames => l.stillExtract,
   _ => l.tasksTitle,
 };
 
@@ -337,7 +328,9 @@ class _TaskCard extends StatelessWidget {
                 HaynStatusBadge(kind: statusKind, label: statusLabel),
               ],
             ),
-            if ((taskState.photoFailureMessage(l) ?? taskState.videoFailureMessage(l)) case final message?) ...[
+            if ((taskState.photoFailureMessage(l) ??
+                    taskState.videoFailureMessage(l))
+                case final message?) ...[
               const SizedBox(height: AppSpacing.s2),
               Text(
                 message,
@@ -423,7 +416,9 @@ class _TaskCard extends StatelessWidget {
               onPressed: () async {
                 HapticFeedback.lightImpact();
                 if (task is PhotoAnimationTask) {
-                  context.push('/asset/${Uri.encodeComponent(task.outputAssetIds.first)}');
+                  context.push(
+                    '/asset/${Uri.encodeComponent(task.outputAssetIds.first)}',
+                  );
                   return;
                 }
                 final r = await openTaskOutput(task);

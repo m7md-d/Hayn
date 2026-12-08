@@ -10,7 +10,6 @@ import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../app/theme/motion.dart';
 import '../../../shared/widgets/widgets.dart';
-import '../../tasks/presentation/widgets/tasks_app_bar_button.dart';
 import '../domain/entities/media_filter.dart';
 import 'providers/library_provider.dart';
 import 'widgets/album_picker_sheet.dart';
@@ -222,7 +221,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                     }),
                   ]
                 : [
-                    const TasksAppBarButton(),
                     if (state.permissionStatus ==
                         LibraryPermissionStatus.limited)
                       IconButton(

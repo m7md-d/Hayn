@@ -1,0 +1,490 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/app/l10n/app_localizations.dart';
+import 'package:hayn/app/router/app_router.dart';
+import 'package:hayn/app/theme/app_theme.dart';
+import 'package:hayn/core/isolates/media_task.dart';
+import 'package:hayn/core/isolates/task_runner.dart';
+import 'package:hayn/features/about/presentation/about_screen.dart';
+import 'package:hayn/features/audio/data/music_removal_task.dart';
+import 'package:hayn/features/audio/data/native_music_remover.dart';
+import 'package:hayn/features/audio/presentation/separate_audio_result_screen.dart';
+import 'package:hayn/features/audio/presentation/separate_audio_screen.dart';
+import 'package:hayn/features/image_ops/domain/compress_edit_spec.dart';
+import 'package:hayn/features/image_ops/presentation/compress_screen.dart';
+import 'package:hayn/features/library/presentation/asset_detail_screen.dart';
+import 'package:hayn/features/onboarding/presentation/onboarding_screen.dart';
+import 'package:hayn/features/settings/presentation/settings_screen.dart';
+import 'package:hayn/features/library/presentation/providers/asset_entity_cache.dart';
+import 'package:hayn/features/library/presentation/providers/library_provider.dart';
+import 'package:hayn/features/library/presentation/widgets/selection_toolbar.dart';
+import 'package:hayn/features/onboarding/providers/onboarding_provider.dart';
+import 'package:hayn/features/tasks/presentation/tasks_screen.dart';
+import 'package:hayn/features/trash/providers/trash_provider.dart';
+import 'package:hayn/features/video_ops/data/remove_audio_task.dart';
+import 'package:hayn/shared/widgets/app_bars.dart';
+import 'package:hayn/shared/widgets/buttons.dart';
+import 'package:photo_manager/photo_manager.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _Library extends LibraryNotifier {
+  _Library(this.initial);
+  final LibraryState initial;
+
+  @override
+  LibraryState build() => initial;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<void> loadMore() async {}
+
+  void publish(List<LibraryEntry> entries) =>
+      state = state.copyWith(entries: entries);
+
+  @override
+  Future<void> removeAssets(Set<String> ids) async {
+    publish(state.entries.where((entry) => !ids.contains(entry.id)).toList());
+  }
+}
+
+class _Trash extends TrashNotifier {
+  @override
+  List<TrashItem> build() => [];
+}
+
+class _Tasks extends TaskRunner {
+  _Tasks(this.initial);
+  final List<TaskState> initial;
+  final enqueued = <MediaTask>[];
+
+  @override
+  List<TaskState> build() => initial;
+
+  @override
+  Future<void> enqueue(MediaTask task) async => enqueued.add(task);
+}
+
+void main() {
+  const photoChannel = MethodChannel('com.fluttercandies/photo_manager');
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      photoChannel,
+      (_) async => null,
+    );
+  });
+
+  tearDown(() {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, null);
+    AssetEntityCache.clear();
+  });
+
+  ProviderContainer container(_Library library, _Tasks tasks) =>
+      ProviderContainer(
+        overrides: [
+          libraryProvider.overrideWith(() => library),
+          taskRunnerProvider.overrideWith(() => tasks),
+          trashProvider.overrideWith(_Trash.new),
+          onboardingCompletedProvider.overrideWith(
+            () => OnboardingNotifier(initial: true),
+          ),
+        ],
+      );
+
+  Future<void> prepare(
+    WidgetTester tester,
+    ProviderContainer state, {
+    Widget? home,
+    Locale locale = const Locale('ar'),
+    double textScale = 1,
+  }) async {
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: state,
+        child: home != null
+            ? MaterialApp(
+                theme: AppTheme.light,
+                locale: locale,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(textScale)),
+                  child: child!,
+                ),
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                home: home,
+              )
+            : MaterialApp.router(
+                theme: AppTheme.light,
+                locale: const Locale('ar'),
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                routerConfig: state.read(appRouterProvider),
+              ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  for (final type in [AssetType.image, AssetType.video]) {
+    testWidgets(
+      'gallery notification and mismatched delete reply keep the current ${type.name}',
+      (tester) async {
+        final reply = Completer<List<String>>();
+        binding.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, (
+          call,
+        ) async {
+          return call.method == 'deleteWithIds' ? reply.future : null;
+        });
+        final first = LibraryEntry(id: 'first', type: type);
+        final middle = LibraryEntry(id: 'middle', type: type);
+        final last = LibraryEntry(id: 'last', type: type);
+        final library = _Library(LibraryState(entries: [first, middle, last]));
+        final state = container(library, _Tasks([]));
+        addTearDown(state.dispose);
+        await prepare(
+          tester,
+          state,
+          home: const AssetDetailScreen(assetId: 'middle'),
+        );
+
+        final pager = tester
+            .widget<PageView>(find.byType(PageView))
+            .controller!;
+        final l = AppLocalizations.of(
+          tester.element(find.byType(AssetDetailScreen)),
+        );
+        await tester.tap(find.byType(PopupMenuButton<int>));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.text(l.commonDelete));
+        await tester.pump();
+        library.publish([middle, last]);
+        await tester.pump();
+        expect(pager.page, 1);
+        expect(
+          tester.widget<PageView>(find.byType(PageView)).physics,
+          isA<NeverScrollableScrollPhysics>(),
+        );
+
+        reply.complete(['different-id']);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(pager.page, 0);
+        expect(library.state.entries.map((entry) => entry.id), [
+          'middle',
+          'last',
+        ]);
+      },
+    );
+
+    testWidgets(
+      'confirmed ${type.name} delete fades first and selects the original next asset',
+      (tester) async {
+        final reply = Completer<List<String>>();
+        binding.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, (
+          call,
+        ) async {
+          return call.method == 'deleteWithIds' ? reply.future : null;
+        });
+        final entries = [
+          'first',
+          'middle',
+          'last',
+          'extra',
+        ].map((id) => LibraryEntry(id: id, type: type)).toList();
+        final library = _Library(LibraryState(entries: entries));
+        final state = container(library, _Tasks([]));
+        addTearDown(state.dispose);
+        await prepare(
+          tester,
+          state,
+          home: const AssetDetailScreen(assetId: 'middle'),
+        );
+
+        final pager = tester
+            .widget<PageView>(find.byType(PageView))
+            .controller!;
+        final l = AppLocalizations.of(
+          tester.element(find.byType(AssetDetailScreen)),
+        );
+        await tester.tap(find.byType(PopupMenuButton<int>));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.text(l.commonDelete));
+        await tester.pump();
+        library.publish([entries[0], entries[2], entries[3]]);
+        await tester.pump();
+        expect(pager.page, 1);
+        expect(
+          find.byWidgetPredicate((w) => w is AnimatedScale && w.scale < 1),
+          findsNothing,
+        );
+
+        reply.complete(['middle']);
+        await tester.pump();
+        expect(
+          find.byWidgetPredicate((w) => w is AnimatedScale && w.scale < 1),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(pager.page, 1);
+        expect(library.state.entries[pager.page!.round()].id, 'last');
+        await tester.pump(const Duration(seconds: 4));
+      },
+    );
+  }
+
+  testWidgets('middle tab clears finished history and leaves ongoing tasks', (
+    tester,
+  ) async {
+    final runner = _Tasks([
+      for (final status in TaskStatus.values)
+        TaskState(
+          task: RemoveAudioTask(assetId: status.name),
+          status: status,
+          enqueuedAt: DateTime(2026),
+        ),
+    ]);
+    final state = container(_Library(const LibraryState()), runner);
+    addTearDown(state.dispose);
+    await prepare(tester, state);
+    expect(find.byIcon(Icons.task_alt_rounded), findsNothing);
+    await tester.tap(find.byIcon(Icons.task_alt_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(TasksScreen), findsOneWidget);
+    await tester.tap(find.text('مسح السجل'));
+    await tester.pump();
+    expect(state.read(taskRunnerProvider).map((entry) => entry.status), [
+      TaskStatus.pending,
+      TaskStatus.running,
+    ]);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'music removal has one start action and no guessed ETA at 200% text',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final state = container(_Library(const LibraryState()), _Tasks([]));
+      addTearDown(state.dispose);
+      await prepare(
+        tester,
+        state,
+        textScale: 2,
+        home: const SeparateAudioScreen(
+          audioFile: PickedAudioFile(path: '/music.m4a', name: 'music.m4a'),
+        ),
+      );
+      expect(find.byType(Slider), findsNothing);
+      expect(find.textContaining('الوقت المتوقع'), findsNothing);
+      final l = AppLocalizations.of(
+        tester.element(find.byType(SeparateAudioScreen)),
+      );
+      expect(
+        find.widgetWithText(HaynPrimaryButton, l.audioStartSeparation),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final lang in ['ar', 'en']) {
+    testWidgets('connection copy stays in onboarding ($lang)', (tester) async {
+      final state = container(_Library(const LibraryState()), _Tasks([]));
+      addTearDown(state.dispose);
+      final locale = Locale(lang);
+      final offline = RegExp(
+        r'\b(offline|no network|no internet|without internet)\b|إنترنت|لا اتصال',
+        caseSensitive: false,
+      );
+      for (final screen in [const SettingsScreen(), const AboutScreen()]) {
+        await prepare(tester, state, home: screen, locale: locale);
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.textContaining(offline), findsNothing);
+      }
+      await prepare(
+        tester,
+        state,
+        home: const OnboardingScreen(),
+        locale: locale,
+      );
+      final pages = tester.widget<PageView>(find.byType(PageView)).controller!;
+      pages.jumpToPage(1);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final l = AppLocalizations.of(
+        tester.element(find.byType(OnboardingScreen)),
+      );
+      expect(find.text(l.onboardingPrivacyTitle), findsOneWidget);
+      expect(find.text(l.onboardingPrivacyMessage), findsOneWidget);
+    });
+  }
+
+  for (final selection in [false, true]) {
+    testWidgets(
+      'remove sound confirm and cancel from ${selection ? 'selection' : 'viewer'}',
+      (tester) async {
+        const id = 'video';
+        const entry = LibraryEntry(id: id, type: AssetType.video);
+        final library = _Library(LibraryState(entries: [entry]));
+        final runner = _Tasks([]);
+        final state = container(library, runner);
+        addTearDown(state.dispose);
+        await prepare(
+          tester,
+          state,
+          home: selection ? null : const AssetDetailScreen(assetId: id),
+        );
+        if (selection) {
+          library.enterSelectionMode();
+          library.toggleSelection(id, AssetType.video);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(find.byType(SelectionToolbar), findsOneWidget);
+        }
+        final l = AppLocalizations.of(
+          tester.element(
+            find.byType(selection ? SelectionToolbar : AssetDetailScreen),
+          ),
+        );
+        final remove = find.text(l.toolRemoveAudio);
+        await tester.tap(remove);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text(l.removeAudioConfirmMessage), findsOneWidget);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(Dialog),
+            matching: find.text(l.commonCancel),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(runner.enqueued, isEmpty);
+
+        await tester.tap(remove);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text(l.removeAudioConfirmAction));
+        await tester.pump();
+        expect(
+          runner.enqueued.single,
+          isA<RemoveAudioTask>().having((task) => task.assetId, 'assetId', id),
+        );
+        await tester.pump(const Duration(seconds: 4));
+      },
+    );
+  }
+
+  testWidgets(
+    'UI-16: SeparateAudioScreen stops loading and shows error for missing video',
+    (tester) async {
+      final state = container(_Library(const LibraryState()), _Tasks([]));
+      addTearDown(state.dispose);
+      await prepare(
+        tester,
+        state,
+        home: const SeparateAudioScreen(assetId: 'missing-video'),
+      );
+      await tester.pump();
+      final l = AppLocalizations.of(
+        tester.element(find.byType(SeparateAudioScreen)),
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text(l.videoPlaybackReadFailed), findsOneWidget);
+      expect(find.byType(HaynDetailAppBar), findsOneWidget);
+    },
+  );
+
+  for (final upscale in [true, false]) {
+    testWidgets(
+      'UI-16: CompressScreen stops loading and shows source read error (${upscale ? 'upscale' : 'compress'})',
+      (tester) async {
+        tester.view.devicePixelRatio = 2.0;
+        tester.view.physicalSize = const Size(1080, 2340);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final state = container(_Library(const LibraryState()), _Tasks([]));
+        addTearDown(state.dispose);
+        await prepare(
+          tester,
+          state,
+          home: CompressScreen(
+            assetIds: const ['missing-img'],
+            edit: upscale ? const UpscaleCompressEdit() : null,
+          ),
+        );
+        await tester.pump();
+        final l = AppLocalizations.of(
+          tester.element(find.byType(CompressScreen)),
+        );
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.text(l.upscaleReadFailed), findsWidgets);
+        expect(find.text(l.compressPreviewFailed), findsNothing);
+        final appBar = tester.widget<HaynModalAppBar>(
+          find.byType(HaynModalAppBar),
+        );
+        expect(appBar.onDone, isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+  }
+
+  testWidgets(
+    'UI-17: SeparateAudioResultScreen stops spinning and keeps Save usable on preview failure',
+    (tester) async {
+      final state = container(_Library(const LibraryState()), _Tasks([]));
+      addTearDown(state.dispose);
+      await prepare(
+        tester,
+        state,
+        home: const SeparateAudioResultScreen(
+          result: MusicRemovalResult(
+            isVideo: true,
+            originalPath: '/missing/orig.mp4',
+            cleanAudioPath: '/missing/clean.m4a',
+            outputPath: '/missing/out.mp4',
+            displayName: 'missing.mp4',
+            strength: 1.0,
+            elapsedMs: 100,
+            accelerator: 'test',
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      final l = AppLocalizations.of(
+        tester.element(find.byType(SeparateAudioResultScreen)),
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text(l.videoPlaybackDecodeFailed), findsOneWidget);
+      final saveButton = tester.widget<HaynPrimaryButton>(
+        find.widgetWithText(HaynPrimaryButton, l.commonSave),
+      );
+      final discardButton = tester.widget<HaynSecondaryButton>(
+        find.widgetWithText(HaynSecondaryButton, l.audioDiscardRedo),
+      );
+      expect(saveButton.onPressed, isNotNull);
+      expect(discardButton.onPressed, isNotNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+}

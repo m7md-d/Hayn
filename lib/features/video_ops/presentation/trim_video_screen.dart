@@ -32,6 +32,7 @@ class TrimVideoScreen extends StatefulWidget {
 class _TrimVideoScreenState extends State<TrimVideoScreen> {
   late double _start = _seconds(widget.initialTrim?.start ?? Duration.zero);
   late double _end = _seconds(widget.initialTrim?.end ?? widget.duration);
+  Duration? _previewPosition;
 
   static double _seconds(Duration duration) =>
       duration.inMicroseconds / Duration.microsecondsPerSecond;
@@ -74,6 +75,7 @@ class _TrimVideoScreenState extends State<TrimVideoScreen> {
                       crop: widget.crop,
                       start: Duration(microseconds: (_start * 1000000).round()),
                       end: Duration(microseconds: (_end * 1000000).round()),
+                      previewPosition: _previewPosition,
                     ),
                   ),
                 ),
@@ -95,11 +97,16 @@ class _TrimVideoScreenState extends State<TrimVideoScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   VideoTimeline(
+                    path: widget.path,
                     duration: duration,
                     minimumLength: _seconds(widget.frameDuration),
                     start: _start,
                     end: _end,
                     onChanged: (s, e) => setState(() {
+                      final position = s != _start ? s : e;
+                      _previewPosition = Duration(
+                        microseconds: (position * 1000000).round(),
+                      );
                       _start = s;
                       _end = e;
                     }),
@@ -143,8 +150,8 @@ class _TrimVideoScreenState extends State<TrimVideoScreen> {
   static String _formatTime(double s) {
     final m = s ~/ 60;
     final sec = (s % 60).floor();
-    final ds = ((s - s.floor()) * 10).floor();
-    return '$m:${sec.toString().padLeft(2, '0')}.$ds';
+    final ms = ((s - s.floor()) * 1000).round().clamp(0, 999);
+    return '$m:${sec.toString().padLeft(2, '0')}.${ms.toString().padLeft(3, '0')}';
   }
 }
 

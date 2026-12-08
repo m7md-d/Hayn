@@ -147,27 +147,6 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.lg),
 
-                // ── Privacy footer ───────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: AppSpacing.md, vertical: AppSpacing.md),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.wifi_off_rounded, size: 14, color: hc.text3),
-                      const SizedBox(width: AppSpacing.s2),
-                      Expanded(
-                        child: Text(
-                          l.settingsPrivacy,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: hc.text3,
-                            height: 1.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ),
           ),

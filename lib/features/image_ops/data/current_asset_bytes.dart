@@ -47,8 +47,29 @@ abstract final class CurrentAssetBytes {
     final file = File(
       p.join(dir.path, '${entity.id.hashCode.toRadixString(16)}-$base.$ext'),
     );
+    await _pruneStaleFiles(dir, keepPath: file.path);
     await file.writeAsBytes(edited, flush: true);
     return file;
+  }
+
+  static Future<void> _pruneStaleFiles(
+    Directory dir, {
+    required String keepPath,
+    Duration maxAge = const Duration(hours: 1),
+  }) async {
+    final cutoff = DateTime.now().subtract(maxAge);
+    final keep = p.normalize(keepPath);
+    try {
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        if (p.normalize(entity.path) == keep) continue;
+        try {
+          if ((await entity.lastModified()).isBefore(cutoff)) {
+            await entity.delete();
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   /// Photos renders edits as JPEG or HEIC (`ftyp` at offset 4).

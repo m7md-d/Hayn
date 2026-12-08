@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
+import '../../../../app/app_orientation.dart';
 import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
@@ -24,10 +25,13 @@ class AssetVideoPlayer extends StatefulWidget {
   const AssetVideoPlayer({
     required this.asset,
     this.muted,
+    this.onMutedChanged,
     this.path,
     this.crop,
     this.start = Duration.zero,
     this.end,
+    this.previewPosition,
+    this.allowFullscreen = false,
     super.key,
   });
   final AssetEntity asset;
@@ -35,10 +39,13 @@ class AssetVideoPlayer extends StatefulWidget {
   final Rect? crop;
   final Duration start;
   final Duration? end;
+  final Duration? previewPosition;
+  final bool allowFullscreen;
 
   /// Sound state set by a host that shows its own mute control; null keeps
   /// the player's corner button.
   final bool? muted;
+  final ValueChanged<bool>? onMutedChanged;
 
   @override
   State<AssetVideoPlayer> createState() => _AssetVideoPlayerState();
@@ -50,6 +57,9 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
   bool _ready = false;
   bool _fileReadFailed = false;
   bool _stopping = false;
+  bool _fullscreen = false;
+  final _surfaceKey = GlobalKey();
+  final _fullscreenMute = ValueNotifier<bool>(false);
   late bool _muted = widget.muted ?? false;
 
   @override
@@ -67,9 +77,18 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       _ctrl?.setVolume(muted ? 0 : 1);
     }
     final c = _ctrl;
-    if (c != null && old.start != widget.start) {
+    if (c != null &&
+        widget.previewPosition != null &&
+        old.previewPosition != widget.previewPosition) {
+      _seekPreview(c, widget.previewPosition!);
+    } else if (c != null && old.start != widget.start) {
       c.seekTo(widget.start);
     }
+  }
+
+  Future<void> _seekPreview(VideoPlayback controller, Duration at) async {
+    if (controller.value.isPlaying) await controller.pause();
+    if (mounted && widget.previewPosition == at) await controller.seekTo(at);
   }
 
   Future<void> _init() async {
@@ -85,7 +104,8 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       openedFile = true;
       ctrl = await VideoPlayback.open(file);
       await ctrl.setVolume(_muted ? 0 : 1);
-      if (widget.start > Duration.zero) await ctrl.seekTo(widget.start);
+      final initialTime = widget.previewPosition ?? widget.start;
+      if (initialTime > Duration.zero) await ctrl.seekTo(initialTime);
       ctrl.addListener(_onTick);
       if (!mounted) {
         await ctrl.close();
@@ -155,6 +175,50 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       _muted = !_muted;
       c.setVolume(_muted ? 0 : 1);
     });
+    _fullscreenMute.value = _muted;
+    widget.onMutedChanged?.call(_muted);
+  }
+
+  Future<void> _showFullscreen(VideoPlayback controller) async {
+    if (_fullscreen) return;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    _fullscreenMute.value = _muted;
+    setState(() => _fullscreen = true);
+    try {
+      final closed = navigator.push<void>(
+        PageRouteBuilder<void>(
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (context, _, __) => Scaffold(
+            backgroundColor: Colors.black,
+            body: SizedBox.expand(
+              child: SafeArea(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _fullscreenMute,
+                  builder: (context, muted, _) => ListenableBuilder(
+                    listenable: controller,
+                    builder: (context, _) => _player(
+                      context,
+                      controller,
+                      fullscreen: true,
+                      muted: muted,
+                      onFullscreen: navigator.pop,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await setFullscreenVideoOrientation(
+        landscape: controller.value.aspectRatio > 1,
+      );
+      await closed;
+    } finally {
+      await lockAppToPortrait();
+      if (mounted) setState(() => _fullscreen = false);
+    }
   }
 
   void _seekFraction(double f) {
@@ -174,11 +238,13 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       c.removeListener(_onTick);
       c.close();
     }
+    _fullscreenMute.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_fullscreen) return const SizedBox.expand();
     if (_initialising) {
       return const _PlayerLoading();
     }
@@ -192,6 +258,23 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       );
     }
 
+    return _player(
+      context,
+      c,
+      fullscreen: false,
+      muted: _muted,
+      onFullscreen: widget.allowFullscreen ? () => _showFullscreen(c) : null,
+    );
+  }
+
+  Widget _player(
+    BuildContext context,
+    VideoPlayback c, {
+    required bool fullscreen,
+    required bool muted,
+    VoidCallback? onFullscreen,
+  }) {
+    final l = AppLocalizations.of(context);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: _togglePlay,
@@ -202,6 +285,7 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
           _VideoFrame(
             controller: c,
             crop: widget.crop ?? const Rect.fromLTRB(0, 0, 1, 1),
+            surfaceKey: _surfaceKey,
           ),
 
           // Play overlay (only when paused).
@@ -212,12 +296,33 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
           ),
 
           // Mute toggle in top-end corner, when the host has none.
-          if (widget.muted == null)
+          if (widget.muted == null || fullscreen)
             PositionedDirectional(
               top: 16,
               end: 16,
               child: SafeArea(
-                child: _MuteButton(muted: _muted, onTap: _toggleMute),
+                child: _MuteButton(muted: muted, onTap: _toggleMute),
+              ),
+            ),
+
+          if (onFullscreen != null)
+            PositionedDirectional(
+              top: 16,
+              start: 16,
+              child: SafeArea(
+                child: IconButton(
+                  tooltip: fullscreen
+                      ? l.videoExitFullscreen
+                      : l.videoFullscreen,
+                  onPressed: onFullscreen,
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black54,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: Icon(
+                    fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                  ),
+                ),
               ),
             ),
 
@@ -240,10 +345,15 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
 }
 
 class _VideoFrame extends StatelessWidget {
-  const _VideoFrame({required this.controller, required this.crop});
+  const _VideoFrame({
+    required this.controller,
+    required this.crop,
+    required this.surfaceKey,
+  });
 
   final VideoPlayback controller;
   final Rect crop;
+  final GlobalKey surfaceKey;
 
   @override
   Widget build(BuildContext context) => AspectRatio(
@@ -260,7 +370,10 @@ class _VideoFrame extends StatelessWidget {
                 top: -crop.top * height,
                 width: width,
                 height: height,
-                child: IgnorePointer(child: controller.surface()),
+                child: IgnorePointer(
+                  key: surfaceKey,
+                  child: controller.surface(),
+                ),
               ),
             ],
           ),

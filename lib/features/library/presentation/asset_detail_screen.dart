@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:photo_manager/photo_manager.dart';
+import '../../video_ops/presentation/confirm_remove_audio.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
@@ -88,6 +89,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   /// The photo being deleted, while it shrinks and fades out before its
   /// neighbour slides into its place (as Photos does). Swipes are off then.
   String? _leavingId;
+  bool _deletePending = false;
   static const _leaveDuration = Duration(milliseconds: 220);
   static const _closeGapDuration = Duration(milliseconds: 320);
 
@@ -265,20 +267,32 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   /// last; build follows the shrunk spine). Only the last photo, or a
   /// standalone viewer, closes it.
   Future<void> _delete() async {
+    if (_deletePending || _leavingId != null) return;
     final l = AppLocalizations.of(context);
     final id = _curId;
-    var deleted = const <String>[];
+    setState(() => _deletePending = true);
+    final List<String> deleted;
     try {
       deleted = await PhotoManager.editor.deleteWithIds([id]);
     } catch (_) {
-      // fall through
+      if (mounted) {
+        setState(() => _deletePending = false);
+        HaynSnack.info(context, l.actionFailed);
+      }
+      return;
     }
     if (!mounted) return;
-    if (deleted.isEmpty) return; // user cancelled iOS's dialog — nothing to do
+    if (!deleted.contains(id)) {
+      setState(() => _deletePending = false);
+      return;
+    }
     HapticFeedback.lightImpact();
     final stays = !_standalone && _entries.length > 1;
     // The photo shrinks and fades where it is…
-    setState(() => _leavingId = id);
+    setState(() {
+      _deletePending = false;
+      _leavingId = id;
+    });
     await Future<void>.delayed(_leaveDuration);
     if (!mounted) return;
     if (stays && _ctrl?.hasClients == true) {
@@ -352,12 +366,6 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
             icon: Icons.graphic_eq_rounded,
             onTap: () => context.push('/audio-separate/$path'),
           ),
-        if (video)
-          HaynSheetAction(
-            label: l.toolExtractFrames,
-            icon: Icons.burst_mode_rounded,
-            onTap: () => context.push('/extract-frames/$path'),
-          ),
       ],
     );
   }
@@ -389,7 +397,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
 
   void _removeAudio() {
     HapticFeedback.lightImpact();
-    context.push('/remove-audio/$_curIdPath');
+    unawaited(confirmRemoveAudio(context, ref, _curId));
   }
 
   Future<void> _stripMetadata() async {
@@ -422,7 +430,6 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       confirmLabel: l.commonContinue,
       cancelLabel: l.commonCancel,
       icon: Icons.auto_fix_high_rounded,
-      reassurance: l.settingsPrivacy,
     );
     if (!ok || !mounted) return;
     unawaited(
@@ -443,7 +450,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       // Held while a deleted photo leaves: Photos reports the deletion and
       // the library drops it mid-animation, which would shift the pages under
       // the slide and land one photo too far. Taken once the slide is done.
-      if (_leavingId == null) _entries = live;
+      if (!_deletePending && _leavingId == null) _entries = live;
     }
     if (_entries.isEmpty) {
       return const Scaffold(
@@ -543,7 +550,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
             // the PageView is frozen so a horizontal pinch motion never gets
             // hijacked as a swipe to the next asset. Same while its details
             // sheet is up, so the sheet never stays over another photo.
-            physics: _zoomLocked || _infoProgress > 0 || _leavingId != null
+            physics: _zoomLocked || _infoProgress > 0 || _deletePending || _leavingId != null
                 ? const NeverScrollableScrollPhysics()
                 : const BouncingScrollPhysics(),
             itemCount: _entries.length,
@@ -555,6 +562,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                 entry: entry,
                 isActive: i == _currentIndex,
                 muted: _muted,
+                onMutedChanged: (muted) => setState(() => _muted = muted),
                 infoToggle: _infoToggle,
                 onTap: _toggleUi,
                 onInfoProgressChanged: i == _currentIndex
@@ -596,7 +604,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
             left: 0, right: 0, bottom: 0,
             child: IgnorePointer(
               // The filmstrip changes photos too; locked with the pager.
-              ignoring: !_uiVisible || _infoProgress > 0,
+              ignoring: !_uiVisible || _infoProgress > 0 || _deletePending || _leavingId != null,
               child: AnimatedSlide(
                 duration: AppDuration.normal,
                 curve: AppCurves.standard,
@@ -666,6 +674,7 @@ class _AssetPage extends StatefulWidget {
     required this.entry,
     required this.isActive,
     required this.muted,
+    required this.onMutedChanged,
     required this.infoToggle,
     required this.onTap,
     this.onInfoProgressChanged,
@@ -676,6 +685,7 @@ class _AssetPage extends StatefulWidget {
   final LibraryEntry entry;
   final bool isActive;
   final bool muted;
+  final ValueChanged<bool> onMutedChanged;
   final ValueListenable<int> infoToggle;
   final VoidCallback onTap;
 
@@ -1274,7 +1284,12 @@ class _AssetPageState extends State<_AssetPage>
             // a janky entry.)
             createRectTween: (a, b) => RectTween(begin: a, end: b),
             child: isVideo
-                ? AssetVideoPlayer(asset: _entity!, muted: widget.muted)
+                ? AssetVideoPlayer(
+                    asset: _entity!,
+                    muted: widget.muted,
+                    onMutedChanged: widget.onMutedChanged,
+                    allowFullscreen: true,
+                  )
                 : _animation != null && widget.isActive
                 ? _framed(_playAnimation(_animation!, bytesToShow))
                 : _framed(Stack(

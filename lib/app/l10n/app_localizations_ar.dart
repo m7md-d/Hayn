@@ -42,9 +42,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get tabLibrary => 'المكتبة';
 
   @override
-  String get tabTools => 'الأدوات';
-
-  @override
   String get tabTasks => 'المهام';
 
   @override
@@ -180,9 +177,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get selectionCancel => 'إلغاء';
 
   @override
-  String get toolsTitle => 'الأدوات';
-
-  @override
   String get toolsSearch => 'ابحث في الأدوات';
 
   @override
@@ -255,7 +249,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get toolRemoveAudio => 'حذف الصوت';
 
   @override
-  String get toolRemoveAudioDesc => 'إسكات الفيديو دون فقد جودته';
+  String get removeAudioConfirmMessage => 'سيُحفظ الفيديو بدون صوت.';
+
+  @override
+  String get removeAudioConfirmAction => 'حفظ بدون صوت';
 
   @override
   String get videoMute => 'كتم الصوت';
@@ -282,12 +279,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get toolAnimateFromPhotosDesc => 'اجمع صورًا في صورة متحرّكة';
 
   @override
-  String get toolExtractFrames => 'استخراج فريمات';
-
-  @override
-  String get toolExtractFramesDesc => 'احفظ فريمات منفصلة من الفيديو';
-
-  @override
   String get tasksTitle => 'المهام';
 
   @override
@@ -309,7 +300,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get tasksFilterFailed => 'فاشلة';
 
   @override
-  String get tasksClearCompleted => 'مسح المنجزة';
+  String get tasksClearCompleted => 'مسح السجل';
 
   @override
   String get taskCancelButton => 'إلغاء';
@@ -500,13 +491,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsAbout => 'حول التطبيق';
 
   @override
-  String get settingsPrivacy =>
-      'يعمل بدون إنترنت بالكامل — لا اتصال شبكة ولا تتبّع.';
-
-  @override
-  String get settingsPrivacyTitle => 'الخصوصية';
-
-  @override
   String get settingsLicenses => 'تراخيص المكتبات المفتوحة المصدر';
 
   @override
@@ -563,11 +547,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get aboutTitle => 'عن هين';
 
   @override
-  String get aboutTagline => 'استوديو ميديا يعمل بالكامل على جهازك.';
-
-  @override
-  String get aboutPhilosophy =>
-      'بُني هين على قناعة بسيطة: الأدوات التي تلمس صورك وفيديوهاتك يجب أن تبقى على جهازك — لا على خادم أحدهم. كل عملية تجري بلا إنترنت، ولا تُرسَل أي بيانات إلى الخارج، والشيفرة مفتوحة المصدر لتتحقّق بنفسك.';
+  String get aboutTagline => 'تحرير الصور والفيديو.';
 
   @override
   String get aboutSourceCode => 'الشيفرة المصدرية';
@@ -1044,16 +1024,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get cropRatioOriginal => 'الأصل';
 
   @override
-  String get removeAudioBadge => 'بدون صوت';
-
-  @override
-  String get removeAudioExplain =>
-      'يُنسخ مجرى الفيديو كما هو دون أي إعادة ترميز. تُحذف قناة الصوت بدون فقد جودة.';
-
-  @override
-  String get removeAudioActionLabel => 'احفظ بدون صوت';
-
-  @override
   String get removeAudioQueued => 'جاري الحفظ بدون صوت';
 
   @override
@@ -1153,28 +1123,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get trashDeleteForeverTooltip => 'حذف نهائي';
 
   @override
-  String get audioStrengthLabel => 'قوة الفصل';
-
-  @override
-  String get audioAutoBadge => 'تلقائي';
-
-  @override
-  String get audioResetToAuto => 'العودة للتلقائي';
-
-  @override
-  String get audioStrengthLight => 'خفيف — خفض لطيف للموسيقى';
-
-  @override
-  String get audioStrengthBalanced => 'متوازن — خفض واضح مع طابع طبيعي';
-
-  @override
-  String get audioStrengthAggressive =>
-      'كامل — إزالة الموسيقى وإبقاء الكلام والمؤثرات';
-
-  @override
-  String get audioEstimatedTime => 'الوقت المتوقّع';
-
-  @override
   String get audioStartSeparation => 'إزالة الموسيقى';
 
   @override
@@ -1197,9 +1145,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get audioDiscardRedo => 'تجاهل وإعادة';
-
-  @override
-  String get audioGeneratedOnDevice => 'عُولج محليًا على هذا الجهاز.';
 
   @override
   String get audioPickFile => 'اختيار ملف صوتي';
@@ -1375,104 +1320,53 @@ class AppLocalizationsAr extends AppLocalizations {
   String get animatedStandard => 'قياسي';
 
   @override
-  String get framesInterval => 'فاصل';
-
-  @override
-  String get framesFps => 'معدّل الفريمات';
-
-  @override
   String get stillOriginalSize => 'الأبعاد الأصلية';
 
   @override
-  String get stillExtract => 'استخراج إطار';
+  String get stillExtract => 'استخراج صورة';
+
+  @override
+  String stillSaveCount(int count) {
+    return 'حفظ ($count)';
+  }
+
+  @override
+  String get stillPlayVideo => 'تشغيل الفيديو';
+
+  @override
+  String audioRemainingSeconds(int seconds) {
+    return 'الوقت المتبقي نحو $seconds ث';
+  }
 
   @override
   String get stillCustomize => 'تخصيص التصدير';
 
   @override
-  String get stillPrevious => 'الإطار السابق';
-
-  @override
-  String get stillNext => 'الإطار التالي';
-
-  @override
   String stillFramePosition(int index, int count) {
-    return 'الإطار $index من $count';
+    return 'الصورة $index من $count';
   }
 
   @override
-  String get stillFrameReadFailed => 'تعذّرت قراءة الإطار المحدد.';
+  String get stillFrameReadFailed => 'تعذّرت قراءة الصورة المحددة.';
 
   @override
-  String get stillFrameEncodeFailed => 'تعذّر ترميز الإطار بالصيغة المحددة.';
+  String get stillFrameEncodeFailed => 'تعذّر ترميز الصورة بالصيغة المحددة.';
 
   @override
-  String get stillFrameSaveFailed => 'تعذّر حفظ الإطار في المكتبة.';
+  String get stillFrameSaveFailed => 'تعذّر حفظ الصورة في المكتبة.';
 
   @override
-  String get stillHdrUnsupported => 'استخراج الإطارات من وسائط HDR غير متاح.';
-
-  @override
-  String get framesSingle => 'واحد';
-
-  @override
-  String get framesEvery => 'كل';
-
-  @override
-  String get framesPosition => 'الموقع';
-
-  @override
-  String get framesSecondsUnit => 'ث';
-
-  @override
-  String get framesSingleAtTimestamp => 'فريم واحد عند هذا التوقيت';
-
-  @override
-  String get framesPreview => 'معاينة';
-
-  @override
-  String framesMore(int count) {
-    return '‎+$count المزيد';
-  }
-
-  @override
-  String framesSaveCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'احفظ $count فريمًا',
-      many: 'احفظ $count فريمًا',
-      few: 'احفظ $count فريمات',
-      two: 'احفظ فريمَين',
-      one: 'احفظ فريمًا واحدًا',
-    );
-    return '$_temp0';
-  }
+  String get stillHdrUnsupported => 'استخراج صورة من وسائط HDR غير متاح.';
 
   @override
   String framesSavingCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'يحفظ $count فريمًا…',
-      many: 'يحفظ $count فريمًا…',
-      few: 'يحفظ $count فريمات…',
-      two: 'يحفظ فريمَين…',
-      one: 'يحفظ فريمًا واحدًا…',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String framesEstimatedCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '≈ $count فريمًا',
-      many: '≈ $count فريمًا',
-      few: '≈ $count فريمات',
-      two: '≈ فريمان',
-      one: '≈ فريم واحد',
+      other: 'جارٍ حفظ $count صورة…',
+      few: 'جارٍ حفظ $count صور…',
+      two: 'جارٍ حفظ صورتين…',
+      one: 'جارٍ حفظ صورة…',
     );
     return '$_temp0';
   }
@@ -1543,6 +1437,12 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get videoEditQueueFailed => 'تعذّر بدء حفظ الفيديو.';
+
+  @override
+  String get videoFullscreen => 'ملء الشاشة';
+
+  @override
+  String get videoExitFullscreen => 'الخروج من ملء الشاشة';
 
   @override
   String get videoPlaybackReadFailed => 'تعذّرت قراءة ملف الفيديو للتشغيل.';

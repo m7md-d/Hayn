@@ -338,18 +338,6 @@ class _AnimateFromVideoScreenState
             size: HaynButtonSize.large,
           ),
 
-          const SizedBox(height: AppSpacing.s3),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.lock_outline_rounded, size: 12, color: hc.text3),
-              const SizedBox(width: 4),
-              Text(
-                l.settingsPrivacy,
-                style: theme.textTheme.labelSmall?.copyWith(color: hc.text3),
-              ),
-            ],
-          ),
         ],
       ),
     );

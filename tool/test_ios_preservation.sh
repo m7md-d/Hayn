@@ -10,6 +10,7 @@ BUNDLE_ID="app.naqaa.hayn"
 # build/orientation-quadrants/orientation-fixtures, docs/26-ORIENTATION-TESTS.md). HAYN_KEEP_SIMULATOR=1 leaves the device booted
 # afterwards so its Photos album can be looked at; delete it by hand then.
 TARGET="${1:-integration_test/ios_preservation_test.dart}"
+if [ "$#" -gt 0 ]; then shift; fi
 # Pick the latest standard iOS runtime (excluding device-specific runtimes such
 # as iOS-27-2-iPhone19-4 which reject general simulator device types).
 RUNTIME=$(xcrun simctl list runtimes available | awk '/^iOS/ && $NF ~ /SimRuntime\.iOS-[0-9]+-[0-9]+$/ { id = $NF } END { print id }')
@@ -96,6 +97,9 @@ fi
 if [ -n "${HAYN_ANIMATION_QA_FIXTURE:-}" ]; then
   cp "$HAYN_ANIMATION_QA_FIXTURE" "$CONTAINER/Documents/animation-qa-source.mp4"
 fi
+if [ -n "${HAYN_UI_FOLLOWUP_VIDEO:-}" ]; then
+  cp "$HAYN_UI_FOLLOWUP_VIDEO" "$CONTAINER/Documents/ui-followup-long.mp4"
+fi
 case "$TARGET" in
   *animation_qa_test.dart|*animation_editor_test.dart)
     cp native/darklib/tests/fixtures/android_heifwriter_grid.heic \
@@ -110,4 +114,4 @@ sqlite3 "$TCC" "UPDATE access SET auth_value=2, auth_reason=2, auth_version=2 WH
 boot
 echo "Running preservation tests on $UDID ($RUNTIME)"
 flutter test "$TARGET" --no-pub -d "$UDID" --reporter expanded --no-uninstall \
-  --dart-define=HAYN_TEST_SIMULATOR=true
+  --dart-define=HAYN_TEST_SIMULATOR=true "$@"

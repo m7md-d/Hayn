@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../image_ops/data/current_asset_bytes.dart';
@@ -14,36 +13,44 @@ import 'image_sequence.dart';
 class StillFrameSource {
   StillFrameSource._({
     this.video,
-    this.times = const [],
+    List<int> times = const [],
     this.bytes,
+    int? decodeEdge,
     ui.Codec? codec,
-  }) : _codec = codec;
+  }) : _times = times,
+       _decodeEdge = decodeEdge,
+       _imageFrameCount = codec?.frameCount,
+       _codec = codec;
 
   final File? video;
-  final List<int> times;
+  List<int> _times;
+  List<int> get times => _times;
   final Uint8List? bytes;
+  final int? _decodeEdge;
+  final int? _imageFrameCount;
   ui.Codec? _codec;
   int _next = 0;
   FfmpegRun? _reading;
   bool _disposed = false;
 
-  int get count => _codec?.frameCount ?? times.length;
+  int get count => _imageFrameCount ?? times.length;
 
   static Future<StillFrameSource> open(
     AssetEntity asset, {
     int? previewEdge,
-    int? videoTimestampUs,
     int? videoRevision,
+    bool deferVideoIndex = false,
+    List<int>? videoTimestampsUs,
   }) async {
     if (asset.type == AssetType.video) {
       final video = await VideoSource.current(asset, revision: videoRevision);
       try {
-        final times = videoTimestampUs == null
-            ? await FfmpegRunner.stillFrameTimes(video.path)
-            : [videoTimestampUs];
-        if (times.isEmpty)
-          throw const FormatException('Missing video timestamps');
-        return StillFrameSource._(video: video, times: times);
+        final source = StillFrameSource._(
+          video: video,
+          times: videoTimestampsUs ?? const [],
+        );
+        if (!deferVideoIndex && source.times.isEmpty) await source.indexVideo();
+        return source;
       } catch (_) {
         await VideoSource.release(video);
         rethrow;
@@ -59,7 +66,19 @@ class StillFrameSource {
       codec.dispose();
       throw const FormatException('Image does not contain a sequence');
     }
-    return StillFrameSource._(bytes: bytes, codec: codec);
+    return StillFrameSource._(
+      bytes: bytes,
+      codec: codec,
+      decodeEdge: previewEdge,
+    );
+  }
+
+  Future<void> indexVideo() async {
+    final file = video;
+    if (file == null) return;
+    final times = await FfmpegRunner.stillFrameTimes(file.path);
+    if (times.isEmpty) throw const FormatException('Missing video timestamps');
+    if (!_disposed) _times = times;
   }
 
   /// Return PNG for one displayed frame. Calls are serialized by the owner.
@@ -73,7 +92,7 @@ class StillFrameSource {
       final old = _codec!;
       _codec = null;
       old.dispose();
-      _codec = await openImageSequence(bytes!, maxEdge: previewEdge);
+      _codec = await openImageSequence(bytes!, maxEdge: _decodeEdge);
       _next = 0;
     }
     while (_next <= index) {
@@ -96,34 +115,18 @@ class StillFrameSource {
   }
 
   Future<Uint8List> _videoFrame(File file, int index, int? previewEdge) async {
-    final dir = await (await getTemporaryDirectory()).createTemp(
-      'still-frame-',
-    );
-    final output = File('${dir.path}/frame.png');
     try {
-      final seconds = math.max(0, times[index] - 1) / 1000000;
-      final run = _reading = await FfmpegRunner.run([
-        '-ss',
-        seconds.toStringAsFixed(6),
-        '-i',
+      return await FfmpegRunner.videoStill(
         file.path,
-        '-map',
-        '0:V:0',
-        if (previewEdge != null) ...[
-          '-vf',
-          "scale='min(iw,$previewEdge)':'min(ih,$previewEdge)':force_original_aspect_ratio=decrease",
-        ],
-        '-frames:v',
-        '1',
-        output.path,
-      ]);
-      if (_disposed) await run.cancel();
-      if (!await run.success)
-        throw const FormatException('Could not decode video frame');
-      return await output.readAsBytes();
+        timestampUs: math.max(0, times[index] - 1),
+        maxEdge: previewEdge,
+        onStarted: (run) async {
+          _reading = run;
+          if (_disposed) await run.cancel();
+        },
+      );
     } finally {
       _reading = null;
-      await dir.delete(recursive: true);
     }
   }
 
