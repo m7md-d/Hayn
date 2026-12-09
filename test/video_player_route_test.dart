@@ -129,6 +129,7 @@ void main() {
     VoidCallback? onTap,
     bool controlsVisible = true,
     VideoControlsSlot? controls,
+    bool inlineTimeline = true,
   }) async {
     await tester.runAsync(() async {
       await tester.pumpWidget(
@@ -150,6 +151,7 @@ void main() {
               onTap: onTap,
               controlsVisible: controlsVisible,
               controls: controls,
+              inlineTimeline: inlineTimeline,
             ),
           ),
         ),
@@ -222,6 +224,16 @@ void main() {
     expect(slot.value, isNotNull);
     expect(slot.value!.playback, same(playback));
     expect(slot.value!.fullscreen, isNotNull);
+    expect(find.byType(VideoPlaybackBar), findsNothing);
+  });
+
+  testWidgets('a viewer page that is not current draws no timeline', (
+    tester,
+  ) async {
+    // The page being swiped in has no slot yet; the old timeline inside the
+    // video must not appear on it.
+    await pumpPlayer(tester, inlineTimeline: false);
+    await tester.pump();
     expect(find.byType(VideoPlaybackBar), findsNothing);
   });
 

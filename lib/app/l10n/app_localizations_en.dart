@@ -1598,12 +1598,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get upscaleAnimated => 'Upscaling supports still photos only.';
 
   @override
-  String get upscaleHdr =>
-      'Upscaling currently supports 8-bit SDR photos only.';
-
-  @override
   String get upscaleTooLarge =>
       'The upscaled photo would exceed the pixel limit.';
+
+  @override
+  String get upscaleLimit => 'Upscaling is for photos under 24 megapixels.';
 
   @override
   String get upscaleEncodeFailed =>

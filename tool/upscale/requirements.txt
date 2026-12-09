@@ -1,0 +1,11 @@
+# Fallin Soft conversion (tool/upscale/convert_fallin.py), Python 3.12.
+coremltools==9.0
+torch==2.14.1
+onnx==1.23.2
+onnx2torch==1.5.15
+onnxsim==0.8.1
+onnxruntime==1.32.0
+litert-torch==0.10.0
+ai-edge-litert==2.3.0
+numpy==2.5.5
+pillow==13.0.0

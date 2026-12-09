@@ -62,6 +62,8 @@ CONTAINER=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)
 mkdir -p "$CONTAINER/Documents/preservation-fixtures"
 cp native/darklib/tests/fixtures/*.avif "$CONTAINER/Documents/preservation-fixtures/"
 cp native/darklib/tests/fixtures/meta_*.{jpg,png} "$CONTAINER/Documents/preservation-fixtures/"
+cp native/darklib/tests/fixtures/apple_gainmap_new.jpg native/darklib/tests/fixtures/apple_heic_hlg.heic \
+  "$CONTAINER/Documents/preservation-fixtures/"
 if [[ "$TARGET" == *video_hdr_test.dart ]]; then
   cp native/darkvid/tests/fixtures/hevc_pq_colr_unspecified.mp4 "$CONTAINER/Documents/"
 fi

@@ -72,8 +72,8 @@ class MediaIndexService {
     required this.db,
     AssetMetadataSource? source,
     SizeLookup? sizeLookup,
-  })  : source = source ?? PhotoManagerAssetSource(),
-        sizeLookup = sizeLookup ?? MediaSizeChannel.getSizes;
+  }) : source = source ?? PhotoManagerAssetSource(),
+       sizeLookup = sizeLookup ?? MediaSizeChannel.getSizes;
 
   final MediaIndexDatabase db;
   final AssetMetadataSource source;
@@ -98,24 +98,37 @@ class MediaIndexService {
     await db.upsertAll(rows);
   }
 
-  /// Enumerate the whole library, upsert metadata, prune vanished rows. Returns
-  /// the ids that were pruned (deleted on device since the last sync) so the
-  /// caller can drop them from any in-memory caches immediately.
+  /// Enumerate the whole library, write new and edited assets, prune vanished
+  /// rows. An edited asset's size is forgotten so the size pass reads it
+  /// again. Returns the ids that were pruned (deleted on device since the last
+  /// sync) so the caller can drop them from any in-memory caches immediately.
   Future<Set<String>> syncMetadata({int batch = 500}) async {
     final total = await source.count();
+    final known = await db.modifiedDates();
     final seen = <String>{};
 
     for (var start = 0; start < total; start += batch) {
       final end = math.min(start + batch, total);
       final assets = await source.range(start, end);
       if (assets.isEmpty) break;
-      await db.upsertAll(assets.map(_toRow));
+      final changed = [
+        for (final a in assets)
+          if (known[a.id] != (a.modifiedDateSecond ?? 0)) a,
+      ];
+      if (changed.isNotEmpty) {
+        await db.upsertAll(changed.map(_toRow));
+        final edited = [
+          for (final a in changed)
+            if (known.containsKey(a.id)) a.id,
+        ];
+        if (edited.isNotEmpty) await db.clearSizes(edited);
+      }
       for (final a in assets) {
         seen.add(a.id);
       }
     }
 
-    final removed = (await db.allIds()).difference(seen);
+    final removed = known.keys.toSet().difference(seen);
     if (removed.isNotEmpty) await db.deleteIds(removed);
     return removed;
   }
@@ -147,14 +160,14 @@ class MediaIndexService {
   }
 
   MediaAssetsCompanion _toRow(AssetEntity a) => MediaAssetsCompanion.insert(
-        id: a.id,
-        type: a.typeInt,
-        createdDate: Value(a.createDateSecond ?? 0),
-        modifiedDate: Value(a.modifiedDateSecond ?? 0),
-        width: Value(a.width),
-        height: Value(a.height),
-        durationMs: Value(a.duration * 1000),
-        title: Value(a.title),
-        mimeType: Value(a.mimeType),
-      );
+    id: a.id,
+    type: a.typeInt,
+    createdDate: Value(a.createDateSecond ?? 0),
+    modifiedDate: Value(a.modifiedDateSecond ?? 0),
+    width: Value(a.width),
+    height: Value(a.height),
+    durationMs: Value(a.duration * 1000),
+    title: Value(a.title),
+    mimeType: Value(a.mimeType),
+  );
 }

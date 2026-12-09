@@ -13,7 +13,6 @@ extension PhotoTaskFailureText on TaskState {
         ImageUpscaleFailure.read => l.upscaleReadFailed,
         ImageUpscaleFailure.unsupported => l.upscaleUnsupported,
         ImageUpscaleFailure.animated => l.upscaleAnimated,
-        ImageUpscaleFailure.hdr => l.upscaleHdr,
         ImageUpscaleFailure.tooLarge => l.upscaleTooLarge,
         ImageUpscaleFailure.encode => l.upscaleEncodeFailed,
         ImageUpscaleFailure.save => l.upscaleSaveFailed,

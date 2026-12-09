@@ -38,6 +38,7 @@ class AssetVideoPlayer extends StatefulWidget {
     this.onTap,
     this.controlsVisible = true,
     this.controls,
+    this.inlineTimeline = true,
     super.key,
   });
   final AssetEntity asset;
@@ -58,6 +59,10 @@ class AssetVideoPlayer extends StatefulWidget {
   /// Where a host that draws the timeline itself receives this player's
   /// controls; the player then draws none, except in fullscreen.
   final VideoControlsSlot? controls;
+
+  /// False where the host places the timeline (the viewer): a page that is
+  /// not the host's current one draws none either, except in fullscreen.
+  final bool inlineTimeline;
 
   /// Sound state set by a host that shows its own mute control; null keeps
   /// the player's corner button.
@@ -379,7 +384,8 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
     final showButton = onTapOutside == null
         ? !playing
         : chrome && !(playing && _buttonIdle);
-    final ownTimeline = fullscreen || widget.controls == null;
+    final ownTimeline =
+        fullscreen || (widget.inlineTimeline && widget.controls == null);
     Widget fade(bool visible, Widget child) => IgnorePointer(
       ignoring: !visible,
       child: AnimatedOpacity(

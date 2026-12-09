@@ -79,12 +79,11 @@ abstract final class MetadataStripper {
   /// up front before enqueuing. A specific file DarkLib can't safely edit is
   /// still caught at run time (the task reports [StripUnsupportedFormat]).
   static bool canStrip(Uint8List bytes) => switch (ImageProbe.sniff(bytes)) {
-        SniffedFormat.jpeg ||
-        SniffedFormat.png ||
-        SniffedFormat.webp ||
-        SniffedFormat.heic ||
-        SniffedFormat.avif =>
-          true,
-        _ => false,
-      };
+    SniffedFormat.jpeg ||
+    SniffedFormat.png ||
+    SniffedFormat.webp ||
+    SniffedFormat.heic ||
+    SniffedFormat.avif => true,
+    _ => false,
+  };
 }

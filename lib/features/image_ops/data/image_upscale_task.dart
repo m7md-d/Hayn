@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:photo_manager/photo_manager.dart';
@@ -14,17 +15,22 @@ import '../domain/image_format_policy.dart';
 import 'current_asset_bytes.dart';
 import 'gallery_saver.dart';
 import 'image_encoder.dart';
+import 'image_upscaler.dart';
 import 'in_place_replacer.dart';
 import 'native_image_encoder.dart';
 import 'original_replacement.dart';
 import 'output_name.dart';
 import 'source_facts.dart';
 
+/// Largest source DarkLib upscales, in pixels (`MAX_INPUT_PIXELS` in
+/// native/darklib/src/engine/upscale/mod.rs). The viewer dims the tool above
+/// it; the user-facing text says 24 MP (user's decision, 2026-12-09).
+const upscaleMaxPixels = 25000000;
+
 enum ImageUpscaleFailure {
   read,
   unsupported,
   animated,
-  hdr,
   tooLarge,
   engine,
   encode,
@@ -34,7 +40,6 @@ enum ImageUpscaleFailure {
     'read' => read,
     'unsupported' => unsupported,
     'animated' => animated,
-    'hdr' => hdr,
     'too_large' => tooLarge,
     'encode' => encode,
     _ => engine,
@@ -82,7 +87,7 @@ class ImageUpscaleTask extends MediaTask {
   TaskType get type => TaskType.upscale;
 
   final _ticket = HeavyWorkTicket();
-  ImageUpscaleJob? _job;
+  final _upscaler = ImageUpscaler();
   bool _cancelled = false;
 
   /// Encodes an already-upscaled PNG [upscaledPng] into the requested target
@@ -188,36 +193,58 @@ class ImageUpscaleTask extends MediaTask {
         usedPlatformDecode = plan.platformDecode;
 
         yield const TaskProgress(progress: .2, phase: 'process');
-        upscaledPng = await HeavyWork.instance.run(
-          ticket: _ticket,
-          estimateBytes: plan.workingBytes + source.lengthInBytes * 2,
-          body: () async {
-            if (_cancelled) return null;
-            final Uint8List? normalized;
-            if (plan.platformDecode) {
-              normalized = await NativeImageEncoder.bakeUpright(
-                source: source,
-                keepMetadata: false,
-                keepOriginalTime: false,
-                colours: BakeColours.srgb,
-              );
-              if (normalized == null) throw ImageUpscaleFailure.read;
-            } else {
-              normalized = null;
-            }
-            if (_cancelled) return null;
-            final job = _job = ImageUpscaleJob();
-            try {
-              return await job.process(source: source, normalized: normalized);
-            } on String catch (code) {
-              if (_cancelled && code == 'cancelled') return null;
-              throw ImageUpscaleFailure.fromNative(code);
-            } finally {
-              _job = null;
-              job.dispose();
-            }
-          },
-        );
+        // Tiles done move the bar from .2 to .7.
+        final progress = StreamController<TaskProgress>();
+        Object? failure;
+        StackTrace? failureStack;
+        final done = HeavyWork.instance
+            .run(
+              ticket: _ticket,
+              estimateBytes: plan.workingBytes + source.lengthInBytes * 2,
+              body: () async {
+                if (_cancelled) return null;
+                final Uint8List? normalized;
+                if (plan.platformDecode) {
+                  // An SDR rendition: HDR, gain-map and deep sources are
+                  // upscaled as SDR (HDR→SDR policy).
+                  normalized = await NativeImageEncoder.bakeUpright(
+                    source: source,
+                    keepMetadata: false,
+                    keepOriginalTime: false,
+                    toSdr: true,
+                    colours: BakeColours.srgb,
+                  );
+                  if (normalized == null) throw ImageUpscaleFailure.read;
+                } else {
+                  normalized = null;
+                }
+                if (_cancelled) return null;
+                return _upscaler.run(
+                  source: source,
+                  normalized: normalized,
+                  onProgress: (done, total) => progress.add(
+                    TaskProgress(
+                      progress: .2 + .5 * done / total,
+                      phase: 'process',
+                    ),
+                  ),
+                );
+              },
+            )
+            .then<Uint8List?>(
+              (png) => png,
+              onError: (Object error, StackTrace stack) {
+                failure = error;
+                failureStack = stack;
+                return null;
+              },
+            )
+            .whenComplete(progress.close);
+        yield* progress.stream;
+        upscaledPng = await done;
+        if (failure case final Object error) {
+          Error.throwWithStackTrace(error, failureStack!);
+        }
         if (_cancelled || upscaledPng == null) return;
       }
 
@@ -298,7 +325,11 @@ class ImageUpscaleTask extends MediaTask {
 
     final saved = await GallerySaver.saveImage(
       encoded.bytes,
-      filename: await outputFilename(asset, encoded.extension, suffix: 'upscale'),
+      filename: await outputFilename(
+        asset,
+        encoded.extension,
+        suffix: 'upscale',
+      ),
       creationDate: keepTime ? asset.createDateTime : DateTime.now(),
       latitude: keepMetadata ? asset.latitude : null,
       longitude: keepMetadata ? asset.longitude : null,
@@ -313,7 +344,7 @@ class ImageUpscaleTask extends MediaTask {
   Future<void> cancel() async {
     _cancelled = true;
     _ticket.withdraw();
-    _job?.cancel();
+    _upscaler.cancel();
   }
 
   @override

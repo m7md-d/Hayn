@@ -281,7 +281,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
   // Each load of the grid takes the next number; one that ends after a newer
   // one started (another filter, sort or album) publishes nothing (RV-05).
   int _loadGen = 0;
-  bool _syncing = false;
+
+  /// The index pass in flight (library read and list shown), if any.
+  Future<void>? _listing;
+  bool _sizing = false;
+  bool _sizeAgain = false;
   bool _loadingMore = false;
   Timer? _changeDebounce;
   _LifecycleObserver? _lifecycle;
@@ -380,7 +384,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
   }
 
   /// Pull to refresh: re-reads the albums and the library now, as on a
-  /// return to the app, and completes once the view is up to date.
+  /// return to the app, and completes once the list is up to date (sizes of
+  /// new photos beyond the first screens fill in after).
   Future<void> refresh() async {
     if (state.permissionStatus == LibraryPermissionStatus.denied) {
       await requestPermissionAndRetry();
@@ -700,13 +705,29 @@ class LibraryNotifier extends Notifier<LibraryState> {
     AssetSizeCache.putAll(sizes);
   }
 
-  /// Background: bring the index up to date, then refresh the view if the user
-  /// is sorting/filtering so results expand to the whole library. Pass
-  /// [refresh] after a device-library change (or app resume) to first drop the
-  /// source's cached handle so a stale count can't mask the change.
+  /// Bring the index up to date and show it; completes once the list is
+  /// current. Byte sizes then fill in the background ([_fillSizes]); the
+  /// first screens' badges are read with the list. Pass [refresh] after a
+  /// device-library change (or app resume) to first drop the source's cached
+  /// handle so a stale count can't mask the change.
   Future<void> _ensureSync({bool refresh = false}) async {
-    if (_syncing) return;
-    _syncing = true;
+    // A pass that started before this request may have missed the change:
+    // wait for it, then read again.
+    while (_listing != null) {
+      if (!refresh) return _listing;
+      await _listing;
+    }
+    final listing = _list(refresh: refresh);
+    _listing = listing;
+    try {
+      await listing;
+    } finally {
+      if (identical(_listing, listing)) _listing = null;
+    }
+    unawaited(_fillSizes());
+  }
+
+  Future<void> _list({required bool refresh}) async {
     try {
       final index = ref.read(mediaIndexServiceProvider);
       final db = ref.read(mediaIndexDatabaseProvider);
@@ -719,14 +740,29 @@ class LibraryNotifier extends Notifier<LibraryState> {
       }
       _indexReady = (await db.totalCount()) > 0;
       if (_dbMode) await _loadIndexSpine();
-      await index.resolveSizes();
-      // Refresh the spine once sizes are in so every badge fills (and a
-      // size-sort re-orders), not just the eagerly-resolved first screens.
-      if (_dbMode) await _loadIndexSpine();
     } catch (_) {
       // Best-effort: the photo_manager path keeps the library usable.
+    }
+  }
+
+  /// Sizes for every row that lacks one, then the spine again so every badge
+  /// fills (and a size-sort re-orders). A request while it runs repeats it.
+  Future<void> _fillSizes() async {
+    if (_sizing) {
+      _sizeAgain = true;
+      return;
+    }
+    _sizing = true;
+    try {
+      do {
+        _sizeAgain = false;
+        await ref.read(mediaIndexServiceProvider).resolveSizes();
+        if (_dbMode) await _loadIndexSpine();
+      } while (_sizeAgain);
+    } catch (_) {
+      // Best-effort, as above: a missing size shows no badge.
     } finally {
-      _syncing = false;
+      _sizing = false;
     }
   }
 

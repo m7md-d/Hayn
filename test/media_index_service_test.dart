@@ -6,12 +6,14 @@ import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/data/index/media_index_service.dart';
 import 'package:photo_manager/photo_manager.dart';
 
-AssetEntity _a(String id, {int type = 1, int created = 0}) => AssetEntity(
+AssetEntity _a(String id, {int type = 1, int created = 0, int modified = 0}) =>
+    AssetEntity(
       id: id,
       typeInt: type,
       width: 100,
       height: 100,
       createDateSecond: created,
+      modifiedDateSecond: modified,
     );
 
 class _FakeSource implements AssetMetadataSource {
@@ -44,7 +46,7 @@ void main() {
     );
 
     await svc.syncMetadata(batch: 2); // exercises multi-batch paging
-    expect(await db.allIds(), {'a', 'b', 'c'});
+    expect((await db.modifiedDates()).keys.toSet(), {'a', 'b', 'c'});
   });
 
   test('re-sync prunes assets that disappeared from the library', () async {
@@ -59,7 +61,7 @@ void main() {
     source.assets = [_a('a'), _a('c')]; // 'b' deleted on device
     final removed = await svc.syncMetadata();
 
-    expect(await db.allIds(), {'a', 'c'});
+    expect((await db.modifiedDates()).keys.toSet(), {'a', 'c'});
     expect(removed, {'b'}); // surfaced so callers can evict caches at once
   });
 
@@ -89,27 +91,51 @@ void main() {
     expect(row.sizeBytes, 4242);
   });
 
-  test('resolveSizes takes native sizes, sentinels the rest (no asset.file)',
-      () async {
-    final source = _FakeSource([_a('a'), _a('b'), _a('c')]);
+  test('an asset edited on the device is read again, with its size', () async {
+    final source = _FakeSource([_a('a', modified: 10), _a('b', modified: 10)]);
     final svc = MediaIndexService(
       db: db,
       source: source,
-      sizeLookup: (ids) async => {'a': 10, 'b': 20}, // native resolves a,b only
+      sizeLookup: (_) async => {},
     );
     await svc.syncMetadata();
+    await db.setSizes({'a': 100, 'b': 200});
 
-    await svc.resolveSizes(batch: 10);
-
-    final byId = {
-      for (final r in await db.page(limit: 10, offset: 0)) r.id: r.sizeBytes,
-    };
-    expect(byId['a'], 10);
-    expect(byId['b'], 20);
-    expect(byId['c'], MediaIndexService.unknownSize); // 0 = tried, unknown
-    // The pass terminated — nothing left marked missing, no file ever opened.
-    expect(await db.idsMissingSize(), isEmpty);
+    // 'a' is edited in Photos: same id, newer modification time.
+    source.assets = [_a('a', modified: 20), _a('b', modified: 10)];
+    await svc.syncMetadata();
+    final rows = {for (final r in await db.page(limit: 10, offset: 0)) r.id: r};
+    expect(rows['a']!.modifiedDate, 20);
+    expect(rows['a']!.sizeBytes, isNull);
+    expect(rows['b']!.sizeBytes, 200);
   });
+
+  test(
+    'resolveSizes takes native sizes, sentinels the rest (no asset.file)',
+    () async {
+      final source = _FakeSource([_a('a'), _a('b'), _a('c')]);
+      final svc = MediaIndexService(
+        db: db,
+        source: source,
+        sizeLookup: (ids) async => {
+          'a': 10,
+          'b': 20,
+        }, // native resolves a,b only
+      );
+      await svc.syncMetadata();
+
+      await svc.resolveSizes(batch: 10);
+
+      final byId = {
+        for (final r in await db.page(limit: 10, offset: 0)) r.id: r.sizeBytes,
+      };
+      expect(byId['a'], 10);
+      expect(byId['b'], 20);
+      expect(byId['c'], MediaIndexService.unknownSize); // 0 = tried, unknown
+      // The pass terminated — nothing left marked missing, no file ever opened.
+      expect(await db.idsMissingSize(), isEmpty);
+    },
+  );
 
   test('resolveSizesFor fills a specific page and persists', () async {
     final source = _FakeSource([_a('a'), _a('b')]);

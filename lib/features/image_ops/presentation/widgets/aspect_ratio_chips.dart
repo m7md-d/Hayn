@@ -34,20 +34,37 @@ class AspectRatioChips extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final entries = <(_RatioMeta, CropAspectRatio)>[
-      (_RatioMeta(label: l.cropRatioFree, icon: Icons.crop_free_rounded),
-          CropAspectRatio.free),
-      (_RatioMeta(label: l.cropRatioOriginal, icon: Icons.image_rounded),
-          CropAspectRatio.original),
-      (const _RatioMeta(label: '1:1', icon: Icons.crop_square_rounded),
-          CropAspectRatio.square),
-      (const _RatioMeta(label: '4:3', icon: Icons.crop_landscape_rounded),
-          CropAspectRatio.fourThree),
-      (const _RatioMeta(label: '3:4', icon: Icons.crop_portrait_rounded),
-          CropAspectRatio.threeFour),
-      (const _RatioMeta(label: '16:9', icon: Icons.crop_16_9_rounded),
-          CropAspectRatio.sixteenNine),
-      (const _RatioMeta(label: '9:16', icon: Icons.stay_current_portrait_rounded),
-          CropAspectRatio.nineSixteen),
+      (
+        _RatioMeta(label: l.cropRatioFree, icon: Icons.crop_free_rounded),
+        CropAspectRatio.free,
+      ),
+      (
+        _RatioMeta(label: l.cropRatioOriginal, icon: Icons.image_rounded),
+        CropAspectRatio.original,
+      ),
+      (
+        const _RatioMeta(label: '1:1', icon: Icons.crop_square_rounded),
+        CropAspectRatio.square,
+      ),
+      (
+        const _RatioMeta(label: '4:3', icon: Icons.crop_landscape_rounded),
+        CropAspectRatio.fourThree,
+      ),
+      (
+        const _RatioMeta(label: '3:4', icon: Icons.crop_portrait_rounded),
+        CropAspectRatio.threeFour,
+      ),
+      (
+        const _RatioMeta(label: '16:9', icon: Icons.crop_16_9_rounded),
+        CropAspectRatio.sixteenNine,
+      ),
+      (
+        const _RatioMeta(
+          label: '9:16',
+          icon: Icons.stay_current_portrait_rounded,
+        ),
+        CropAspectRatio.nineSixteen,
+      ),
     ];
 
     return SizedBox(
@@ -55,7 +72,9 @@ class AspectRatioChips extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: AppSpacing.md, vertical: AppSpacing.s2),
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.s2,
+        ),
         itemCount: entries.length,
         separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.s2),
         itemBuilder: (ctx, i) {
@@ -101,7 +120,9 @@ class _RatioChip extends StatelessWidget {
       child: AnimatedContainer(
         duration: AppDuration.fast,
         padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.s3, vertical: AppSpacing.s2),
+          horizontal: AppSpacing.s3,
+          vertical: AppSpacing.s2,
+        ),
         decoration: BoxDecoration(
           color: selected ? hc.accent : hc.surface2,
           borderRadius: BorderRadius.circular(AppRadius.full),

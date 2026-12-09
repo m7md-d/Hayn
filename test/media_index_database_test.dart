@@ -10,15 +10,14 @@ MediaAssetsCompanion _row(
   int? size,
   String? title,
   String? mime,
-}) =>
-    MediaAssetsCompanion.insert(
-      id: id,
-      type: type,
-      createdDate: Value(created),
-      sizeBytes: Value(size),
-      title: Value(title),
-      mimeType: Value(mime),
-    );
+}) => MediaAssetsCompanion.insert(
+  id: id,
+  type: type,
+  createdDate: Value(created),
+  sizeBytes: Value(size),
+  title: Value(title),
+  mimeType: Value(mime),
+);
 
 void main() {
   late MediaIndexDatabase db;
@@ -101,12 +100,18 @@ void main() {
     ]);
 
     // 'jpeg' should also catch the .jpg extension via the needle list.
-    final jpegs =
-        await db.page(formatNeedles: ['jpeg', 'jpg'], limit: 10, offset: 0);
+    final jpegs = await db.page(
+      formatNeedles: ['jpeg', 'jpg'],
+      limit: 10,
+      offset: 0,
+    );
     expect(jpegs.map((r) => r.id).toList(), ['a']);
 
-    final movs =
-        await db.page(formatNeedles: ['mov', 'quicktime'], limit: 10, offset: 0);
+    final movs = await db.page(
+      formatNeedles: ['mov', 'quicktime'],
+      limit: 10,
+      offset: 0,
+    );
     expect(movs.map((r) => r.id).toList(), ['c']);
   });
 
@@ -123,18 +128,20 @@ void main() {
     expect(all.toSet().length, 10); // no dupes, no skips across pages
   });
 
-  test('matchingIds returns the whole filtered set (powers select-all)',
-      () async {
-    await db.upsertAll([
-      _row('img1', type: 1),
-      _row('img2', type: 1),
-      _row('vid1', type: 2),
-    ]);
+  test(
+    'matchingIds returns the whole filtered set (powers select-all)',
+    () async {
+      await db.upsertAll([
+        _row('img1', type: 1),
+        _row('img2', type: 1),
+        _row('vid1', type: 2),
+      ]);
 
-    expect((await db.matchingIds()).toSet(), {'img1', 'img2', 'vid1'});
-    expect((await db.matchingIds(typeFilter: 1)).toSet(), {'img1', 'img2'});
-    expect(await db.matchingIds(typeFilter: 2), ['vid1']);
-  });
+      expect((await db.matchingIds()).toSet(), {'img1', 'img2', 'vid1'});
+      expect((await db.matchingIds(typeFilter: 1)).toSet(), {'img1', 'img2'});
+      expect(await db.matchingIds(typeFilter: 2), ['vid1']);
+    },
+  );
 
   test('size pass helpers: missing ids, setSize, then none missing', () async {
     await db.upsertAll([_row('a'), _row('b', size: 50), _row('c')]);
@@ -147,11 +154,11 @@ void main() {
     expect(await db.idsMissingSize(), isEmpty);
   });
 
-  test('allIds + deleteIds support sync diffing', () async {
+  test('modifiedDates + deleteIds support sync diffing', () async {
     await db.upsertAll([_row('a'), _row('b'), _row('c')]);
-    expect(await db.allIds(), {'a', 'b', 'c'});
+    expect((await db.modifiedDates()).keys.toSet(), {'a', 'b', 'c'});
 
     await db.deleteIds(['b']);
-    expect(await db.allIds(), {'a', 'c'});
+    expect((await db.modifiedDates()).keys.toSet(), {'a', 'c'});
   });
 }

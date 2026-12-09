@@ -101,17 +101,19 @@ abstract final class NativeImageEncoder {
     @visibleForTesting String? rateMode,
   }) async {
     try {
-      final res = await channel
-          .invokeMapMethod<String, Object?>('encodeHeicTiles', {
-            'bytes': source,
-            'quality': quality,
-            'orientation': orientation,
-            'depth': depth,
-            // The device tests' other phones: another HEVC encoder, the rate
-            // mode below Android 12.
-            'encoder': ?encoder,
-            'rateMode': ?rateMode,
-          });
+      final res = await channel.invokeMapMethod<String, Object?>(
+        'encodeHeicTiles',
+        {
+          'bytes': source,
+          'quality': quality,
+          'orientation': orientation,
+          'depth': depth,
+          // The device tests' other phones: another HEVC encoder, the rate
+          // mode below Android 12.
+          'encoder': ?encoder,
+          'rateMode': ?rateMode,
+        },
+      );
       final bytes = await _readTemp(res?['path'] as String?);
       if (bytes == null || bytes.isEmpty) {
         MediaDiagnostics.record(

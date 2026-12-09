@@ -79,7 +79,6 @@ class ImageCropTask extends MediaTask {
   final InPlaceReplacer? _replacer;
   EncodedImage? _precomputed;
 
-
   @override
   final String id;
 
@@ -327,8 +326,12 @@ class ImageCropTask extends MediaTask {
     final w = facts.width, h = facts.height;
     if (w == null || h == null) return 0;
     final onAndroid =
-        android ?? NativeImageEncoder.bakeBackend == MediaBackend.androidDecoder;
-    final areaFrac = (cropFraction.width * cropFraction.height).clamp(0.01, 1.0);
+        android ??
+        NativeImageEncoder.bakeBackend == MediaBackend.androidDecoder;
+    final areaFrac = (cropFraction.width * cropFraction.height).clamp(
+      0.01,
+      1.0,
+    );
     final outPixels = (w * h * areaFrac).round();
     final wholePixels = w * h;
     final effectiveCaps = caps ?? FormatCapabilities.detect();

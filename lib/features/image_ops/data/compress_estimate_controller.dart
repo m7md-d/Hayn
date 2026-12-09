@@ -48,7 +48,9 @@ class CompressEstimateController {
     int? anchorRealBytes,
     double? anchorMs,
   }) async {
-    final facts = await ref.read(mediaIndexDatabaseProvider).estimateFactsFor(ids);
+    final facts = await ref
+        .read(mediaIndexDatabaseProvider)
+        .estimateFactsFor(ids);
     if (facts.isEmpty) {
       return const EstimateResult(
         size: SizeEstimate(low: 0, expected: 0, high: 0, confidence: 0),
@@ -59,8 +61,9 @@ class CompressEstimateController {
     // Model the codec that will actually run: resolve `auto` to the concrete
     // target (so the prior matches the selection chip, which resolves too).
     final caps = ref.read(formatCapabilitiesProvider);
-    final codec =
-        target == DefaultFormat.auto ? DefaultFormat.resolveAuto(caps) : target;
+    final codec = target == DefaultFormat.auto
+        ? DefaultFormat.resolveAuto(caps)
+        : target;
 
     final items = [
       for (final f in facts)
@@ -79,8 +82,11 @@ class CompressEstimateController {
         anchorItem = items[idx];
         anchor = BppSample(
           item: anchorItem,
-          predicted:
-              CompressEstimator.predictItemBytes(anchorItem, codec, quality),
+          predicted: CompressEstimator.predictItemBytes(
+            anchorItem,
+            codec,
+            quality,
+          ),
           actual: anchorRealBytes,
         );
       }

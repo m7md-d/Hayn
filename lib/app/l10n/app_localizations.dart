@@ -2816,17 +2816,17 @@ abstract class AppLocalizations {
   /// **'Upscaling supports still photos only.'**
   String get upscaleAnimated;
 
-  /// No description provided for @upscaleHdr.
-  ///
-  /// In en, this message translates to:
-  /// **'Upscaling currently supports 8-bit SDR photos only.'**
-  String get upscaleHdr;
-
   /// No description provided for @upscaleTooLarge.
   ///
   /// In en, this message translates to:
   /// **'The upscaled photo would exceed the pixel limit.'**
   String get upscaleTooLarge;
+
+  /// No description provided for @upscaleLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscaling is for photos under 24 megapixels.'**
+  String get upscaleLimit;
 
   /// No description provided for @upscaleEncodeFailed.
   ///

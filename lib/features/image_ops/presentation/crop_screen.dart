@@ -146,7 +146,10 @@ class _CropScreenState extends ConsumerState<CropScreen> {
         .toDouble();
     return (
       (iw * _cropFraction.width).round().clamp(1, iw.round().clamp(1, 1 << 20)),
-      (ih * _cropFraction.height).round().clamp(1, ih.round().clamp(1, 1 << 20)),
+      (ih * _cropFraction.height).round().clamp(
+        1,
+        ih.round().clamp(1, 1 << 20),
+      ),
     );
   }
 
@@ -205,10 +208,9 @@ class _CropScreenState extends ConsumerState<CropScreen> {
                       child: Center(
                         child: Text(
                           l.viewerUnshowable,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodyMedium
-                              ?.copyWith(color: hc.text2),
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodyMedium?.copyWith(color: hc.text2),
                         ),
                       ),
                     )
@@ -319,23 +321,29 @@ class _DimensionsReadout extends StatelessWidget {
     final hc = context.hc;
     final theme = Theme.of(context);
     final rotated = rotation.isOdd;
-    final iw = (rotated ? asset.orientatedHeight : asset.orientatedWidth).toDouble();
-    final ih = (rotated ? asset.orientatedWidth : asset.orientatedHeight).toDouble();
+    final iw = (rotated ? asset.orientatedHeight : asset.orientatedWidth)
+        .toDouble();
+    final ih = (rotated ? asset.orientatedWidth : asset.orientatedHeight)
+        .toDouble();
     final outW = (iw * cropFraction.width).round();
     final outH = (ih * cropFraction.height).round();
     return Padding(
       padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md, vertical: AppSpacing.s2),
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.s2,
+      ),
       child: Align(
         alignment: Alignment.center,
         child: Container(
           padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s3, vertical: 4),
+            horizontal: AppSpacing.s3,
+            vertical: 4,
+          ),
           decoration: BoxDecoration(
             color: hc.surfaceSunken,
             borderRadius: BorderRadius.circular(AppRadius.full),
           ),
-            child: Text(
+          child: Text(
             '$outW × $outH',
             style: theme.textTheme.labelSmall?.copyWith(
               color: hc.text2,

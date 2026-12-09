@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -124,25 +126,28 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (m) async {
-          await m.createAll();
-          // Indexes on every column we sort or filter by, so queries stay
-          // O(log n) instead of scanning the whole table at 10k+ rows.
-          await customStatement(
-              'CREATE INDEX IF NOT EXISTS idx_assets_created ON media_assets (created_date)');
-          await customStatement(
-              'CREATE INDEX IF NOT EXISTS idx_assets_size ON media_assets (size_bytes)');
-          await customStatement(
-              'CREATE INDEX IF NOT EXISTS idx_assets_type ON media_assets (type)');
-        },
-        onUpgrade: (m, from, to) async {
-          // v2 introduced the surgical trash/journal table. Existing installs
-          // (the media index) just gain the new table; assets are untouched.
-          if (from < 2) {
-            await m.createTable(trashEntries);
-          }
-        },
+    onCreate: (m) async {
+      await m.createAll();
+      // Indexes on every column we sort or filter by, so queries stay
+      // O(log n) instead of scanning the whole table at 10k+ rows.
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS idx_assets_created ON media_assets (created_date)',
       );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS idx_assets_size ON media_assets (size_bytes)',
+      );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS idx_assets_type ON media_assets (type)',
+      );
+    },
+    onUpgrade: (m, from, to) async {
+      // v2 introduced the surgical trash/journal table. Existing installs
+      // (the media index) just gain the new table; assets are untouched.
+      if (from < 2) {
+        await m.createTable(trashEntries);
+      }
+    },
+  );
 
   // ── Writes ──────────────────────────────────────────────────────────────
 
@@ -152,8 +157,9 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
   }
 
   Future<void> setSize(String id, int bytes) async {
-    await (update(mediaAssets)..where((t) => t.id.equals(id)))
-        .write(MediaAssetsCompanion(sizeBytes: Value(bytes)));
+    await (update(mediaAssets)..where((t) => t.id.equals(id))).write(
+      MediaAssetsCompanion(sizeBytes: Value(bytes)),
+    );
   }
 
   /// Batched size writes — the size pass resolves a page at a time.
@@ -170,6 +176,22 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
     });
   }
 
+  /// Forgets the sizes of [ids] (edited since they were read), so the size
+  /// pass reads them again.
+  Future<void> clearSizes(Iterable<String> ids) async {
+    final list = ids.toList();
+    await batch((b) {
+      for (var i = 0; i < list.length; i += 500) {
+        final chunk = list.sublist(i, math.min(i + 500, list.length));
+        b.update(
+          mediaAssets,
+          const MediaAssetsCompanion(sizeBytes: Value(null)),
+          where: (t) => t.id.isIn(chunk),
+        );
+      }
+    });
+  }
+
   Future<void> deleteIds(Iterable<String> ids) async {
     final list = ids.toList();
     if (list.isEmpty) return;
@@ -180,11 +202,15 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
 
   // ── Reads ───────────────────────────────────────────────────────────────
 
-  /// All indexed ids — used by sync to diff against the live library.
-  Future<Set<String>> allIds() async {
-    final q = selectOnly(mediaAssets)..addColumns([mediaAssets.id]);
-    final rows = await q.get();
-    return rows.map((r) => r.read(mediaAssets.id)!).toSet();
+  /// Every indexed id with its modification time in seconds: the sync's
+  /// diff against the live library.
+  Future<Map<String, int>> modifiedDates() async {
+    final q = selectOnly(mediaAssets)
+      ..addColumns([mediaAssets.id, mediaAssets.modifiedDate]);
+    return {
+      for (final r in await q.get())
+        r.read(mediaAssets.id)!: r.read(mediaAssets.modifiedDate) ?? 0,
+    };
   }
 
   /// All ids matching the filter (no paging). Powers "select all" across the
@@ -248,8 +274,19 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
 
   /// Per-item facts the size estimator needs (id + pixels + size + format), for
   /// the whole selection, straight from the index — no file access.
-  Future<List<({String id, int width, int height, int sizeBytes, String? mimeType, String? title})>>
-      estimateFactsFor(List<String> ids) async {
+  Future<
+    List<
+      ({
+        String id,
+        int width,
+        int height,
+        int sizeBytes,
+        String? mimeType,
+        String? title,
+      })
+    >
+  >
+  estimateFactsFor(List<String> ids) async {
     if (ids.isEmpty) return const [];
     final q = select(mediaAssets)
       ..where((t) => t.id.isIn(ids) & t.sizeBytes.isBiggerThanValue(0));
@@ -322,9 +359,9 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
         : mediaAssets.createdDate;
     q.orderBy([
       (_) => OrderingTerm(
-            expression: col,
-            mode: descending ? OrderingMode.desc : OrderingMode.asc,
-          ),
+        expression: col,
+        mode: descending ? OrderingMode.desc : OrderingMode.asc,
+      ),
       // Stable tiebreak so paging never duplicates/skips rows on ties.
       (_) => OrderingTerm(expression: mediaAssets.id, mode: OrderingMode.asc),
     ]);
@@ -356,9 +393,9 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
         : mediaAssets.createdDate;
     q.orderBy([
       (_) => OrderingTerm(
-            expression: col,
-            mode: descending ? OrderingMode.desc : OrderingMode.asc,
-          ),
+        expression: col,
+        mode: descending ? OrderingMode.desc : OrderingMode.asc,
+      ),
       (_) => OrderingTerm(expression: mediaAssets.id, mode: OrderingMode.asc),
     ]);
     return q.get();
@@ -374,7 +411,8 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
     void and(Expression<bool> e) => pred = pred == null ? e : pred! & e;
 
     if (typeFilter != null) and(mediaAssets.type.equals(typeFilter));
-    if (minSize != null) and(mediaAssets.sizeBytes.isBiggerOrEqualValue(minSize));
+    if (minSize != null)
+      and(mediaAssets.sizeBytes.isBiggerOrEqualValue(minSize));
     if (maxSize != null) and(mediaAssets.sizeBytes.isSmallerThanValue(maxSize));
 
     if (formatNeedles.isNotEmpty) {

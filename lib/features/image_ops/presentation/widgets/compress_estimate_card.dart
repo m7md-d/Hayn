@@ -60,8 +60,10 @@ class CompressEstimateCard extends StatelessWidget {
                       children: [
                         Text(
                           l.compressEstimatedSize,
-                          style: theme.textTheme.labelSmall
-                              ?.copyWith(color: hc.text2, letterSpacing: 0.3),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: hc.text2,
+                            letterSpacing: 0.3,
+                          ),
                         ),
                         if (refining) ...[
                           const SizedBox(width: AppSpacing.s2),
@@ -69,7 +71,9 @@ class CompressEstimateCard extends StatelessWidget {
                             width: 11,
                             height: 11,
                             child: CircularProgressIndicator(
-                                strokeWidth: 1.6, color: hc.text3),
+                              strokeWidth: 1.6,
+                              color: hc.text3,
+                            ),
                           ),
                         ],
                       ],

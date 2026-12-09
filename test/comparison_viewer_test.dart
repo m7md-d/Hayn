@@ -46,4 +46,40 @@ void main() {
     expect(tester.getRect(label), originalLabel);
     expect(tester.getRect(progress), originalProgress);
   });
+
+  // UI-36: upscaling shows the share of tiles done, not only a spinner.
+  testWidgets('a status with progress draws a bar that follows it', (
+    tester,
+  ) async {
+    Widget viewer(double? progress) => MaterialApp(
+      theme: AppTheme.dark,
+      home: Center(
+        child: SizedBox(
+          width: 320,
+          height: 240,
+          child: HaynComparisonViewer(
+            beforeLabel: 'Original',
+            afterLabel: 'Upscaled',
+            before: const SizedBox.expand(),
+            after: const SizedBox.expand(),
+            statusLabel: 'Upscaling…',
+            statusProgress: progress,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(viewer(null));
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    await tester.pumpWidget(viewer(0));
+    LinearProgressIndicator bar() =>
+        tester.widget(find.byType(LinearProgressIndicator));
+    expect(bar().value, 0);
+    await tester.pumpWidget(viewer(.5));
+    await tester.pumpAndSettle();
+    expect(bar().value, .5);
+    await tester.pumpWidget(viewer(1));
+    await tester.pumpAndSettle();
+    expect(bar().value, 1);
+  });
 }
