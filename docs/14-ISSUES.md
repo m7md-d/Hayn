@@ -918,6 +918,13 @@
 - **ما يبقى:** CI يتبع أحدث مستقر، فقد تأتي قاعدة clippy جديدة في أي إصدار. يُصلح عند ظهوره، وتثبيت إصدار للـclippy في CI قرار للمستخدم.
 - **معيار الإغلاق:** نجاح مهمة Rust في CI على GitHub.
 
+### BUILD-08 · P1 · Android Release ينهار عند تهيئة WorkManager
+
+- **الحالة (2026-12-09):** أُصلح وتحقق على محاكي Android 15‏ (API 35، arm64). أعاد APK البلاغ فشل `InitializationProvider` و`WorkManagerInitializer`. فتحت النسخة المعدلة «Welcome to Hayn» في تشغيل بارد.
+- **السبب:** يجلب LiteRT 2.3.2 اعتماد Play AI Delivery، الذي يجلب Play Asset Delivery 2.3.0 ثم WorkManager 2.9.1 وRoom 2.5.0. ينشئ Room قاعدة WorkManager بالانعكاس. أبقى R8 ‏9.3.16 اسم `WorkDatabase_Impl` وحذف منشئه العام بدون معاملات. تطابق معرّف `mapping.txt` مع سجل الانهيار، وأكد `dexdump` غياب `<init>()V` من APK البلاغ وبقاءه في APK المعدّل.
+- **الإصلاح:** قاعدة تحمي `WorkDatabase_Impl` ومنشئه فقط. يضمّن Flutter الملف تلقائيًا في Release، وظهر في `outputs/mapping/release/configuration.txt`. [قاعدة R8](../android/app/proguard-rules.pro) · [اعتماد LiteRT](../android/app/build.gradle.kts#L68)
+- **اختبار الانحدار:** بعد `flutter build apk --release --target-platform android-arm64`، شغّل `bash tool/test_android_release_startup.sh emulator-PORT` على محاكي اختبار. يثبت الـAPK ويشغله بعد إيقاف العملية، ويتطلب ظهور واجهة هين في شجرة الوصول. فشل الأمر على APK البلاغ بنفس خطأ القاعدة ونجح على Release المعدّل مع R8. تحفظ أدلة التشغيل في `build/android-release-startup/`. [الاختبار](../tool/test_android_release_startup.sh)
+
 ## التوثيق والمنتج
 
 ### DOC-01 · P3 · التاريخ القديم يمكن أن يُقرأ كحالة حالية
