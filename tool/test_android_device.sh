@@ -39,6 +39,10 @@ OUT="$ROOT/build/android-device/$(date +%Y%m%d-%H%M%S)"
 STAGE="$OUT/fixtures"
 mkdir -p "$STAGE/strip-sources" "$STAGE/strip-expected"
 cp native/darklib/tests/fixtures/*.{avif,heic,jpg,png} "$STAGE/"
+# Fallin Soft's tile and ONNX Runtime's result (tool/upscale/convert_fallin.py).
+if [ -d build/upscale-fixtures ]; then
+  cp build/upscale-fixtures/tile_608_*.bin "$STAGE/"
+fi
 cp "$STRIP/strip-orientation-sources/"* "$STAGE/strip-sources/"
 cp "$STRIP/strip-orientation/"* "$STAGE/strip-expected/"
 if [ -n "${HAYN_EXTRA_FIXTURES:-}" ]; then

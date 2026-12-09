@@ -132,7 +132,10 @@ abstract final class ImageEncoder {
       throw ImageEncodingFailure(target, trace.events);
     }
     final job = ticket ?? HeavyWorkTicket();
-    Future<EncodedImage> admitted(JpegRoute route, HeavyWorkTicket activeTicket) {
+    Future<EncodedImage> admitted(
+      JpegRoute route,
+      HeavyWorkTicket activeTicket,
+    ) {
       Future<EncodedImage> body() => _admitted(
         trace: trace,
         source: source,

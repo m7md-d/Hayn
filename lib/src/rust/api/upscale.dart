@@ -6,17 +6,36 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These functions are ignored because they are not marked as `pub`: `with`
+
 Future<ImageUpscalePlan> planImageUpscale({required List<int> source}) =>
     DarkLib.instance.api.crateApiUpscalePlanImageUpscale(source: source);
 
+/// The model's fixed tile side, in source pixels (input SIDE², output
+/// (2·SIDE)², both 8-bit RGB).
+int imageUpscaleTileSide() =>
+    DarkLib.instance.api.crateApiUpscaleImageUpscaleTileSide();
+
+/// Decodes `source` (or the platform's upright sRGB PNG `normalized`, when
+/// the plan asks for it) and cuts it into tiles.
+Future<ImageUpscaleJob> openImageUpscale({
+  required List<int> source,
+  Uint8List? normalized,
+}) => DarkLib.instance.api.crateApiUpscaleOpenImageUpscale(
+  source: source,
+  normalized: normalized,
+);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ImageUpscaleJob>>
 abstract class ImageUpscaleJob implements RustOpaqueInterface {
-  void cancel();
+  /// The enlarged PNG; the job is empty afterwards.
+  Future<Uint8List> finish();
 
-  factory ImageUpscaleJob() =>
-      DarkLib.instance.api.crateApiUpscaleImageUpscaleJobNew();
+  Future<void> put({required int index, required List<int> enlarged});
 
-  Future<Uint8List> process({required List<int> source, Uint8List? normalized});
+  Future<Uint8List> tile({required int index});
+
+  int tileCount();
 }
 
 class ImageUpscalePlan {

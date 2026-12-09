@@ -1,10 +1,11 @@
-//! Offline still-image upscaling. Backends consume packed RGB tiles, independent
-//! of container decoding, alpha, output encoding and gallery integration.
-
-mod fallin;
+//! Offline still-image upscaling with Fallin Soft ×2. DarkLib reads the
+//! image, cuts it into the model's fixed tiles and puts the enlarged tiles
+//! back; the model itself runs on the phone's accelerator (Core ML on iOS,
+//! LiteRT on Android, Hayn's native side), one tile at a time, so the caller
+//! sees progress and can stop between tiles. The conversion and its check
+//! against ONNX Runtime are in tool/upscale/convert_fallin.py.
 
 use std::io::Cursor;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use image::imageops::{resize, FilterType};
 use image::GrayImage;
@@ -16,18 +17,30 @@ use super::{
     metadata::{self, Canonical},
 };
 
-const MAX_OUTPUT_PIXELS: u64 = 16 * 1024 * 1024;
+/// Largest source, in pixels (user's decision, 2026-12-09). Hayn dims the
+/// tool above it (`upscaleMaxPixels` in image_upscale_task.dart); the memory
+/// gate there refuses a phone that cannot hold the job.
+const MAX_INPUT_PIXELS: u64 = 25_000_000;
+
+pub const SCALE: u32 = 2;
+/// Source pixels each tile owns, per side.
+pub const TILE: u32 = 512;
+/// Context read around a tile and thrown away after the model.
+pub const HALO: u32 = 48;
+/// The model's fixed input side (and output side / SCALE).
+pub const SIDE: u32 = TILE + 2 * HALO;
+/// The model and its working memory on the accelerator.
+const ACCELERATOR_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     Unsupported,
     Animated,
-    Hdr,
     TooLarge,
     Read,
+    /// An enlarged tile of the wrong size, or a tile missing at the end.
     Engine,
     Encode,
-    Cancelled,
 }
 
 impl Failure {
@@ -35,34 +48,15 @@ impl Failure {
         match self {
             Self::Unsupported => "unsupported",
             Self::Animated => "animated",
-            Self::Hdr => "hdr",
             Self::TooLarge => "too_large",
             Self::Read => "read",
             Self::Engine => "engine",
             Self::Encode => "encode",
-            Self::Cancelled => "cancelled",
         }
     }
 }
 
 type Result<T> = std::result::Result<T, Failure>;
-
-#[derive(Clone, Copy)]
-struct Geometry {
-    scale: u32,
-    tile: u32,
-    overlap: u32,
-    workspace_bytes: u64,
-}
-
-trait Backend: Sync {
-    fn geometry(&self) -> Geometry;
-    fn upscale_rgb(&self, width: u32, height: u32, rgb: &[u8]) -> Result<Vec<u8>>;
-}
-
-fn backend() -> &'static dyn Backend {
-    &fallin::FallinSoft
-}
 
 pub struct Plan {
     pub platform_decode: bool,
@@ -72,10 +66,6 @@ pub struct Plan {
 }
 
 pub fn plan(source: &[u8]) -> Result<Plan> {
-    plan_with(source, backend().geometry())
-}
-
-fn plan_with(source: &[u8], geometry: Geometry) -> Result<Plan> {
     let format = detect(source);
     match format {
         ImageFormat::Gif => return Err(Failure::Animated),
@@ -110,10 +100,12 @@ fn plan_with(source: &[u8], geometry: Geometry) -> Result<Plan> {
         _ => return Err(Failure::Unsupported),
     }
     let facts = inspect(source);
-    if facts.transfer.is_direct_hdr() || facts.gain_map == Presence::Present || facts.bit_depth > 8
-    {
-        return Err(Failure::Hdr);
-    }
+    // HDR, a gain map or more than 8 bits are read by the platform as an
+    // upright 8-bit SDR rendition (HDR→SDR policy, user's decision
+    // 2026-09-28); the output is SDR.
+    let sdr_rendition = facts.transfer.is_direct_hdr()
+        || facts.gain_map == Presence::Present
+        || facts.bit_depth > 8;
     let (width, height) = if (5..=8).contains(&facts.orientation) {
         (facts.height, facts.width)
     } else {
@@ -123,17 +115,19 @@ fn plan_with(source: &[u8], geometry: Geometry) -> Result<Plan> {
         return Err(Failure::Read);
     }
     let inputs = u64::from(width) * u64::from(height);
-    let outputs = inputs
-        .checked_mul(u64::from(geometry.scale).pow(2))
-        .filter(|&pixels| pixels <= MAX_OUTPUT_PIXELS)
-        .ok_or(Failure::TooLarge)?;
+    if inputs > MAX_INPUT_PIXELS {
+        return Err(Failure::TooLarge);
+    }
+    let outputs = inputs * u64::from(SCALE).pow(2);
     let icc = metadata::extract(source).icc;
-    let platform_decode = format == ImageFormat::Heic
+    let platform_decode = sdr_rendition
+        || format == ImageFormat::Heic
         || icc
             .as_ref()
             .is_some_and(|profile| profile.get(16..20) != Some(b"RGB "));
-    // Input/decoder buffers, RGBA output, alpha, PNG encoding and bridge copies.
-    let working_bytes = geometry.workspace_bytes + inputs * 16 + outputs * 13;
+    // Input/decoder buffers, RGBA output, alpha, PNG encoding and bridge
+    // copies, and the model on the accelerator.
+    let working_bytes = ACCELERATOR_BYTES + inputs * 16 + outputs * 13;
     Ok(Plan {
         platform_decode,
         working_bytes,
@@ -142,140 +136,174 @@ fn plan_with(source: &[u8], geometry: Geometry) -> Result<Plan> {
     })
 }
 
-/// Normalized is the platform's upright sRGB PNG when the plan requires it.
-pub fn run(source: &[u8], normalized: Option<&[u8]>, cancelled: &AtomicBool) -> Result<Vec<u8>> {
-    run_with(source, normalized, cancelled, backend())
+/// One tile: the source pixels it owns and the SIDE × SIDE window read for
+/// the model. Windows stay inside the image when it is at least SIDE wide,
+/// so every tile has real context; a smaller axis is mirrored to SIDE.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Tile {
+    x: u32,
+    y: u32,
+    right: u32,
+    bottom: u32,
+    window_x: u32,
+    window_y: u32,
 }
 
-fn run_with(
-    source: &[u8],
-    normalized: Option<&[u8]>,
-    cancelled: &AtomicBool,
-    backend: &dyn Backend,
-) -> Result<Vec<u8>> {
-    check_cancelled(cancelled)?;
-    let geometry = backend.geometry();
-    let plan = plan_with(source, geometry)?;
-    let bytes = if plan.platform_decode {
-        let png = normalized.ok_or(Failure::Unsupported)?;
-        if detect(png) != ImageFormat::Png
-            || codec::header_dimensions(png) != Some((plan.width, plan.height))
-        {
+fn tiles(width: u32, height: u32) -> Vec<Tile> {
+    let window = |start: u32, size: u32| start.saturating_sub(HALO).min(size.saturating_sub(SIDE));
+    let mut tiles = Vec::new();
+    for y in (0..height).step_by(TILE as usize) {
+        for x in (0..width).step_by(TILE as usize) {
+            tiles.push(Tile {
+                x,
+                y,
+                right: (x + TILE).min(width),
+                bottom: (y + TILE).min(height),
+                window_x: window(x, width),
+                window_y: window(y, height),
+            });
+        }
+    }
+    tiles
+}
+
+/// Symmetric reflection (edge pixel repeated) of `i` into `0..size`.
+fn mirror(i: u32, size: u32) -> u32 {
+    let m = i % (2 * size);
+    if m < size {
+        m
+    } else {
+        2 * size - 1 - m
+    }
+}
+
+pub struct Job {
+    source: Decoded,
+    output: Decoded,
+    tiles: Vec<Tile>,
+    done: Vec<bool>,
+    icc: Option<Vec<u8>>,
+}
+
+impl Job {
+    /// Normalized is the platform's upright sRGB PNG when the plan requires it.
+    pub fn open(source: &[u8], normalized: Option<&[u8]>) -> Result<Self> {
+        let plan = plan(source)?;
+        let bytes = if plan.platform_decode {
+            let png = normalized.ok_or(Failure::Unsupported)?;
+            if detect(png) != ImageFormat::Png
+                || codec::header_dimensions(png) != Some((plan.width, plan.height))
+            {
+                return Err(Failure::Read);
+            }
+            png
+        } else {
+            source
+        };
+        let decoded = codec::decode(bytes, None).map_err(|_| Failure::Read)?;
+        if (decoded.width, decoded.height) != (plan.width, plan.height) {
             return Err(Failure::Read);
         }
-        png
-    } else {
-        source
-    };
-    let decoded = codec::decode(bytes, None).map_err(|_| Failure::Read)?;
-    if (decoded.width, decoded.height) != (plan.width, plan.height) {
-        return Err(Failure::Read);
+        let output = output_with_alpha(&decoded)?;
+        let tiles = tiles(decoded.width, decoded.height);
+        Ok(Self {
+            done: vec![false; tiles.len()],
+            tiles,
+            output,
+            source: decoded,
+            icc: metadata::extract(bytes).icc,
+        })
     }
-    let out = process(decoded, backend, geometry, cancelled)?;
-    check_cancelled(cancelled)?;
-    let png = codec::encode(&out, Target::Png).map_err(|_| Failure::Encode)?;
-    check_cancelled(cancelled)?;
-    let Some(icc) = metadata::extract(bytes).icc else {
-        return Ok(png);
-    };
-    let carried = metadata::inject_reporting(
-        &png,
-        &Canonical {
-            icc: Some(icc),
-            ..Canonical::default()
-        },
-    );
-    if !carried.dropped.is_empty() {
-        return Err(Failure::Encode);
-    }
-    Ok(carried.bytes)
-}
 
-fn check_cancelled(cancelled: &AtomicBool) -> Result<()> {
-    if cancelled.load(Ordering::Relaxed) {
-        Err(Failure::Cancelled)
-    } else {
+    pub fn tile_count(&self) -> u32 {
+        self.tiles.len() as u32
+    }
+
+    /// The model's input for tile `index`: SIDE × SIDE RGB, 8 bits, row-major.
+    pub fn tile(&self, index: u32) -> Result<Vec<u8>> {
+        let tile = *self.tiles.get(index as usize).ok_or(Failure::Engine)?;
+        let Decoded {
+            width,
+            height,
+            rgba,
+        } = &self.source;
+        let mut rgb = Vec::with_capacity((SIDE * SIDE * 3) as usize);
+        for row in 0..SIDE {
+            let y = mirror(tile.window_y + row, *height);
+            for column in 0..SIDE {
+                let x = mirror(tile.window_x + column, *width);
+                let at = ((y * width + x) * 4) as usize;
+                rgb.extend_from_slice(&rgba[at..at + 3]);
+            }
+        }
+        Ok(rgb)
+    }
+
+    /// The model's output for tile `index`: (SIDE·SCALE)² RGB, 8 bits.
+    pub fn put(&mut self, index: u32, enlarged: &[u8]) -> Result<()> {
+        let tile = *self.tiles.get(index as usize).ok_or(Failure::Engine)?;
+        let stride = (SIDE * SCALE * 3) as usize;
+        if enlarged.len() != stride * (SIDE * SCALE) as usize {
+            return Err(Failure::Engine);
+        }
+        let width = self.output.width;
+        let count = ((tile.right - tile.x) * SCALE) as usize;
+        for row in tile.y * SCALE..tile.bottom * SCALE {
+            let from = (row - tile.window_y * SCALE) as usize * stride
+                + ((tile.x - tile.window_x) * SCALE * 3) as usize;
+            let to = ((row * width + tile.x * SCALE) * 4) as usize;
+            for (src, dst) in enlarged[from..from + count * 3]
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(self.output.rgba[to..to + count * 4].as_chunks_mut::<4>().0)
+            {
+                dst[..3].copy_from_slice(src);
+            }
+        }
+        self.done[index as usize] = true;
         Ok(())
     }
+
+    /// The enlarged PNG, with the source's colour profile.
+    pub fn finish(self) -> Result<Vec<u8>> {
+        if self.done.contains(&false) {
+            return Err(Failure::Engine);
+        }
+        let png = codec::encode(&self.output, Target::Png).map_err(|_| Failure::Encode)?;
+        let Some(icc) = self.icc else {
+            return Ok(png);
+        };
+        let carried = metadata::inject_reporting(
+            &png,
+            &Canonical {
+                icc: Some(icc),
+                ..Canonical::default()
+            },
+        );
+        if !carried.dropped.is_empty() {
+            return Err(Failure::Encode);
+        }
+        Ok(carried.bytes)
+    }
 }
 
-fn process(
-    source: Decoded,
-    backend: &dyn Backend,
-    geometry: Geometry,
-    cancelled: &AtomicBool,
-) -> Result<Decoded> {
-    let Geometry {
-        scale,
-        tile,
-        overlap,
-        ..
-    } = geometry;
-    let (width, height) = (source.width * scale, source.height * scale);
+/// The output canvas: opaque, or the source alpha resized (the model sees
+/// only RGB).
+fn output_with_alpha(source: &Decoded) -> Result<Decoded> {
+    let (width, height) = (source.width * SCALE, source.height * SCALE);
     let mut rgba = vec![255; (width as usize) * (height as usize) * 4];
-    if source
-        .rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .any(|pixel| pixel[3] != 255)
-    {
+    let pixels = source.rgba.as_chunks::<4>().0;
+    if pixels.iter().any(|pixel| pixel[3] != 255) {
         let alpha = GrayImage::from_vec(
             source.width,
             source.height,
-            source
-                .rgba
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|pixel| pixel[3])
-                .collect(),
+            pixels.iter().map(|pixel| pixel[3]).collect(),
         )
         .ok_or(Failure::Read)?;
         let alpha = resize(&alpha, width, height, FilterType::Triangle);
         for (pixel, alpha) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(alpha.into_raw()) {
             pixel[3] = alpha;
-        }
-    }
-
-    for y in (0..source.height).step_by(tile as usize) {
-        for x in (0..source.width).step_by(tile as usize) {
-            check_cancelled(cancelled)?;
-            let right = (x + tile).min(source.width);
-            let bottom = (y + tile).min(source.height);
-            let left_with_halo = x.saturating_sub(overlap);
-            let top_with_halo = y.saturating_sub(overlap);
-            let patch_width = (right + overlap).min(source.width) - left_with_halo;
-            let patch_height = (bottom + overlap).min(source.height) - top_with_halo;
-            let mut rgb = Vec::with_capacity((patch_width * patch_height * 3) as usize);
-            for row in top_with_halo..top_with_halo + patch_height {
-                let first = ((row * source.width + left_with_halo) * 4) as usize;
-                for pixel in source.rgba[first..first + (patch_width * 4) as usize]
-                    .as_chunks::<4>()
-                    .0
-                {
-                    rgb.extend_from_slice(&pixel[..3]);
-                }
-            }
-            let enlarged = backend.upscale_rgb(patch_width, patch_height, &rgb)?;
-            let stride = (patch_width * scale * 3) as usize;
-            if enlarged.len() != stride * (patch_height * scale) as usize {
-                return Err(Failure::Engine);
-            }
-            for row in y * scale..bottom * scale {
-                let from = (row - top_with_halo * scale) as usize * stride
-                    + ((x - left_with_halo) * scale * 3) as usize;
-                let to = ((row * width + x * scale) * 4) as usize;
-                let count = ((right - x) * scale) as usize;
-                for (src, dst) in enlarged[from..from + count * 3]
-                    .as_chunks::<3>()
-                    .0
-                    .iter()
-                    .zip(rgba[to..to + count * 4].as_chunks_mut::<4>().0.iter_mut())
-                {
-                    dst[..3].copy_from_slice(src);
-                }
-            }
         }
     }
     Ok(Decoded {

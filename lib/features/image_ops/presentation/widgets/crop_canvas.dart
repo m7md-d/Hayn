@@ -105,11 +105,11 @@ class _CropCanvasState extends State<CropCanvas> {
 
   // The image's on-screen rect under the current zoom/pan.
   Rect _displayImgRect() => Rect.fromLTRB(
-        _imgRect.left * _zoom + _pan.dx,
-        _imgRect.top * _zoom + _pan.dy,
-        _imgRect.right * _zoom + _pan.dx,
-        _imgRect.bottom * _zoom + _pan.dy,
-      );
+    _imgRect.left * _zoom + _pan.dx,
+    _imgRect.top * _zoom + _pan.dy,
+    _imgRect.right * _zoom + _pan.dx,
+    _imgRect.bottom * _zoom + _pan.dy,
+  );
 
   // The frame may sit anywhere on the visible image — i.e. the displayed image
   // clipped to the viewport.
@@ -135,11 +135,11 @@ class _CropCanvasState extends State<CropCanvas> {
 
   // Screen-space rect → base (unzoomed) viewport coords.
   Rect _screenToBaseRect(Rect r) => Rect.fromLTRB(
-        (r.left - _pan.dx) / _zoom,
-        (r.top - _pan.dy) / _zoom,
-        (r.right - _pan.dx) / _zoom,
-        (r.bottom - _pan.dy) / _zoom,
-      );
+    (r.left - _pan.dx) / _zoom,
+    (r.top - _pan.dy) / _zoom,
+    (r.right - _pan.dx) / _zoom,
+    (r.bottom - _pan.dy) / _zoom,
+  );
 
   void _recomputeImageRect(Size viewport) {
     final rotated = widget.rotationQuarters.isOdd;
@@ -390,7 +390,8 @@ class _CropCanvasState extends State<CropCanvas> {
   Rect _snapToRatio(Rect r, double ratio, _CropHandle handle) {
     final w = r.width;
     final h = r.height;
-    final isCorner = handle == _CropHandle.topLeft ||
+    final isCorner =
+        handle == _CropHandle.topLeft ||
         handle == _CropHandle.topRight ||
         handle == _CropHandle.bottomLeft ||
         handle == _CropHandle.bottomRight;
@@ -490,109 +491,111 @@ class _CropCanvasState extends State<CropCanvas> {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (ctx, c) {
-      final viewport = Size(c.maxWidth, c.maxHeight);
-      if (viewport != _lastViewport || !_initialised) {
-        _lastViewport = viewport;
-        _recomputeImageRect(viewport);
-        if (!_initialised) {
-          final initial = widget.initialFraction;
-          _cropRect = initial == null
-              ? _imgRect
-              : Rect.fromLTWH(
-                  _imgRect.left + initial.left * _imgRect.width,
-                  _imgRect.top + initial.top * _imgRect.height,
-                  initial.width * _imgRect.width,
-                  initial.height * _imgRect.height,
-                );
-          _applyAspectRatioToRect();
-          _initialised = true;
-          // Defer the first onChange call so the parent isn't notified
-          // during build.
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _notify();
-          });
-        } else {
-          // Viewport changed (e.g. device rotation): a stale zoom can't be
-          // trusted against the new geometry — reset it and re-clamp.
-          _resetZoom();
-          _cropRect = _clampFrame(_cropRect);
+    return LayoutBuilder(
+      builder: (ctx, c) {
+        final viewport = Size(c.maxWidth, c.maxHeight);
+        if (viewport != _lastViewport || !_initialised) {
+          _lastViewport = viewport;
+          _recomputeImageRect(viewport);
+          if (!_initialised) {
+            final initial = widget.initialFraction;
+            _cropRect = initial == null
+                ? _imgRect
+                : Rect.fromLTWH(
+                    _imgRect.left + initial.left * _imgRect.width,
+                    _imgRect.top + initial.top * _imgRect.height,
+                    initial.width * _imgRect.width,
+                    initial.height * _imgRect.height,
+                  );
+            _applyAspectRatioToRect();
+            _initialised = true;
+            // Defer the first onChange call so the parent isn't notified
+            // during build.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _notify();
+            });
+          } else {
+            // Viewport changed (e.g. device rotation): a stale zoom can't be
+            // trusted against the new geometry — reset it and re-clamp.
+            _resetZoom();
+            _cropRect = _clampFrame(_cropRect);
+          }
         }
-      }
-      // For rotation 90/270 we render the image into a SizedBox that's
-      // sized to the IMAGE's natural aspect (i.e. the displayRect with
-      // width/height swapped). After the Transform rotates it 90°, the
-      // rotated box visually matches the displayRect — no letterboxing.
-      final rotated = widget.rotationQuarters.isOdd;
-      final preW = rotated ? _imgRect.height : _imgRect.width;
-      final preH = rotated ? _imgRect.width : _imgRect.height;
-      // One gesture detector over the whole canvas. Only the IMAGE lives inside
-      // the zoom/pan transform; the crop frame is painted outside it so it
-      // keeps its on-screen size regardless of zoom.
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onScaleStart: _onScaleStart,
-        onScaleUpdate: _onScaleUpdate,
-        onScaleEnd: _onScaleEnd,
-        child: ClipRect(
-          child: Stack(
-            children: [
-              // ── Image with zoom/pan, then rotation + flip ──────────────
-              Transform(
-                transform: Matrix4.identity()
-                  ..translateByDouble(_pan.dx, _pan.dy, 0, 1)
-                  ..scaleByDouble(_zoom, _zoom, 1, 1),
-                child: Stack(
-                  children: [
-                    Positioned(
-                      left: _imgRect.left,
-                      top: _imgRect.top,
-                      width: _imgRect.width,
-                      height: _imgRect.height,
-                      child: Center(
-                        child: Transform(
-                          alignment: Alignment.center,
-                          // In Matrix4 column-vector order, S * R * p rotates
-                          // first and flips second, matching transformRgba.
-                          transform: Matrix4.identity()
-                            ..scaleByDouble(
-                              widget.flipH ? -1.0 : 1.0,
-                              widget.flipV ? -1.0 : 1.0,
-                              1.0,
-                              1.0,
-                            )
-                            ..rotateZ(widget.rotationQuarters * math.pi / 2),
-                          child: SizedBox(
-                            width: preW,
-                            height: preH,
-                            child: Image.memory(
-                              widget.imageBytes,
-                              fit: BoxFit.contain,
-                              gaplessPlayback: true,
+        // For rotation 90/270 we render the image into a SizedBox that's
+        // sized to the IMAGE's natural aspect (i.e. the displayRect with
+        // width/height swapped). After the Transform rotates it 90°, the
+        // rotated box visually matches the displayRect — no letterboxing.
+        final rotated = widget.rotationQuarters.isOdd;
+        final preW = rotated ? _imgRect.height : _imgRect.width;
+        final preH = rotated ? _imgRect.width : _imgRect.height;
+        // One gesture detector over the whole canvas. Only the IMAGE lives inside
+        // the zoom/pan transform; the crop frame is painted outside it so it
+        // keeps its on-screen size regardless of zoom.
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onScaleStart: _onScaleStart,
+          onScaleUpdate: _onScaleUpdate,
+          onScaleEnd: _onScaleEnd,
+          child: ClipRect(
+            child: Stack(
+              children: [
+                // ── Image with zoom/pan, then rotation + flip ──────────────
+                Transform(
+                  transform: Matrix4.identity()
+                    ..translateByDouble(_pan.dx, _pan.dy, 0, 1)
+                    ..scaleByDouble(_zoom, _zoom, 1, 1),
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: _imgRect.left,
+                        top: _imgRect.top,
+                        width: _imgRect.width,
+                        height: _imgRect.height,
+                        child: Center(
+                          child: Transform(
+                            alignment: Alignment.center,
+                            // In Matrix4 column-vector order, S * R * p rotates
+                            // first and flips second, matching transformRgba.
+                            transform: Matrix4.identity()
+                              ..scaleByDouble(
+                                widget.flipH ? -1.0 : 1.0,
+                                widget.flipV ? -1.0 : 1.0,
+                                1.0,
+                                1.0,
+                              )
+                              ..rotateZ(widget.rotationQuarters * math.pi / 2),
+                            child: SizedBox(
+                              width: preW,
+                              height: preH,
+                              child: Image.memory(
+                                widget.imageBytes,
+                                fit: BoxFit.contain,
+                                gaplessPlayback: true,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              // ── Crop frame (screen coords, never scaled). ─────────────────
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: CustomPaint(
-                    painter: _CropOverlayPainter(
-                      cropRect: _cropRect,
-                      accent: context.hc.accent,
+                // ── Crop frame (screen coords, never scaled). ─────────────────
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      painter: _CropOverlayPainter(
+                        cropRect: _cropRect,
+                        accent: context.hc.accent,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 }
 
@@ -612,10 +615,7 @@ class _CropOverlayPainter extends CustomPainter {
     final dim = Paint()..color = Colors.black.withValues(alpha: 0.55);
     final full = Path()..addRect(Offset.zero & size);
     final hole = Path()..addRect(cropRect);
-    canvas.drawPath(
-      Path.combine(PathOperation.difference, full, hole),
-      dim,
-    );
+    canvas.drawPath(Path.combine(PathOperation.difference, full, hole), dim);
 
     // Rule-of-thirds grid lines.
     final grid = Paint()
@@ -624,10 +624,16 @@ class _CropOverlayPainter extends CustomPainter {
     for (var i = 1; i <= 2; i++) {
       final y = cropRect.top + cropRect.height * (i / 3);
       canvas.drawLine(
-          Offset(cropRect.left, y), Offset(cropRect.right, y), grid);
+        Offset(cropRect.left, y),
+        Offset(cropRect.right, y),
+        grid,
+      );
       final x = cropRect.left + cropRect.width * (i / 3);
       canvas.drawLine(
-          Offset(x, cropRect.top), Offset(x, cropRect.bottom), grid);
+        Offset(x, cropRect.top),
+        Offset(x, cropRect.bottom),
+        grid,
+      );
     }
 
     // Border.
@@ -657,37 +663,49 @@ class _CropOverlayPainter extends CustomPainter {
     // Edge midpoint nubs.
     final nub = Paint()..color = Colors.white;
     canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromCenter(
-                center: Offset(cropRect.center.dx, cropRect.top),
-                width: 24,
-                height: 4),
-            const Radius.circular(2)),
-        nub);
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(cropRect.center.dx, cropRect.top),
+          width: 24,
+          height: 4,
+        ),
+        const Radius.circular(2),
+      ),
+      nub,
+    );
     canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromCenter(
-                center: Offset(cropRect.center.dx, cropRect.bottom),
-                width: 24,
-                height: 4),
-            const Radius.circular(2)),
-        nub);
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(cropRect.center.dx, cropRect.bottom),
+          width: 24,
+          height: 4,
+        ),
+        const Radius.circular(2),
+      ),
+      nub,
+    );
     canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromCenter(
-                center: Offset(cropRect.left, cropRect.center.dy),
-                width: 4,
-                height: 24),
-            const Radius.circular(2)),
-        nub);
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(cropRect.left, cropRect.center.dy),
+          width: 4,
+          height: 24,
+        ),
+        const Radius.circular(2),
+      ),
+      nub,
+    );
     canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromCenter(
-                center: Offset(cropRect.right, cropRect.center.dy),
-                width: 4,
-                height: 24),
-            const Radius.circular(2)),
-        nub);
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(cropRect.right, cropRect.center.dy),
+          width: 4,
+          height: 24,
+        ),
+        const Radius.circular(2),
+      ),
+      nub,
+    );
   }
 
   @override

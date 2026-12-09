@@ -31,6 +31,7 @@ import '../data/image_crop_task.dart';
 import '../data/image_encoder.dart';
 import '../data/image_probe.dart';
 import '../data/image_upscale_task.dart';
+import '../data/image_upscaler.dart';
 import '../data/native_image_encoder.dart';
 import '../data/native_image_info.dart';
 import '../data/native_in_place_editor.dart';
@@ -120,7 +121,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   ImageUpscaleFailure? _upscaleFailure;
   bool _upscaleInsufficientMemory = false;
   HeavyWorkTicket? _upscaleTicket;
-  ImageUpscaleJob? _upscaleJob;
+  ImageUpscaler? _upscaler;
+  // Share of tiles done while upscaling, for the bar on the comparison.
+  double? _upscaleProgress;
 
   // Each encode keeps the request it started with; a change makes it stale
   // at once, and the save reuses a result only under its own request (RV-01).
@@ -158,7 +161,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     _previews.invalidate();
     _estimateDebounce?.cancel();
     _upscaleTicket?.withdraw();
-    _upscaleJob?.cancel();
+    _upscaler?.cancel();
     _compareCtrl.dispose();
     _beforeRegion?.close();
     _afterRegion?.close();
@@ -396,6 +399,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _upscaleFailure = origin == null ? ImageUpscaleFailure.read : null;
       _upscaleInsufficientMemory = false;
       _upscaling = origin != null;
+      _upscaleProgress = null;
       _encodeFailed = origin == null;
     });
     if (origin == null) return;
@@ -444,10 +448,12 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
           if (!mounted || gen != _loadGen) return null;
           final Uint8List? normalized;
           if (plan.platformDecode) {
+            // An SDR rendition, as in ImageUpscaleTask.
             normalized = await NativeImageEncoder.bakeUpright(
               source: origin,
               keepMetadata: false,
               keepOriginalTime: false,
+              toSdr: true,
               colours: BakeColours.srgb,
             );
             if (normalized == null) throw ImageUpscaleFailure.read;
@@ -455,15 +461,19 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
             normalized = null;
           }
           if (!mounted || gen != _loadGen) return null;
-          final job = _upscaleJob = ImageUpscaleJob();
+          _upscaler?.cancel();
+          final upscaler = _upscaler = ImageUpscaler();
           try {
-            return await job.process(source: origin, normalized: normalized);
-          } on String catch (code) {
-            if (code == 'cancelled') return null;
-            throw ImageUpscaleFailure.fromNative(code);
+            return await upscaler.run(
+              source: origin,
+              normalized: normalized,
+              onProgress: (done, total) {
+                if (!mounted || gen != _loadGen) return;
+                setState(() => _upscaleProgress = done / total);
+              },
+            );
           } finally {
-            _upscaleJob = null;
-            job.dispose();
+            if (identical(_upscaler, upscaler)) _upscaler = null;
           }
         },
       );
@@ -535,7 +545,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final caps = ref.read(formatCapabilitiesProvider);
     final crop = _crop;
     final giant = crop != null
-        ? ImageFormatPolicy.isGiant(width: crop.outWidth, height: crop.outHeight)
+        ? ImageFormatPolicy.isGiant(
+            width: crop.outWidth,
+            height: crop.outHeight,
+          )
         : (_facts?.giant ?? false);
     final target = ImageFormatPolicy.resolve(
       choice: request.format,
@@ -771,7 +784,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     if (facts == null) return null;
     final crop = _crop;
     final giant = crop != null
-        ? ImageFormatPolicy.isGiant(width: crop.outWidth, height: crop.outHeight)
+        ? ImageFormatPolicy.isGiant(
+            width: crop.outWidth,
+            height: crop.outHeight,
+          )
         : facts.giant;
     final resolved = ImageFormatPolicy.resolve(
       choice: choice,
@@ -805,7 +821,6 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       ImageUpscaleFailure.read => l.upscaleReadFailed,
       ImageUpscaleFailure.unsupported => l.upscaleUnsupported,
       ImageUpscaleFailure.animated => l.upscaleAnimated,
-      ImageUpscaleFailure.hdr => l.upscaleHdr,
       ImageUpscaleFailure.tooLarge => l.upscaleTooLarge,
       ImageUpscaleFailure.encode => l.upscaleEncodeFailed,
       ImageUpscaleFailure.save => l.upscaleSaveFailed,
@@ -867,7 +882,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final caps = ref.read(formatCapabilitiesProvider);
     final crop = _crop;
     final giant = crop != null
-        ? ImageFormatPolicy.isGiant(width: crop.outWidth, height: crop.outHeight)
+        ? ImageFormatPolicy.isGiant(
+            width: crop.outWidth,
+            height: crop.outHeight,
+          )
         : (_facts?.giant ?? false);
     final chosen = _offersFormat(_format, giant: giant, caps: caps)
         ? _format
@@ -907,7 +925,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
 
     if (_crop case final crop?) {
       unawaited(
-        ref.read(taskRunnerProvider.notifier).enqueue(
+        ref
+            .read(taskRunnerProvider.notifier)
+            .enqueue(
               ImageCropTask(
                 assetId: activeId,
                 rotationQuarters: crop.rotationQuarters,
@@ -933,7 +953,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
 
     if (_isUpscale) {
       unawaited(
-        ref.read(taskRunnerProvider.notifier).enqueue(
+        ref
+            .read(taskRunnerProvider.notifier)
+            .enqueue(
               ImageUpscaleTask(
                 sourceAssetId: activeId,
                 format: request.format,
@@ -956,7 +978,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     }
 
     unawaited(
-      ref.read(taskRunnerProvider.notifier).enqueue(
+      ref
+          .read(taskRunnerProvider.notifier)
+          .enqueue(
             ImageCompressTask(
               assetIds: _ids,
               format: _format,
@@ -988,10 +1012,12 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final crop = _crop;
     final caps = ref.watch(formatCapabilitiesProvider);
     final giant = crop != null
-        ? ImageFormatPolicy.isGiant(width: crop.outWidth, height: crop.outHeight)
+        ? ImageFormatPolicy.isGiant(
+            width: crop.outWidth,
+            height: crop.outHeight,
+          )
         : (_facts?.giant ?? false);
-    bool offered(DefaultFormat f) =>
-        _offersFormat(f, giant: giant, caps: caps);
+    bool offered(DefaultFormat f) => _offersFormat(f, giant: giant, caps: caps);
     final shownFormat = offered(_format) ? _format : DefaultFormat.auto;
     final autoResolved = giant
         ? ImageFormatPolicy.resolve(
@@ -1068,9 +1094,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                                   ),
                                 ),
                               )
-                            : const CircularProgressIndicator(
-                                strokeWidth: 2.4,
-                              ),
+                            : const CircularProgressIndicator(strokeWidth: 2.4),
                       ),
                     )
                   : HaynComparisonViewer(
@@ -1091,6 +1115,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                                     ? l.compressPreviewFailed
                                     : null),
                       statusLoading: previewLoading,
+                      statusProgress: _upscaling ? _upscaleProgress : null,
                     ),
             ),
           ),

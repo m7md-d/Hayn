@@ -143,6 +143,11 @@ import VideoToolbox
       }
     }
 
+    // Image upscaling: Fallin Soft on Core ML, tile by tile (docs/28).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HaynUpscale") {
+      UpscaleNative.shared.register(with: registrar)
+    }
+
     // On-device music removal (TIGER-DnR CoreML FP16 on Apple Neural Engine, docs/29).
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HaynMusicRemoval") {
       let channel = FlutterMethodChannel(

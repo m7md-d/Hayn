@@ -19,6 +19,9 @@ enum MediaBackend {
   flutterAvif,
   imageCompress,
   gallery,
+
+  /// Fallin Soft on Core ML (iOS) or the LiteRT GPU (Android), docs/28.
+  upscaleModel,
 }
 
 enum MediaOperation {
@@ -37,6 +40,9 @@ enum MediaOperation {
   read,
   thumbnail,
   display,
+
+  /// One upscale tile through the model.
+  upscale,
 }
 
 enum MediaDiagnosticCode {

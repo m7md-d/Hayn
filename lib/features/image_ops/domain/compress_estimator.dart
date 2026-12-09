@@ -43,7 +43,8 @@ extension SourceFamilyFromMime on SourceFamily {
       return SourceFamily.jpeg;
     }
     if (has('png')) return SourceFamily.png;
-    if (m.contains('hei') || e == 'heic' || e == 'heif') return SourceFamily.heif;
+    if (m.contains('hei') || e == 'heic' || e == 'heif')
+      return SourceFamily.heif;
     if (m.contains('avif') || e == 'avif') return SourceFamily.avif;
     if (m.contains('webp') || e == 'webp') return SourceFamily.webp;
     return SourceFamily.other;
@@ -104,13 +105,13 @@ abstract final class CompressEstimator {
   // Reference output bits-per-pixel for a "typical" photo at quality 80, per
   // target codec. Calibration scales these to reality; they only set the prior.
   static double _baseBpp(DefaultFormat target) => switch (target) {
-        DefaultFormat.jpeg => 1.8,
-        DefaultFormat.heic => 1.0,
-        DefaultFormat.avif => 0.7,
-        DefaultFormat.webp => 1.3,
-        DefaultFormat.png => 6.0, // lossless — content-bound, very rough
-        DefaultFormat.auto => 1.0, // resolved before here in practice
-      };
+    DefaultFormat.jpeg => 1.8,
+    DefaultFormat.heic => 1.0,
+    DefaultFormat.avif => 0.7,
+    DefaultFormat.webp => 1.3,
+    DefaultFormat.png => 6.0, // lossless — content-bound, very rough
+    DefaultFormat.auto => 1.0, // resolved before here in practice
+  };
 
   // Quality → bpp multiplier (monotonic). 80 is the reference (×1). Higher
   // quality costs disproportionately more bits; lower saves a lot.
@@ -123,13 +124,13 @@ abstract final class CompressEstimator {
   // 0.3–3.0 "complexity" multiplier. PNG is lossless so its bytes overstate
   // detail → a high reference + extra damping.
   static double _refSourceBpp(SourceFamily f) => switch (f) {
-        SourceFamily.jpeg => 2.2,
-        SourceFamily.heif => 1.4,
-        SourceFamily.avif => 1.0,
-        SourceFamily.webp => 1.6,
-        SourceFamily.png => 8.0,
-        SourceFamily.other => 2.0,
-      };
+    SourceFamily.jpeg => 2.2,
+    SourceFamily.heif => 1.4,
+    SourceFamily.avif => 1.0,
+    SourceFamily.webp => 1.6,
+    SourceFamily.png => 8.0,
+    SourceFamily.other => 2.0,
+  };
 
   /// Per-item predicted output bytes from metadata alone.
   static int predictItemBytes(
@@ -211,7 +212,10 @@ abstract final class CompressEstimator {
     List<BppSample> samples,
   ) {
     final base = prior(items, target, quality);
-    final usable = [for (final s in samples) if (s.predicted > 0) s];
+    final usable = [
+      for (final s in samples)
+        if (s.predicted > 0) s,
+    ];
     if (usable.isEmpty) return base;
 
     final allRatios = [for (final s in usable) s.actual / s.predicted]..sort();
@@ -246,7 +250,8 @@ abstract final class CompressEstimator {
 
     double alphaFor(EstimateItem it) {
       final fk = _fineKey(it);
-      if ((fineN[fk] ?? 0) >= 2 && (fineP[fk] ?? 0) > 0) return fineA[fk]! / fineP[fk]!;
+      if ((fineN[fk] ?? 0) >= 2 && (fineP[fk] ?? 0) > 0)
+        return fineA[fk]! / fineP[fk]!;
       final ck = _coarseKey(it);
       if ((coarseN[ck] ?? 0) >= 2 && (coarseP[ck] ?? 0) > 0) {
         return coarseA[ck]! / coarseP[ck]!;
@@ -377,9 +382,7 @@ abstract final class CompressEstimator {
   static double _median(List<double> sorted) {
     final n = sorted.length;
     if (n == 0) return double.nan;
-    return n.isOdd
-        ? sorted[n ~/ 2]
-        : (sorted[n ~/ 2 - 1] + sorted[n ~/ 2]) / 2;
+    return n.isOdd ? sorted[n ~/ 2] : (sorted[n ~/ 2 - 1] + sorted[n ~/ 2]) / 2;
   }
 
   /// Median absolute deviation, relative to the centre — a robust spread.

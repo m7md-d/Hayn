@@ -34,31 +34,41 @@ class RotateFlipBar extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-              child: _BarButton(
-                  icon: Icons.rotate_left_rounded,
-                  label: l.cropRotateCcw,
-                  onTap: onRotateCcw)),
+            child: _BarButton(
+              icon: Icons.rotate_left_rounded,
+              label: l.cropRotateCcw,
+              onTap: onRotateCcw,
+            ),
+          ),
           Expanded(
-              child: _BarButton(
-                  icon: Icons.rotate_right_rounded,
-                  label: l.cropRotateCw,
-                  onTap: onRotateCw)),
+            child: _BarButton(
+              icon: Icons.rotate_right_rounded,
+              label: l.cropRotateCw,
+              onTap: onRotateCw,
+            ),
+          ),
           Expanded(
-              child: _BarButton(
-                  icon: Icons.flip_rounded,
-                  label: l.cropFlipH,
-                  onTap: onFlipH)),
+            child: _BarButton(
+              icon: Icons.flip_rounded,
+              label: l.cropFlipH,
+              onTap: onFlipH,
+            ),
+          ),
           Expanded(
-              child: _BarButton(
-                  icon: Icons.flip_rounded,
-                  label: l.cropFlipV,
-                  onTap: onFlipV,
-                  rotateIconQuarter: 1)),
+            child: _BarButton(
+              icon: Icons.flip_rounded,
+              label: l.cropFlipV,
+              onTap: onFlipV,
+              rotateIconQuarter: 1,
+            ),
+          ),
           Expanded(
-              child: _BarButton(
-                  icon: Icons.refresh_rounded,
-                  label: l.cropReset,
-                  onTap: onReset)),
+            child: _BarButton(
+              icon: Icons.refresh_rounded,
+              label: l.cropReset,
+              onTap: onReset,
+            ),
+          ),
         ],
       ),
     );

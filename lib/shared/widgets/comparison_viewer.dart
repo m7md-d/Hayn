@@ -35,6 +35,7 @@ class HaynComparisonViewer extends StatefulWidget {
     this.controller,
     this.statusLabel,
     this.statusLoading = false,
+    this.statusProgress,
     super.key,
   });
 
@@ -58,6 +59,9 @@ class HaynComparisonViewer extends StatefulWidget {
   /// A status fixed to the viewport, independent of image transforms.
   final String? statusLabel;
   final bool statusLoading;
+
+  /// Work done, 0–1, drawn as a bar under [statusLabel]; null for none.
+  final double? statusProgress;
 
   @override
   State<HaynComparisonViewer> createState() => _HaynComparisonViewerState();
@@ -338,28 +342,55 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
                                   AppRadius.md,
                                 ),
                               ),
-                              child: Row(
+                              child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  if (widget.statusLoading) ...[
-                                    SizedBox.square(
-                                      dimension: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.4,
-                                        color: hc.accent,
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (widget.statusLoading) ...[
+                                        SizedBox.square(
+                                          dimension: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.4,
+                                            color: hc.accent,
+                                          ),
+                                        ),
+                                        const SizedBox(width: AppSpacing.s2),
+                                      ],
+                                      Flexible(
+                                        child: Text(
+                                          label,
+                                          textAlign: TextAlign.center,
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.labelLarge,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (widget.statusProgress
+                                      case final double progress) ...[
+                                    const SizedBox(height: AppSpacing.s2),
+                                    SizedBox(
+                                      width: 160,
+                                      child: TweenAnimationBuilder<double>(
+                                        tween: Tween(end: progress),
+                                        duration: const Duration(
+                                          milliseconds: 200,
+                                        ),
+                                        builder: (context, value, _) =>
+                                            LinearProgressIndicator(
+                                              value: value,
+                                              minHeight: 4,
+                                              color: hc.accent,
+                                              backgroundColor: hc.border,
+                                              borderRadius:
+                                                  BorderRadius.circular(2),
+                                            ),
                                       ),
                                     ),
-                                    const SizedBox(width: AppSpacing.s2),
                                   ],
-                                  Flexible(
-                                    child: Text(
-                                      label,
-                                      textAlign: TextAlign.center,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.labelLarge,
-                                    ),
-                                  ),
                                 ],
                               ),
                             ),

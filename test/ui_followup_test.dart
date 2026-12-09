@@ -507,6 +507,48 @@ void main() {
     );
   }
 
+  for (final (megapixels, dimmed) in [(30, true), (12, false)]) {
+    testWidgets('upscale is ${dimmed ? 'grey' : 'available'} for a '
+        '$megapixels MP photo', (tester) async {
+      final (w, h) = dimmed ? (6000, 5000) : (4000, 3000);
+      AssetEntityCache.put(
+        'photo',
+        AssetEntity(id: 'photo', typeInt: 1, width: w, height: h),
+      );
+      final library = _Library(
+        const LibraryState(
+          entries: [LibraryEntry(id: 'photo', type: AssetType.image)],
+        ),
+      );
+      final state = container(library, _Tasks([]));
+      addTearDown(state.dispose);
+      await prepare(
+        tester,
+        state,
+        home: const AssetDetailScreen(assetId: 'photo'),
+      );
+      final l = AppLocalizations.of(
+        tester.element(find.byType(AssetDetailScreen)),
+      );
+      await tester.tap(find.text(l.selectionMore));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final upscale = find.text(l.toolUpscale);
+      expect(
+        tester.widget<Text>(upscale).style!.color,
+        dimmed ? Colors.white38 : Colors.white,
+      );
+      if (dimmed) {
+        await tester.tap(upscale);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text(l.upscaleLimit), findsOneWidget);
+        expect(find.byType(AssetDetailScreen), findsOneWidget);
+      }
+      await tester.pump(const Duration(seconds: 4));
+    });
+  }
+
   testWidgets('pulling past the top of the library refreshes it', (
     tester,
   ) async {

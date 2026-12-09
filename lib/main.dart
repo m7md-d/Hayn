@@ -14,7 +14,7 @@ Future<void> main() async {
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const [
       'DarkLib image models',
-    ], await rootBundle.loadString('native/darklib/models/NOTICE.txt'));
+    ], await rootBundle.loadString('tool/upscale/NOTICE.txt'));
     yield LicenseEntryWithLineBreaks(const [
       'TIGER-DnR music removal model',
     ], await rootBundle.loadString('tool/music_removal/NOTICE.txt'));

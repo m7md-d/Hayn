@@ -1634,11 +1634,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get upscaleAnimated => 'رفع الدقة متاح للصور الثابتة فقط.';
 
   @override
-  String get upscaleHdr => 'رفع الدقة متاح حاليًا لصور SDR بعمق ٨ بت فقط.';
-
-  @override
   String get upscaleTooLarge =>
       'ستتجاوز الصورة الناتجة الحد الأقصى لعدد البكسلات.';
+
+  @override
+  String get upscaleLimit => 'رفع الدقة للصور الأقل من 24 ميغابكسل.';
 
   @override
   String get upscaleEncodeFailed => 'تعذّر ترميز الصورة الناتجة بصيغة PNG.';

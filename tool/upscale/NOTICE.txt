@@ -1,0 +1,12 @@
+Fallin Soft ×2 by renarchi, from Re-SISR (Fallin, Legacy).
+https://github.com/renarchi/Re-SISR/releases/tag/Fallin
+
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Hayn distributes the model converted to Core ML (iOS) and LiteRT (Android)
+for a fixed 608×608 tile. Equivalent operations replace some of the
+original ones (constant negative padding as slicing, transposed
+convolutions and pixel reordering as plain convolutions), and the Core ML
+weights are stored at 16-bit precision. The learned weights were not
+otherwise changed.

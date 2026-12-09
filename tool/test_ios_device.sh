@@ -53,6 +53,11 @@ else
 STAGE="$OUT/preservation-fixtures"
 mkdir -p "$STAGE"
 cp native/darklib/tests/fixtures/*.avif native/darklib/tests/fixtures/meta_*.{jpg,png} "$STAGE/"
+cp native/darklib/tests/fixtures/apple_gainmap_new.jpg native/darklib/tests/fixtures/apple_heic_hlg.heic "$STAGE/"
+# Fallin Soft's tile and ONNX Runtime's result (tool/upscale/convert_fallin.py).
+if [ -d build/upscale-fixtures ]; then
+  cp build/upscale-fixtures/tile_608_*.bin "$STAGE/"
+fi
 # The performance photo (tool/test_performance.sh fetches it), for the
 # replace-original case in ios_in_place_test.dart.
 if [ -f build/perf-fixtures/photo-12mp.jpg ]; then

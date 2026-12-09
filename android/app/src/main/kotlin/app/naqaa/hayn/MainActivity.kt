@@ -39,6 +39,8 @@ class MainActivity : FlutterActivity() {
     // decoder serialises its own regions anyway.
     private val regionExecutor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
+    // Image upscaling: Fallin Soft on the LiteRT GPU, tile by tile (docs/28).
+    private var upscale: UpscaleNative? = null
 
     override fun onDestroy() {
         pendingInPlace?.result?.success(
@@ -54,6 +56,8 @@ class MainActivity : FlutterActivity() {
         decodeExecutor.shutdown()
         previewExecutor.shutdown()
         regionExecutor.shutdown()
+        upscale?.dispose()
+        upscale = null
         super.onDestroy()
     }
 
@@ -151,6 +155,10 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        upscale = UpscaleNative(applicationContext).also {
+            it.register(flutterEngine.dartExecutor.binaryMessenger)
+        }
 
         // On-device music removal (TIGER-DnR via LiteRT NPU/GPU/CPU, docs/29).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MUSIC_REMOVAL_CHANNEL)

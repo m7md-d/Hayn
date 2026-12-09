@@ -1,6 +1,5 @@
 use super::*;
 
-const GOLDEN: &[u8] = include_bytes!("../../../tests/fixtures/upscale_fallin_45x41_rgb.bin");
 const ANIMATED_AVIF: &[u8] =
     include_bytes!("../../../tests/fixtures/libavif_sequence_3frames.avif");
 const HDR_JPEG: &[u8] = include_bytes!("../../../tests/fixtures/apple_gainmap_new.jpg");
@@ -23,80 +22,119 @@ fn fixture(width: u32, height: u32, alpha: bool) -> Decoded {
     }
 }
 
-#[test]
-fn fallin_matches_onnx_runtime_on_odd_rgba_dimensions() {
-    let pixels = fixture(45, 41, true);
-    let png = codec::encode(&pixels, Target::Png).unwrap();
-    let output = codec::decode(&run(&png, None, &AtomicBool::new(false)).unwrap(), None).unwrap();
-    assert_eq!((output.width, output.height), (90, 82));
-    let actual_rgb = output
-        .rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|pixel| pixel[..3].iter().copied());
-    assert!(actual_rgb
-        .zip(GOLDEN)
-        .all(|(actual, &reference)| actual.abs_diff(reference) <= 1));
-    for row in output.rgba.as_chunks::<{ 90 * 4 }>().0 {
-        assert_eq!(row[3], 0);
-        assert_eq!(row[90 * 4 - 1], 255);
-        assert!(row
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .any(|pixel| (1..255).contains(&pixel[3])));
-    }
-}
-
-#[test]
-fn fallin_pads_tiny_axes_and_keeps_exact_dimensions() {
-    let png = codec::encode(&fixture(1, 7, false), Target::Png).unwrap();
-    let output = run(&png, None, &AtomicBool::new(false)).unwrap();
-    assert_eq!(codec::header_dimensions(&output), Some((2, 14)));
-}
-
-struct Triple;
-
-impl Backend for Triple {
-    fn geometry(&self) -> Geometry {
-        Geometry {
-            scale: 3,
-            tile: 4,
-            overlap: 2,
-            workspace_bytes: 0,
+/// Stands in for the model: each pixel becomes a SCALE × SCALE block.
+fn blocks(tile: &[u8]) -> Vec<u8> {
+    let (side, out) = (SIDE as usize, (SIDE * SCALE) as usize);
+    let mut enlarged = vec![0; out * out * 3];
+    for y in 0..out {
+        for x in 0..out {
+            let from = ((y / 2) * side + x / 2) * 3;
+            enlarged[(y * out + x) * 3..][..3].copy_from_slice(&tile[from..from + 3]);
         }
     }
+    enlarged
+}
 
-    fn upscale_rgb(&self, width: u32, height: u32, rgb: &[u8]) -> Result<Vec<u8>> {
-        let mut output = Vec::new();
-        for y in 0..height * 3 {
-            for x in 0..width * 3 {
-                let i = ((y / 3 * width + x / 3) * 3) as usize;
-                output.extend_from_slice(&rgb[i..i + 3]);
+fn enlarge(source: &[u8], normalized: Option<&[u8]>) -> Result<Vec<u8>> {
+    let mut job = Job::open(source, normalized)?;
+    for index in 0..job.tile_count() {
+        let tile = job.tile(index)?;
+        assert_eq!(tile.len(), (SIDE * SIDE * 3) as usize);
+        job.put(index, &blocks(&tile))?;
+    }
+    job.finish()
+}
+
+#[test]
+fn tiles_cover_every_pixel_once_at_any_size() {
+    // Smaller than a tile (mirrored), one partial tile, several with the
+    // last windows pulled inside, and the photo from UI-36.
+    for (width, height, alpha) in [
+        (1, 7, false),
+        (17, 13, true),
+        (700, 530, false),
+        (1100, 609, true),
+        (1795, 1170, false),
+    ] {
+        let source = fixture(width, height, alpha);
+        let png = codec::encode(&source, Target::Png).unwrap();
+        let pixels = codec::decode(&enlarge(&png, None).unwrap(), None).unwrap();
+        assert_eq!((pixels.width, pixels.height), (width * 2, height * 2));
+        for y in 0..pixels.height {
+            for x in 0..pixels.width {
+                let output = ((y * pixels.width + x) * 4) as usize;
+                let input = ((y / 2 * width + x / 2) * 4) as usize;
+                assert_eq!(
+                    pixels.rgba[output..output + 3],
+                    source.rgba[input..input + 3],
+                    "{width}x{height} at {x},{y}"
+                );
             }
         }
-        Ok(output)
+        if alpha {
+            // Left half transparent, right half opaque, a ramp between.
+            let row = &pixels.rgba[..(pixels.width * 4) as usize];
+            assert_eq!(row[3], 0);
+            assert_eq!(row[row.len() - 1], 255);
+        } else {
+            assert!(pixels.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+        }
     }
 }
 
 #[test]
-fn replacement_backend_sets_scale_and_owns_tiles_across_the_image() {
-    let source = fixture(17, 13, false);
-    let png = codec::encode(&source, Target::Png).unwrap();
-    let output = run_with(&png, None, &AtomicBool::new(false), &Triple).unwrap();
-    let pixels = codec::decode(&output, None).unwrap();
-    assert_eq!((pixels.width, pixels.height), (51, 39));
-    for y in 0..pixels.height {
-        for x in 0..pixels.width {
-            let output = ((y * pixels.width + x) * 4) as usize;
-            let input = ((y / 3 * source.width + x / 3) * 4) as usize;
-            assert_eq!(
-                pixels.rgba[output..output + 4],
-                source.rgba[input..input + 4]
-            );
+fn windows_stay_inside_the_image_and_hold_their_tile_with_context() {
+    let all = tiles(1795, 1170);
+    assert_eq!(all.len(), 12);
+    for tile in &all {
+        for (start, end, window, size) in [
+            (tile.x, tile.right, tile.window_x, 1795),
+            (tile.y, tile.bottom, tile.window_y, 1170),
+        ] {
+            assert!(window + SIDE <= size);
+            assert!(window <= start && end <= window + SIDE);
+            // Context on every side that is not the image's edge.
+            if start > 0 {
+                assert!(start - window >= HALO);
+            }
+            if end < size {
+                assert!(window + SIDE - end >= HALO);
+            }
         }
     }
+}
+
+#[test]
+fn small_images_are_mirrored_to_the_model_side() {
+    let source = fixture(3, 2, false);
+    let png = codec::encode(&source, Target::Png).unwrap();
+    let job = Job::open(&png, None).unwrap();
+    assert_eq!(job.tile_count(), 1);
+    let tile = job.tile(0).unwrap();
+    let at = |x: u32, y: u32| &tile[((y * SIDE + x) * 3) as usize..][..3];
+    let src = |x: u32, y: u32| &source.rgba[((y * 3 + x) * 4) as usize..][..3];
+    // Columns 0 1 2 | 2 1 0 | 0 1 2 …, rows 0 1 | 1 0 | 0 1 …
+    assert_eq!(at(3, 0), src(2, 0));
+    assert_eq!(at(5, 0), src(0, 0));
+    assert_eq!(at(6, 0), src(0, 0));
+    assert_eq!(at(0, 2), src(0, 1));
+    assert_eq!(at(0, 3), src(0, 0));
+    assert_eq!(
+        at(SIDE - 1, SIDE - 1),
+        src(mirror(SIDE - 1, 3), mirror(SIDE - 1, 2))
+    );
+}
+
+#[test]
+fn refuses_a_wrong_tile_and_an_unfinished_image() {
+    let png = codec::encode(&fixture(700, 20, false), Target::Png).unwrap();
+    let mut job = Job::open(&png, None).unwrap();
+    assert_eq!(job.tile_count(), 2);
+    assert_eq!(job.put(0, &[0; 12]), Err(Failure::Engine));
+    assert_eq!(job.tile(2).err(), Some(Failure::Engine));
+    let tile = job.tile(0).unwrap();
+    job.put(0, &blocks(&tile)).unwrap();
+    assert_eq!(job.finish().err(), Some(Failure::Engine));
 }
 
 #[test]
@@ -113,36 +151,65 @@ fn bakes_orientation_and_carries_color_profile_without_stale_geometry() {
         .write_image(&pixels.rgba, 17, 13, image::ExtendedColorType::Rgba8)
         .unwrap();
     assert_eq!(inspect(&png).orientation, 6);
-    let output = run_with(&png, None, &AtomicBool::new(false), &Triple).unwrap();
-    assert_eq!(codec::header_dimensions(&output), Some((39, 51)));
+    let output = enlarge(&png, None).unwrap();
+    assert_eq!(codec::header_dimensions(&output), Some((26, 34)));
     let tags = metadata::extract(&output);
     assert_eq!(tags.icc, Some(icc));
     assert!(tags.exif.is_none());
 }
 
 #[test]
-fn refuses_animated_hdr_and_oversized_sources_before_inference() {
+fn refuses_animated_and_oversized_sources_and_reads_hdr_through_the_platform() {
     assert!(matches!(plan(ANIMATED_AVIF), Err(Failure::Animated)));
-    assert!(matches!(plan(HDR_JPEG), Err(Failure::Hdr)));
-    let oversized = codec::encode(&fixture(4097, 1024, false), Target::Png).unwrap();
-    assert!(matches!(plan(&oversized), Err(Failure::TooLarge)));
+    // A gain-map photo is no longer refused: the platform gives its SDR look.
+    assert!(plan(HDR_JPEG).unwrap().platform_decode);
+    // The limit is on the source: 25 MP passes, one row more does not. Only
+    // the header is read before the refusal, so a header-only PNG is enough.
+    assert_eq!(plan(&png_header(5000, 5000)).err(), None);
+    assert!(matches!(
+        plan(&png_header(5000, 5001)),
+        Err(Failure::TooLarge)
+    ));
+}
+
+/// A PNG signature and IHDR (8-bit RGB) with empty image data.
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    fn crc(bytes: &[u8]) -> u32 {
+        let mut c = !0u32;
+        for &b in bytes {
+            c ^= u32::from(b);
+            for _ in 0..8 {
+                c = if c & 1 != 0 {
+                    0xEDB8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
+            }
+        }
+        !c
+    }
+    let mut chunk = b"IHDR".to_vec();
+    chunk.extend_from_slice(&width.to_be_bytes());
+    chunk.extend_from_slice(&height.to_be_bytes());
+    chunk.extend_from_slice(&[8, 2, 0, 0, 0]);
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&13u32.to_be_bytes());
+    png.extend_from_slice(&chunk);
+    png.extend_from_slice(&crc(&chunk).to_be_bytes());
+    // The reader stops at the first IDAT; an empty one ends the header.
+    for kind in [b"IDAT", b"IEND"] {
+        png.extend_from_slice(&0u32.to_be_bytes());
+        png.extend_from_slice(kind);
+        png.extend_from_slice(&crc(kind).to_be_bytes());
+    }
+    png
 }
 
 #[test]
 fn requires_a_matching_platform_rendition_for_heic() {
     let plan = plan(SDR_HEIC).unwrap();
     assert!(plan.platform_decode);
-    let cancelled = AtomicBool::new(false);
-    assert_eq!(run(SDR_HEIC, None, &cancelled), Err(Failure::Unsupported));
+    assert_eq!(Job::open(SDR_HEIC, None).err(), Some(Failure::Unsupported));
     let wrong = codec::encode(&fixture(2, 2, false), Target::Png).unwrap();
-    assert_eq!(run(SDR_HEIC, Some(&wrong), &cancelled), Err(Failure::Read));
-}
-
-#[test]
-fn skips_inference_when_cancelled() {
-    let source = codec::encode(&fixture(45, 41, false), Target::Png).unwrap();
-    assert_eq!(
-        run(&source, None, &AtomicBool::new(true)),
-        Err(Failure::Cancelled)
-    );
+    assert_eq!(Job::open(SDR_HEIC, Some(&wrong)).err(), Some(Failure::Read));
 }

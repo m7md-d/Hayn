@@ -16,6 +16,7 @@ import '../../../app/theme/design_tokens.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/task_runner.dart';
 import '../../../shared/widgets/widgets.dart';
+import '../../image_ops/data/image_upscale_task.dart';
 import '../../image_ops/data/gallery_saver.dart';
 import '../../image_ops/data/metadata.dart';
 import '../../image_ops/data/original_rendition.dart';
@@ -355,9 +356,12 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     final path = Uri.encodeComponent(id);
     final video = _entries[_currentIndex].isVideo;
     var animated = false;
+    var tooLarge = false;
     if (!video) {
       try {
         final asset = await AssetEntityCache.load(id);
+        tooLarge =
+            asset != null && asset.width * asset.height > upscaleMaxPixels;
         animated = asset != null && await loadAnimatedAsset(asset) != null;
       } catch (_) {
         MediaDiagnostics.record(
@@ -381,25 +385,31 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
           (
             Icons.high_quality_outlined,
             l.toolUpscale,
-            () => open('/upscale/$path'),
+            tooLarge
+                ? () => HaynSnack.info(context, l.upscaleLimit)
+                : () => open('/upscale/$path'),
+            dimmed: tooLarge,
           ),
         if (video || animated)
           (
             Icons.photo_outlined,
             l.stillExtract,
             () => open('/still-frame/$path'),
+            dimmed: false,
           ),
         if (video)
           (
             Icons.gif_box_outlined,
             l.toolAnimateFromVideo,
             () => open('/animate/video/$path'),
+            dimmed: false,
           ),
         if (video)
           (
             Icons.graphic_eq_rounded,
             l.toolSeparateMusic,
             () => open('/audio-separate/$path'),
+            dimmed: false,
           ),
       ],
     );
@@ -1358,6 +1368,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
                     onTap: widget.onTap,
                     controlsVisible: widget.uiVisible,
                     controls: widget.videoControls,
+                    inlineTimeline: false,
                   )
                 : _animation != null && widget.isActive
                 ? _framed(_playAnimation(_animation!, bytesToShow))
@@ -1799,7 +1810,14 @@ class _DetailAppBar extends StatelessWidget {
 // Translucent black with edge fade-in, down to the screen's bottom edge.
 // ─────────────────────────────────────────────────────────────────────────────
 
-typedef _BarAction = (IconData icon, String label, VoidCallback onTap);
+/// A bar button. A dimmed one still answers its tap (to say why it does
+/// not apply).
+typedef _BarAction = (
+  IconData icon,
+  String label,
+  VoidCallback onTap, {
+  bool dimmed,
+});
 
 class _DetailActionBar extends StatelessWidget {
   const _DetailActionBar({
@@ -1839,36 +1857,59 @@ class _DetailActionBar extends StatelessWidget {
       more.isEmpty ? Icons.more_horiz_rounded : Icons.close_rounded,
       l.selectionMore,
       onMore,
+      dimmed: false,
     );
     final List<_BarAction> actions = isVideo
         ? [
-            (Icons.content_cut_rounded, l.toolTrim, onTrim ?? onCompress),
-            (Icons.crop_rounded, l.toolCropVideo, onCropVideo ?? onCrop),
+            (
+              Icons.content_cut_rounded,
+              l.toolTrim,
+              onTrim ?? onCompress,
+              dimmed: false,
+            ),
+            (
+              Icons.crop_rounded,
+              l.toolCropVideo,
+              onCropVideo ?? onCrop,
+              dimmed: false,
+            ),
             (
               Icons.compress_rounded,
               l.toolCompressVideo,
               onCompressVideo ?? onCompress,
+              dimmed: false,
             ),
             (
               Icons.volume_off_rounded,
               l.toolRemoveAudio,
               onRemoveAudio ?? onStrip,
+              dimmed: false,
             ),
             moreButton,
           ]
         : [
-            (Icons.compress_rounded, l.toolCompress, onCompress),
-            (Icons.crop_rounded, l.toolCrop, onCrop),
-            (Icons.auto_fix_high_rounded, l.toolStripMetadata, onStrip),
+            (Icons.compress_rounded, l.toolCompress, onCompress, dimmed: false),
+            (Icons.crop_rounded, l.toolCrop, onCrop, dimmed: false),
+            (
+              Icons.auto_fix_high_rounded,
+              l.toolStripMetadata,
+              onStrip,
+              dimmed: false,
+            ),
             moreButton,
           ];
     // The extra tools sit in the bar's own columns, ending above "more".
     Widget row(List<_BarAction> items) => Row(
       children: [
         for (var i = items.length; i < actions.length; i++) const Spacer(),
-        for (final (icon, label, cb) in items)
+        for (final (icon, label, cb, :dimmed) in items)
           Expanded(
-            child: _DetailActionButton(icon: icon, label: label, onTap: cb),
+            child: _DetailActionButton(
+              icon: icon,
+              label: label,
+              onTap: cb,
+              dimmed: dimmed,
+            ),
           ),
       ],
     );
@@ -1905,11 +1946,13 @@ class _DetailActionButton extends StatefulWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.dimmed = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final bool dimmed;
 
   @override
   State<_DetailActionButton> createState() => _DetailActionButtonState();
@@ -1919,6 +1962,7 @@ class _DetailActionButtonState extends State<_DetailActionButton> {
   bool _pressed = false;
   @override
   Widget build(BuildContext context) {
+    final color = widget.dimmed ? Colors.white38 : Colors.white;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapDown: (_) => setState(() => _pressed = true),
@@ -1933,12 +1977,12 @@ class _DetailActionButtonState extends State<_DetailActionButton> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(widget.icon, color: Colors.white, size: 24),
+              Icon(widget.icon, color: color, size: 24),
               const SizedBox(height: 4),
               Text(
                 widget.label,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: color,
                   fontSize: 11,
                   fontWeight: FontWeight.w500,
                 ),

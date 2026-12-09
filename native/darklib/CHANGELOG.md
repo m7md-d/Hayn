@@ -8,8 +8,10 @@ the engine API may change between minor versions.
 ## [Unreleased]
 
 ### Added
-- Offline still-image upscaling with a replaceable Rust backend. Fallin Soft
-  runs at native ×2 through RTen and produces PNG.
+- Offline still-image upscaling (Fallin Soft ×2) by tiles: DarkLib plans,
+  decodes and cuts the image into fixed 608×608 tiles and joins the enlarged
+  tiles into a PNG; the app runs the model on the phone's accelerator
+  between `tile` and `put`. RTen and the embedded model were removed.
 - **One intermediate form for metadata** (Hayn IMG-26): every writer goes
   through `metadata::carry::for_target`, so a conversion between any two
   containers loses only what the target cannot hold at all. JPEG's Extended
