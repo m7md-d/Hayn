@@ -23,8 +23,13 @@ plugins {
     // inline literals.
     id("com.android.application")
         .version(providers.gradleProperty("agpVersion").get()).apply(false)
+    id("com.android.dynamic-feature")
+        .version(providers.gradleProperty("agpVersion").get()).apply(false)
     id("org.jetbrains.kotlin.android")
         .version(providers.gradleProperty("kotlinVersion").get()).apply(false)
 }
 
 include(":app")
+if (providers.gradleProperty("haynPlayDelivery").orNull == "true") {
+    include(":fallin_npu")
+}

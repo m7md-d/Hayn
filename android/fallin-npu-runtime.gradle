@@ -1,0 +1,83 @@
+import javax.inject.Inject
+import org.gradle.api.file.ArchiveOperations
+import org.gradle.api.file.FileSystemOperations
+
+// Only the dispatch runtime is needed for an already compiled Fallin Soft model.
+@CacheableTask
+abstract class StageFallinNpuRuntime extends DefaultTask {
+    private static final List<String> LIBRARIES = [
+        'libLiteRtDispatch_Qualcomm.so',
+        'libQnnHtp.so',
+        'libQnnSystem.so',
+        'libQnnHtpV79Stub.so',
+        'libQnnHtpV79Skel.so',
+    ]
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract ConfigurableFileCollection getArchives()
+
+    @OutputDirectory
+    abstract DirectoryProperty getJniOutput()
+
+    @OutputDirectory
+    abstract DirectoryProperty getNoticeOutput()
+
+    @Inject
+    abstract ArchiveOperations getArchiveOperations()
+
+    @Inject
+    abstract FileSystemOperations getFileSystemOperations()
+
+    @TaskAction
+    void stage() {
+        def qnn = archiveOperations.zipTree(archives.files.find { it.name.startsWith('qnn-runtime-') })
+        def litert = archiveOperations.zipTree(archives.files.find { it.name.startsWith('litert-npu-runtime-qualcomm-') })
+        fileSystemOperations.sync {
+            into jniOutput
+            from([qnn, litert]) {
+                include LIBRARIES.collect { 'jni/arm64-v8a/' + it }
+                eachFile { details -> details.path = details.path.substring('jni/'.length()) }
+                includeEmptyDirs = false
+            }
+        }
+        fileSystemOperations.sync {
+            into noticeOutput
+            from(qnn) {
+                include 'NOTICE.txt', 'LICENSE.pdf'
+                into 'licenses/qualcomm-qnn'
+            }
+            from(litert) {
+                include 'LICENSE', 'THIRD_PARTY_NOTICE.txt'
+                into 'licenses/litert-qualcomm'
+            }
+        }
+        def jniDir = jniOutput.get().dir('arm64-v8a')
+        LIBRARIES.each { name ->
+            if (!jniDir.file(name).asFile.isFile()) {
+                throw new GradleException("Missing Fallin Soft NPU runtime: $name")
+            }
+        }
+    }
+}
+
+def runtimeArchives = configurations.create('fallinNpuRuntimeArchives') {
+    canBeConsumed = false
+    transitive = false
+}
+dependencies {
+    fallinNpuRuntimeArchives 'com.google.ai.edge.litert:litert-npu-runtime-qualcomm:2.3.2@aar'
+    fallinNpuRuntimeArchives 'com.qualcomm.qti:qnn-runtime:2.50.0@aar'
+}
+
+def stageFallinNpu = tasks.register('stageFallinNpuRuntime', StageFallinNpuRuntime) {
+    archives.from(runtimeArchives)
+    jniOutput.set(layout.buildDirectory.dir('generated/fallin-npu/jni'))
+    noticeOutput.set(layout.buildDirectory.dir('generated/fallin-npu/assets'))
+}
+
+android.sourceSets.main.assets.srcDir(rootProject.file('fallin-npu-assets'))
+androidComponents.onVariants(androidComponents.selector().all(), { variant ->
+    variant.sources.jniLibs.addGeneratedSourceDirectory(stageFallinNpu, { it.jniOutput } as kotlin.jvm.functions.Function1)
+    variant.sources.assets.addGeneratedSourceDirectory(stageFallinNpu, { it.noticeOutput } as kotlin.jvm.functions.Function1)
+} as Action)
