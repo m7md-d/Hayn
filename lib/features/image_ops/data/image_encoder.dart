@@ -197,8 +197,11 @@ abstract final class ImageEncoder {
     required HeavyWorkTicket ticket,
   }) async {
     // PQ/HLG samples read as sRGB are a wrong image, so no engine receives the
-    // original: only ImageIO's tone-mapped SDR rendition may continue (the
-    // Android bridge has no verified tone mapper and declines).
+    // original: only a tone-mapped SDR rendition may continue.
+    final androidPq =
+        NativeImageEncoder.android &&
+        facts.directHdr == true &&
+        ImageProbe.sniff(source) == SniffedFormat.avif;
     var input = source;
     var plan = facts;
     if (facts.directHdr == true) {
@@ -217,7 +220,7 @@ abstract final class ImageEncoder {
         throw ImageEncodingFailure(target, trace.events);
       }
       MediaDiagnostics.record(
-        NativeImageEncoder.bakeBackend,
+        androidPq ? MediaBackend.darklib : NativeImageEncoder.bakeBackend,
         MediaOperation.bake,
         MediaDiagnosticCode.hdrToSdr,
       );
@@ -238,6 +241,7 @@ abstract final class ImageEncoder {
 
     // JPEG cannot hold alpha: flatten onto white first, the same on every
     // platform. Metadata is carried over from the original afterwards.
+    final metadataSource = androidPq ? input : source;
     var flattened = false;
     if (target == DefaultFormat.jpeg && plan.alpha != false) {
       Uint8List? flat;
@@ -361,9 +365,12 @@ abstract final class ImageEncoder {
         // carry the original's back, the colour profile even without metadata.
         if (flattened) {
           final carried = await carryMetadata(
-            source,
+            metadataSource,
             bytes,
             keepMetadata: keepMetadata,
+            keepSourceProfile:
+                androidPq ||
+                !(NativeImageEncoder.android && facts.directHdr == true),
           );
           if (carried == null) {
             MediaDiagnostics.record(
@@ -444,7 +451,14 @@ abstract final class ImageEncoder {
       DefaultFormat.png => 9,
       DefaultFormat.webp || DefaultFormat.auto => 17,
     };
-    return w * h * perPixel + 2 * sourceBytes;
+    // A full-frame decoder and the SDR rendition need memory even if the
+    // destination uses a tiled encoder.
+    final androidHdr =
+        NativeImageEncoder.android &&
+        facts.directHdr == true &&
+        (source == SniffedFormat.heic || source == SniffedFormat.avif);
+    final budget = androidHdr && perPixel < 16 ? 16 : perPixel;
+    return w * h * budget + 2 * sourceBytes;
   }
 
   /// Ordered formats to attempt: requested first, then alpha-aware fallbacks.
@@ -949,15 +963,18 @@ abstract final class ImageEncoder {
   /// The source's metadata onto [target]: all of it, or with [keepMetadata]
   /// off only the colour profile. It says what the pixel values mean, so
   /// dropping it recolours a P3 image as sRGB (IMG-08); DarkLib's strip keeps
-  /// it and removes EXIF/XMP/IPTC. Null when either step failed.
+  /// it and removes EXIF/XMP/IPTC. Set [keepSourceProfile] to false after
+  /// converting the pixels to another colour space. Null when either step failed.
   static Future<Uint8List?> carryMetadata(
     Uint8List source,
     Uint8List target, {
     required bool keepMetadata,
+    bool keepSourceProfile = true,
   }) async {
     final carried = await DarkLibCore.transplantMetadata(
       source: source,
       target: target,
+      keepSourceProfile: keepSourceProfile,
     );
     if (carried == null || carried.isEmpty || keepMetadata) return carried;
     return DarkLibCore.stripMetadata(carried);

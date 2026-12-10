@@ -158,80 +158,59 @@ void main() {
     }
   });
 
-  // The bridge has no verified tone mapper: PQ as SDR is declined at the
-  // header, while a plain preview decode still works.
-  testWidgets('Bridge declines PQ as SDR, previews it otherwise', (_) async {
+  testWidgets('Bridge maps PQ AVIF to SDR', (_) async {
     final pq = await _fixture('seine_hdr_rec2020.avif');
-    final (sdr, events) = await MediaDiagnostics.trace((trace) async {
-      final r = await NativeImageEncoder.bakeUpright(
-        source: pq,
-        keepMetadata: false,
-        keepOriginalTime: true,
-        toSdr: true,
-      );
-      return (r, trace.events.map((e) => e.toString()).toList());
-    });
-    expect(sdr, isNull);
-    expect(events, ['androidDecoder.bake.emptyOutput']);
+    final sdr = await NativeImageEncoder.bakeUpright(
+      source: pq,
+      keepMetadata: false,
+      keepOriginalTime: true,
+      toSdr: true,
+    );
+    expect(sdr, isNotNull);
+    expect((await SourceInspector.inspect(sdr!)).directHdr, isFalse);
     final preview = await PlatformPixels.forDisplay(pq, maxEdge: 0);
     expect(ImageProbe.sniff(preview), SniffedFormat.png);
   });
 
-  // Android has no tone mapper: a PQ original is refused before any engine.
   for (final target in [DefaultFormat.avif, DefaultFormat.webp]) {
-    testWidgets('PQ to ${target.name} is refused early', (_) async {
+    testWidgets('PQ converts to SDR ${target.name}', (_) async {
       final source = await _fixture('seine_hdr_rec2020.avif');
       final facts = await SourceInspector.inspect(source);
       expect(facts.directHdr, isTrue);
-      await expectLater(
-        ImageEncoder.encode(
-          source: source,
-          target: target,
-          quality: 80,
-          facts: facts,
-          keepMetadata: true,
-        ),
-        throwsA(
-          isA<ImageEncodingFailure>().having(
-            (e) => e.diagnostics.map((d) => d.toString()).toList(),
-            'refused before any engine',
-            // Android has no verified tone mapper: the bridge declines the
-            // SDR rendition at the header, and no engine is tried.
-            [
-              'androidDecoder.bake.emptyOutput',
-              'imageEncoder.encode.hdrToneMapUnavailable',
-            ],
-          ),
-        ),
+      final output = await ImageEncoder.encode(
+        source: source,
+        target: target,
+        quality: 80,
+        facts: facts,
+        keepMetadata: true,
       );
+      final sdr = await SourceInspector.inspect(output.bytes);
+      expect(output.format, target);
+      expect(sdr.directHdr, isFalse);
+      expect((sdr.width, sdr.height), (400, 300));
     });
   }
 
-  // HLG has no verified tone mapper on Android either (IMG-14): refused.
-  testWidgets('HLG HEIC is refused early', (_) async {
+  // HLG HEIC uses the platform's sRGB decode (IMG-14).
+  testWidgets('HLG HEIC exports 8-bit SDR WebP', (_) async {
     final source = await _fixture('apple_heic_hlg.heic');
     final facts = await SourceInspector.inspect(source);
     device['hlgFacts'] = [facts.directHdr, facts.gainMap];
     expect(facts.directHdr, isTrue);
-    await expectLater(
-      ImageEncoder.encode(
-        source: source,
-        target: DefaultFormat.webp,
-        quality: 80,
-        facts: facts,
-        keepMetadata: false,
-      ),
-      throwsA(
-        isA<ImageEncodingFailure>().having(
-          (e) => e.diagnostics.map((d) => d.toString()).toList(),
-          'refused at the header, before any engine',
-          [
-            'androidDecoder.bake.emptyOutput',
-            'imageEncoder.encode.hdrToneMapUnavailable',
-          ],
-        ),
-      ),
+    final output = await ImageEncoder.encode(
+      source: source,
+      target: DefaultFormat.webp,
+      quality: 80,
+      facts: facts,
+      keepMetadata: false,
     );
+    expect(output.format, DefaultFormat.webp);
+    final hdr = (await SourceInspector.inspect(output.bytes));
+    expect(hdr.directHdr, isFalse);
+    expect(hdr.gainMap, isFalse);
+    expect(hdr.bitDepth, 8);
+    final rgba = img.decodeWebP(output.bytes)!;
+    expect((rgba.width, rgba.height), (400, 300));
   });
 
   // T-08 / IMG-15 for HEIC: Android's HEIF decoder ignores the alpha plane,

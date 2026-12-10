@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import 'heif_alpha.dart';
+import 'image_probe.dart';
 
 // ImageIO platform adapter. Absent plugins, failed calls and empty results
 // remain distinguishable in release diagnostics. Null permits fallback.
@@ -165,7 +166,7 @@ abstract final class NativeImageEncoder {
           'toSdr': toSdr,
           'colours': BakeColours.raw.name,
           'jpegQuality': quality.clamp(1, 100),
-          'orientation': await _storedOrientation(source),
+          'orientation': _storedOrientation(await DarkLibCore.inspect(source)),
         }),
       );
       if (out == null || out.isEmpty) {
@@ -199,8 +200,7 @@ abstract final class NativeImageEncoder {
   /// could not read it. Android's bridge decodes a HEIF in its stored
   /// orientation and turns it by this, because its HEIF decoder ignores imir
   /// (IMG-28); with 0 it refuses the HEIF. Other formats ignore it.
-  static Future<int> _storedOrientation(Uint8List source) async {
-    final facts = await DarkLibCore.inspect(source);
+  static int _storedOrientation(Facts? facts) {
     if (facts == null || facts.width == 0) return 0;
     return facts.orientation == 0 ? 1 : facts.orientation;
   }
@@ -257,9 +257,9 @@ abstract final class NativeImageEncoder {
   /// Ask the platform for upright 8-bit PNG pixels: ImageIO on iOS, Android's
   /// ImageDecoder on Android (IMG-13). A lossless PNG encoder does not prove
   /// a lossless decode/colour/HDR conversion from the original image. [toSdr]
-  /// requests an SDR rendition: ImageIO tone maps PQ/HLG (iOS 17+); Android
-  /// has no verified tone mapper and returns null for them. A gain-map source
-  /// decodes its SDR base. [maxEdge] > 0 lets Android sample a preview down
+  /// requests an SDR rendition. ImageIO tone maps PQ/HLG (iOS 17+). On
+  /// Android, DarkLib maps BT.2020 PQ AVIF and the platform maps HLG HEIC.
+  /// A gain-map source decodes its SDR base. [maxEdge] > 0 lets Android sample a preview down
   /// (the long edge stays at least maxEdge); iOS ignores it.
   ///
   /// Android specifics: a transparent HEIC gets its alpha back through
@@ -285,30 +285,40 @@ abstract final class NativeImageEncoder {
     final backend = bakeBackend;
     try {
       final android = backend == MediaBackend.androidDecoder;
-      // Android has no verified PQ/HLG tone mapper (IMG-14). Some Android
-      // ImageDecoder builds (e.g. Android 15 AVIF) omit the PQ transfer from
-      // info.colorSpace, so refuse direct HDR via DarkLib's container header
-      // before calling the platform decoder. Gain-map sources have no HDR
-      // transfer on the base and continue to decode their SDR base.
-      if (android && toSdr) {
-        final inspected = await DarkLibCore.inspect(source);
-        if (inspected != null &&
-            (inspected.transfer == Transfer.pq ||
-                inspected.transfer == Transfer.hlg)) {
-          MediaDiagnostics.record(
-            backend,
-            MediaOperation.bake,
-            MediaDiagnosticCode.emptyOutput,
-          );
-          return null;
-        }
+      final inspected = android ? await DarkLibCore.inspect(source) : null;
+      final transfer = inspected?.transfer;
+      if (toSdr &&
+          transfer == Transfer.pq &&
+          ImageProbe.sniff(source) == SniffedFormat.avif) {
+        final mapped = await DarkLibCore.toneMapPqAvif(
+          source,
+          maxEdge: maxEdge,
+          keepMetadata: keepMetadata,
+        );
+        if (mapped == null || !keepMetadata || keepOriginalTime) return mapped;
+        return await DarkLibCore.stripDates(mapped);
+      }
+      final toneMapHlg =
+          toSdr &&
+          transfer == Transfer.hlg &&
+          ImageProbe.sniff(source) == SniffedFormat.heic;
+      // A platform decoder can mislabel direct HDR as SDR (IMG-14).
+      if (toSdr &&
+          (transfer == Transfer.pq || transfer == Transfer.hlg) &&
+          !toneMapHlg) {
+        MediaDiagnostics.record(
+          backend,
+          MediaOperation.bake,
+          MediaDiagnosticCode.emptyOutput,
+        );
+        return null;
       }
       // On iOS, move non-SDR metadata carrying to DarkLib's canonical metadata
       // model (IMG-26) when keepOriginalTime is on, matching Android so
       // Extended XMP and IPTC→XMP are preserved into PNG outputs.
       final iosCanonicalMeta =
           !android && keepMetadata && keepOriginalTime && !toSdr;
-      final space = android && colours == BakeColours.srgb
+      final space = android && !toneMapHlg && colours == BakeColours.srgb
           ? await DarkLibCore.profileSpace(source)
           : null;
       final args = {
@@ -320,7 +330,8 @@ abstract final class NativeImageEncoder {
         'colours': colours.name,
         if (space != null)
           'space': Float32List.fromList([...space.toXyzD50, ...space.transfer]),
-        if (android) 'orientation': await _storedOrientation(source),
+        if (android) 'orientation': _storedOrientation(inspected),
+        if (toneMapHlg) 'toneMapHlg': true,
       };
       final res = android
           ? await _readTemp(
@@ -350,6 +361,14 @@ abstract final class NativeImageEncoder {
         return res;
       }
       final upright = await HeifAlpha.restore(source, res);
+      if (toneMapHlg) {
+        if (!keepMetadata) return upright;
+        return await DarkLibCore.transplantMetadata(
+          source: source,
+          target: upright,
+          keepSourceProfile: false,
+        );
+      }
       // sRGB pixels need no profile, the source's would mislabel them; raw
       // ones get it from the caller.
       if (colours != BakeColours.keep) return upright;

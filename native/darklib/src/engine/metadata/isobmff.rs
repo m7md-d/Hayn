@@ -688,11 +688,14 @@ pub struct TmapInfo {
 /// `None` when neither is there.
 pub fn primary_extent(b: &[u8]) -> Option<(u32, u32)> {
     let primary = primary_item_id(b)?;
-    let ispe = item_properties(b, primary).and_then(|props| {
-        let ispe = props.into_iter().find(|p| p.get(4..8) == Some(b"ispe"))?;
-        Some((be_u32(&ispe, 12)?, be_u32(&ispe, 16)?))
-    });
-    ispe.or_else(|| read_grid(b, primary).map(|g| (g.width, g.height)))
+    item_extent(b, primary).or_else(|| read_grid(b, primary).map(|g| (g.width, g.height)))
+}
+
+pub(crate) fn item_extent(b: &[u8], id: u32) -> Option<(u32, u32)> {
+    let ispe = item_properties(b, id)?
+        .into_iter()
+        .find(|p| p.get(4..8) == Some(b"ispe"))?;
+    Some((be_u32(&ispe, 12)?, be_u32(&ispe, 16)?))
 }
 
 /// Raw property boxes associated with item `id` via `ipma`, in order.

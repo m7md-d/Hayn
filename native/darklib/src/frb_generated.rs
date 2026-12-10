@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1343182892;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1543948496;
 
 // Section: executor
 
@@ -1236,6 +1236,45 @@ fn wire__crate__api__metadata__strip_metadata_impl(
         },
     )
 }
+fn wire__crate__api__codec__tone_map_pq_avif_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "tone_map_pq_avif",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_max_edge = <u32>::sse_decode(&mut deserializer);
+            let api_keep_metadata = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::codec::tone_map_pq_avif(
+                        api_bytes,
+                        api_max_edge,
+                        api_keep_metadata,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__codec__transcode_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1274,6 +1313,44 @@ fn wire__crate__api__codec__transcode_impl(
                         api_max_edge,
                         api_keep_metadata,
                         api_bit_depth,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__metadata__transplant_descriptive_metadata_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "transplant_descriptive_metadata",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_source = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_target = <Vec<u8>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Result::<_, ()>::Ok(
+                        crate::api::metadata::transplant_descriptive_metadata(
+                            api_source, api_target,
+                        ),
                     )?;
                     Ok(output_ok)
                 })())
@@ -2368,19 +2445,26 @@ fn pde_ffi_dispatcher_primary_impl(
         29 => wire__crate__api__inspect__profile_space_impl(port, ptr, rust_vec_len, data_len),
         31 => wire__crate__api__metadata__strip_dates_impl(port, ptr, rust_vec_len, data_len),
         32 => wire__crate__api__metadata__strip_metadata_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__codec__transcode_impl(port, ptr, rust_vec_len, data_len),
-        34 => {
+        33 => wire__crate__api__codec__tone_map_pq_avif_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__codec__transcode_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__metadata__transplant_descriptive_metadata_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        36 => {
             wire__crate__api__metadata__transplant_metadata_impl(port, ptr, rust_vec_len, data_len)
         }
-        35 => {
+        37 => {
             wire__crate__api__video__video_compress_options_impl(port, ptr, rust_vec_len, data_len)
         }
-        36 => wire__crate__api__video__video_compress_plan_impl(port, ptr, rust_vec_len, data_len),
-        37 => {
+        38 => wire__crate__api__video__video_compress_plan_impl(port, ptr, rust_vec_len, data_len),
+        39 => {
             wire__crate__api__video__video_crop_encode_plan_impl(port, ptr, rust_vec_len, data_len)
         }
-        38 => wire__crate__api__video__video_edit_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__video__video_facts_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__video__video_edit_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__video__video_facts_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2405,8 +2489,8 @@ fn pde_ffi_dispatcher_sync_impl(
         16 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
         22 => wire__crate__api__upscale__image_upscale_tile_side_impl(ptr, rust_vec_len, data_len),
         30 => wire__crate__api__metadata__read_metadata_summary_impl(ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__video__video_edit_cancel_impl(ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__video__video_edit_progress_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__video__video_edit_cancel_impl(ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__video__video_edit_progress_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

@@ -33,10 +33,9 @@ import java.nio.ByteBuffer
 //   raw  — the values as the decoder reads them, written without a colour
 //          tag: the crop works on them and carries the source's profile on.
 //
-// No tone mapper is verified on Android, so a PQ/HLG source never yields an
-// "SDR rendition": with toSdr it returns null and the caller refuses, as
-// before (HDR policy, docs/10-DARKLIB.md). A gain map is simply not applied,
-// so its SDR base is what comes out. Metadata is not carried here; the Dart
+// HDR policy (IMG-14): HLG HEIC gets an explicit sRGB decode in the stored
+// orientation. Direct PQ and other HDR formats remain unsupported. A gain map
+// is not applied, so its SDR base is what comes out. Metadata is not carried here; the Dart
 // side carries it through DarkLib. [maxEdge] > 0 (previews) samples the
 // decode down by a power of two while the long edge stays at least maxEdge.
 // Every failure returns null so callers fall back.
@@ -74,12 +73,17 @@ object PlatformDecoder {
         dir: File,
         jpegQuality: Int = 0,
         orientation: Int = 0,
+        toneMapHlg: Boolean = false,
     ): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        val heif = isHeif(src)
+        if (toneMapHlg && (!toSdr || !heif || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE)) {
+            return null
+        }
         var file: File? = null
         return try {
-            val decoded = if (isHeif(src)) {
-                decodeStoredHeif(src, maxEdge, colours, orientation) ?: return null
+            val decoded = if (heif) {
+                decodeStoredHeif(src, maxEdge, colours, orientation, toneMapHlg) ?: return null
             } else {
                 decodeUpright(src, toSdr, maxEdge, colours)
             }
@@ -87,15 +91,9 @@ object PlatformDecoder {
                 decoded.recycle()
                 return null
             }
-            var bitmap = if (decoded.config == Bitmap.Config.ARGB_8888) {
-                decoded
-            } else {
-                val copy = decoded.copy(Bitmap.Config.ARGB_8888, false)
-                decoded.recycle()
-                copy ?: return null
-            }
+            var bitmap = eightBit(decoded) ?: return null
             try {
-                if (colours == "srgb" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                if (!toneMapHlg && colours == "srgb" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     bitmap = toSrgb(bitmap, space)
                 }
                 if (jpegQuality in 1..100) {
@@ -106,7 +104,7 @@ object PlatformDecoder {
                     if (!written) throw IllegalStateException("JPEG encode failed")
                 } else {
                     file = File.createTempFile("hayn-bake-", ".png", dir)
-                    PngFile.write(bitmap, file, tagged = colours != "raw")
+                    PngFile.write(bitmap, file, tagged = toneMapHlg || colours != "raw")
                 }
                 file.absolutePath
             } finally {
@@ -117,6 +115,15 @@ object PlatformDecoder {
             Log.w("PlatformDecoder", "bakeUpright failed: ${e.javaClass.simpleName}")
             file?.delete()
             null
+        }
+    }
+
+    private fun eightBit(bitmap: Bitmap): Bitmap? {
+        if (bitmap.config == Bitmap.Config.ARGB_8888) return bitmap
+        try {
+            return bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        } finally {
+            bitmap.recycle()
         }
     }
 
@@ -153,7 +160,13 @@ object PlatformDecoder {
     /// A HEIF in its stored orientation, sampled for [maxEdge] as decodeUpright
     /// does, then turned by [orientation]. Null when it cannot be read or the
     /// orientation is unknown.
-    private fun decodeStoredHeif(src: ByteArray, maxEdge: Int, colours: String, orientation: Int): Bitmap? {
+    private fun decodeStoredHeif(
+        src: ByteArray,
+        maxEdge: Int,
+        colours: String,
+        orientation: Int,
+        toneMapHlg: Boolean,
+    ): Bitmap? {
         if (orientation !in 1..8) return null
         val decoder = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             BitmapRegionDecoder.newInstance(src, 0, src.size)
@@ -162,10 +175,11 @@ object PlatformDecoder {
             BitmapRegionDecoder.newInstance(src, 0, src.size, false)
         }) ?: return null
         try {
+            val srgb = ColorSpace.get(ColorSpace.Named.SRGB)
             val opts = BitmapFactory.Options().apply {
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-                if (colours == "srgb" && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                    inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
+                inPreferredConfig = if (toneMapHlg) Bitmap.Config.RGBA_1010102 else Bitmap.Config.ARGB_8888
+                if (toneMapHlg || (colours == "srgb" && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) {
+                    inPreferredColorSpace = srgb
                 }
                 if (maxEdge > 0) {
                     val longEdge = maxOf(decoder.width, decoder.height)
@@ -176,6 +190,16 @@ object PlatformDecoder {
             }
             var bitmap = decoder.decodeRegion(Rect(0, 0, decoder.width, decoder.height), opts)
                 ?: return null
+            if (toneMapHlg) {
+                // The decoder maps while still at 10 bits. Quantize only once
+                // it has returned the requested sRGB rendition.
+                if (bitmap.colorSpace != srgb || bitmap.config != Bitmap.Config.RGBA_1010102) {
+                    bitmap.recycle()
+                    Log.w("PlatformDecoder", "HLG HEIC decode did not return 10-bit sRGB")
+                    return null
+                }
+                bitmap = eightBit(bitmap) ?: return null
+            }
             // As decodeUpright: sRGB and Display P3 are kept, anything else
             // goes to sRGB.
             if (colours == "keep" && PngFile.cicpOf(bitmap.colorSpace) == null &&

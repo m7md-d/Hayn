@@ -7,6 +7,7 @@
 //! With `DARKLIB_METADATA_OUT` set, the outputs are written there for an
 //! independent reader: `test_native/check_metadata_model.py` (ExifTool).
 
+use darklib::api::metadata::transplant_descriptive_metadata;
 use darklib::engine::codec::{self, Target};
 use darklib::engine::metadata::{self, Canonical, MetaKind};
 
@@ -14,6 +15,39 @@ const RICH: &[u8] = include_bytes!("fixtures/meta_rich.jpg");
 const EXTENDED: &[u8] = include_bytes!("fixtures/meta_extended_xmp.jpg");
 const ZXMP: &[u8] = include_bytes!("fixtures/meta_zxmp.png");
 const HEIC: &[u8] = include_bytes!("fixtures/libheif_p3_icc.heic");
+
+#[test]
+fn descriptive_metadata_leaves_the_target_colour_profile() {
+    let mut source_meta = metadata::extract(RICH);
+    source_meta.icc = metadata::extract(HEIC).icc;
+    assert!(source_meta.icc.is_some());
+    let source = metadata::inject(RICH, &source_meta);
+    let target = codec::transcode(RICH, Target::Png, None, false)
+        .unwrap()
+        .bytes;
+    let target = metadata::inject(
+        &target,
+        &Canonical {
+            icc: darklib::engine::color::synthesize_from_cicp(1, 13),
+            ..Default::default()
+        },
+    );
+    let target_profile = metadata::extract(&target).icc;
+    assert_ne!(source_meta.icc, target_profile);
+    let result = transplant_descriptive_metadata(source, target);
+    let carried = metadata::extract(&result.bytes);
+    assert_eq!(carried.icc, target_profile);
+    assert_eq!(
+        carried
+            .exif
+            .as_deref()
+            .and_then(metadata::exif::capture_date),
+        source_meta
+            .exif
+            .as_deref()
+            .and_then(metadata::exif::capture_date)
+    );
+}
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)

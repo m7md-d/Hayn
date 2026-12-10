@@ -228,6 +228,15 @@ pub fn transplant_metadata(source: Vec<u8>, target: Vec<u8>) -> Transplanted {
     Transplanted { bytes, dropped }
 }
 
+/// Copy descriptive metadata after converting the pixel colours. The target
+/// keeps its own colour profile because the source's profile no longer applies.
+pub fn transplant_descriptive_metadata(source: Vec<u8>, target: Vec<u8>) -> Transplanted {
+    let mut meta = em::extract(&source);
+    meta.icc = None;
+    let em::Injected { bytes, dropped } = em::inject_reporting(&target, &meta);
+    Transplanted { bytes, dropped }
+}
+
 /// Summarise the metadata present in an image. Cheap container scan → sync.
 #[flutter_rust_bridge::frb(sync)]
 pub fn read_metadata_summary(bytes: Vec<u8>) -> MetadataSummary {
