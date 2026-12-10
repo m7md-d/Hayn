@@ -107,6 +107,10 @@ fi
 if [ -n "${HAYN_UI_FOLLOWUP_VIDEO:-}" ]; then
   cp "$HAYN_UI_FOLLOWUP_VIDEO" "$CONTAINER/Documents/ui-followup-long.mp4"
 fi
+if [[ "$TARGET" == *video_upscale_test.dart ]]; then
+  : "${HAYN_VIDEO_UPSCALE_FIXTURE:?Set HAYN_VIDEO_UPSCALE_FIXTURE to the generated video fixture}"
+  cp "$HAYN_VIDEO_UPSCALE_FIXTURE" "$CONTAINER/Documents/video-upscale-input.mov"
+fi
 case "$TARGET" in
   *animation_qa_test.dart|*animation_editor_test.dart)
     cp native/darklib/tests/fixtures/android_heifwriter_grid.heic \

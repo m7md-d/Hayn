@@ -25,6 +25,7 @@ extension VideoFailureText on VideoFailure {
     VideoFailure.preview => l.videoPreviewFailed,
     VideoFailure.noEncoder => l.videoCompressionNoEncoder,
     VideoFailure.compressionSettings => l.videoCompressionSettingsFailed,
+    VideoFailure.upscaleLimit => l.videoUpscaleLimit,
     VideoFailure.editFailed => l.videoTrimOrCropFailed,
     VideoFailure.encodingFailed => l.videoEncodingFailed,
     VideoFailure.outputUnreadable => l.videoOutputUnreadable,
@@ -62,13 +63,20 @@ extension VideoTaskFailureText on TaskState {
       _ => null,
     };
     if (fallback == null) return null;
-    final message = VideoFailure.from(error, fallback).message(l);
+    final failure = VideoFailure.from(error, fallback);
+    final message =
+        failure == VideoFailure.encodingFailed &&
+            task is VideoCompressTask &&
+            (task as VideoCompressTask).isUpscale
+        ? l.videoUpscaleFailed
+        : failure.message(l);
     if (error is PlatformException && error.code == 'export') {
       final match = RegExp(
-        r'^export:([A-Za-z0-9.]+:-?[0-9]+)$',
+        r'^export:([A-Za-z0-9_.]+(?::[A-Za-z0-9_.-]+)?)$',
       ).firstMatch(error.message ?? '');
-      if (match != null)
+      if (match != null) {
         return '$message ${l.videoEncoderErrorCode(match[1]!)}';
+      }
     }
     return message;
   }

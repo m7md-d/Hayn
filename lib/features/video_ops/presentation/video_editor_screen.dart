@@ -33,7 +33,7 @@ import 'widgets/video_trim_controls.dart';
 
 /// The setting the editor opens on: crop opens the crop canvas, compress
 /// turns compression on. Every setting stays on the one screen.
-enum VideoEditorTool { trim, crop, compress }
+enum VideoEditorTool { trim, crop, compress, upscale }
 
 class VideoEditorScreen extends ConsumerStatefulWidget {
   const VideoEditorScreen({
@@ -75,6 +75,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
   bool _frameFailed = false;
 
   bool _compressing = false;
+  bool _upscale = false;
 
   /// The settled compression request; null while it is planned or failed.
   rust.VideoCompressRequest? _compress;
@@ -88,7 +89,8 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
   int? _edge;
   double _quality = 80;
 
-  bool get _hasChanges => _trim != null || _crop != null || _compressing;
+  bool get _hasChanges =>
+      _trim != null || _crop != null || _compressing || _upscale;
   VideoSelection get _selection => VideoSelection(trim: _trim, crop: _crop);
 
   @override
@@ -145,6 +147,8 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
           _setCropping(true);
         case VideoEditorTool.compress:
           setState(() => _compressing = !widget.animation);
+        case VideoEditorTool.upscale:
+          setState(() => _upscale = !widget.animation);
         case VideoEditorTool.trim || null:
           break;
       }
@@ -202,12 +206,29 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     }
   }
 
-  bool get _canSaveHere => _canSave && !_compressing;
+  bool get _canSaveHere => _canSave && !_compressing && !_upscale;
+
+  (int, int) _selectedSize(rust.VideoFacts facts) {
+    final crop = _selection.cropPixels(facts);
+    return (
+      crop?.width.toInt() ?? facts.width,
+      crop?.height.toInt() ?? facts.height,
+    );
+  }
+
+  bool get _upscaleFits {
+    final facts = _facts;
+    if (facts == null) return false;
+    final (width, height) = _selectedSize(facts);
+    return canUpscaleVideo(width, height);
+  }
 
   bool get _ready =>
       _file != null &&
       (widget.animation ||
-          (_hasChanges && (!_compressing || _compress != null)));
+          (_hasChanges &&
+              (!_compressing || _compress != null) &&
+              (!_upscale || _upscaleFits)));
 
   void _act() => widget.animation
       ? _exportAnimation()
@@ -222,7 +243,14 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     final compression = _compressing ? _compress : null;
     if (_compressing && compression == null) return;
     final selection = _selection;
-    final task = compression != null
+    final task = _upscale
+        ? VideoCompressTask.upscale(
+            assetId: widget.assetId,
+            selection: selection,
+            sourceRevision: _revision,
+            stagedInput: input,
+          )
+        : compression != null
         ? VideoCompressTask(
             assetId: widget.assetId,
             request: compression,
@@ -293,7 +321,11 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     final asset = _asset;
     final facts = _facts;
     final failure = _failure;
-    final actionLabel = widget.animation ? l.animatedExport : l.commonSave;
+    final actionLabel = widget.animation
+        ? l.animatedExport
+        : _upscale
+        ? l.cropSaveModeCopy
+        : l.commonSave;
     return HaynScaffold(
       appBar: HaynModalAppBar(
         title: widget.animation ? l.toolAnimateFromVideo : l.videoEditorTitle,
@@ -372,8 +404,11 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
                       const SizedBox(height: AppSpacing.md),
                       if (widget.animation)
                         _animationOptions(facts)
-                      else
+                      else ...[
                         ..._compressSection(asset, facts),
+                        const SizedBox(height: AppSpacing.md),
+                        _upscaleSection(facts),
+                      ],
                       if (!widget.animation && _canSaveHere) ...[
                         const SizedBox(height: AppSpacing.md),
                         HaynSegmentedPill<bool>(
@@ -504,6 +539,51 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     );
   }
 
+  Widget _upscaleSection(rust.VideoFacts facts) {
+    final l = AppLocalizations.of(context);
+    final (width, height) = _selectedSize(facts);
+    void setUpscale(bool value) => setState(() {
+      _upscale = value;
+      if (value) {
+        _compressing = false;
+        _compress = null;
+      }
+    });
+    final hdr =
+        facts.transfer == 16 || facts.transfer == 18 || facts.dolbyVision;
+    return _SectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          HaynListCell(
+            leadingIcon: Icons.high_quality_outlined,
+            label: l.toolUpscaleVideo,
+            onTap: () => setUpscale(!_upscale),
+            trailing: Switch.adaptive(value: _upscale, onChanged: setUpscale),
+          ),
+          if (_upscale)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                AppSpacing.md,
+              ),
+              child: Text(
+                _upscaleFits
+                    ? l.videoUpscaleDimensions(
+                        '\u2066$width × $height\u2069',
+                        '\u2066${width * 2} × ${height * 2}\u2069',
+                        hdr ? l.videoUpscaleSdr : '',
+                      )
+                    : l.videoUpscaleLimit,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _compressSection(AssetEntity asset, rust.VideoFacts facts) {
     final l = AppLocalizations.of(context);
     return [
@@ -513,12 +593,14 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
           label: l.toolCompressVideo,
           onTap: () => setState(() {
             _compressing = !_compressing;
+            if (_compressing) _upscale = false;
             _compress = null;
           }),
           trailing: Switch.adaptive(
             value: _compressing,
             onChanged: (v) => setState(() {
               _compressing = v;
+              if (v) _upscale = false;
               _compress = null;
             }),
           ),

@@ -1585,6 +1585,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get videoAudio => 'Audio';
 
   @override
+  String get toolUpscaleVideo => 'Upscale video';
+
+  @override
+  String videoUpscaleDimensions(String source, String target, String color) {
+    return '$source → $target$color';
+  }
+
+  @override
+  String get videoUpscaleSdr => ' · Converted to SDR';
+
+  @override
+  String get videoUpscaleLimit =>
+      'Select an area no larger than 2.07 megapixels and 1920 pixels per side.';
+
+  @override
+  String get videoUpscaleFailed =>
+      'The device couldn\'t upscale and export this video.';
+
+  @override
   String get toolUpscale => 'Upscale photo';
 
   @override

@@ -1,0 +1,77 @@
+"""Verify timestamps, audio and alignment on the saved upscale regression clip."""
+import argparse
+import json
+import subprocess
+
+
+def probe(path, selector, section, fields, *extra):
+    result = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", selector,
+        "-show_" + section, "-show_entries", fields, *extra, "-of", "json", path,
+    ])
+    return json.loads(result)[section]
+
+
+def geometry(path, width, height):
+    frame = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-i", path, "-frames:v", "1",
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+    ])
+    assert len(frame) == width * height * 3
+    return frame
+
+
+def rgb(frame, width, x, y):
+    offset = 3 * (y * width + x)
+    return frame[offset:offset + 3]
+
+
+def verify(source, output):
+    fields = "frame=best_effort_timestamp_time,duration_time"
+    before = probe(source, "v:0", "frames", fields)
+    after = probe(output, "v:0", "frames", fields)
+    assert len(before) == len(after) == 7, (before, after)
+    for a, b in zip(before, after):
+        for key in ("best_effort_timestamp_time", "duration_time"):
+            assert abs(float(a[key]) - float(b[key])) <= .002, (key, a, b)
+
+    fields = "packet=pts_time,data_hash"
+    a = probe(source, "a:0", "packets", fields, "-show_data_hash", "sha256")
+    b = probe(output, "a:0", "packets", fields, "-show_data_hash", "sha256")
+    original = {packet["data_hash"]: float(packet["pts_time"]) for packet in a}
+    assert len(b) >= len(a) - 2, (len(a), len(b))
+    for packet in b:
+        assert abs(original[packet["data_hash"]] - float(packet["pts_time"])) <= .002, packet
+
+    # Work in displayed coordinates (ffmpeg auto-orients the source).
+    w, h = 304, 640
+    a = geometry(source, w, h)
+    b = geometry(output, w * 2, h * 2)
+    for x, y in [(w//4, h//4), (3*w//4, h//4), (w//4, 3*h//4), (3*w//4, 3*h//4)]:
+        color = rgb(a, w, x, y)
+        scaled = rgb(b, w*2, x*2, y*2)
+        assert sum(abs(i-j) for i, j in zip(color, scaled)) < 60, (x, y, color, scaled)
+
+    # Detect a displaced horizontal or vertical edge even if corners match.
+    def edge(frame, width, low, high, sample):
+        return max(range(low, high), key=lambda i: sum(
+            abs(a-b) for a, b in zip(sample(frame, width, i-1), sample(frame, width, i))
+        ))
+
+    for side, get_pixel in [
+        (w, lambda pixels, width, i: rgb(pixels, width, i, width//4)),
+        (h, lambda pixels, width, i: rgb(pixels, width, width//4, i)),
+    ]:
+        mid = side // 2
+        original_edge = edge(a, w, mid-8, mid+8, get_pixel)
+        scaled_edge = edge(b, w*2, 2*mid-16, 2*mid+16, get_pixel)
+        assert abs(2*original_edge - scaled_edge) <= 3, (original_edge, scaled_edge)
+    print("7 frame timestamps and durations, copied AAC payload/timing, and both seams verified")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("source")
+    parser.add_argument("output")
+    args = parser.parse_args()
+    verify(args.source, args.output)

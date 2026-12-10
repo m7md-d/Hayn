@@ -138,6 +138,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/upscale-video/:id',
+        pageBuilder: (ctx, state) => MaterialPage(
+          fullscreenDialog: true,
+          child: VideoEditorScreen(
+            assetId: state.pathParameters['id']!,
+            initialTool: VideoEditorTool.upscale,
+          ),
+        ),
+      ),
+      GoRoute(
         path: '/audio-separate/:id',
         builder: (_, state) =>
             SeparateAudioScreen(assetId: state.pathParameters['id']!),

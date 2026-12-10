@@ -75,6 +75,33 @@ void main() {
     expect(task.videoFailureMessage(l), l.videoEncodingFailed);
   });
 
+  test('upscale limit applies to the selected area in either orientation', () {
+    expect(canUpscaleVideo(1920, 1080), isTrue);
+    expect(canUpscaleVideo(1080, 1920), isTrue);
+    expect(canUpscaleVideo(1930, 480), isFalse);
+    expect(canUpscaleVideo(1600, 1440), isFalse);
+    expect(canUpscaleVideo(0, 480), isFalse);
+  });
+
+  test('an upscale error includes the sanitized Android encoder code', () {
+    final task = TaskState(
+      task: VideoCompressTask.upscale(assetId: 'test'),
+      status: TaskStatus.failed,
+      enqueuedAt: DateTime(2026),
+      error: PlatformException(
+        code: 'export',
+        message: 'export:ERROR_CODE_ENCODING_FORMAT_UNSUPPORTED',
+        details: '/private/source.mov',
+      ),
+    );
+    expect(task.videoFailureMessage(l), contains(l.videoUpscaleFailed));
+    expect(
+      task.videoFailureMessage(l),
+      contains('ERROR_CODE_ENCODING_FORMAT_UNSUPPORTED'),
+    );
+    expect(task.videoFailureMessage(l), isNot(contains('/private')));
+  });
+
   test(
     'verification identifies the mismatched field and gives both values',
     () {

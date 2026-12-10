@@ -73,10 +73,15 @@ object VideoCompressor {
     private val planner = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
+    // Isolated QA app on the Android emulator can exercise Media3's real
+    // software codec. Store and device builds keep their hardware requirement.
+    private fun emulatorQa(context: Context) =
+        context.packageName.endsWith(".upscaleqa") && Build.HARDWARE == "ranchu"
+
     /** Hardware video encoders on this device. */
-    fun encoders(): Map<String, Boolean> {
+    fun encoders(context: Context): Map<String, Boolean> {
         val hw = MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.filter {
-            it.isEncoder && (Build.VERSION.SDK_INT < 29 || it.isHardwareAccelerated)
+            it.isEncoder && (emulatorQa(context) || Build.VERSION.SDK_INT < 29 || it.isHardwareAccelerated)
         }
         fun has(mime: String) = hw.any { c -> c.supportedTypes.any { it.equals(mime, true) } }
         val main10 = hw.any { c ->
@@ -182,6 +187,7 @@ object VideoCompressor {
         startUs: Long?,
         endUs: Long?,
         crop: List<Double>?,
+        upscale: Boolean,
         done: (Map<String, Any?>?, String?) -> Unit,
     ) {
         require((startUs == null) == (endUs == null) && (startUs != null || fps == 0))
@@ -193,7 +199,7 @@ object VideoCompressor {
             try {
                 export(
                     context, id, input, output, hevc, bitrate, shortSide, width, height,
-                    keepHdr, audioBitrate, crop, timing, job,
+                    keepHdr, audioBitrate, crop, upscale, timing, job,
                 )
             } catch (error: Exception) {
                 jobs.remove(id)
@@ -232,6 +238,7 @@ object VideoCompressor {
         keepHdr: Boolean,
         audioBitrate: Int,
         crop: List<Double>?,
+        upscale: Boolean,
         timing: VideoTiming?,
         job: Job,
     ) {
@@ -240,9 +247,9 @@ object VideoCompressor {
             .setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
             .build()
         val factory = DefaultEncoderFactory.Builder(context.applicationContext)
-            .setVideoEncoderSelector(hardwareOnly)
+            .setVideoEncoderSelector(if (emulatorQa(context)) EncoderSelector.DEFAULT else hardwareOnly)
             .setRequestedVideoEncoderSettings(settings)
-            .setEnableFallback(true)
+            .setEnableFallback(!upscale)
         // Requested audio settings make Transformer re-encode the audio (AAC)
         // instead of copying it (advanced setting, user decision 2026-12-02).
         if (audioBitrate > 0) {
@@ -251,6 +258,7 @@ object VideoCompressor {
             )
         }
         val encoders = factory.build()
+        val scale = if (upscale) 2 else 1
         val videoEffects = buildList {
             if (crop != null) {
                 require(crop.size == 4 && crop.all { it in 0.0..1.0 })
@@ -260,12 +268,13 @@ object VideoCompressor {
                     (1 - 2 * crop[3]).toFloat(), (1 - 2 * crop[1]).toFloat(),
                 ))
                 add(Presentation.createForWidthAndHeight(
-                    width, height, Presentation.LAYOUT_SCALE_TO_FIT,
+                    width / scale, height / scale, Presentation.LAYOUT_SCALE_TO_FIT,
                 ))
             } else if (shortSide > 0) {
                 add(Presentation.createForShortSide(shortSide))
             }
             if (timing != null) add(GlEffect { _, _ -> timing.shader() })
+            if (upscale) add(GlEffect { effectContext, _ -> QuickSRNetVideo(effectContext, width / 2, height / 2) })
         }
         val uri = Uri.fromFile(File(input))
         fun media(start: Long, end: Long) = MediaItem.Builder().setUri(uri)
