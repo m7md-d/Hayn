@@ -5,6 +5,7 @@
 
 import '../engine/codec.dart';
 import '../engine/codec/heif_alpha.dart';
+import '../engine/codec/heif_hlg.dart';
 import '../engine/metadata.dart';
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -83,6 +84,19 @@ Future<Uint8List> heifAttachAlpha({
   source: source,
   base: base,
   grey: grey,
+);
+
+Future<HlgStream> heifHlgStream({required List<int> source}) =>
+    DarkLib.instance.api.crateApiCodecHeifHlgStream(source: source);
+
+Future<Uint8List> heifAssembleSdr({
+  required List<int> source,
+  required String ppmPath,
+  required int maxEdge,
+}) => DarkLib.instance.api.crateApiCodecHeifAssembleSdr(
+  source: source,
+  ppmPath: ppmPath,
+  maxEdge: maxEdge,
 );
 
 /// Target encode format for [`transcode`].

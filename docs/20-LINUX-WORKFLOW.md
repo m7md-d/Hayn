@@ -54,6 +54,7 @@
 | `cargo-expand` | **1.0.126** | `cargo install cargo-expand --version 1.0.126 --locked`. يحتاج المولّد، وهو يحتاج مترجم nightly: على الماك مثبت `nightly` لهذا الغرض (`rustup toolchain install nightly`). nightly للأداة وحدها، لا للمنتج (native.md) |
 | مترجم C | `build-essential` أو `clang` | حزمة `webp` تبني libwebp من C |
 | Python 3 | مع `venv` | `python3 -m venv ~/hayn-venv && ~/hayn-venv/bin/pip install pillow pillow-heif`، ثم `PATH=$HOME/hayn-venv/bin:$PATH tool/test_performance.sh` (السكربت يستدعي `python3` للعينات؛ بدونها يفشل) |
+| avifenc وPython 3 | حزمة `libavif-bin` على Ubuntu | توليد عينات PQ لاختبارات Rust |
 | ffmpeg وffprobe | الأحدث المتاح (الماك: 9.0.1) | قارئ مستقل لبلاطات AVIF (`docs/14` IMG-02) |
 | `adb` | من platform-tools | قواعد `udev` لسامسونج (المعرّف `04e8`)، والمستخدم في مجموعة `plugdev`، وقبول طلب RSA على الهاتف |
 | `curl` و`sha256sum` | | سكربت الأداء ينزّل عينة ويتحقق من بصمتها |
@@ -73,8 +74,8 @@ flutter test                            # 205 ناجحًا
 cd native/darklib
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
-cargo test --locked                     # 123 ناجحًا
-cargo +1.88.0 test --locked             # 123 على الحد الأدنى
+python3 ../../tool/hdr_fixtures.py rust cargo test --locked
+python3 ../../tool/hdr_fixtures.py rust cargo +1.88.0 test --locked
 cargo build --locked                    # target/debug/libdarklib.so
 cd ../..
 flutter test --no-pub test_native/darklib_host_test.dart \
@@ -95,7 +96,7 @@ flutter analyze
 flutter test
 
 # Rust
-cd native/darklib && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
+cd native/darklib && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && python3 ../../tool/hdr_fixtures.py rust cargo test --locked
 
 # تغيّرت واجهة crate::api أو اعتماديات native
 source "$HOME/.cargo/env"

@@ -1,14 +1,17 @@
+use std::{env, fs, path::PathBuf};
+
 use darklib::engine::{codec, color, inspect, metadata};
 use image::RgbaImage;
 
 const SEINE: &[u8] = include_bytes!("fixtures/seine_hdr_rec2020.avif");
-const REFERENCE: &[u8] = include_bytes!("fixtures/pq_seine_imageio_sdr.png");
-const LIMITED: &[u8] = include_bytes!("fixtures/pq_chart_limited_10.avif");
-const GRID: &[u8] = include_bytes!("fixtures/pq_grid_rgb_12.avif");
-const FLAT: &[u8] = include_bytes!("fixtures/pq_flat_rgb_12.avif");
-const CHART: &[u8] = include_bytes!("fixtures/pq_chart_rgb_12.avif");
-const ROTATED: &[u8] = include_bytes!("fixtures/pq_rotated_rgb_12.avif");
-const ALPHA: &[u8] = include_bytes!("fixtures/pq_alpha_12.avif");
+
+fn fixture(name: &str) -> Vec<u8> {
+    let root = env::var_os("HAYN_HDR_FIXTURES").expect(
+        "Run the Rust tests through python3 tool/hdr_fixtures.py rust cargo test --manifest-path native/darklib/Cargo.toml --locked",
+    );
+    let path = PathBuf::from(root).join(name);
+    fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
 
 fn rgba(png: &[u8]) -> RgbaImage {
     image::load_from_memory_with_format(png, image::ImageFormat::Png)
@@ -21,7 +24,7 @@ fn convert(source: &[u8]) -> RgbaImage {
 }
 
 #[test]
-fn pq_to_srgb_tracks_the_independent_imageio_rendition() {
+fn pq_to_srgb_is_eight_bit_without_a_gain_map() {
     let png = codec::tone_map_pq_avif(SEINE, None, false).unwrap();
     let facts = inspect::inspect(&png);
     assert!(!facts.transfer.is_direct_hdr());
@@ -31,7 +34,12 @@ fn pq_to_srgb_tracks_the_independent_imageio_rendition() {
         metadata::extract(&png).icc,
         color::synthesize_from_cicp(1, 13)
     );
-    let (actual, reference) = (rgba(&png), rgba(REFERENCE));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn pq_to_srgb_tracks_the_independent_imageio_rendition() {
+    let (actual, reference) = (convert(SEINE), rgba(&fixture("pq_seine_imageio_sdr.png")));
     assert_eq!(actual.dimensions(), reference.dimensions());
     let error: f64 = actual
         .pixels()
@@ -47,8 +55,8 @@ fn pq_to_srgb_tracks_the_independent_imageio_rendition() {
 
 #[test]
 fn pq_retains_highlights_in_limited_range_yuv_and_full_range_rgb() {
-    for source in [LIMITED, CHART] {
-        let image = convert(source);
+    for name in ["pq_chart_limited_10.avif", "pq_chart_rgb_12.avif"] {
+        let image = convert(&fixture(name));
         let levels: Vec<_> = (0..16)
             .map(|i| {
                 let p = image.get_pixel(image.width() * (2 * i + 1) / 32, image.height() / 4);
@@ -64,9 +72,12 @@ fn pq_retains_highlights_in_limited_range_yuv_and_full_range_rgb() {
 
 #[test]
 fn pq_twelve_bit_grid_orientation_and_alpha_match_the_source_geometry() {
-    assert_eq!(convert(GRID), convert(FLAT));
-    let chart = convert(CHART);
-    let rotated = convert(ROTATED);
+    assert_eq!(
+        convert(&fixture("pq_grid_rgb_12.avif")),
+        convert(&fixture("pq_flat_rgb_12.avif"))
+    );
+    let chart = convert(&fixture("pq_chart_rgb_12.avif"));
+    let rotated = convert(&fixture("pq_rotated_rgb_12.avif"));
     assert_eq!(rotated.dimensions(), (chart.height(), chart.width()));
     for (x, y, pixel) in chart.enumerate_pixels() {
         assert_eq!(
@@ -74,14 +85,15 @@ fn pq_twelve_bit_grid_orientation_and_alpha_match_the_source_geometry() {
             pixel
         );
     }
-    for (x, _, pixel) in convert(ALPHA).enumerate_pixels() {
+    for (x, _, pixel) in convert(&fixture("pq_alpha_12.avif")).enumerate_pixels() {
         assert_eq!(pixel[3], [0, 64, 128, 255][x as usize / 192]);
     }
 }
 
 #[test]
 fn pq_refuses_disagreement_with_the_sequence_and_keeps_sdr_opt_in() {
-    for source in [SEINE, GRID] {
+    let grid = fixture("pq_grid_rgb_12.avif");
+    for source in [SEINE, grid.as_slice()] {
         let mut conflicting = source.to_vec();
         // Change only the container's range flag. The AV1 payload is untouched.
         let position = conflicting
@@ -91,20 +103,34 @@ fn pq_refuses_disagreement_with_the_sequence_and_keeps_sdr_opt_in() {
         conflicting[position + 14] ^= 0x80;
         assert!(codec::tone_map_pq_avif(&conflicting, None, false).is_err());
     }
-    assert!(codec::tone_map_pq_avif(REFERENCE, None, false).is_err());
+    let sdr = include_bytes!("fixtures/libavif_clap.avif");
+    assert!(codec::tone_map_pq_avif(sdr, None, false).is_err());
     assert!(codec::transcode(SEINE, codec::Target::Png, None, false).is_err());
 }
 
 #[test]
-fn pq_refuses_premultiplied_alpha_and_oversized_decoded_items() {
-    use darklib::engine::error::DarkError;
+fn pq_unpremultiplies_before_tone_mapping() {
+    let premultiplied = convert(&fixture("pq_premultiplied_12.avif"));
+    let straight = convert(&fixture("pq_alpha_12.avif"));
+    assert_eq!(premultiplied.dimensions(), straight.dimensions());
+    for (x, y, pixel) in premultiplied.enumerate_pixels() {
+        let reference = straight.get_pixel(x, y);
+        assert_eq!(pixel[3], reference[3]);
+        if pixel[3] == 0 {
+            assert_eq!(pixel.0, [0; 4]);
+        } else {
+            for channel in 0..3 {
+                assert!(
+                    pixel[channel].abs_diff(reference[channel]) <= 2,
+                    "({x}, {y}) {pixel:?} differs from {reference:?}"
+                );
+            }
+        }
+    }
+}
 
-    let premultiplied = include_bytes!("fixtures/pq_premultiplied_12.avif");
-    assert!(matches!(
-        codec::tone_map_pq_avif(premultiplied, None, false),
-        Err(DarkError::Unsupported("premultiplied PQ AVIF"))
-    ));
-
+#[test]
+fn pq_refuses_oversized_decoded_items() {
     let mut undersized_header = SEINE.to_vec();
     let ispe = undersized_header
         .windows(4)

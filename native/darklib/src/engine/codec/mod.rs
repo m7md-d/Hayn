@@ -19,6 +19,7 @@ use crate::engine::error::{DarkError, Result};
 
 mod avif_dav1d;
 pub mod heif_alpha;
+pub mod heif_hlg;
 mod huffman;
 pub(crate) mod jpeg_stream;
 pub mod region;

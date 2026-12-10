@@ -26,6 +26,39 @@ use crate::engine::metadata::isobmff::{self, PrimaryAlpha};
 mod pq;
 use pq::Colour as PqColour;
 
+#[derive(Clone, Copy)]
+enum Render<'a> {
+    Rgba8,
+    // Match the 4-byte pixel stride of the band/grid code. Only the first
+    // two bytes are used, as a full-range u16 in little-endian order.
+    Alpha16,
+    Pq(PqColour, Option<AlphaPlane<'a>>),
+}
+
+#[derive(Clone, Copy)]
+struct AlphaPlane<'a> {
+    pixels: &'a [u8],
+    width: usize,
+    height: usize,
+    x: usize,
+    y: usize,
+}
+
+impl AlphaPlane<'_> {
+    fn at(self, x: usize, y: usize) -> f32 {
+        let (x, y) = (self.x + x, self.y + y);
+        if x >= self.width || y >= self.height {
+            // Coded grid tiles can extend beyond the displayed canvas.
+            return 0.0;
+        }
+        let index = (y * self.width + x) * 4;
+        f32::from(u16::from_le_bytes([
+            self.pixels[index],
+            self.pixels[index + 1],
+        ])) / 65535.0
+    }
+}
+
 fn fail() -> DarkError {
     DarkError::Malformed("avif decode failed")
 }
@@ -67,43 +100,58 @@ fn decode_still(bytes: &[u8], tone_map_pq: bool) -> Result<(u32, u32, Vec<u8>)> 
         .ok_or(DarkError::Unsupported(
             "AVIF has no BT.2020 PQ colour information",
         ))?;
-        // A nonlinear tone map cannot run before undoing premultiplication.
-        if isobmff::iref_targets(bytes, b"prem", primary).is_some_and(|ids| !ids.is_empty()) {
-            return Err(DarkError::Unsupported("premultiplied PQ AVIF"));
-        }
         Some(colour)
     } else {
         None
     };
-    let (w, h, mut rgba) = decode_item_with_colour(bytes, primary, 0, pq)?;
-    // The declared size is what the budget was checked against: a stream that
-    // decodes to another size is refused (IMG-38).
-    if let Some(extent) = isobmff::primary_extent(bytes) {
-        if extent != (w, h) {
-            return Err(DarkError::Malformed("avif: decoded size differs from ispe"));
-        }
-    }
-
     // Transparency: AVIF stores alpha as a separate monochrome auxiliary image
     // for the primary (an av01 item, or a grid of them), or one per tile of a
     // grid primary. Its luma becomes the alpha channel. A declared alpha that
     // fails to decode or does not match the image is an error: returning the
     // image opaque would silently drop its transparency (Hayn IMG-02).
-    let mut alpha_ids = Vec::new();
-    let alpha = match isobmff::primary_alpha(bytes) {
-        None => return Err(DarkError::Malformed("avif: alpha references unreadable")),
-        Some(PrimaryAlpha::None) => None,
-        Some(PrimaryAlpha::Item(id)) => {
-            alpha_ids.push(id);
-            Some(decode_item(bytes, id, 0)?)
-        }
-        Some(PrimaryAlpha::Tiles(ids)) => {
-            alpha_ids.extend(ids.iter().copied());
+    let alpha_items = isobmff::primary_alpha(bytes)
+        .ok_or(DarkError::Malformed("avif: alpha references unreadable"))?;
+    let prem = isobmff::iref_targets(bytes, b"prem", primary).unwrap_or_default();
+    let premultiplied = match &alpha_items {
+        PrimaryAlpha::None => false,
+        PrimaryAlpha::Item(id) => prem.contains(id),
+        PrimaryAlpha::Tiles(ids) => ids.iter().any(|id| prem.contains(id)),
+    };
+    if tone_map_pq && !prem.is_empty() && !premultiplied {
+        return Err(DarkError::Malformed("PQ AVIF prem references other items"));
+    }
+    let pq_prem = tone_map_pq && premultiplied;
+    let alpha_render = if pq_prem {
+        Render::Alpha16
+    } else {
+        Render::Rgba8
+    };
+    let alpha = match alpha_items {
+        PrimaryAlpha::None => None,
+        PrimaryAlpha::Item(id) => Some(decode_item_rendered(bytes, id, 0, alpha_render)?),
+        PrimaryAlpha::Tiles(ids) => {
             let grid = isobmff::read_grid(bytes, primary)
                 .ok_or(DarkError::Malformed("avif: per-tile alpha without a grid"))?;
-            Some(assemble_grid(bytes, &grid, &ids, None)?)
+            Some(assemble_grid(bytes, &grid, &ids, alpha_render)?)
         }
     };
+    let alpha_plane = if pq_prem {
+        alpha.as_ref().map(|(w, h, pixels)| AlphaPlane {
+            pixels,
+            width: *w as usize,
+            height: *h as usize,
+            x: 0,
+            y: 0,
+        })
+    } else {
+        None
+    };
+    let render = pq.map_or(Render::Rgba8, |colour| Render::Pq(colour, alpha_plane));
+    let (w, h, mut rgba) = decode_item_rendered(bytes, primary, 0, render)?;
+    // The declared size is what the budget was checked against (IMG-38).
+    if isobmff::primary_extent(bytes).is_some_and(|extent| extent != (w, h)) {
+        return Err(DarkError::Malformed("avif: decoded size differs from ispe"));
+    }
     if let Some((aw, ah, argba)) = alpha {
         if (aw, ah) != (w, h) {
             return Err(DarkError::Malformed(
@@ -111,16 +159,23 @@ fn decode_still(bytes: &[u8], tone_map_pq: bool) -> Result<(u32, u32, Vec<u8>)> 
             ));
         }
         // `prem`: the colour was multiplied by alpha before coding (IMG-38).
-        let premultiplied = isobmff::iref_targets(bytes, b"prem", primary)
-            .is_some_and(|to| alpha_ids.iter().any(|id| to.contains(id)));
-        for px in 0..(w as usize * h as usize) {
-            let a = argba[px * 4]; // mono luma → alpha
-            if premultiplied && a > 0 && a < 255 {
-                for c in &mut rgba[px * 4..px * 4 + 3] {
+        for (pixel, alpha) in rgba
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(argba.as_chunks::<4>().0)
+        {
+            let a = if pq_prem {
+                to_u8(f32::from(u16::from_le_bytes([alpha[0], alpha[1]])) / 65535.0)
+            } else {
+                alpha[0]
+            };
+            if !tone_map_pq && premultiplied && a > 0 && a < 255 {
+                for c in &mut pixel[..3] {
                     *c = ((*c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8;
                 }
             }
-            rgba[px * 4 + 3] = a;
+            pixel[3] = a;
         }
     }
 
@@ -145,22 +200,22 @@ const MAX_GRID_PIXELS: u64 = 256 * 1024 * 1024;
 /// memory ≈ canvas + one tile — the memory-bounded answer to huge images).
 /// `pub(super)` so the codec can decode auxiliary items (e.g. an HDR gain map).
 pub(super) fn decode_item(bytes: &[u8], id: u32, depth: u8) -> Result<(u32, u32, Vec<u8>)> {
-    decode_item_with_colour(bytes, id, depth, None)
+    decode_item_rendered(bytes, id, depth, Render::Rgba8)
 }
 
-fn decode_item_with_colour(
+fn decode_item_rendered(
     bytes: &[u8],
     id: u32,
     depth: u8,
-    pq: Option<PqColour>,
+    render: Render<'_>,
 ) -> Result<(u32, u32, Vec<u8>)> {
     if depth == 0 {
         if let Some(grid) = isobmff::read_grid(bytes, id) {
-            return assemble_grid(bytes, &grid, &grid.tiles, pq);
+            return assemble_grid(bytes, &grid, &grid.tiles, render);
         }
     }
     let mut rgba = Vec::new();
-    let (w, h) = decode_item_rows_with_colour(bytes, id, decoder_threads(), pq, &mut |_, band| {
+    let (w, h) = decode_rendered_rows(bytes, id, decoder_threads(), render, &mut |_, band| {
         rgba.extend_from_slice(band);
         Ok(())
     })?;
@@ -177,23 +232,25 @@ pub(super) fn decode_item_rows(
     threads: usize,
     sink: &mut RowSink<'_>,
 ) -> Result<(u32, u32)> {
-    decode_item_rows_with_colour(bytes, id, threads, None, sink)
+    decode_rendered_rows(bytes, id, threads, Render::Rgba8, sink)
 }
 
-fn decode_item_rows_with_colour(
+fn decode_rendered_rows(
     bytes: &[u8],
     id: u32,
     threads: usize,
-    pq: Option<PqColour>,
+    render: Render<'_>,
     sink: &mut RowSink<'_>,
 ) -> Result<(u32, u32)> {
     let mut extent = None;
-    if let Some(expected) = pq {
+    if let Render::Pq(expected, _) = render {
         if PqColour::of_item(bytes, id)?.is_some_and(|colour| colour != expected) {
             return Err(DarkError::Unsupported("inconsistent PQ AVIF tile colour"));
         }
+    }
+    if !matches!(render, Render::Rgba8) {
         let size = isobmff::item_extent(bytes, id)
-            .ok_or(DarkError::Malformed("missing PQ AVIF item size"))?;
+            .ok_or(DarkError::Malformed("missing AVIF item size"))?;
         let area = u64::from(size.0) * u64::from(size.1);
         if area == 0 || area > super::MAX_DECODE_PIXELS {
             return Err(DarkError::TooLarge);
@@ -213,9 +270,9 @@ fn decode_item_rows_with_colour(
     let item = isobmff::extract_item_av1(bytes, id)
         .ok_or(DarkError::Malformed("avif: item is not AV1"))?;
     stream.extend_from_slice(&item);
-    let decoded = decode_obus(&stream, threads, pq, extent.map(|(w, h)| w * h), sink)?;
+    let decoded = decode_obus(&stream, threads, render, extent.map(|(w, h)| w * h), sink)?;
     if extent.is_some_and(|expected| expected != decoded) {
-        return Err(DarkError::Malformed("PQ AVIF item size differs from ispe"));
+        return Err(DarkError::Malformed("AVIF item size differs from ispe"));
     }
     Ok(decoded)
 }
@@ -240,7 +297,7 @@ fn assemble_grid(
     bytes: &[u8],
     g: &isobmff::GridInfo,
     tiles: &[u32],
-    pq: Option<PqColour>,
+    render: Render<'_>,
 ) -> Result<(u32, u32, Vec<u8>)> {
     if tiles.len() != g.tiles.len() {
         return Err(DarkError::Malformed("avif grid: wrong tile count"));
@@ -252,7 +309,19 @@ fn assemble_grid(
     let mut canvas = vec![0u8; cw * ch * 4];
     let (mut tw, mut th) = (0usize, 0usize);
     for (i, &tile_id) in tiles.iter().enumerate() {
-        let (w, h, px) = decode_item_with_colour(bytes, tile_id, 1, pq)?;
+        let (x0, y0) = ((i % g.cols as usize) * tw, (i / g.cols as usize) * th);
+        let tile_render = match render {
+            Render::Pq(colour, Some(alpha)) => Render::Pq(
+                colour,
+                Some(AlphaPlane {
+                    x: x0,
+                    y: y0,
+                    ..alpha
+                }),
+            ),
+            _ => render,
+        };
+        let (w, h, px) = decode_item_rendered(bytes, tile_id, 1, tile_render)?;
         let (w, h) = (w as usize, h as usize);
         if i == 0 {
             (tw, th) = (w, h);
@@ -263,7 +332,6 @@ fn assemble_grid(
         } else if (w, h) != (tw, th) {
             return Err(DarkError::Malformed("avif grid: tile size mismatch"));
         }
-        let (x0, y0) = ((i % g.cols as usize) * tw, (i / g.cols as usize) * th);
         for ty in 0..th {
             let y = y0 + ty;
             if y >= ch {
@@ -285,7 +353,7 @@ fn assemble_grid(
 fn decode_obus(
     obus: &[u8],
     threads: usize,
-    pq: Option<PqColour>,
+    render: Render<'_>,
     pixel_limit: Option<u32>,
     sink: &mut RowSink<'_>,
 ) -> Result<(u32, u32)> {
@@ -305,7 +373,7 @@ fn decode_obus(
         if dav1d_open(NonNull::new(&mut ctx), NonNull::new(&mut settings)).0 != 0 {
             return Err(fail());
         }
-        let out = decode_with_ctx(ctx, obus, threads, pq, sink);
+        let out = decode_with_ctx(ctx, obus, threads, render, sink);
         dav1d_close(NonNull::new(&mut ctx));
         out
     }
@@ -315,7 +383,7 @@ unsafe fn decode_with_ctx(
     ctx: Option<Dav1dContext>,
     obus: &[u8],
     threads: usize,
-    pq: Option<PqColour>,
+    render: Render<'_>,
     sink: &mut RowSink<'_>,
 ) -> Result<(u32, u32)> {
     // Copy the OBU stream into a dav1d-owned buffer, then feed the whole temporal
@@ -331,7 +399,7 @@ unsafe fn decode_with_ctx(
 
     let mut pic = Dav1dPicture::default();
     let result = if dav1d_get_picture(ctx, NonNull::new(&mut pic)).0 == 0 {
-        let rows = picture_rows(&pic, threads, pq, sink);
+        let rows = picture_rows(&pic, threads, render, sink);
         dav1d_picture_unref(NonNull::new(&mut pic));
         rows
     } else {
@@ -353,7 +421,7 @@ const BAND_ROWS: usize = 256;
 unsafe fn picture_rows(
     pic: &Dav1dPicture,
     threads: usize,
-    pq: Option<PqColour>,
+    render: Render<'_>,
     sink: &mut RowSink<'_>,
 ) -> Result<(u32, u32)> {
     let (w, h) = (pic.p.w, pic.p.h);
@@ -378,12 +446,12 @@ unsafe fn picture_rows(
     let (mtrx, full) = match pic.seq_hdr {
         Some(sh) => {
             let sh = sh.as_ref();
-            if let Some(colour) = pq {
+            if let Render::Pq(colour, _) = render {
                 colour.check_stream(sh.pri, sh.trc, sh.mtrx, sh.color_range != 0, bpc)?;
             }
             (sh.mtrx, sh.color_range != 0)
         }
-        None if pq.is_some() => return Err(fail()),
+        None if !matches!(render, Render::Rgba8) => return Err(fail()),
         None => (6, true),
     };
     let (kr, kb) = kr_kb(mtrx);
@@ -391,6 +459,9 @@ unsafe fn picture_rows(
     // Chroma subsampling shift per layout (0=I400, 1=I420, 2=I422, 3=I444).
     let layout = pic.p.layout;
     let has_chroma = layout != 0;
+    if has_chroma && matches!(render, Render::Alpha16) {
+        return Err(DarkError::Malformed("AVIF alpha item is not monochrome"));
+    }
     let (sub_x, sub_y) = match layout {
         1 => (1usize, 1usize),
         2 => (1, 0),
@@ -426,7 +497,6 @@ unsafe fn picture_rows(
         kb,
     };
 
-    let tone_mapper = pq.map(|_| pq::ToneMapper::shared());
     let threads = threads.max(1);
     let mut band = vec![0u8; w * BAND_ROWS.min(h) * 4];
     let mut y0 = 0;
@@ -436,12 +506,12 @@ unsafe fn picture_rows(
         // Whole rows per thread, at least 16 so small bands stay on one.
         let per = rows.div_ceil(threads).max(16);
         if threads == 1 || rows <= per {
-            planes.rows(y0, out, tone_mapper);
+            planes.rows(y0, out, render);
         } else {
             std::thread::scope(|scope| {
                 for (i, part) in out.chunks_mut(per * w * 4).enumerate() {
                     let planes = &planes;
-                    scope.spawn(move || planes.rows(y0 + i * per, part, tone_mapper));
+                    scope.spawn(move || planes.rows(y0 + i * per, part, render));
                 }
             });
         }
@@ -477,8 +547,9 @@ unsafe impl Sync for Planes {}
 
 impl Planes {
     /// Rows `y0..` into `out` (whole rows of RGBA).
-    fn rows(&self, y0: usize, out: &mut [u8], tone_mapper: Option<&pq::ToneMapper>) {
+    fn rows(&self, y0: usize, out: &mut [u8], render: Render<'_>) {
         let (w, bpc, maxv, full, deep) = (self.w, self.bpc, self.maxv, self.full, self.deep);
+        let tone_mapper = matches!(render, Render::Pq(..)).then(pq::ToneMapper::shared);
         let kg = 1.0 - self.kr - self.kb;
         for (dy, row) in out.chunks_exact_mut(w * 4).enumerate() {
             let y = y0 + dy;
@@ -489,6 +560,13 @@ impl Planes {
                 let crow = (y >> self.sub_y) as isize * self.cstride;
                 for x in 0..w {
                     let yv = sample(yrow, x, deep);
+                    let pixel = &mut row[x * 4..x * 4 + 4];
+                    if matches!(render, Render::Alpha16) {
+                        let alpha = norm_luma(yv, maxv, full, bpc);
+                        let bits = (alpha.clamp(0.0, 1.0) * 65535.0).round() as u16;
+                        pixel[..2].copy_from_slice(&bits.to_le_bytes());
+                        continue;
+                    }
                     let rgb = if !self.has_chroma {
                         [norm_luma(yv, maxv, full, bpc); 3]
                     } else {
@@ -508,11 +586,23 @@ impl Planes {
                             [r, g, b]
                         }
                     };
+                    // AVIF associates alpha with RGB code values. Recover
+                    // the straight values before the nonlinear PQ EOTF.
+                    let rgb = if let Render::Pq(_, Some(alpha)) = render {
+                        let a = alpha.at(x, y);
+                        if a > 0.0 {
+                            rgb.map(|v| v / a)
+                        } else {
+                            [0.0; 3]
+                        }
+                    } else {
+                        rgb
+                    };
                     let [r, g, b] = match tone_mapper {
                         Some(mapper) => mapper.to_srgb(rgb),
                         None => rgb.map(to_u8),
                     };
-                    row[x * 4..x * 4 + 4].copy_from_slice(&[r, g, b, 255]);
+                    pixel.copy_from_slice(&[r, g, b, 255]);
                 }
             }
         }

@@ -1,12 +1,12 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/core/capabilities/format_capabilities.dart';
 import 'package:hayn/core/darklib/darklib.dart';
+import 'package:hayn/core/diagnostics/media_diagnostics.dart';
 import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/features/image_ops/data/image_crop_task.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
@@ -35,120 +35,119 @@ void main() {
     expect(await DarkLibCore.ensureReady(), isTrue);
   });
 
-  if (!_hasHlgDecoder) {
-    testWidgets('A device without HEIC Main10 refuses HLG conversion', (
-      _,
-    ) async {
-      final source = await _fixture('android_hlg_grid.heic');
-      expect(await DarkLibCore.inspect(source), isNotNull);
-      expect(
-        await NativeImageEncoder.bakeUpright(
-          source: source,
-          keepMetadata: false,
-          keepOriginalTime: false,
-          toSdr: true,
-        ),
-        isNull,
+  testWidgets('HLG grid converts on the expected HEIC decode path', (_) async {
+    final source = await _fixture('android_hlg_grid.heic');
+    await MediaDiagnostics.trace((trace) async {
+      final image = img.decodePng(await _bake(source))!;
+      expect((image.width, image.height), (3840, 1280));
+      _expectHighlights(image);
+      final software = trace.events.any(
+        (event) =>
+            event.backend == MediaBackend.ffmpeg &&
+            event.operation == MediaOperation.bake &&
+            event.code == MediaDiagnosticCode.hdrToSdr,
       );
+      expect(software, !_hasHlgDecoder);
     });
-  } else {
-    testWidgets('HLG HEIC exports SDR without losing highlights or EXIF', (
-      _,
-    ) async {
-      final source = await DarkLibCore.transplantMetadata(
-        source: await _fixture('meta_rich.jpg'),
-        target: await _fixture('android_hlg_chart.heic'),
-      );
-      expect(source, isNotNull);
-      final facts = await SourceInspector.inspect(source!);
-      expect(facts.directHdr, isTrue);
-      final package = await ImageEncoder.encode(
-        source: source,
-        target: DefaultFormat.png,
-        facts: facts,
-        quality: 95,
-        keepMetadata: true,
-      );
-      final output = img.decodePng(package.bytes)!;
-      expect((output.width, output.height), (768, 256));
-      _expectSdr(await DarkLibCore.inspect(package.bytes));
-      _expectHighlights(output);
-      final info = metadata.readMetadataSummary(bytes: package.bytes);
-      expect(info.hasDate, isTrue);
-      expect(info.orientation, anyOf(0, 1));
-    });
+  });
+  testWidgets('HLG HEIC exports SDR without losing highlights or EXIF', (
+    _,
+  ) async {
+    final source = await DarkLibCore.transplantMetadata(
+      source: await _fixture('meta_rich.jpg'),
+      target: await _fixture('android_hlg_chart.heic'),
+      keepSourceProfile: false,
+    );
+    expect(source, isNotNull);
+    final facts = await SourceInspector.inspect(source!);
+    expect(facts.directHdr, isTrue);
+    final package = await ImageEncoder.encode(
+      source: source,
+      target: DefaultFormat.png,
+      facts: facts,
+      quality: 95,
+      keepMetadata: true,
+    );
+    final output = img.decodePng(package.bytes)!;
+    expect((output.width, output.height), (768, 256));
+    _expectSdr(await DarkLibCore.inspect(package.bytes));
+    _expectHighlights(output);
+    final info = metadata.readMetadataSummary(bytes: package.bytes);
+    expect(info.hasDate, isTrue);
+    expect(info.orientation, anyOf(0, 1));
+  });
 
-    testWidgets('HLG grid uses the full canvas and supports preview sampling', (
-      _,
-    ) async {
-      final source = await _fixture('android_hlg_grid.heic');
-      final full = img.decodePng(await _bake(source))!;
-      expect((full.width, full.height), (3840, 1280));
-      _expectHighlights(full);
-      final preview = img.decodePng(await _bake(source, maxEdge: 1000))!;
-      expect((preview.width, preview.height), (1920, 640));
-      _expectHighlights(preview);
-    });
+  testWidgets('HLG grid uses the full canvas and supports preview sampling', (
+    _,
+  ) async {
+    final source = await _fixture('android_hlg_grid.heic');
+    final full = img.decodePng(await _bake(source))!;
+    expect((full.width, full.height), (3840, 1280));
+    _expectHighlights(full);
+    final preview = img.decodePng(await _bake(source, maxEdge: 1000))!;
+    expect((
+      preview.width,
+      preview.height,
+    ), _hasHlgDecoder ? (1920, 640) : (1000, 333));
+    _expectHighlights(preview);
+  });
 
-    testWidgets('HLG SDR keeps the HEIF rotation and mirror', (_) async {
-      final chart = await _fixture('android_hlg_chart.heic');
-      final base = img.decodePng(await _bake(chart))!;
-      final rotated = img.decodePng(await _bake(_orient(chart, 'irot', 1)))!;
-      final mirrored = img.decodePng(await _bake(_orient(chart, 'imir', 1)))!;
-      expect((rotated.width, rotated.height), (256, 768));
-      expect((mirrored.width, mirrored.height), (768, 256));
-      for (final (x, y) in [(24, 48), (120, 100), (600, 88), (720, 212)]) {
-        expect(_rgb(rotated, y, base.width - 1 - x), _rgb(base, x, y));
-        expect(_rgb(mirrored, base.width - 1 - x, y), _rgb(base, x, y));
-      }
-    });
+  testWidgets('HLG SDR keeps the HEIF rotation and mirror', (_) async {
+    final chart = await _fixture('android_hlg_chart.heic');
+    final base = img.decodePng(await _bake(chart))!;
+    final rotated = img.decodePng(await _bake(_orient(chart, 'irot', 1)))!;
+    final mirrored = img.decodePng(await _bake(_orient(chart, 'imir', 1)))!;
+    expect((rotated.width, rotated.height), (256, 768));
+    expect((mirrored.width, mirrored.height), (768, 256));
+    for (final (x, y) in [(24, 48), (120, 100), (600, 88), (720, 212)]) {
+      expect(_rgb(rotated, y, base.width - 1 - x), _rgb(base, x, y));
+      expect(_rgb(mirrored, base.width - 1 - x, y), _rgb(base, x, y));
+    }
+  });
 
-    testWidgets('Cropping HLG uses the mapped pixels and keeps capture date', (
-      _,
-    ) async {
-      final source = await DarkLibCore.transplantMetadata(
-        source: await _fixture('meta_rich.jpg'),
-        target: await _fixture('android_hlg_chart.heic'),
-      );
-      final base = img.decodePng(await _bake(source!))!;
-      final cropped = await ImageCropTask.crop(
-        source,
-        rotationQuarters: 0,
-        flipH: false,
-        flipV: false,
-        cropFraction: const Rect.fromLTWH(.5, 0, .5, 1),
-        format: DefaultFormat.png,
-        quality: 95,
-        keepMetadata: true,
-        caps: FormatCapabilities.detect(),
-      );
-      expect(cropped, isNotNull);
-      final png = img.decodePng(cropped!.bytes)!;
-      expect((png.width, png.height), (384, 256));
-      for (final (x, y) in [(24, 48), (120, 100), (336, 212)]) {
-        expect(_rgb(png, x, y), _rgb(base, x + 384, y));
-      }
-      _expectSdr(await DarkLibCore.inspect(cropped.bytes));
-      expect(
-        metadata.readMetadataSummary(bytes: cropped.bytes).hasDate,
-        isTrue,
-      );
-    });
+  testWidgets('Cropping HLG uses the mapped pixels and keeps capture date', (
+    _,
+  ) async {
+    final source = await DarkLibCore.transplantMetadata(
+      source: await _fixture('meta_rich.jpg'),
+      target: await _fixture('android_hlg_chart.heic'),
+      keepSourceProfile: false,
+    );
+    final base = img.decodePng(await _bake(source!))!;
+    final cropped = await ImageCropTask.crop(
+      source,
+      rotationQuarters: 0,
+      flipH: false,
+      flipV: false,
+      cropFraction: const Rect.fromLTWH(.5, 0, .5, 1),
+      format: DefaultFormat.png,
+      quality: 95,
+      keepMetadata: true,
+      caps: FormatCapabilities.detect(),
+    );
+    expect(cropped, isNotNull);
+    final png = img.decodePng(cropped!.bytes)!;
+    expect((png.width, png.height), (384, 256));
+    for (final (x, y) in [(24, 48), (120, 100), (336, 212)]) {
+      expect(_rgb(png, x, y), _rgb(base, x + 384, y));
+    }
+    _expectSdr(await DarkLibCore.inspect(cropped.bytes));
+    expect(metadata.readMetadataSummary(bytes: cropped.bytes).hasDate, isTrue);
+  });
 
-    testWidgets('Apple HLG exports SDR WebP at the original size', (_) async {
-      final source = await _fixture('apple_heic_hlg.heic');
-      final package = await ImageEncoder.encode(
-        source: source,
-        target: DefaultFormat.webp,
-        facts: await SourceInspector.inspect(source),
-        quality: 85,
-        keepMetadata: false,
-      );
-      final decoded = img.decodeWebP(package.bytes)!;
-      expect((decoded.width, decoded.height), (400, 300));
-      _expectSdr(await DarkLibCore.inspect(package.bytes));
-    });
-  }
+  testWidgets('Apple HLG exports SDR WebP at the original size', (_) async {
+    final source = await _fixture('apple_heic_hlg.heic');
+    final package = await ImageEncoder.encode(
+      source: source,
+      target: DefaultFormat.webp,
+      facts: await SourceInspector.inspect(source),
+      quality: 85,
+      keepMetadata: false,
+    );
+    final decoded = img.decodeWebP(package.bytes)!;
+    expect((decoded.width, decoded.height), (400, 300));
+    _expectSdr(await DarkLibCore.inspect(package.bytes));
+  });
 
   testWidgets('PQ AVIF exports sRGB PNG against an ImageIO reference', (
     _,
@@ -238,69 +237,85 @@ void main() {
     }
   });
 
-  testWidgets('PQ upscale task saves an SDR image and preserves the date', (
-    tester,
-  ) async {
-    await tester.runAsync(() async {
-      final original = (await DarkLibCore.transplantMetadata(
-        source: await _fixture('meta_rich.jpg'),
-        target: await _fixture('pq_alpha_12.avif'),
-        keepSourceProfile: false,
-      ))!;
-      const gallery = MethodChannel('com.fluttercandies/photo_manager');
-      const asset = {
-        'id': 'pq-source',
-        'type': 1,
-        'width': 768,
-        'height': 256,
-        'title': 'pq.avif',
-      };
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      Uint8List? saved;
-      messenger.setMockMethodCallHandler(gallery, (call) async {
-        switch (call.method) {
-          case 'fetchEntityProperties':
-            return asset;
-          case 'getOriginBytes':
-            return original;
-          case 'systemVersion':
-            return '35';
-          case 'getTitleAsync':
-            return 'pq.avif';
-          case 'saveImage':
-            saved = (call.arguments as Map)['image'] as Uint8List;
-            return {...asset, 'id': 'pq-output', 'width': 1536, 'height': 512};
-          default:
-            throw StateError('Unexpected gallery call: ${call.method}');
-        }
-      });
-      try {
-        final task = ImageUpscaleTask(
-          sourceAssetId: 'pq-source',
-          format: DefaultFormat.png,
-          keepOriginalTime: true,
-        );
-        expect((await task.run().toList()).last, isA<TaskSucceeded>());
-        final bytes = saved!;
-        expect(task.outputAssetIds, ['pq-output']);
-        _expectSdr(await DarkLibCore.inspect(bytes));
-        expect(metadata.readMetadataSummary(bytes: bytes).hasDate, isTrue);
-        final png = img.decodePng(bytes)!;
-        expect((png.width, png.height), (1536, 512));
-        for (final (x, alpha) in [
-          (192, 0),
-          (576, 64),
-          (960, 128),
-          (1344, 255),
-        ]) {
-          expect(png.getPixel(x, 256).a, alpha);
-        }
-      } finally {
-        messenger.setMockMethodCallHandler(gallery, null);
-      }
-    });
-  });
+  for (final (name, file, ext, hasAlpha) in [
+    ('PQ straight alpha', 'pq_alpha_12.avif', 'avif', true),
+    ('PQ premultiplied alpha', 'pq_premultiplied_12.avif', 'avif', true),
+    ('HLG HEIC', 'android_hlg_chart.heic', 'heic', false),
+  ]) {
+    testWidgets(
+      '$name upscale task saves an SDR image and preserves the date',
+      (tester) async {
+        await tester.runAsync(() async {
+          final original = (await DarkLibCore.transplantMetadata(
+            source: await _fixture('meta_rich.jpg'),
+            target: await _fixture(file),
+            keepSourceProfile: false,
+          ))!;
+          const gallery = MethodChannel('com.fluttercandies/photo_manager');
+          final asset = {
+            'id': 'hdr-source',
+            'type': 1,
+            'width': 768,
+            'height': 256,
+            'title': 'hdr.$ext',
+          };
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          Uint8List? saved;
+          messenger.setMockMethodCallHandler(gallery, (call) async {
+            switch (call.method) {
+              case 'fetchEntityProperties':
+                return asset;
+              case 'getOriginBytes':
+                return original;
+              case 'systemVersion':
+                return '35';
+              case 'getTitleAsync':
+                return 'hdr.$ext';
+              case 'saveImage':
+                saved = (call.arguments as Map)['image'] as Uint8List;
+                return {
+                  ...asset,
+                  'id': 'hdr-output',
+                  'width': 1536,
+                  'height': 512,
+                };
+              default:
+                throw StateError('Unexpected gallery call: ${call.method}');
+            }
+          });
+          try {
+            final task = ImageUpscaleTask(
+              sourceAssetId: 'hdr-source',
+              format: DefaultFormat.png,
+              keepOriginalTime: true,
+            );
+            expect((await task.run().toList()).last, isA<TaskSucceeded>());
+            final bytes = saved!;
+            expect(task.outputAssetIds, ['hdr-output']);
+            _expectSdr(await DarkLibCore.inspect(bytes));
+            expect(metadata.readMetadataSummary(bytes: bytes).hasDate, isTrue);
+            final png = img.decodePng(bytes)!;
+            expect((png.width, png.height), (1536, 512));
+            if (!hasAlpha) {
+              _expectHighlights(png);
+              return;
+            }
+            for (final (x, alpha) in [
+              (192, 0),
+              (576, 64),
+              (960, 128),
+              (1344, 255),
+            ]) {
+              expect(png.getPixel(x, 256).a, alpha);
+            }
+          } finally {
+            messenger.setMockMethodCallHandler(gallery, null);
+          }
+        });
+      },
+    );
+  }
 
   testWidgets('AVIF with a contradictory PQ range is refused', (_) async {
     final bytes = Uint8List.fromList(await _fixture('pq_grid_rgb_12.avif'));

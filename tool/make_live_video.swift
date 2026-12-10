@@ -4,11 +4,12 @@
 // Photos pairs the two when the video's com.apple.quicktime.content.identifier
 // matches the still's and the video has a still-image-time metadata track.
 // The frames are the still itself, scaled down, for 1.5 seconds.
-// Usage: swift tool/make_live_video.swift <still.heic> <out.mov>
+// Usage: swift tool/make_live_video.swift <still.heic> <out.mov> [--synthetic]
 import AVFoundation
 import CoreImage
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 
 func fail(_ message: String) -> Never {
   FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -16,10 +17,30 @@ func fail(_ message: String) -> Never {
 }
 
 let args = CommandLine.arguments
-guard args.count == 3 else { fail("usage: make_live_video.swift <still> <out.mov>") }
+guard args.count == 3 || (args.count == 4 && args[3] == "--synthetic") else {
+  fail("usage: make_live_video.swift <still> <out.mov> [--synthetic]")
+}
 let stillURL = URL(fileURLWithPath: args[1])
 let outURL = URL(fileURLWithPath: args[2])
 try? FileManager.default.removeItem(at: outURL)
+
+if args.count == 4 {
+  guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+        let context = CGContext(data: nil, width: 80, height: 64, bitsPerComponent: 8,
+                                bytesPerRow: 0, space: space,
+                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+        let target = CGImageDestinationCreateWithURL(stillURL as CFURL,
+                                                    UTType.heic.identifier as CFString, 1, nil)
+  else { fail("cannot create the synthetic still") }
+  context.setFillColor(red: 0.1, green: 0.3, blue: 0.7, alpha: 1)
+  context.fill(CGRect(x: 0, y: 0, width: 80, height: 64))
+  context.setFillColor(red: 0.8, green: 0.2, blue: 0.08, alpha: 1)
+  context.fill(CGRect(x: 0, y: 32, width: 40, height: 32))
+  guard let image = context.makeImage() else { fail("no synthetic pixels") }
+  let properties = [kCGImagePropertyMakerAppleDictionary: ["17": UUID().uuidString]]
+  CGImageDestinationAddImage(target, image, properties as CFDictionary)
+  guard CGImageDestinationFinalize(target) else { fail("cannot encode the synthetic still") }
+}
 
 guard let source = CGImageSourceCreateWithURL(stillURL as CFURL, nil),
       let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],

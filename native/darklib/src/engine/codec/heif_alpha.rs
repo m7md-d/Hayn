@@ -140,19 +140,23 @@ pub fn alpha_stream(b: &[u8]) -> Result<Option<AlphaStream>> {
     let Some(l) = layout(b)? else {
         return Ok(None);
     };
-    let mut hevc = Vec::new();
-    for &id in &l.tiles {
-        let hvcc = property(b, id, b"hvcC").ok_or(bad("heif alpha: no hvcC"))?;
-        let nal_len = hvcc_parameter_sets(&hvcc, &mut hevc)?;
-        let data = isobmff::read_item_by_id(b, id).ok_or(bad("heif alpha: unreadable item"))?;
-        length_prefixed_to_annex_b(&data, nal_len, &mut hevc)?;
-    }
     Ok(Some(AlphaStream {
-        hevc,
+        hevc: extract_hevc_frames(b, &l.tiles)?,
         frames: l.tiles.len() as u32,
         width: l.tile.0,
         height: l.tile.1,
     }))
+}
+
+pub(super) fn extract_hevc_frames(b: &[u8], tiles: &[u32]) -> Result<Vec<u8>> {
+    let mut hevc = Vec::new();
+    for &id in tiles {
+        let hvcc = property(b, id, b"hvcC").ok_or(bad("HEIF: no hvcC"))?;
+        let nal_len = hvcc_parameter_sets(&hvcc, &mut hevc)?;
+        let data = isobmff::read_item_by_id(b, id).ok_or(bad("HEIF: unreadable item"))?;
+        length_prefixed_to_annex_b(&data, nal_len, &mut hevc)?;
+    }
+    Ok(hevc)
 }
 
 const START: [u8; 4] = [0, 0, 0, 1];

@@ -10,7 +10,7 @@ Every change must pass, with no warnings:
 ```sh
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
-cargo test --locked
+python3 ../../tool/hdr_fixtures.py rust cargo test --locked
 ```
 
 Cross-compile sanity (`cargo ndk -t arm64-v8a build`) and, when embedded,

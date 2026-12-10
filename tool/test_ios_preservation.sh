@@ -88,8 +88,13 @@ done
 # A Live Photo's still and paired video, when made (ios_in_place_test.dart;
 # tool/make_live_video.swift makes the video from a still with Apple's
 # ContentIdentifier, docs/17-TODO T-18).
-if [ -d build/live-photo ]; then
+if [[ "$TARGET" == *ios_in_place_test.dart && -d build/live-photo ]]; then
   cp -R build/live-photo "$CONTAINER/Documents/"
+fi
+if [[ "$TARGET" == *image_upscale_test.dart ]]; then
+  FIXTURE_DIR="$CONTAINER/Documents/upscale-live"
+  mkdir -p "$FIXTURE_DIR"
+  swift tool/make_live_video.swift "$FIXTURE_DIR/still.heic" "$FIXTURE_DIR/paired.mov" --synthetic
 fi
 # The performance photo (tool/test_performance.sh fetches it), for the region
 # suite and the replace-original case of ios_in_place_test.dart.

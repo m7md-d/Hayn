@@ -5,6 +5,7 @@
 //! same call as the codec layer grows.
 
 use crate::engine::codec::heif_alpha::{self, AlphaStream};
+use crate::engine::codec::heif_hlg::{self, HlgStream};
 use crate::engine::codec::{self, Transcoded};
 
 /// Target encode format for [`transcode`].
@@ -109,4 +110,19 @@ pub fn heif_alpha_stream(bytes: Vec<u8>) -> Result<Option<AlphaStream>, String> 
 /// PNG. Throws when the plane does not fit the image.
 pub fn heif_attach_alpha(source: Vec<u8>, base: Vec<u8>, grey: Vec<u8>) -> Result<Vec<u8>, String> {
     heif_alpha::attach_alpha(&source, &base, &grey).map_err(|e| e.to_string())
+}
+
+pub fn heif_hlg_stream(source: Vec<u8>) -> Result<HlgStream, String> {
+    heif_hlg::stream(&source).map_err(|e| e.to_string())
+}
+
+pub fn heif_assemble_sdr(
+    source: Vec<u8>,
+    ppm_path: String,
+    max_edge: u32,
+) -> Result<Vec<u8>, String> {
+    let file =
+        std::fs::File::open(ppm_path).map_err(|_| "cannot open HEIF SDR frames".to_owned())?;
+    let ppm = std::io::BufReader::new(file);
+    heif_hlg::assemble(&source, ppm, Some(max_edge)).map_err(|e| e.to_string())
 }

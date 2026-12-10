@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import 'heif_alpha.dart';
+import 'heif_hlg.dart';
 import 'image_probe.dart';
 
 // ImageIO platform adapter. Absent plugins, failed calls and empty results
@@ -333,7 +334,7 @@ abstract final class NativeImageEncoder {
         if (android) 'orientation': _storedOrientation(inspected),
         if (toneMapHlg) 'toneMapHlg': true,
       };
-      final res = android
+      var res = android
           ? await _readTemp(
               await channel.invokeMethod<String>('bakeUprightFile', args),
             )
@@ -344,7 +345,14 @@ abstract final class NativeImageEncoder {
           MediaOperation.bake,
           MediaDiagnosticCode.emptyOutput,
         );
-        return null;
+        if (!toneMapHlg) return null;
+        res = await HeifHlg.decodeSdr(source, maxEdge);
+        if (res == null) return null;
+        MediaDiagnostics.record(
+          MediaBackend.ffmpeg,
+          MediaOperation.bake,
+          MediaDiagnosticCode.hdrToSdr,
+        );
       }
       if (!android) {
         if (!iosCanonicalMeta) return res;

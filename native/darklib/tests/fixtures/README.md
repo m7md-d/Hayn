@@ -36,11 +36,15 @@
 | `apple_heic_alpha_grid.heic` | الألفا نفسها بحجم 1280×960 (×20)، فيقسّمها ImageIO شبكة. ومعها مربع شفاف تمامًا (x 1090–1190، y 100–200 من الأسفل) بعيد عن حدود البلاطات، فيظهر خطأ موضع البلاطة ثقبًا منقولًا. والمربع الأسود (x 480–800، y 320–640) يعبر حدود 512 عمدًا | اصطناعي، بلا رخصة | IMG-15 (M-04) |
 | `apple_png_p3_icc.png` | PNG بـICC ‏Display P3، ومعه `cICP` كتبه ImageIO | أساس `apple_gainmap_new.jpg` | IMG-08 |
 
-لوحتا IMG-14 من [مولّد HLG](../../../../test_native/make_android_hlg_charts.swift). بصمة SHA-256 للوحة الواحدة `18d732ea88a5e8d3fcb3c05dc2d1f9423b74de262ef44b86e3bca61e6ff42edf`، وللشبكة `153753e24d3e6cac8988c09237b6819c0943480f2d0f60b569a735a62caf6747`.
+يولّد اختبار Android اللوحتين محليًا على macOS بـ[مولّد HLG](../../../../test_native/make_android_hlg_charts.swift). يختبر Rust تركيب البلاطات بواسطة شبكة HEIF موجودة تُعدّل خصائصها في الذاكرة، مع حقن بكسلات مفكوكة بألوان معروفة. يبقى اختبار فك عينات Apple الفعلية ضمن اختبار Android.
 
 ### عينات PQ لمسار SDR
 
-صور الاختبار اصطناعية، وتضم 16 مستوى إضاءة وأشرطة ألوان. رُمّزت بـ`avifenc` من PNG بقيم ST 2084.
+يفحص Rust وAndroid اللوحات الاصطناعية نفسها. يولّد [مشغّل العينات](../../../../tool/hdr_fixtures.py) المدخلات بقيم ST 2084، ويرمّزها بـ`avifenc`. على macOS يولّد [ImageIO](../../../../test_native/make_pq_sdr_reference.swift) المرجع المستقل من عينة Seine الموجودة في المستودع.
+
+من جذر المشروع، يُشغّل Rust بـ`python3 tool/hdr_fixtures.py rust cargo test --manifest-path native/darklib/Cargo.toml --locked`. يحتاج Python 3 و`avifenc` (حزمة `libavif-bin` على Ubuntu). يستدعي `bash tool/test_android_hdr_sdr.sh <serial>` تجهيز العينات تلقائيًا. لتشغيل اختبار Android من لينكس، جهّز ملفات Apple على الماك باستخدام الوضع `apple` وانسخ اللوحتين والمرجع من `HAYN_HDR_FIXTURES` إلى مجلد محلي متاح من لينكس، ثم مرّر مساره في `HAYN_APPLE_HDR_FIXTURES`.
+
+الملفات المولّدة تحت `build/hdr-fixtures/`. يحذف المشغّل مجلد التشغيل بعد النجاح أو الفشل. إذا بلغ توليد مجموعة ثلاث ثوانٍ أو أكثر، يحتفظ بها في كاش محلي. يتحقق المشغّل من اكتمال الملفات ويعيد استخدامها عند تطابق إصدار الأدوات ومدخلات المولّد.
 
 | الملف | التمثيل | ما يرصده |
 |---|---|---|
@@ -48,7 +52,7 @@
 | `pq_grid_rgb_12.avif`، `pq_flat_rgb_12.avif` | 3840×1280، ‏BT.2020/PQ ‏RGB identity، شبكة 4×2 وعنصر واحد | تطابق البكسلات في الشبكة |
 | `pq_chart_rgb_12.avif`، `pq_rotated_rgb_12.avif` | 768×256، نسخة مستقيمة ونسخة تحمل دورانًا وانعكاسًا | مواضع البكسلات واتجاه القص |
 | `pq_alpha_12.avif` | 768×256، أرباع ألفا 0 و64 و128 و255 بعد التقريب إلى 8 بت | قيم الألفا في فك PQ والحفظ ورفع الدقة |
-| `pq_premultiplied_12.avif` | اللوحة نفسها بخيار `--premultiply` وعلاقة `prem` | الرفض عندما يلزم فك مزج الألفا قبل منحنى اللون |
+| `pq_premultiplied_12.avif` | اللوحة نفسها بخيار `--premultiply` وعلاقة `prem` | فك مزج الألفا قبل منحنى PQ ومطابقة الناتج بعينة الألفا المستقلة |
 | `pq_seine_imageio_sdr.png` | ‏ImageIO بطلب SDR إلى sRGB من `seine_hdr_rec2020.avif` | مرجع مستقل لمقارنة ألوان الصورة |
 
 ## ألفا HEIC مفكوكة بـFFmpeg
