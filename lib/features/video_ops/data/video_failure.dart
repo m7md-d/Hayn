@@ -18,6 +18,7 @@ enum VideoFailure implements Exception {
   preview,
   noEncoder,
   compressionSettings,
+  upscaleLimit,
   editFailed,
   encodingFailed,
   outputUnreadable,
@@ -64,7 +65,8 @@ enum VideoFailure implements Exception {
       fileRead => MediaDiagnosticCode.videoFileRead,
       changed => MediaDiagnosticCode.videoSourceChanged,
       noEncoder => MediaDiagnosticCode.videoEncoderUnavailable,
-      compressionSettings => MediaDiagnosticCode.videoCompressionSettings,
+      compressionSettings ||
+      upscaleLimit => MediaDiagnosticCode.videoCompressionSettings,
       outputUnreadable => MediaDiagnosticCode.verificationFailed,
       _ => MediaDiagnosticCode.unavailable,
     };

@@ -72,6 +72,7 @@ flutter:
   # assets. DarkLib bundles image model weights in its native library.
   assets:
     - tool/upscale/NOTICE.txt
+    - tool/upscale/QUICKSRNET-NOTICE.txt
     - tool/music_removal/NOTICE.txt
 
   # Fonts are BUNDLED (IBM Plex Sans Arabic, OFL) — the app is offline-only

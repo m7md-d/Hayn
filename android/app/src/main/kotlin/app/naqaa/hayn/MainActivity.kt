@@ -123,7 +123,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hayn/video")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "encoders" -> result.success(VideoCompressor.encoders())
+                    "encoders" -> result.success(VideoCompressor.encoders(this))
                     "compress" -> {
                         val id = call.argument<String>("id")
                         val input = call.argument<String>("input")
@@ -145,6 +145,7 @@ class MainActivity : FlutterActivity() {
                                     startUs = call.argument<Number>("startUs")?.toLong(),
                                     endUs = call.argument<Number>("endUs")?.toLong(),
                                     crop = call.argument<List<Double>>("crop"),
+                                    upscale = call.argument<Boolean>("upscale") ?: false,
                                 ) { out, error ->
                                     if (error == null) result.success(out) else result.error("export", error, null)
                                 }

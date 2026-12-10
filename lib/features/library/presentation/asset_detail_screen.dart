@@ -390,6 +390,13 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                 : () => open('/upscale/$path'),
             dimmed: tooLarge,
           ),
+        if (video)
+          (
+            Icons.high_quality_outlined,
+            l.toolUpscaleVideo,
+            () => open('/upscale-video/$path'),
+            dimmed: false,
+          ),
         if (video || animated)
           (
             Icons.photo_outlined,

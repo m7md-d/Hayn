@@ -126,7 +126,8 @@ import VideoToolbox
             audioBitrate: (args?["audioBitrate"] as? NSNumber)?.intValue ?? 0,
             startUs: (args?["startUs"] as? NSNumber)?.int64Value,
             endUs: (args?["endUs"] as? NSNumber)?.int64Value,
-            crop: (args?["crop"] as? [NSNumber])?.map(\.doubleValue)
+            crop: (args?["crop"] as? [NSNumber])?.map(\.doubleValue),
+            upscale: args?["upscale"] as? Bool ?? false
           ) { out, error in
             DispatchQueue.main.async {
               if let error { result(FlutterError(code: "export", message: error, details: nil)) } else { result(out) }
@@ -3008,7 +3009,7 @@ enum VideoCompressorNative {
   static func start(
     id: String, input: String, output: String, hevc: Bool, bitrate: Int,
     width: Int, height: Int, fps: Int, keepHdr: Bool, audioBitrate: Int,
-    startUs: Int64?, endUs: Int64?, crop: [Double]?,
+    startUs: Int64?, endUs: Int64?, crop: [Double]?, upscale: Bool,
     done: @escaping ([String: Any]?, String?) -> Void
   ) {
     let job = Job()
@@ -3018,7 +3019,7 @@ enum VideoCompressorNative {
         let out = try await run(job: job, input: input, output: output, hevc: hevc,
                                 bitrate: bitrate, width: width, height: height,
                                 fps: fps, keepHdr: keepHdr, audioBitrate: audioBitrate,
-                                startUs: startUs, endUs: endUs, crop: crop)
+                                startUs: startUs, endUs: endUs, crop: crop, upscale: upscale)
         finish(id)
         done(out, nil)
       } catch {
@@ -3088,7 +3089,7 @@ enum VideoCompressorNative {
   private static func run(
     job: Job, input: String, output: String, hevc: Bool, bitrate: Int,
     width: Int, height: Int, fps: Int, keepHdr: Bool, audioBitrate: Int,
-    startUs: Int64?, endUs: Int64?, crop: [Double]?
+    startUs: Int64?, endUs: Int64?, crop: [Double]?, upscale: Bool
   ) async throws -> [String: Any] {
     let asset = AVURLAsset(url: URL(fileURLWithPath: input))
     guard let video = try await asset.loadTracks(withMediaType: .video).first else {
@@ -3146,9 +3147,11 @@ enum VideoCompressorNative {
 
     // Stored orientation of the planned (shown) size.
     let swaps = abs(transform.b) > 0.5
-    let rendersUpright = toSdr || selected != nil || fps > 0
+    let rendersUpright = toSdr || selected != nil || fps > 0 || upscale
     let (w, h) = (rendersUpright || !swaps) ? (width, height) : (height, width)
 
+    let model = try upscale ? QuickSRNetVideo(width: w, height: h) : nil
+    let scale = upscale ? 2 : 1
     let videoOut: AVAssetReaderOutput
     if rendersUpright {
       let comp = AVMutableVideoComposition(propertiesOf: asset)
@@ -3176,20 +3179,21 @@ enum VideoCompressorNative {
       let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
       layer.setTransform(
         upright.concatenating(CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
-          .concatenating(CGAffineTransform(scaleX: CGFloat(w) / rect.width, y: CGFloat(h) / rect.height)),
+          .concatenating(CGAffineTransform(scaleX: CGFloat(w / scale) / rect.width, y: CGFloat(h / scale) / rect.height)),
         at: .zero
       )
       let instruction = AVMutableVideoCompositionInstruction()
       instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
       instruction.layerInstructions = [layer]
       comp.instructions = [instruction]
-      comp.renderSize = CGSize(width: w, height: h)
+      comp.renderSize = CGSize(width: w / scale, height: h / scale)
       comp.sourceTrackIDForFrameTiming = video.trackID
       let o = AVAssetReaderVideoCompositionOutput(
         videoTracks: [video],
-        videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: hdr
-          ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-          : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+        videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: upscale
+          ? kCVPixelFormatType_32BGRA
+          : (hdr ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+                 : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)])
       o.videoComposition = comp
       videoOut = o
     } else {
@@ -3318,8 +3322,13 @@ enum VideoCompressorNative {
           videoIn.markAsFinished(); group.leave(); return
         }
         let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-        if !videoIn.append(sample) {
-          job.failVideo(writer.error ?? Failure(why: "append video sample"))
+        do {
+          let output = try autoreleasepool {
+            try model?.upscale(sample, cancelled: { job.cancelled }) ?? sample
+          }
+          guard videoIn.append(output) else { throw writer.error ?? Failure(why: "append video sample") }
+        } catch {
+          job.failVideo(error)
           videoIn.markAsFinished(); group.leave(); return
         }
         job.update(min(max((t - timeRange.start.seconds) / total, 0), 1))

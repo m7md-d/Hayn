@@ -16,6 +16,9 @@ Future<void> main() async {
       'DarkLib image models',
     ], await rootBundle.loadString('tool/upscale/NOTICE.txt'));
     yield LicenseEntryWithLineBreaks(const [
+      'QuickSRNet-Small ×2',
+    ], await rootBundle.loadString('tool/upscale/QUICKSRNET-NOTICE.txt'));
+    yield LicenseEntryWithLineBreaks(const [
       'TIGER-DnR music removal model',
     ], await rootBundle.loadString('tool/music_removal/NOTICE.txt'));
   });

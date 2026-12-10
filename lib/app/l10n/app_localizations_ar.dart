@@ -1622,6 +1622,24 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoAudio => 'الصوت';
 
   @override
+  String get toolUpscaleVideo => 'رفع دقة الفيديو';
+
+  @override
+  String videoUpscaleDimensions(String source, String target, String color) {
+    return '$source ← $target$color';
+  }
+
+  @override
+  String get videoUpscaleSdr => ' · يُحوّل إلى SDR';
+
+  @override
+  String get videoUpscaleLimit =>
+      'حدد مساحة لا تتجاوز 2.07 ميغابكسل و1920 بكسل لأي ضلع.';
+
+  @override
+  String get videoUpscaleFailed => 'تعذّر على الجهاز رفع دقة الفيديو وتصديره.';
+
+  @override
   String get toolUpscale => 'رفع دقة الصورة';
 
   @override

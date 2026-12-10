@@ -15,6 +15,7 @@ import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_runner.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
+import '../../video_ops/data/video_compress_task.dart';
 import '../../video_ops/presentation/video_failure_text.dart';
 import '../../animated/presentation/photo_failure_text.dart';
 import '../../animated/data/photo_animation_task.dart';
@@ -193,6 +194,7 @@ String taskTitleFor(MediaTask task, AppLocalizations l) {
   if (task is PhotoAnimationTask && task.type != TaskType.compress) {
     return task.fromVideo ? l.toolAnimateFromVideo : l.toolAnimateFromPhotos;
   }
+  if (task is VideoCompressTask && task.isUpscale) return l.toolUpscaleVideo;
   return switch (task.type) {
     TaskType.compress || TaskType.convert => l.toolCompress,
     TaskType.crop => l.toolCrop,

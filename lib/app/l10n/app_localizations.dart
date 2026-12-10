@@ -2792,6 +2792,36 @@ abstract class AppLocalizations {
   /// **'Audio'**
   String get videoAudio;
 
+  /// No description provided for @toolUpscaleVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscale video'**
+  String get toolUpscaleVideo;
+
+  /// No description provided for @videoUpscaleDimensions.
+  ///
+  /// In en, this message translates to:
+  /// **'{source} → {target}{color}'**
+  String videoUpscaleDimensions(String source, String target, String color);
+
+  /// No description provided for @videoUpscaleSdr.
+  ///
+  /// In en, this message translates to:
+  /// **' · Converted to SDR'**
+  String get videoUpscaleSdr;
+
+  /// No description provided for @videoUpscaleLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Select an area no larger than 2.07 megapixels and 1920 pixels per side.'**
+  String get videoUpscaleLimit;
+
+  /// No description provided for @videoUpscaleFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The device couldn\'t upscale and export this video.'**
+  String get videoUpscaleFailed;
+
   /// No description provided for @toolUpscale.
   ///
   /// In en, this message translates to:
