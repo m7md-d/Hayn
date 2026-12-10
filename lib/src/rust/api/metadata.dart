@@ -94,6 +94,16 @@ Future<Transplanted> transplantMetadata({
   target: target,
 );
 
+/// Copy descriptive metadata after converting the pixel colours. The target
+/// keeps its own colour profile because the source's profile no longer applies.
+Future<Transplanted> transplantDescriptiveMetadata({
+  required List<int> source,
+  required List<int> target,
+}) => DarkLib.instance.api.crateApiMetadataTransplantDescriptiveMetadata(
+  source: source,
+  target: target,
+);
+
 /// Summarise the metadata present in an image. Cheap container scan → sync.
 MetadataSummary readMetadataSummary({required List<int> bytes}) =>
     DarkLib.instance.api.crateApiMetadataReadMetadataSummary(bytes: bytes);

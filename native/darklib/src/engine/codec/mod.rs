@@ -109,6 +109,51 @@ fn check_decode_budget(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Upright SDR rendition of a BT.2020 PQ AVIF, with the converted colour
+/// profile and optional descriptive metadata.
+pub fn tone_map_pq_avif(
+    bytes: &[u8],
+    max_edge: Option<u32>,
+    keep_metadata: bool,
+) -> Result<Vec<u8>> {
+    use crate::engine::{color, format, metadata};
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+
+    if format::detect(bytes) != format::ImageFormat::Avif {
+        return Err(DarkError::Unsupported("PQ conversion requires AVIF"));
+    }
+    check_decode_budget(bytes)?;
+    let (w, h, rgba) = avif_dav1d::decode_pq(bytes)?;
+    let img = if max_edge.is_some_and(|edge| edge > 0 && w.max(h) > edge) {
+        let rgba = image::RgbaImage::from_raw(w, h, rgba)
+            .ok_or(DarkError::Malformed("PQ AVIF RGBA size mismatch"))?;
+        finish(DynamicImage::ImageRgba8(rgba), 1, max_edge)?
+    } else {
+        Decoded {
+            width: w,
+            height: h,
+            rgba,
+        }
+    };
+    let mut out = Vec::new();
+    let mut encoder =
+        PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Sub);
+    let srgb =
+        color::synthesize_from_cicp(1, 13).ok_or(DarkError::Malformed("missing sRGB profile"))?;
+    encoder
+        .set_icc_profile(srgb)
+        .map_err(|_| DarkError::Malformed("PNG profile writing failed"))?;
+    encoder
+        .write_image(&img.rgba, img.width, img.height, ExtendedColorType::Rgba8)
+        .map_err(|_| DarkError::Malformed("PNG encode failed"))?;
+    if keep_metadata {
+        let mut meta = metadata::extract(bytes);
+        meta.icc = None;
+        out = metadata::inject(&out, &meta);
+    }
+    Ok(out)
+}
+
 /// Decode any supported container to RGBA, optionally downscaling so the long
 /// edge is at most `max_edge` (for previews). The rule against downscaling the
 /// SAVED output lives at the call site — this is a primitive. The full image

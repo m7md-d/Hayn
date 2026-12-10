@@ -50,6 +50,16 @@ pub fn flatten_on_white(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     codec::flatten_on_white(&bytes).map_err(|e| e.to_string())
 }
 
+/// Upright 8-bit sRGB PNG from a compatible BT.2020 PQ AVIF.
+pub fn tone_map_pq_avif(
+    bytes: Vec<u8>,
+    max_edge: u32,
+    keep_metadata: bool,
+) -> Result<Vec<u8>, String> {
+    codec::tone_map_pq_avif(&bytes, (max_edge > 0).then_some(max_edge), keep_metadata)
+        .map_err(|e| e.to_string())
+}
+
 /// Decode → optional downscale → encode at `quality` (1..=100; PNG ignores it).
 /// `keep_metadata` carries EXIF/XMP/ICC. The result says what happened to an
 /// HDR gain map. Throws `preservation_required:…` for PQ/HLG, which this

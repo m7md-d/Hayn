@@ -16,6 +16,17 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<Uint8List> flattenOnWhite({required List<int> bytes}) =>
     DarkLib.instance.api.crateApiCodecFlattenOnWhite(bytes: bytes);
 
+/// Upright 8-bit sRGB PNG from a compatible BT.2020 PQ AVIF.
+Future<Uint8List> toneMapPqAvif({
+  required List<int> bytes,
+  required int maxEdge,
+  required bool keepMetadata,
+}) => DarkLib.instance.api.crateApiCodecToneMapPqAvif(
+  bytes: bytes,
+  maxEdge: maxEdge,
+  keepMetadata: keepMetadata,
+);
+
 /// Decode → optional downscale → encode at `quality` (1..=100; PNG ignores it).
 /// `keep_metadata` carries EXIF/XMP/ICC. The result says what happened to an
 /// HDR gain map. Throws `preservation_required:…` for PQ/HLG, which this

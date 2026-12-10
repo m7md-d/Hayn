@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/core/diagnostics/media_diagnostics.dart';
 import 'package:hayn/core/isolates/heavy_work.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
+import 'package:hayn/features/image_ops/data/image_probe.dart';
+import 'package:hayn/features/image_ops/data/native_image_encoder.dart';
 import 'package:hayn/features/image_ops/data/source_facts.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/src/rust/api/codec.dart';
@@ -77,28 +79,34 @@ void main() {
     expect(calls, ['memoryInfo'], reason: 'no engine was asked');
   });
 
-  test('a 10-bit HEIC of an 8-bit source off Android uses bounded tiles when opaque SDR, and 16-bit redraw when alpha/gain-map', () {
-    int mb(SourceFacts f, int bitDepth) =>
-        ImageEncoder.memoryEstimate(
-          f,
-          DefaultFormat.heic,
-          0,
-          bitDepth: bitDepth,
-        ) >>
-        20;
-    // Opaque SDR uses 512×512 VideoToolbox Main10 tiles (~2 B/px).
-    expect(mb(giant, 10), lessThanOrEqualTo(3 * mb(giant, 8)));
-    // Alpha or gain-map sources fall back to ImageIO's 16-bit full redraw (16 B/px).
-    const giantAlpha = SourceFacts(
-      alpha: true,
-      directHdr: false,
-      gainMap: false,
-      width: 16128,
-      height: 12096,
-    );
-    expect(mb(giantAlpha, 10), greaterThan(8 * mb(giantAlpha, 8)),
-        reason: 'transparent 10-bit HEIC falls back to 16-bit redraw');
-  });
+  test(
+    'a 10-bit HEIC of an 8-bit source off Android uses bounded tiles when opaque SDR, and 16-bit redraw when alpha/gain-map',
+    () {
+      int mb(SourceFacts f, int bitDepth) =>
+          ImageEncoder.memoryEstimate(
+            f,
+            DefaultFormat.heic,
+            0,
+            bitDepth: bitDepth,
+          ) >>
+          20;
+      // Opaque SDR uses 512×512 VideoToolbox Main10 tiles (~2 B/px).
+      expect(mb(giant, 10), lessThanOrEqualTo(3 * mb(giant, 8)));
+      // Alpha or gain-map sources fall back to ImageIO's 16-bit full redraw (16 B/px).
+      const giantAlpha = SourceFacts(
+        alpha: true,
+        directHdr: false,
+        gainMap: false,
+        width: 16128,
+        height: 12096,
+      );
+      expect(
+        mb(giantAlpha, 10),
+        greaterThan(8 * mb(giantAlpha, 8)),
+        reason: 'transparent 10-bit HEIC falls back to 16-bit redraw',
+      );
+    },
+  );
 
   test('estimates: HEIC in bands, the others whole', () {
     int mb(DefaultFormat f) => ImageEncoder.memoryEstimate(giant, f, 0) >> 20;
@@ -113,6 +121,25 @@ void main() {
       0,
       reason: 'unknown size: only the count limits it',
     );
+  });
+
+  test('Android HDR admits a full decode before a tiled HEIC encode', () {
+    final previousAndroid = NativeImageEncoder.onAndroid;
+    NativeImageEncoder.onAndroid = true;
+    addTearDown(() => NativeImageEncoder.onAndroid = previousAndroid);
+    const hdr = SourceFacts(
+      alpha: false,
+      directHdr: true,
+      gainMap: false,
+      width: 4000,
+      height: 3000,
+    );
+    for (final source in [SniffedFormat.heic, SniffedFormat.avif]) {
+      expect(
+        ImageEncoder.memoryEstimate(hdr, DefaultFormat.heic, 0, source: source),
+        greaterThanOrEqualTo(4000 * 3000 * 8),
+      );
+    }
   });
 
   // RV-03: Auto admitted for HEIC (a byte a pixel) fell back to WebP (17) in

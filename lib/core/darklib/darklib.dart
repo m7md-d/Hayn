@@ -30,6 +30,21 @@ typedef DarkLibFormat = rust_codec.CodecFormat;
 abstract final class DarkLibCore {
   static Future<bool>? _ready;
 
+  /// Upright HDR-to-SDR rendition without the source's HDR colour profile.
+  static Future<Uint8List?> toneMapPqAvif(
+    Uint8List bytes, {
+    required int maxEdge,
+    required bool keepMetadata,
+  }) => _call(
+    MediaOperation.bake,
+    () => rust_codec.toneMapPqAvif(
+      bytes: bytes,
+      maxEdge: maxEdge,
+      keepMetadata: keepMetadata,
+    ),
+    isEmpty: (bytes) => bytes.isEmpty,
+  );
+
   static Future<bool> ensureReady() => _ready ??= _init();
 
   static Future<bool> _init() async {
@@ -250,10 +265,13 @@ abstract final class DarkLibCore {
   static Future<Uint8List?> transplantMetadata({
     required Uint8List source,
     required Uint8List target,
+    bool keepSourceProfile = true,
   }) async {
     final out = await _call(
       MediaOperation.transplant,
-      () => rust.transplantMetadata(source: source, target: target),
+      () => keepSourceProfile
+          ? rust.transplantMetadata(source: source, target: target)
+          : rust.transplantDescriptiveMetadata(source: source, target: target),
       isEmpty: (t) => t.bytes.isEmpty,
     );
     _recordDropped(out?.dropped);

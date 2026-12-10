@@ -597,15 +597,18 @@ class ImageCropTask extends MediaTask {
     }
     var pixels = src;
     var rawValues = false;
+    final androidDirectHdr = android && facts.directHdr == true;
     if (android || facts.hasHdr || PlatformPixels.needsBridge(src)) {
       final baked = await NativeImageEncoder.bakeUpright(
         source: src,
         keepMetadata: false,
         keepOriginalTime: true,
         toSdr: facts.hasHdr,
-        colours: android ? BakeColours.raw : BakeColours.srgb,
+        colours: android && !androidDirectHdr
+            ? BakeColours.raw
+            : BakeColours.srgb,
       );
-      rawValues = android && baked != null;
+      rawValues = android && !androidDirectHdr && baked != null;
       if (facts.hasHdr) {
         if (baked == null && facts.directHdr == true) {
           MediaDiagnostics.record(
@@ -663,6 +666,7 @@ class ImageCropTask extends MediaTask {
         src,
         named,
         keepMetadata: keepMetadata,
+        keepSourceProfile: !androidDirectHdr,
       );
       if (carried == null && rawValues) {
         MediaDiagnostics.record(

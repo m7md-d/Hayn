@@ -292,6 +292,7 @@ class MainActivity : FlutterActivity() {
                     "bakeUprightFile" -> {
                         val bytes = call.argument<ByteArray>("bytes")
                         val toSdr = call.argument<Boolean>("toSdr") ?: false
+                        val toneMapHlg = call.argument<Boolean>("toneMapHlg") ?: false
                         val maxEdge = call.argument<Int>("maxEdge") ?: 0
                         val colours = call.argument<String>("colours") ?: "srgb"
                         val space = call.argument<FloatArray>("space")
@@ -304,7 +305,7 @@ class MainActivity : FlutterActivity() {
                             executor.execute {
                                 val out = PlatformDecoder.bakeUprightToFile(
                                     bytes, toSdr, maxEdge, colours, space, cacheDir,
-                                    jpegQuality, orientation,
+                                    jpegQuality, orientation, toneMapHlg,
                                 )
                                 mainHandler.post { result.success(out) }
                             }

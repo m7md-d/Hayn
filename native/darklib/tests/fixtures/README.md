@@ -30,9 +30,26 @@
 |---|---|---|---|
 | `apple_heic_10bit_p3.heic` | HEIC ‏SDR بعمق 10، Display P3 | أساس `seine_sdr_gainmap_srgb.avif` | IMG-13 |
 | `apple_heic_hlg.heic` | HEIC ‏HLG بعمق 10 (Rec.2100) | `seine_hdr_rec2020.avif` محولًا بـCoreGraphics | IMG-03/05/14 |
+| `android_hlg_chart.heic` | لوحة HLG بحجم 768×256 مع 16 مستوى إضاءة وألوان مشبعة | توليد اصطناعي بواسطة Core Image | IMG-14 |
+| `android_hlg_grid.heic` | اللوحة نفسها بحجم 3840×1280، محفوظة في شبكة HEIF | توليد اصطناعي بواسطة Core Image | IMG-14 |
 | `apple_heic_alpha.heic` | HEIC بألفا، 64×48: اللون (80,120,160) بألفا 64 ومربع أسود معتم في الوسط، فيميّز ألفا مقروءة من ألفا متجاهلة | اصطناعي، بلا رخصة | IMG-15، PROD-02 |
 | `apple_heic_alpha_grid.heic` | الألفا نفسها بحجم 1280×960 (×20)، فيقسّمها ImageIO شبكة. ومعها مربع شفاف تمامًا (x 1090–1190، y 100–200 من الأسفل) بعيد عن حدود البلاطات، فيظهر خطأ موضع البلاطة ثقبًا منقولًا. والمربع الأسود (x 480–800، y 320–640) يعبر حدود 512 عمدًا | اصطناعي، بلا رخصة | IMG-15 (M-04) |
 | `apple_png_p3_icc.png` | PNG بـICC ‏Display P3، ومعه `cICP` كتبه ImageIO | أساس `apple_gainmap_new.jpg` | IMG-08 |
+
+لوحتا IMG-14 من [مولّد HLG](../../../../test_native/make_android_hlg_charts.swift). بصمة SHA-256 للوحة الواحدة `18d732ea88a5e8d3fcb3c05dc2d1f9423b74de262ef44b86e3bca61e6ff42edf`، وللشبكة `153753e24d3e6cac8988c09237b6819c0943480f2d0f60b569a735a62caf6747`.
+
+### عينات PQ لمسار SDR
+
+صور الاختبار اصطناعية، وتضم 16 مستوى إضاءة وأشرطة ألوان. رُمّزت بـ`avifenc` من PNG بقيم ST 2084.
+
+| الملف | التمثيل | ما يرصده |
+|---|---|---|
+| `pq_chart_limited_10.avif` | 3840×1280، ‏BT.2020/PQ ‏YUV 4:2:0 بمدى محدود | تفسير المدى وحياد الرمادي |
+| `pq_grid_rgb_12.avif`، `pq_flat_rgb_12.avif` | 3840×1280، ‏BT.2020/PQ ‏RGB identity، شبكة 4×2 وعنصر واحد | تطابق البكسلات في الشبكة |
+| `pq_chart_rgb_12.avif`، `pq_rotated_rgb_12.avif` | 768×256، نسخة مستقيمة ونسخة تحمل دورانًا وانعكاسًا | مواضع البكسلات واتجاه القص |
+| `pq_alpha_12.avif` | 768×256، أرباع ألفا 0 و64 و128 و255 بعد التقريب إلى 8 بت | قيم الألفا في فك PQ والحفظ ورفع الدقة |
+| `pq_premultiplied_12.avif` | اللوحة نفسها بخيار `--premultiply` وعلاقة `prem` | الرفض عندما يلزم فك مزج الألفا قبل منحنى اللون |
+| `pq_seine_imageio_sdr.png` | ‏ImageIO بطلب SDR إلى sRGB من `seine_hdr_rec2020.avif` | مرجع مستقل لمقارنة ألوان الصورة |
 
 ## ألفا HEIC مفكوكة بـFFmpeg
 

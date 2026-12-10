@@ -15,6 +15,7 @@ import '../domain/image_format_policy.dart';
 import 'current_asset_bytes.dart';
 import 'gallery_saver.dart';
 import 'image_encoder.dart';
+import 'image_probe.dart';
 import 'image_upscaler.dart';
 import 'in_place_replacer.dart';
 import 'native_image_encoder.dart';
@@ -124,18 +125,27 @@ class ImageUpscaleTask extends MediaTask {
       bitDepth: bitDepth,
       ticket: ticket,
     );
-    if (!keepMetadata || platformDecode) {
-      return result;
-    }
+    if (!keepMetadata) return result;
+    final mappedPq =
+        platformDecode &&
+        NativeImageEncoder.android &&
+        ImageProbe.sniff(originalSource) == SniffedFormat.avif &&
+        (await DarkLibCore.inspect(originalSource))?.transfer == Transfer.pq;
+    if (platformDecode && !mappedPq) return result;
     var carried = await ImageEncoder.carryMetadata(
       originalSource,
       result.bytes,
       keepMetadata: true,
+      keepSourceProfile: !mappedPq,
     );
     if (carried == null || carried.isEmpty) {
       return result;
     }
-    if (!keepOriginalTime && !NativeImageEncoder.android) {
+    if (!keepOriginalTime && mappedPq) {
+      final undated = await DarkLibCore.stripDates(carried);
+      if (undated == null) return result;
+      carried = undated;
+    } else if (!keepOriginalTime && !NativeImageEncoder.android) {
       final undated = await NativeImageEncoder.stripDates(carried);
       if (undated != null && undated.isNotEmpty) {
         carried = undated;
