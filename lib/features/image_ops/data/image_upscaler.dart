@@ -1,18 +1,23 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 
+import '../../../core/async/concurrency_limiter.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../src/rust/api/upscale.dart';
 import 'image_upscale_task.dart';
 
 /// Fallin Soft ×2 over DarkLib's tiles (docs/28): DarkLib decodes and cuts
 /// the image and joins the result; each tile runs on the phone's accelerator
-/// (Core ML on iOS, the LiteRT GPU on Android) through `hayn/upscale`.
+/// (Core ML on iOS, LiteRT on Android) through `hayn/upscale`.
 /// Progress is the share of tiles done; cancelling stops before the next.
 class ImageUpscaler {
   ImageUpscaler({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel('hayn/upscale');
 
   final MethodChannel _channel;
+  // Android holds one model session, including the fallback decision, per image.
+  static final _androidJobs = ConcurrencyLimiter(1, lifo: false);
   bool _cancelled = false;
 
   void cancel() => _cancelled = true;
@@ -23,7 +28,17 @@ class ImageUpscaler {
     required Uint8List source,
     Uint8List? normalized,
     void Function(int done, int total)? onProgress,
-  }) async {
+  }) {
+    Future<Uint8List?> runJob() => _run(source, normalized, onProgress);
+    return Platform.isAndroid ? _androidJobs.run(runJob) : runJob();
+  }
+
+  Future<Uint8List?> _run(
+    Uint8List source,
+    Uint8List? normalized,
+    void Function(int done, int total)? onProgress,
+  ) async {
+    if (_cancelled) return null;
     final ImageUpscaleJob job;
     try {
       job = await openImageUpscale(source: source, normalized: normalized);

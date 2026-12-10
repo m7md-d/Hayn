@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<config:device-targeting-config xmlns:config="http://schemas.android.com/apk/config">
+    <config:device-group name="qti_sm8750">
+        <config:device-selector>
+            <config:system-on-chip manufacturer="QTI" model="SM8750" />
+        </config:device-selector>
+    </config:device-group>
+</config:device-targeting-config>

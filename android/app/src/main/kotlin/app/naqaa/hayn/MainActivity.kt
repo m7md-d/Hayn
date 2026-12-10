@@ -39,8 +39,12 @@ class MainActivity : FlutterActivity() {
     // decoder serialises its own regions anyway.
     private val regionExecutor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
-    // Image upscaling: Fallin Soft on the LiteRT GPU, tile by tile (docs/28).
     private var upscale: UpscaleNative? = null
+
+    override fun onFlutterUiDisplayed() {
+        super.onFlutterUiDisplayed()
+        upscale?.prepare()
+    }
 
     override fun onDestroy() {
         pendingInPlace?.result?.success(

@@ -4,10 +4,27 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val playDelivery = providers.gradleProperty("haynPlayDelivery").orNull == "true"
+val upscaleQa = providers.gradleProperty("haynUpscaleQa").orNull == "true"
+
 android {
     namespace = "app.naqaa.hayn"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
+
+    // Qualcomm's dispatcher and FastRPC need real files in nativeLibraryDir.
+    packaging { jniLibs { useLegacyPackaging = true } }
+
+    if (playDelivery) {
+        dynamicFeatures += setOf(":fallin_npu")
+        bundle {
+            deviceTargetingConfig = rootProject.file("upscale-device-targeting.xml")
+            deviceGroup {
+                enableSplit = true
+                defaultGroup = "other"
+            }
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -17,6 +34,7 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "app.naqaa.hayn"
+        if (upscaleQa) applicationIdSuffix = ".upscaleqa"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -45,6 +63,9 @@ android {
         }
     }
 }
+
+// A direct APK, including flutter run --release, has the working NPU target.
+if (!playDelivery) apply(from = rootProject.file("fallin-npu-runtime.gradle"))
 
 kotlin {
     compilerOptions {
