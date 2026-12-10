@@ -8,6 +8,7 @@ import '../../src/rust/api/region.dart' as rust_region;
 import '../../src/rust/api/verify.dart' as rust_verify;
 import '../../src/rust/engine/codec.dart';
 import '../../src/rust/engine/codec/heif_alpha.dart';
+import '../../src/rust/engine/codec/heif_hlg.dart';
 import '../../src/rust/engine/inspect.dart';
 import '../../src/rust/engine/metadata.dart';
 import '../../src/rust/engine/verify.dart';
@@ -15,6 +16,7 @@ import '../../src/rust/frb_generated.dart';
 
 export '../../src/rust/engine/codec.dart' show HdrOutcome, Transcoded;
 export '../../src/rust/engine/codec/heif_alpha.dart' show AlphaStream;
+export '../../src/rust/engine/codec/heif_hlg.dart' show HlgStream;
 export '../../src/rust/api/inspect.dart' show ProfileSpace;
 export '../../src/rust/api/region.dart' show RegionReader, RegionTile;
 export '../../src/rust/engine/inspect.dart' show Facts, Presence, Transfer;
@@ -196,6 +198,24 @@ abstract final class DarkLibCore {
         MediaOperation.bake,
         () => rust_codec.heifAlphaStream(bytes: bytes),
       );
+
+  static Future<HlgStream?> heifHlgStream(Uint8List source) => _call(
+    MediaOperation.bake,
+    () => rust_codec.heifHlgStream(source: source),
+  );
+
+  static Future<Uint8List?> heifAssembleSdr(
+    Uint8List source,
+    String ppmPath,
+    int maxEdge,
+  ) => _call(
+    MediaOperation.bake,
+    () => rust_codec.heifAssembleSdr(
+      source: source,
+      ppmPath: ppmPath,
+      maxEdge: maxEdge,
+    ),
+  );
 
   /// [base] (the platform's decode of [source]) with [grey], the stream's
   /// frames decoded to 8-bit grey, as its alpha: an RGBA PNG. Null when the

@@ -17,6 +17,7 @@ import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'engine/codec.dart';
 import 'engine/codec/heif_alpha.dart';
+import 'engine/codec/heif_hlg.dart';
 import 'engine/format.dart';
 import 'engine/inspect.dart';
 import 'engine/metadata.dart';
@@ -122,6 +123,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   HdrOutcome dco_decode_hdr_outcome(dynamic raw);
+
+  @protected
+  HlgStream dco_decode_hlg_stream(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
@@ -345,6 +349,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   HdrOutcome sse_decode_hdr_outcome(SseDeserializer deserializer);
+
+  @protected
+  HlgStream sse_decode_hlg_stream(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -597,6 +604,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   void sse_encode_hdr_outcome(HdrOutcome self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_hlg_stream(HlgStream self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);

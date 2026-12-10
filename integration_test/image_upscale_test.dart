@@ -14,6 +14,7 @@ import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/features/image_ops/data/current_asset_bytes.dart';
 import 'package:hayn/features/image_ops/data/image_upscale_task.dart';
 import 'package:hayn/features/image_ops/data/image_upscaler.dart';
+import 'package:hayn/features/image_ops/data/native_image_encoder.dart';
 import 'package:hayn/features/image_ops/domain/compress_edit_spec.dart';
 import 'package:hayn/features/image_ops/presentation/compress_screen.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
@@ -23,125 +24,180 @@ import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
-import 'package:hayn/src/rust/engine/inspect.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   _tiles();
 
   testWidgets(
-    'upscale opens CompressScreen comparison and imports a PNG copy',
+    'Live Photo upscales to a still and retains its paired original',
     (tester) async {
       expect((await PhotoManager.requestPermissionExtend()).hasAccess, isTrue);
-      final source = img.Image(width: 45, height: 41, numChannels: 4);
-      for (final p in source) {
-        p.setRgba(32 + p.x * 4, 46 + p.y * 3, 96, p.x < 5 ? 0 : 255);
-      }
-      final original = await PhotoManager.editor.saveImage(
-        img.encodePng(source),
-        filename: 'hayn-upscale-source.png',
-      );
-      final originalBytes = await CurrentAssetBytes.read(original);
-      expect(originalBytes, isNotNull);
+      await tester.runAsync(() async {
+        final original = await _makeLivePhoto();
+        final id = original.id;
+        final channel = NativeImageEncoder.channel;
+        Future<Map?> state(String id) =>
+            channel.invokeMethod<Map>('debugAssetState', {'id': id});
+        final before = await state(id);
+        final originalBytes = await CurrentAssetBytes.read(original);
 
-      final container = ProviderContainer();
-      final router = GoRouter(
-        routes: [
-          GoRoute(
-            path: '/',
-            builder: (_, _) => AssetDetailScreen(assetId: original.id),
-          ),
-          GoRoute(
-            path: '/upscale/:id',
-            pageBuilder: (_, state) => MaterialPage(
-              fullscreenDialog: true,
-              child: CompressScreen(
-                assetIds: [state.pathParameters['id']!],
-                edit: const UpscaleCompressEdit(),
+        final task = ImageUpscaleTask(
+          sourceAssetId: id,
+          format: DefaultFormat.png,
+          replaceOriginal: true,
+        );
+        expect((await task.run().toList()).last, isA<TaskSucceeded>());
+        final copyId = task.outputAssetIds.single;
+        expect(copyId, isNot(id));
+        final copy = (await AssetEntity.fromId(copyId))!;
+        expect(copy.isLivePhoto, isFalse);
+        expect((await state(copyId))!['resources'], hasLength(1));
+        final png = img.decodePng((await copy.originBytes)!)!;
+        expect((png.width, png.height), (160, 128));
+        final red = png.getPixel(20, 20);
+        final blue = png.getPixel(130, 80);
+        expect(red.r, greaterThan(red.b));
+        expect(blue.b, greaterThan(blue.r));
+        expect(await state(id), before);
+        expect(await CurrentAssetBytes.read(original), originalBytes);
+      });
+    },
+    skip: !const bool.fromEnvironment('HAYN_TEST_SIMULATOR'),
+  );
+
+  for (final live in [false, true]) {
+    testWidgets(
+      live
+          ? 'Live Photo compares and offers only Save as copy'
+          : 'upscale opens CompressScreen comparison and imports a PNG copy',
+      (tester) async {
+        expect(
+          (await PhotoManager.requestPermissionExtend()).hasAccess,
+          isTrue,
+        );
+        final AssetEntity original;
+        if (live) {
+          original = await _makeLivePhoto();
+        } else {
+          final source = img.Image(width: 45, height: 41, numChannels: 4);
+          for (final p in source) {
+            p.setRgba(32 + p.x * 4, 46 + p.y * 3, 96, p.x < 5 ? 0 : 255);
+          }
+          original = await PhotoManager.editor.saveImage(
+            img.encodePng(source),
+            filename: 'hayn-upscale-source.png',
+          );
+        }
+        final originalBytes = await CurrentAssetBytes.read(original);
+        expect(originalBytes, isNotNull);
+
+        final container = ProviderContainer();
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => AssetDetailScreen(assetId: original.id),
+            ),
+            GoRoute(
+              path: '/upscale/:id',
+              pageBuilder: (_, state) => MaterialPage(
+                fullscreenDialog: true,
+                child: CompressScreen(
+                  assetIds: [state.pathParameters['id']!],
+                  edit: const UpscaleCompressEdit(),
+                ),
               ),
             ),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              routerConfig: router,
+              theme: AppTheme.light,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale('en'),
+            ),
           ),
-        ],
-      );
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(
-            routerConfig: router,
-            theme: AppTheme.light,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            locale: const Locale('en'),
-          ),
-        ),
-      );
-      try {
-        final more = find.text('More');
-        await _until(tester, () => more.evaluate().isNotEmpty);
-        await tester.tap(more);
-        await _until(
-          tester,
-          () => find.text('Upscale photo').evaluate().isNotEmpty,
         );
-        await tester.pump(const Duration(milliseconds: 500));
-        await tester.tap(find.text('Upscale photo'));
+        try {
+          final more = find.text('More');
+          await _until(tester, () => more.evaluate().isNotEmpty);
+          await tester.tap(more);
+          await _until(
+            tester,
+            () => find.text('Upscale photo').evaluate().isNotEmpty,
+          );
+          await tester.pump(const Duration(milliseconds: 500));
+          await tester.tap(find.text('Upscale photo'));
 
-        await _until(
-          tester,
-          () => find.byType(CompressScreen).evaluate().isNotEmpty,
-        );
-        await _until(
-          tester,
-          () =>
-              find.byType(HaynComparisonViewer).evaluate().isNotEmpty &&
-              find.text('Upscaled').evaluate().isNotEmpty &&
-              find.text('Upscaling…').evaluate().isEmpty &&
-              find.text('Compressing…').evaluate().isEmpty,
-        );
+          await _until(
+            tester,
+            () => find.byType(CompressScreen).evaluate().isNotEmpty,
+          );
+          await _until(
+            tester,
+            () =>
+                find.byType(HaynComparisonViewer).evaluate().isNotEmpty &&
+                find.text('Upscaled').evaluate().isNotEmpty &&
+                find.text('Upscaling…').evaluate().isEmpty &&
+                find.text('Compressing…').evaluate().isEmpty,
+          );
+          if (live) {
+            expect(find.text('Replace original'), findsNothing);
+            expect(find.text('Save as copy'), findsOneWidget);
+            return;
+          }
 
-        await tester.tap(find.text('Advanced'));
-        await _until(
-          tester,
-          () => find.byType(HaynAdvancedSettingsCard).evaluate().isNotEmpty,
-        );
-        await tester.tap(find.byIcon(Icons.expand_more_rounded).last);
-        await _until(tester, () => find.text('PNG').evaluate().isNotEmpty);
-        await tester.pump(const Duration(milliseconds: 400));
-        await tester.ensureVisible(find.text('PNG').last);
-        await tester.tap(find.text('PNG').last);
-        await tester.pump(const Duration(milliseconds: 100));
-        Navigator.of(tester.element(find.text('PNG').last)).pop();
-        await tester.pump(const Duration(milliseconds: 500));
-        await _until(
-          tester,
-          () => find.text('Compressing…').evaluate().isEmpty,
-        );
+          await tester.tap(find.text('Advanced'));
+          await _until(
+            tester,
+            () => find.byType(HaynAdvancedSettingsCard).evaluate().isNotEmpty,
+          );
+          await tester.tap(find.byIcon(Icons.expand_more_rounded).last);
+          await _until(tester, () => find.text('PNG').evaluate().isNotEmpty);
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.ensureVisible(find.text('PNG').last);
+          await tester.tap(find.text('PNG').last);
+          await tester.pump(const Duration(milliseconds: 100));
+          Navigator.of(tester.element(find.text('PNG').last)).pop();
+          await tester.pump(const Duration(milliseconds: 500));
+          await _until(
+            tester,
+            () => find.text('Compressing…').evaluate().isEmpty,
+          );
 
-        await tester.tap(find.text('Save').first);
-        await _until(tester, () {
-          final tasks = container.read(taskRunnerProvider);
-          return tasks.isNotEmpty && tasks.single.status != TaskStatus.running;
-        });
-        final result = container.read(taskRunnerProvider).single;
-        expect(result.error, isNull);
-        expect(result.status, TaskStatus.completed);
-        expect(result.task.outputAssetIds.single, isNot(original.id));
-        final saved = await AssetEntity.fromId(
-          result.task.outputAssetIds.single,
-        );
-        final output = img.decodePng((await saved!.originBytes)!);
-        expect(output, isNotNull);
-        expect((output!.width, output.height), (90, 82));
-        expect(output.getPixel(0, 0).a, 0);
-        expect(output.getPixel(89, 81).a, 255);
-        expect(await CurrentAssetBytes.read(original), originalBytes);
-      } finally {
-        await tester.pumpWidget(const SizedBox.shrink());
-        router.dispose();
-        container.dispose();
-      }
-    },
-  );
+          await tester.tap(find.text('Save').first);
+          await _until(tester, () {
+            final tasks = container.read(taskRunnerProvider);
+            return tasks.isNotEmpty &&
+                tasks.single.status != TaskStatus.running;
+          });
+          final result = container.read(taskRunnerProvider).single;
+          expect(result.error, isNull);
+          expect(result.status, TaskStatus.completed);
+          expect(result.task.outputAssetIds.single, isNot(original.id));
+          final saved = await AssetEntity.fromId(
+            result.task.outputAssetIds.single,
+          );
+          final output = img.decodePng((await saved!.originBytes)!);
+          expect(output, isNotNull);
+          expect((output!.width, output.height), (90, 82));
+          expect(output.getPixel(0, 0).a, 0);
+          expect(output.getPixel(89, 81).a, 255);
+          expect(await CurrentAssetBytes.read(original), originalBytes);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          router.dispose();
+          container.dispose();
+        }
+      },
+      skip: live && !const bool.fromEnvironment('HAYN_TEST_SIMULATOR'),
+    );
+  }
 
   // UI-35: HDR, gain-map and deep photos are upscaled as SDR, not refused.
   testWidgets('HDR, gain-map and 16-bit photos upscale to SDR', (tester) async {
@@ -206,6 +262,19 @@ void main() {
     // which the bake refuses (no mislabeled pixels): proven on a phone only.
     expect(results['HLG HEIC'], isNotNull);
   });
+}
+
+Future<AssetEntity> _makeLivePhoto() async {
+  final docs = await getApplicationDocumentsDirectory();
+  final fixtures = '${docs.path}/upscale-live';
+  final made = (await NativeImageEncoder.channel.invokeMethod<Map>(
+    'debugSaveLivePhoto',
+    {'photo': '$fixtures/still.heic', 'video': '$fixtures/paired.mov'},
+  ))!;
+  expect(made['live'], isTrue);
+  final original = (await AssetEntity.fromId(made['id']! as String))!;
+  expect(original.isLivePhoto, isTrue);
+  return original;
 }
 
 // UI-36: the model on the accelerator, tile by tile, with progress per tile

@@ -126,22 +126,29 @@ class ImageUpscaleTask extends MediaTask {
       ticket: ticket,
     );
     if (!keepMetadata) return result;
-    final mappedPq =
+    final mappedAndroidHdr =
         platformDecode &&
         NativeImageEncoder.android &&
-        ImageProbe.sniff(originalSource) == SniffedFormat.avif &&
-        (await DarkLibCore.inspect(originalSource))?.transfer == Transfer.pq;
-    if (platformDecode && !mappedPq) return result;
+        switch (ImageProbe.sniff(originalSource)) {
+          SniffedFormat.avif =>
+            (await DarkLibCore.inspect(originalSource))?.transfer ==
+                Transfer.pq,
+          SniffedFormat.heic =>
+            (await DarkLibCore.inspect(originalSource))?.transfer ==
+                Transfer.hlg,
+          _ => false,
+        };
+    if (platformDecode && !mappedAndroidHdr) return result;
     var carried = await ImageEncoder.carryMetadata(
       originalSource,
       result.bytes,
       keepMetadata: true,
-      keepSourceProfile: !mappedPq,
+      keepSourceProfile: !mappedAndroidHdr,
     );
     if (carried == null || carried.isEmpty) {
       return result;
     }
-    if (!keepOriginalTime && mappedPq) {
+    if (!keepOriginalTime && mappedAndroidHdr) {
       final undated = await DarkLibCore.stripDates(carried);
       if (undated == null) return result;
       carried = undated;
@@ -169,7 +176,7 @@ class ImageUpscaleTask extends MediaTask {
     try {
       final current = await AssetEntity.fromId(sourceAssetId);
       if (current == null) throw ImageUpscaleFailure.read;
-      if (current.type != AssetType.image || current.isLivePhoto) {
+      if (current.type != AssetType.image) {
         throw ImageUpscaleFailure.animated;
       }
       asset = current;
@@ -183,7 +190,8 @@ class ImageUpscaleTask extends MediaTask {
     }
     if (_cancelled) return;
 
-    final keepTime = replaceOriginal || keepOriginalTime;
+    final wantsReplacement = replaceOriginal && !asset.isLivePhoto;
+    final keepTime = wantsReplacement || keepOriginalTime;
     var usedPlatformDecode = platformDecode;
     EncodedImage? encoded = _precomputed;
     _precomputed = null;
@@ -278,7 +286,7 @@ class ImageUpscaleTask extends MediaTask {
     yield const TaskProgress(progress: .9, phase: 'save');
     if (_cancelled) return;
 
-    final replacing = replaceOriginal
+    final replacing = wantsReplacement
         ? OriginalReplacement(trash: _trash)
         : null;
     if (replacing != null) {

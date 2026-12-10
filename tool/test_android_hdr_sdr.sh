@@ -3,8 +3,13 @@
 # Usage: bash tool/test_android_hdr_sdr.sh <adb serial>
 # Set HAYN_TEST_HLG_DECODER=false on a device without HEIC Main10.
 set -euo pipefail
-cd "$(dirname "$0")/.."
-ADB=(adb -s "${1:?Android serial required}")
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+SERIAL="${1:?Android serial required}"
+if [[ -z "${HAYN_HDR_FIXTURES:-}" ]]; then
+  exec python3 tool/hdr_fixtures.py android bash "$ROOT/tool/test_android_hdr_sdr.sh" "$@"
+fi
+ADB=(adb -s "$SERIAL")
 QA_PACKAGE=app.naqaa.hayn.upscaleqa
 PORT=18772
 TARGET=integration_test/android_hdr_sdr_test.dart
@@ -25,7 +30,7 @@ if [[ "$PACKAGE" != "$QA_PACKAGE" ]]; then
   exit 1
 fi
 
-python3 -m http.server "$PORT" --bind 127.0.0.1 --directory native/darklib/tests/fixtures > "$OUT/server.log" 2>&1 &
+python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$HAYN_HDR_FIXTURES" > "$OUT/server.log" 2>&1 &
 SERVER=$!
 cleanup() {
   kill "$SERVER" 2>/dev/null || true
@@ -37,6 +42,6 @@ cleanup() {
 }
 trap cleanup EXIT
 "${ADB[@]}" reverse "tcp:$PORT" "tcp:$PORT"
-flutter drive --profile --no-pub --keep-app-running -d "$1" \
+flutter drive --profile --no-pub --keep-app-running -d "$SERIAL" \
   --driver=test_driver/integration_test.dart --target="$TARGET" \
   --use-application-binary "$APK" 2>&1 | tee "$OUT/test.log"
