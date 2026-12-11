@@ -3096,7 +3096,14 @@ enum VideoCompressorNative {
       throw Failure(why: "no video track")
     }
     let audioTracks = try await asset.loadTracks(withMediaType: .audio)
-    let duration = try await asset.load(.duration)
+    // Use the presentation ranges so the export includes an audio tail past
+    // the last picture. AVAsset.duration can use a different AAC priming delay.
+    var sourceEnd = CMTime.zero
+    for track in [video] + audioTracks {
+      let end = try await track.load(.timeRange).end
+      if end.isNumeric { sourceEnd = CMTimeMaximum(sourceEnd, end) }
+    }
+    guard sourceEnd > .zero else { throw Failure(why: "no playable duration") }
     let transform = try await video.load(.preferredTransform)
     let formats = try await video.load(.formatDescriptions)
     let transfer = formats.first.flatMap {
@@ -3111,12 +3118,12 @@ enum VideoCompressorNative {
     let timeRange: CMTimeRange
     if let startUs, let endUs, startUs >= 0, endUs > startUs {
       let start = CMTime(value: startUs, timescale: 1_000_000)
-      let end = CMTimeMinimum(CMTime(value: endUs, timescale: 1_000_000), duration)
+      let end = CMTimeMinimum(CMTime(value: endUs, timescale: 1_000_000), sourceEnd)
       guard end > start else { throw Failure(why: "trim interval") }
       timeRange = CMTimeRange(start: start, end: end)
       reader.timeRange = timeRange
     } else {
-      timeRange = CMTimeRange(start: .zero, duration: duration)
+      timeRange = CMTimeRange(start: .zero, end: sourceEnd)
     }
     let ext = (output as NSString).pathExtension.lowercased()
     let writer = try AVAssetWriter(outputURL: URL(fileURLWithPath: output),
@@ -3197,7 +3204,7 @@ enum VideoCompressorNative {
         at: .zero
       )
       let instruction = AVMutableVideoCompositionInstruction()
-      instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+      instruction.timeRange = CMTimeRange(start: .zero, end: sourceEnd)
       instruction.layerInstructions = [layer]
       comp.instructions = [instruction]
       comp.renderSize = CGSize(width: inputWidth, height: inputHeight)
