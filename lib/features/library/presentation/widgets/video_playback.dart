@@ -12,11 +12,13 @@ abstract class VideoPlayback extends ValueNotifier<VideoPlayerValue> {
   @visibleForTesting
   static Future<VideoPlayback> Function(File file)? debugOpen;
 
-  static Future<VideoPlayback> open(File file) async {
+  /// [together] asks for a player that [playTogether] can start on a shared
+  /// clock; on iOS that is the native player even for a centered aperture.
+  static Future<VideoPlayback> open(File file, {bool together = false}) async {
     final override = debugOpen;
     if (override != null) return override(file);
     if (Platform.isIOS) {
-      final aperture = await _AperturePlayback.open(file);
+      final aperture = await _AperturePlayback.open(file, always: together);
       if (aperture != null) return aperture;
     }
     final controller = VideoPlayerController.file(
@@ -36,6 +38,22 @@ abstract class VideoPlayback extends ValueNotifier<VideoPlayerValue> {
       rethrow;
     }
   }
+
+  /// Starts [players] at the same instant when the platform allows it;
+  /// otherwise starts them back to back and leaves the rest to [setSpeed].
+  static Future<void> playTogether(List<VideoPlayback> players) async {
+    if (players.length > 1 && players.every((p) => p is _AperturePlayback)) {
+      await _AperturePlayback.playTogether(players.cast());
+      return;
+    }
+    await Future.wait([for (final p in players) p.play()]);
+  }
+
+  /// Reads the position from the player now, not the last polled sample.
+  Future<Duration> currentPosition() async => value.position;
+
+  /// Changes the rate of a running player without pausing or seeking.
+  Future<void> setSpeed(double speed) async {}
 
   Widget surface();
   Future<void> play();
@@ -64,6 +82,11 @@ class _PluginPlayback extends VideoPlayback {
   @override
   Future<void> setVolume(double volume) => controller.setVolume(volume);
   @override
+  Future<Duration> currentPosition() async =>
+      await controller.position ?? controller.value.position;
+  @override
+  Future<void> setSpeed(double speed) => controller.setPlaybackSpeed(speed);
+  @override
   Future<void> close() async {
     controller.removeListener(_update);
     dispose();
@@ -83,9 +106,13 @@ class _AperturePlayback extends VideoPlayback {
   bool _closed = false;
   bool _reading = false;
 
-  static Future<_AperturePlayback?> open(File file) async {
+  static Future<_AperturePlayback?> open(
+    File file, {
+    bool always = false,
+  }) async {
     final data = await _channel.invokeMapMethod<String, Object?>('prepare', {
       'path': file.path,
+      'always': always,
     });
     if (data == null) return null;
     return _AperturePlayback(
@@ -157,6 +184,29 @@ class _AperturePlayback extends VideoPlayback {
     value = value.copyWith(isPlaying: true);
     _startPolling();
   }
+
+  static Future<void> playTogether(List<_AperturePlayback> players) async {
+    await _channel.invokeMethod<void>('playTogether', {
+      'ids': [for (final p in players) p.id],
+    });
+    for (final p in players) {
+      if (p._closed) continue;
+      p.value = p.value.copyWith(isPlaying: true);
+      p._startPolling();
+    }
+  }
+
+  @override
+  Future<Duration> currentPosition() async {
+    final state = await _channel.invokeMapMethod<String, Object?>('state', {
+      'id': id,
+    });
+    final us = state?['us'];
+    return us is int ? Duration(microseconds: us) : value.position;
+  }
+
+  @override
+  Future<void> setSpeed(double speed) => _send('speed', {'speed': speed});
 
   @override
   Future<void> pause() async {
