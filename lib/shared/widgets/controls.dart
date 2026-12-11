@@ -101,16 +101,22 @@ class HaynSegmentedPill<T> extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (item.icon != null) ...[
-                              Icon(item.icon, size: 14,
-                                  color: selected ? theme.colorScheme.onSurface : hc.text2),
+                              Icon(
+                                item.icon,
+                                size: 14,
+                                color: selected
+                                    ? theme.colorScheme.onSurface
+                                    : hc.text2,
+                              ),
                               const SizedBox(width: AppSpacing.s1),
                             ],
                             AnimatedDefaultTextStyle(
                               duration: AppDuration.fast,
                               curve: AppCurves.standard,
                               style: theme.textTheme.labelLarge!.copyWith(
-                                fontWeight:
-                                    selected ? FontWeight.w600 : FontWeight.w500,
+                                fontWeight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
                                 color: selected
                                     ? theme.colorScheme.onSurface
                                     : hc.text2,
@@ -171,13 +177,13 @@ class HaynValueSlider extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(
-              child: Text(label, style: theme.textTheme.bodyMedium),
-            ),
+            Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
             if (valueLabel != null)
               Container(
                 padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.s2, vertical: 2),
+                  horizontal: AppSpacing.s2,
+                  vertical: 2,
+                ),
                 decoration: BoxDecoration(
                   color: hc.accentSoft,
                   borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -245,16 +251,16 @@ class _SliderDragGuard extends StatelessWidget {
       gestures: {
         VerticalDragGestureRecognizer:
             GestureRecognizerFactoryWithHandlers<VerticalDragGestureRecognizer>(
-          () => VerticalDragGestureRecognizer(),
-          (instance) {
-            // Empty callbacks — we only register the recognizer to claim
-            // vertical drags in the arena and stop a parent scroll from
-            // hijacking the slider thumb. No actual reaction.
-            instance.onStart = (_) {};
-            instance.onUpdate = (_) {};
-            instance.onEnd = (_) {};
-          },
-        ),
+              () => VerticalDragGestureRecognizer(),
+              (instance) {
+                // Empty callbacks — we only register the recognizer to claim
+                // vertical drags in the arena and stop a parent scroll from
+                // hijacking the slider thumb. No actual reaction.
+                instance.onStart = (_) {};
+                instance.onUpdate = (_) {};
+                instance.onEnd = (_) {};
+              },
+            ),
       },
       child: child,
     );
@@ -372,8 +378,11 @@ class HaynListCell extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadius.sm),
             ),
             alignment: Alignment.center,
-            child: Icon(leadingIcon, size: 18,
-                color: danger ? hc.dangerColor : hc.accent),
+            child: Icon(
+              leadingIcon,
+              size: 18,
+              color: danger ? hc.dangerColor : hc.accent,
+            ),
           )
         : null;
 
@@ -402,8 +411,10 @@ class HaynListCell extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(label,
-                      style: theme.textTheme.bodyLarge?.copyWith(color: color)),
+                  Text(
+                    label,
+                    style: theme.textTheme.bodyLarge?.copyWith(color: color),
+                  ),
                   if (description != null) ...[
                     const SizedBox(height: 2),
                     Text(
@@ -472,7 +483,8 @@ class HaynListSection extends StatelessWidget {
         if (title != null)
           Padding(
             padding: const EdgeInsetsDirectional.only(
-              start: AppSpacing.md, bottom: AppSpacing.s2,
+              start: AppSpacing.md,
+              bottom: AppSpacing.s2,
             ),
             child: Text(
               title!.toUpperCase(),
@@ -508,7 +520,9 @@ class HaynListSection extends StatelessWidget {
         if (footer != null)
           Padding(
             padding: const EdgeInsetsDirectional.only(
-              start: AppSpacing.md, top: AppSpacing.s2, end: AppSpacing.md,
+              start: AppSpacing.md,
+              top: AppSpacing.s2,
+              end: AppSpacing.md,
             ),
             child: Text(
               footer!,

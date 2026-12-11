@@ -14,31 +14,36 @@ void main() {
   late WidgetRef ref;
 
   Future<void> pumpApp(WidgetTester tester) async {
-    await tester.pumpWidget(ProviderScope(
-      child: Consumer(builder: (context, r, _) {
-        ref = r;
-        // Same wiring as HaynApp.
-        final preferred = r.watch(themeProvider);
-        return MaterialApp(
-          themeMode: r.watch(appliedThemeProvider) ?? preferred,
-          theme: ThemeData(brightness: Brightness.light),
-          darkTheme: ThemeData(brightness: Brightness.dark),
-          builder: (_, child) => SmoothSwitch(child: child!),
-          home: Builder(
-            builder: (c) => Text(
-              '${ref.watch(themeProvider).name} on ${Theme.of(c).brightness.name}',
-            ),
-          ),
-        );
-      }),
-    ));
+    await tester.pumpWidget(
+      ProviderScope(
+        child: Consumer(
+          builder: (context, r, _) {
+            ref = r;
+            // Same wiring as HaynApp.
+            final preferred = r.watch(themeProvider);
+            return MaterialApp(
+              themeMode: r.watch(appliedThemeProvider) ?? preferred,
+              theme: ThemeData(brightness: Brightness.light),
+              darkTheme: ThemeData(brightness: Brightness.dark),
+              builder: (_, child) => SmoothSwitch(child: child!),
+              home: Builder(
+                builder: (c) => Text(
+                  '${ref.watch(themeProvider).name} on ${Theme.of(c).brightness.name}',
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
   setUp(() => SharedPreferences.setMockInitialValues({'theme_mode': 'light'}));
 
-  testWidgets('the selection paints in the current look for one frame only',
-      (tester) async {
+  testWidgets('the selection paints in the current look for one frame only', (
+    tester,
+  ) async {
     await pumpApp(tester);
     expect(find.text('light on light'), findsOneWidget);
 
@@ -53,8 +58,7 @@ void main() {
     expect(find.text('dark on dark'), findsOneWidget);
   });
 
-  testWidgets('picks within one frame keep the on-screen look',
-      (tester) async {
+  testWidgets('picks within one frame keep the on-screen look', (tester) async {
     await pumpApp(tester);
 
     unawaited(ref.read(themeProvider.notifier).setTheme(ThemeMode.dark));
@@ -67,8 +71,9 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('re-picking the current mode does not pin the theme',
-      (tester) async {
+  testWidgets('re-picking the current mode does not pin the theme', (
+    tester,
+  ) async {
     await pumpApp(tester);
     await ref.read(themeProvider.notifier).setTheme(ThemeMode.light);
     expect(ref.read(appliedThemeProvider), isNull);

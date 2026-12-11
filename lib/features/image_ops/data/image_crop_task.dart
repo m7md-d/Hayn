@@ -351,6 +351,17 @@ class ImageCropTask extends MediaTask {
           ? outPixels * 2 + 2 * sourceBytes
           : wholePixels * 4 + outPixels * 2 + 2 * sourceBytes;
     }
+    // Android's transparent HEIC from a PNG/WebP (IMG-19): HeicTiles decodes
+    // the source whole once and encodes the colour, then the alpha grid, from
+    // it. A transparent HEIF source is declined (IMG-15) and takes the full
+    // path below.
+    if (resolved == DefaultFormat.heic &&
+        onAndroid &&
+        facts.alpha == true &&
+        facts.directHdr != true &&
+        (source == SniffedFormat.png || source == SniffedFormat.webp)) {
+      return wholePixels * 4 + outPixels * 2 + 2 * sourceBytes;
+    }
     if ((resolved == DefaultFormat.jpeg || resolved == DefaultFormat.png) &&
         !(onAndroid && facts.directHdr == true)) {
       final regionCrop = onAndroid
@@ -421,6 +432,20 @@ class ImageCropTask extends MediaTask {
     };
     final canNativeDirect =
         directFormat != null && !(android && facts.directHdr == true);
+    // Android's transparent HEIC is 8 bits (its alpha grid, IMG-19): a 10-bit
+    // choice is recorded as for a phone without Main10.
+    final eightBitAlpha =
+        android &&
+        target.format == DefaultFormat.heic &&
+        facts.alpha == true &&
+        depth == 10;
+    if (canNativeDirect && eightBitAlpha) {
+      MediaDiagnostics.record(
+        MediaBackend.androidHeic,
+        MediaOperation.encode,
+        MediaDiagnosticCode.depthReduced,
+      );
+    }
     if (canNativeDirect) {
       final nativeOut = await NativeImageEncoder.cropImage(
         source: src,
@@ -433,7 +458,9 @@ class ImageCropTask extends MediaTask {
         fh: cropFraction.height,
         format: directFormat,
         quality: quality,
-        bitDepth: target.format == DefaultFormat.heic ? depth : 0,
+        bitDepth: target.format == DefaultFormat.heic
+            ? (eightBitAlpha ? 8 : depth)
+            : 0,
         // A gain-map source decodes its SDR base, which is the SDR
         // result; only PQ/HLG needs the tone-mapped rendition, and asking for
         // it sent every Ultra HDR photo off the bounded paths (RUN-06).

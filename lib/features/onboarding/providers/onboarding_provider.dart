@@ -32,8 +32,9 @@ class OnboardingNotifier extends Notifier<bool> {
   }
 }
 
-final onboardingCompletedProvider =
-    NotifierProvider<OnboardingNotifier, bool>(OnboardingNotifier.new);
+final onboardingCompletedProvider = NotifierProvider<OnboardingNotifier, bool>(
+  OnboardingNotifier.new,
+);
 
 /// Read the persisted flag without instantiating Riverpod. Call this in
 /// `main()` to seed the provider override.

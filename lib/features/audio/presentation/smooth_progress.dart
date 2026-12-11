@@ -14,10 +14,10 @@ import 'dart:math' as math;
 
 class KeyframeProgressInterpolator {
   KeyframeProgressInterpolator({double? estimatedDurationSeconds})
-      : _velocity = estimatedDurationSeconds != null &&
-                estimatedDurationSeconds > 0
-            ? (1.0 / math.max(1.5, estimatedDurationSeconds)).clamp(0.004, 0.35)
-            : 0.06;
+    : _velocity =
+          estimatedDurationSeconds != null && estimatedDurationSeconds > 0
+          ? (1.0 / math.max(1.5, estimatedDurationSeconds)).clamp(0.004, 0.35)
+          : 0.06;
 
   double _displayed = 0.0;
   double _keyframe = 0.0;

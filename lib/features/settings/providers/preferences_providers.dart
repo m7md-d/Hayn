@@ -28,13 +28,13 @@ enum DefaultFormat {
   /// Static name (Apple-flavoured). Use [labelFor] when you have the device
   /// capabilities so the HEIC/HEIF naming follows the platform.
   String get techName => switch (this) {
-        DefaultFormat.auto => 'Auto',
-        DefaultFormat.avif => 'AVIF',
-        DefaultFormat.heic => 'HEIC',
-        DefaultFormat.webp => 'WebP',
-        DefaultFormat.jpeg => 'JPEG',
-        DefaultFormat.png => 'PNG',
-      };
+    DefaultFormat.auto => 'Auto',
+    DefaultFormat.avif => 'AVIF',
+    DefaultFormat.heic => 'HEIC',
+    DefaultFormat.webp => 'WebP',
+    DefaultFormat.jpeg => 'JPEG',
+    DefaultFormat.png => 'PNG',
+  };
 
   /// Display name swapped for platform: HEIC on Apple, HEIF elsewhere.
   /// Pass in the capabilities so this layer stays decoupled from Platform.
@@ -96,8 +96,8 @@ class DefaultFormatNotifier extends Notifier<DefaultFormat> {
 
 final defaultFormatProvider =
     NotifierProvider<DefaultFormatNotifier, DefaultFormat>(
-  DefaultFormatNotifier.new,
-);
+      DefaultFormatNotifier.new,
+    );
 
 // Quality / speed target.
 enum DefaultQuality { lightning, balanced, highest }
@@ -138,17 +138,17 @@ class DefaultQualityNotifier extends Notifier<DefaultQuality> {
 
 final defaultQualityProvider =
     NotifierProvider<DefaultQualityNotifier, DefaultQuality>(
-  DefaultQualityNotifier.new,
-);
+      DefaultQualityNotifier.new,
+    );
 
 /// The 0–100 quality each speed target maps to. Shared so every surface that
 /// estimates or encodes (the selection chip AND the compress screen) reads the
 /// SAME number — otherwise the two show contradicting savings.
 int qualityIntFor(DefaultQuality q) => switch (q) {
-      DefaultQuality.lightning => 50,
-      DefaultQuality.balanced => 80,
-      DefaultQuality.highest => 95,
-    };
+  DefaultQuality.lightning => 50,
+  DefaultQuality.balanced => 80,
+  DefaultQuality.highest => 95,
+};
 
 // Trash retention in days.
 class TrashRetentionNotifier extends Notifier<int> {

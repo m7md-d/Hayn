@@ -69,10 +69,7 @@ ThemeRevealProfile pickRevealProfile([math.Random? rng]) => _curtain;
 // Uses BlendMode.dstOut so the GPU does the masking in a single pass.
 // ─────────────────────────────────────────────────────────────────────────────
 class SnapshotMaskPainter extends CustomPainter {
-  SnapshotMaskPainter({
-    required this.snapshot,
-    required this.revealedPath,
-  });
+  SnapshotMaskPainter({required this.snapshot, required this.revealedPath});
 
   final ui.Image snapshot;
   final Path revealedPath;
@@ -80,7 +77,11 @@ class SnapshotMaskPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final src = Rect.fromLTWH(
-        0, 0, snapshot.width.toDouble(), snapshot.height.toDouble());
+      0,
+      0,
+      snapshot.width.toDouble(),
+      snapshot.height.toDouble(),
+    );
     final dst = Offset.zero & size;
 
     canvas.saveLayer(dst, Paint());

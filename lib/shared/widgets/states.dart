@@ -157,11 +157,7 @@ class HaynErrorState extends StatelessWidget {
 }
 
 class HaynLoadingState extends StatelessWidget {
-  const HaynLoadingState({
-    this.message,
-    this.size = 32,
-    super.key,
-  });
+  const HaynLoadingState({this.message, this.size = 32, super.key});
 
   final String? message;
   final double size;

@@ -253,6 +253,7 @@
 - **الحالة (2026-12-11): أُصلح، ومختبر على Galaxy S25 Edge، وقُرئ ناتجه على iPhone 13 Pro وبـImageIO على الماك.** التفاصيل والأرقام في [31-HEIC-ALPHA](31-HEIC-ALPHA.md).
   - شبكة ألوان وشبكة شفافية (إضاءتها الشفافية) من مرمّز الجهاز، تدمجهما DarkLib (`join_alpha`) ببنية آبل.
   - الشفافية بـQP الألوان (قرار المستخدم).
+  - والقص إلى HEIC كذلك عبر `RegionCrop` (اختبار `a transparent PNG cropped to HEIC keeps its alpha`).
   - الاختبارات: `two_android_grids_join_into_a_heif_with_an_alpha_grid` و`grids_that_do_not_match_are_not_joined` (Rust)، و`android_encoder_route_test.dart`، و`heic_alpha_device_test.dart` (Galaxy وiPhone).
 - **الدراسة (2026-12-11):** ممكن ومثبت بنموذج: [31-HEIC-ALPHA](31-HEIC-ALPHA.md).
   - مرمّز Galaxy S25 Edge العتادي رمّز الشفافية صورةً 4:2:0 بالنطاق الكامل.

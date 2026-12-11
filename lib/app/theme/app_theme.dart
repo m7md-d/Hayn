@@ -186,10 +186,7 @@ abstract final class AppTheme {
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final on = states.contains(WidgetState.selected);
-          return IconThemeData(
-            color: on ? ext.accent : ext.text3,
-            size: 22,
-          );
+          return IconThemeData(color: on ? ext.accent : ext.text3, size: 22);
         }),
       ),
 
@@ -222,7 +219,10 @@ abstract final class AppTheme {
         titleTextStyle: textTheme.titleLarge,
         contentTextStyle: textTheme.bodyMedium?.copyWith(color: secondary),
         actionsPadding: const EdgeInsets.fromLTRB(
-          AppSpacing.md, 0, AppSpacing.md, AppSpacing.s2,
+          AppSpacing.md,
+          0,
+          AppSpacing.md,
+          AppSpacing.s2,
         ),
       ),
 
@@ -357,7 +357,12 @@ abstract final class AppTheme {
   //   labelSmall     12/16 w500  ← iOS caption / badge
   // ───────────────────────────────────────────────────────────────────────────
   static TextTheme _textTheme(Color text, Color secondary) {
-    TextStyle style(double size, double height, FontWeight weight, {Color? color}) {
+    TextStyle style(
+      double size,
+      double height,
+      FontWeight weight, {
+      Color? color,
+    }) {
       return TextStyle(
         fontFamily: kFontFamily,
         fontSize: size,

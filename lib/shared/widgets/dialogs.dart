@@ -86,7 +86,10 @@ class _HaynConfirmDialog extends StatelessWidget {
       insetPadding: const EdgeInsets.all(AppSpacing.lg),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.s3,
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.s3,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,

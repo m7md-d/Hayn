@@ -22,8 +22,9 @@ void main() {
     });
 
     test('changing assets recomputes the display list', () {
-      final base =
-          const LibraryState().copyWith(assets: [_img('a'), _img('b')]);
+      final base = const LibraryState().copyWith(
+        assets: [_img('a'), _img('b')],
+      );
       final grown = base.copyWith(assets: [_img('a'), _img('b'), _img('c')]);
 
       expect(identical(base.displayAssets, grown.displayAssets), isFalse);
@@ -31,8 +32,9 @@ void main() {
     });
 
     test('changing the sort recomputes the display list', () {
-      final base =
-          const LibraryState().copyWith(assets: [_img('a'), _img('b')]);
+      final base = const LibraryState().copyWith(
+        assets: [_img('a'), _img('b')],
+      );
       final sorted = base.copyWith(
         sortFilter: const LibrarySortFilter(sort: LibrarySort.largestFirst),
       );
@@ -50,10 +52,11 @@ void main() {
         sortFilter: const LibrarySortFilter(sort: LibrarySort.largestFirst),
       );
 
-      expect(
-        state.displayAssets.map((a) => a.id).toList(),
-        ['big', 'mid', 'small'],
-      );
+      expect(state.displayAssets.map((a) => a.id).toList(), [
+        'big',
+        'mid',
+        'small',
+      ]);
       AssetSizeCache.clear();
     });
 
@@ -77,14 +80,16 @@ void main() {
 
   group('LibraryState.entries spine', () {
     test('mirrors displayAssets order and ids (legacy/album path)', () {
-      final base =
-          const LibraryState().copyWith(assets: [_img('a'), _img('b')]);
+      final base = const LibraryState().copyWith(
+        assets: [_img('a'), _img('b')],
+      );
       expect(base.entries.map((e) => e.id).toList(), ['a', 'b']);
     });
 
     test('selection toggles carry the spine by reference (no rebuild)', () {
-      final base =
-          const LibraryState().copyWith(assets: [_img('a'), _img('b')]);
+      final base = const LibraryState().copyWith(
+        assets: [_img('a'), _img('b')],
+      );
       final selected = base.copyWith(selectedIds: {'a'});
       expect(identical(base.entries, selected.entries), isTrue);
     });

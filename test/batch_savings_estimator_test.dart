@@ -18,10 +18,14 @@ void main() {
     });
 
     test('Higher quality always produces a larger ratio than lower', () {
-      final low =
-          BatchSavingsEstimator.compressionRatio(DefaultFormat.avif, 40);
-      final high =
-          BatchSavingsEstimator.compressionRatio(DefaultFormat.avif, 95);
+      final low = BatchSavingsEstimator.compressionRatio(
+        DefaultFormat.avif,
+        40,
+      );
+      final high = BatchSavingsEstimator.compressionRatio(
+        DefaultFormat.avif,
+        95,
+      );
       expect(high, greaterThan(low));
     });
 
@@ -35,21 +39,31 @@ void main() {
       }
     });
 
-    test('AVIF < HEIC < WebP < JPEG at the same quality (efficiency order)',
-        () {
-      const q = 80;
-      final avif = BatchSavingsEstimator.compressionRatio(
-          DefaultFormat.avif, q);
-      final heic = BatchSavingsEstimator.compressionRatio(
-          DefaultFormat.heic, q);
-      final webp = BatchSavingsEstimator.compressionRatio(
-          DefaultFormat.webp, q);
-      final jpeg = BatchSavingsEstimator.compressionRatio(
-          DefaultFormat.jpeg, q);
-      expect(avif, lessThan(heic));
-      expect(heic, lessThan(webp));
-      expect(webp, lessThan(jpeg));
-    });
+    test(
+      'AVIF < HEIC < WebP < JPEG at the same quality (efficiency order)',
+      () {
+        const q = 80;
+        final avif = BatchSavingsEstimator.compressionRatio(
+          DefaultFormat.avif,
+          q,
+        );
+        final heic = BatchSavingsEstimator.compressionRatio(
+          DefaultFormat.heic,
+          q,
+        );
+        final webp = BatchSavingsEstimator.compressionRatio(
+          DefaultFormat.webp,
+          q,
+        );
+        final jpeg = BatchSavingsEstimator.compressionRatio(
+          DefaultFormat.jpeg,
+          q,
+        );
+        expect(avif, lessThan(heic));
+        expect(heic, lessThan(webp));
+        expect(webp, lessThan(jpeg));
+      },
+    );
   });
 
   group('BatchSavingsEstimator.estimate', () {
@@ -73,8 +87,8 @@ void main() {
             sizeBytes: 5000000,
             width: 4000,
             height: 3000,
-            family: SourceFamily.jpeg
-          )
+            family: SourceFamily.jpeg,
+          ),
         ],
         format: DefaultFormat.avif,
         quality: 80,
@@ -93,8 +107,8 @@ void main() {
             sizeBytes: 1000,
             width: 4000,
             height: 3000,
-            family: SourceFamily.jpeg
-          )
+            family: SourceFamily.jpeg,
+          ),
         ],
         format: DefaultFormat.jpeg,
         quality: 100,
@@ -105,12 +119,23 @@ void main() {
 
     test('AVIF estimates fewer output bytes than JPEG for the same image', () {
       const facts = [
-        (sizeBytes: 8000000, width: 4000, height: 3000, family: SourceFamily.jpeg)
+        (
+          sizeBytes: 8000000,
+          width: 4000,
+          height: 3000,
+          family: SourceFamily.jpeg,
+        ),
       ];
       final avif = BatchSavingsEstimator.estimate(
-          facts: facts, format: DefaultFormat.avif, quality: 80);
+        facts: facts,
+        format: DefaultFormat.avif,
+        quality: 80,
+      );
       final jpeg = BatchSavingsEstimator.estimate(
-          facts: facts, format: DefaultFormat.jpeg, quality: 80);
+        facts: facts,
+        format: DefaultFormat.jpeg,
+        quality: 80,
+      );
       expect(avif.estimatedNewBytes, lessThan(jpeg.estimatedNewBytes));
     });
   });

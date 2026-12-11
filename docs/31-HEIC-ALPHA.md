@@ -209,6 +209,17 @@
    - الميتاداتا وICC تُضاف بعده كما في أي HEIC.
 4. **[format_capabilities.dart](../lib/core/capabilities/format_capabilities.dart):** `heicKeepsAlpha` صار `true` على Android. فالقائمة و«تلقائي» يقترحان HEIF للصورة الشفافة كما في iOS.
 
+5. **القص (2026-12-11):**
+   - [RegionCrop.kt](../android/app/src/main/kotlin/app/naqaa/hayn/RegionCrop.kt) يرسل منطقة القص إلى `HeicTiles` مع شبكة الشفافية للمصدر الشفاف، ويعيد المسارين.
+   - `cropImage` في Dart يدمجهما.
+   - مصدر HEIF شفاف ما زال يُرفض هناك (IMG-15)، ويأخذ مسار الذاكرة الكاملة عبر `bakeUpright`.
+   - تقدير ذاكرة القص (`ImageCropTask.memoryEstimate`) يعدّ PNG/WebP الشفاف على مسار البلاطات: فك كامل مرة، لا 21 بايت للنقطة.
+   - **الاختبار:** `a transparent PNG cropped to HEIC keeps its alpha` في `heic_alpha_device_test.dart`:
+     - ربع دورة وقلب أفقي وقص (0.1، 0.2، 0.7، 0.6).
+     - الشفافية مقابل تحويل Dart للمصدر: أكبر فرق 9، ومتوسط 0.17.
+     - وبـImageIO على الماك: 490×660، والقيم عند الزوايا والوسط مطابقة لحساب مستقل من تعريف القص (53 و255 و201 مقابل 202 و1 مقابل 0 و127 مقابل 128).
+   - **تقدير الذاكرة:** `a transparent PNG to HEIC on Android is the tiles, not the full path` في `crop_memory_estimate_test.dart`.
+
 ### الاختبارات
 
 - **Rust ([tests/heif_alpha.rs](../native/darklib/tests/heif_alpha.rs)):**
@@ -269,4 +280,3 @@
 - **Windows ومتصفح Chrome:** لم تُختبر.
 - **10 بت، وصورة باتجاه، وصورة كبيرة بشبكة 256×256:** لم تُجرَّب.
 - **ما فوق 24 ميقابكسل:** لم يُقس، ومصدر HEIC الشفاف يمر عبر PNG كامل.
-- **قص صورة شفافة إلى HEIC على Android:** يستدعي `RegionCrop.kt` الترميز بلا شفافية، ولم يُغيَّر.

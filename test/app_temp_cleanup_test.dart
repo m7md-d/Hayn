@@ -127,7 +127,10 @@ void main() {
         expect(await File(p.join(tempDir.path, name)).exists(), isFalse);
       }
       for (final dirName in ownedDirs) {
-        expect(await Directory(p.join(tempDir.path, dirName)).exists(), isFalse);
+        expect(
+          await Directory(p.join(tempDir.path, dirName)).exists(),
+          isFalse,
+        );
       }
       expect(await gpuCacheFile.exists(), isTrue);
       expect(await otherDir.exists(), isTrue);
@@ -208,7 +211,8 @@ void main() {
           id: 'committed-1',
           originalAssetId: 'a2',
           filename: 'a2.jpg',
-          backupPath: '/old-container-uuid/Library/Application Support/hayn_trash/committed-1.jpg',
+          backupPath:
+              '/old-container-uuid/Library/Application Support/hayn_trash/committed-1.jpg',
         ),
       );
       await repo.markCommitted('committed-1', newAssetId: 'a2');
@@ -229,11 +233,11 @@ void main() {
     (tester) async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(sizeChannel, (call) async {
-        if (call.method == 'getSizes') {
-          return <String, Object?>{'video-1': 10 * 1024 * 1024};
-        }
-        return null;
-      });
+            if (call.method == 'getSizes') {
+              return <String, Object?>{'video-1': 10 * 1024 * 1024};
+            }
+            return null;
+          });
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(videoChannel, (_) async => null);
       addTearDown(() {

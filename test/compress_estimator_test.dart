@@ -35,10 +35,10 @@ double _trueBytes(
 }
 
 EstimateItem _mk(SourceFamily family, double d, int pixels) => EstimateItem(
-      pixels: pixels,
-      sourceBytes: (pixels * d * _familyFactor[family]! / 8).round(),
-      family: family,
-    );
+  pixels: pixels,
+  sourceBytes: (pixels * d * _familyFactor[family]! / 8).round(),
+  family: family,
+);
 
 List<EstimateItem> _batch(int n, {int seed = 7}) {
   final rnd = math.Random(seed);
@@ -64,11 +64,13 @@ List<BppSample> _stratifiedSamples(
   final out = <BppSample>[];
   for (var i = 0; i < k; i++) {
     final it = sorted[(i * sorted.length ~/ k).clamp(0, sorted.length - 1)];
-    out.add(BppSample(
-      item: it,
-      predicted: CompressEstimator.predictItemBytes(it, target, quality),
-      actual: truth(it).round(),
-    ));
+    out.add(
+      BppSample(
+        item: it,
+        predicted: CompressEstimator.predictItemBytes(it, target, quality),
+        actual: truth(it).round(),
+      ),
+    );
   }
   return out;
 }
@@ -77,42 +79,79 @@ void main() {
   group('CompressEstimator.prior (metadata-only)', () {
     test('scales ~linearly with pixels at equal source bpp', () {
       EstimateItem item(int px) => EstimateItem(
-          pixels: px, sourceBytes: (px * 2 / 8).round(), family: SourceFamily.jpeg);
-      final small =
-          CompressEstimator.predictItemBytes(item(1000000), DefaultFormat.heic, 80);
-      final big =
-          CompressEstimator.predictItemBytes(item(4000000), DefaultFormat.heic, 80);
+        pixels: px,
+        sourceBytes: (px * 2 / 8).round(),
+        family: SourceFamily.jpeg,
+      );
+      final small = CompressEstimator.predictItemBytes(
+        item(1000000),
+        DefaultFormat.heic,
+        80,
+      );
+      final big = CompressEstimator.predictItemBytes(
+        item(4000000),
+        DefaultFormat.heic,
+        80,
+      );
       expect(big / small, closeTo(4, 0.2));
     });
 
     test('increases monotonically with quality', () {
       const it = EstimateItem(
-          pixels: 4000000, sourceBytes: 1000000, family: SourceFamily.jpeg);
-      final q30 = CompressEstimator.predictItemBytes(it, DefaultFormat.heic, 30);
-      final q60 = CompressEstimator.predictItemBytes(it, DefaultFormat.heic, 60);
-      final q90 = CompressEstimator.predictItemBytes(it, DefaultFormat.heic, 90);
+        pixels: 4000000,
+        sourceBytes: 1000000,
+        family: SourceFamily.jpeg,
+      );
+      final q30 = CompressEstimator.predictItemBytes(
+        it,
+        DefaultFormat.heic,
+        30,
+      );
+      final q60 = CompressEstimator.predictItemBytes(
+        it,
+        DefaultFormat.heic,
+        60,
+      );
+      final q90 = CompressEstimator.predictItemBytes(
+        it,
+        DefaultFormat.heic,
+        90,
+      );
       expect(q30, lessThan(q60));
       expect(q60, lessThan(q90));
     });
 
     test('a fat lossless PNG does not explode the estimate', () {
       const png = EstimateItem(
-          pixels: 1000000, sourceBytes: 1000000, family: SourceFamily.png);
-      final est =
-          CompressEstimator.predictItemBytes(png, DefaultFormat.heic, 80);
+        pixels: 1000000,
+        sourceBytes: 1000000,
+        family: SourceFamily.png,
+      );
+      final est = CompressEstimator.predictItemBytes(
+        png,
+        DefaultFormat.heic,
+        80,
+      );
       expect(est, lessThan(700000));
       expect(est, greaterThan(20000));
     });
 
     test('content signal: a busier source predicts a bigger output', () {
       EstimateItem withBpp(double bpp) => EstimateItem(
-          pixels: 4000000,
-          sourceBytes: (4000000 * bpp / 8).round(),
-          family: SourceFamily.jpeg);
-      final flat =
-          CompressEstimator.predictItemBytes(withBpp(0.8), DefaultFormat.heic, 80);
-      final busy =
-          CompressEstimator.predictItemBytes(withBpp(4.0), DefaultFormat.heic, 80);
+        pixels: 4000000,
+        sourceBytes: (4000000 * bpp / 8).round(),
+        family: SourceFamily.jpeg,
+      );
+      final flat = CompressEstimator.predictItemBytes(
+        withBpp(0.8),
+        DefaultFormat.heic,
+        80,
+      );
+      final busy = CompressEstimator.predictItemBytes(
+        withBpp(4.0),
+        DefaultFormat.heic,
+        80,
+      );
       expect(busy, greaterThan(flat));
     });
   });
@@ -123,15 +162,23 @@ void main() {
       const target = DefaultFormat.heic;
       const q = 80;
       final rnd = math.Random(3);
-      double truth(EstimateItem it) => _trueBytes(it, q,
-          kTrue: 0.42, contentExp: 0.85, noise: 0.85 + rnd.nextDouble() * 0.3);
+      double truth(EstimateItem it) => _trueBytes(
+        it,
+        q,
+        kTrue: 0.42,
+        contentExp: 0.85,
+        noise: 0.85 + rnd.nextDouble() * 0.3,
+      );
       final trueTotal = items.fold<double>(0, (s, it) => s + truth(it));
 
       final samples = _stratifiedSamples(items, target, q, 20, truth);
       final est = CompressEstimator.calibrate(items, target, q, samples);
       final err = (est.expected - trueTotal).abs() / trueTotal;
-      expect(err, lessThan(0.08),
-          reason: 'off by ${(err * 100).toStringAsFixed(1)}%');
+      expect(
+        err,
+        lessThan(0.08),
+        reason: 'off by ${(err * 100).toStringAsFixed(1)}%',
+      );
       expect(trueTotal, greaterThanOrEqualTo(est.low.toDouble()));
       expect(trueTotal, lessThanOrEqualTo(est.high.toDouble()));
     });
@@ -150,8 +197,11 @@ void main() {
       final samples = _stratifiedSamples(items, target, q, 16, truth);
       final est = CompressEstimator.calibrate(items, target, q, samples);
       final err = (est.expected - trueTotal).abs() / trueTotal;
-      expect(err, lessThan(0.10),
-          reason: 'heterogeneous total off by ${(err * 100).toStringAsFixed(1)}%');
+      expect(
+        err,
+        lessThan(0.10),
+        reason: 'heterogeneous total off by ${(err * 100).toStringAsFixed(1)}%',
+      );
     });
 
     test('is robust to a wildly broken sample (outlier trimmed)', () {
@@ -162,12 +212,16 @@ void main() {
           _trueBytes(it, q, kTrue: 0.3, contentExp: 0.9, noise: 1.0);
       final trueTotal = items.fold<double>(0, (s, it) => s + truth(it));
       final samples = _stratifiedSamples(items, target, q, 12, truth);
-      samples.add(BppSample(
-          item: items.first, predicted: 1000, actual: 100000000)); // garbage
+      samples.add(
+        BppSample(item: items.first, predicted: 1000, actual: 100000000),
+      ); // garbage
       final est = CompressEstimator.calibrate(items, target, q, samples);
       final err = (est.expected - trueTotal).abs() / trueTotal;
-      expect(err, lessThan(0.15),
-          reason: 'outlier skewed it: ${(err * 100).toStringAsFixed(1)}%');
+      expect(
+        err,
+        lessThan(0.15),
+        reason: 'outlier skewed it: ${(err * 100).toStringAsFixed(1)}%',
+      );
     });
 
     test('tightens the band + raises confidence with more samples', () {
@@ -175,15 +229,30 @@ void main() {
       const target = DefaultFormat.heic;
       const q = 80;
       final rnd = math.Random(2);
-      double truth(EstimateItem it) => _trueBytes(it, q,
-          kTrue: 0.5, contentExp: 0.8, noise: 0.7 + rnd.nextDouble() * 0.6);
+      double truth(EstimateItem it) => _trueBytes(
+        it,
+        q,
+        kTrue: 0.5,
+        contentExp: 0.8,
+        noise: 0.7 + rnd.nextDouble() * 0.6,
+      );
       final few = CompressEstimator.calibrate(
-          items, target, q, _stratifiedSamples(items, target, q, 4, truth));
+        items,
+        target,
+        q,
+        _stratifiedSamples(items, target, q, 4, truth),
+      );
       final many = CompressEstimator.calibrate(
-          items, target, q, _stratifiedSamples(items, target, q, 40, truth));
+        items,
+        target,
+        q,
+        _stratifiedSamples(items, target, q, 40, truth),
+      );
       expect(many.confidence, greaterThan(few.confidence));
-      expect((many.high - many.low) / many.expected,
-          lessThan((few.high - few.low) / few.expected));
+      expect(
+        (many.high - many.low) / many.expected,
+        lessThan((few.high - few.low) / few.expected),
+      );
     });
 
     test('encoding ALL items (small-N path) is essentially exact', () {
@@ -196,9 +265,10 @@ void main() {
       final samples = [
         for (final it in items)
           BppSample(
-              item: it,
-              predicted: CompressEstimator.predictItemBytes(it, target, q),
-              actual: truth(it).round()),
+            item: it,
+            predicted: CompressEstimator.predictItemBytes(it, target, q),
+            actual: truth(it).round(),
+          ),
       ];
       final est = CompressEstimator.calibrate(items, target, q, samples);
       final err = (est.expected - trueTotal).abs() / trueTotal;
@@ -208,7 +278,11 @@ void main() {
 
   group('CompressEstimator.calibrateWithAnchor (single preview anchor)', () {
     BppSample anchorOf(
-        EstimateItem it, DefaultFormat target, int q, double ratio) {
+      EstimateItem it,
+      DefaultFormat target,
+      int q,
+      double ratio,
+    ) {
       final p = CompressEstimator.predictItemBytes(it, target, q);
       return BppSample(item: it, predicted: p, actual: (p * ratio).round());
     }
@@ -217,14 +291,18 @@ void main() {
       // Every item shares the anchor's family + bpp tier, so the lone sample
       // generalises — the correction is applied at ~full weight (0.9).
       final items = [
-        for (var i = 0; i < 40; i++) _mk(SourceFamily.jpeg, 0.9, 8000000)
+        for (var i = 0; i < 40; i++) _mk(SourceFamily.jpeg, 0.9, 8000000),
       ];
       const target = DefaultFormat.heic;
       const q = 80;
       final prior = CompressEstimator.prior(items, target, q).expected;
       // Real encode came out at half the prediction → alpha = 1+(0.5−1)*0.9.
       final est = CompressEstimator.calibrateWithAnchor(
-          items, target, q, anchorOf(items.first, target, q, 0.5));
+        items,
+        target,
+        q,
+        anchorOf(items.first, target, q, 0.5),
+      );
       expect(est.expected / prior, closeTo(0.55, 0.04));
     });
 
@@ -240,45 +318,77 @@ void main() {
       const q = 80;
       final prior = CompressEstimator.prior(items, target, q).expected;
       final anchor = anchorOf(items.last, target, q, 3.0); // under-predicted ×3
-      final deBiased =
-          CompressEstimator.calibrateWithAnchor(items, target, q, anchor)
-              .expected;
-      final blind =
-          CompressEstimator.calibrate(items, target, q, [anchor]).expected;
-      expect(deBiased / prior, lessThan(1.6),
-          reason: 'far anchor over-moved the batch');
-      expect(blind / prior, greaterThan(2.5),
-          reason: 'sanity: the blind path really does globally rescale');
+      final deBiased = CompressEstimator.calibrateWithAnchor(
+        items,
+        target,
+        q,
+        anchor,
+      ).expected;
+      final blind = CompressEstimator.calibrate(items, target, q, [
+        anchor,
+      ]).expected;
+      expect(
+        deBiased / prior,
+        lessThan(1.6),
+        reason: 'far anchor over-moved the batch',
+      );
+      expect(
+        blind / prior,
+        greaterThan(2.5),
+        reason: 'sanity: the blind path really does globally rescale',
+      );
     });
 
-    test('switching the previewed anchor swings the total far less than blind',
-        () {
-      // Two small, distinct strata + a large neutral mass far from both. As the
-      // user flips the preview between an A and a B image, the de-biased total
-      // should barely move (the neutral mass stays near its prior), whereas a
-      // blind single-factor calibration would swing by the full ratio gap.
-      final items = <EstimateItem>[
-        for (var i = 0; i < 10; i++) _mk(SourceFamily.jpeg, 0.3, 5000000), // A
-        for (var i = 0; i < 10; i++) _mk(SourceFamily.heif, 0.95, 9000000), // B
-        for (var i = 0; i < 80; i++)
-          _mk(SourceFamily.other, 1.4, 4000000), // neutral mass (far from both)
-      ];
-      const target = DefaultFormat.heic;
-      const q = 80;
-      final aA = anchorOf(items.first, target, q, 0.5);
-      final aB = anchorOf(items[15], target, q, 2.0);
-      final swingDeBiased = (CompressEstimator.calibrateWithAnchor(
-                  items, target, q, aA)
-              .expected -
-          CompressEstimator.calibrateWithAnchor(items, target, q, aB).expected)
-          .abs();
-      final swingBlind =
-          (CompressEstimator.calibrate(items, target, q, [aA]).expected -
-                  CompressEstimator.calibrate(items, target, q, [aB]).expected)
-              .abs();
-      expect(swingDeBiased, lessThan(swingBlind * 0.5),
-          reason: 'preview bias not dampened enough');
-    });
+    test(
+      'switching the previewed anchor swings the total far less than blind',
+      () {
+        // Two small, distinct strata + a large neutral mass far from both. As the
+        // user flips the preview between an A and a B image, the de-biased total
+        // should barely move (the neutral mass stays near its prior), whereas a
+        // blind single-factor calibration would swing by the full ratio gap.
+        final items = <EstimateItem>[
+          for (var i = 0; i < 10; i++)
+            _mk(SourceFamily.jpeg, 0.3, 5000000), // A
+          for (var i = 0; i < 10; i++)
+            _mk(SourceFamily.heif, 0.95, 9000000), // B
+          for (var i = 0; i < 80; i++)
+            _mk(
+              SourceFamily.other,
+              1.4,
+              4000000,
+            ), // neutral mass (far from both)
+        ];
+        const target = DefaultFormat.heic;
+        const q = 80;
+        final aA = anchorOf(items.first, target, q, 0.5);
+        final aB = anchorOf(items[15], target, q, 2.0);
+        final swingDeBiased =
+            (CompressEstimator.calibrateWithAnchor(
+                      items,
+                      target,
+                      q,
+                      aA,
+                    ).expected -
+                    CompressEstimator.calibrateWithAnchor(
+                      items,
+                      target,
+                      q,
+                      aB,
+                    ).expected)
+                .abs();
+        final swingBlind =
+            (CompressEstimator.calibrate(items, target, q, [aA]).expected -
+                    CompressEstimator.calibrate(items, target, q, [
+                      aB,
+                    ]).expected)
+                .abs();
+        expect(
+          swingDeBiased,
+          lessThan(swingBlind * 0.5),
+          reason: 'preview bias not dampened enough',
+        );
+      },
+    );
 
     test('a degenerate anchor falls back to the prior', () {
       final items = _batch(30);
@@ -324,8 +434,10 @@ void main() {
       expect(SourceFamilyFromMime.of('image/heic'), SourceFamily.heif);
       expect(SourceFamilyFromMime.of('image/avif'), SourceFamily.avif);
       expect(SourceFamilyFromMime.of(null, ext: 'webp'), SourceFamily.webp);
-      expect(SourceFamilyFromMime.of('application/octet-stream'),
-          SourceFamily.other);
+      expect(
+        SourceFamilyFromMime.of('application/octet-stream'),
+        SourceFamily.other,
+      );
     });
   });
 }

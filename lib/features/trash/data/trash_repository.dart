@@ -90,8 +90,11 @@ class TrashRepository {
 
   /// Persist the original bytes to the backup dir; returns the absolute path.
   /// This is the byte-for-byte safety copy written BEFORE any replacement.
-  Future<String> writeBackup(String entryId, Uint8List bytes,
-      {String ext = 'bin'}) async {
+  Future<String> writeBackup(
+    String entryId,
+    Uint8List bytes, {
+    String ext = 'bin',
+  }) async {
     final dir = await _backupDir();
     final file = File(p.join(dir.path, '$entryId.$ext'));
     await file.writeAsBytes(bytes, flush: true);
@@ -121,7 +124,9 @@ class TrashRepository {
   /// Record a `pending` replacement. Call AFTER [writeBackup], BEFORE touching
   /// the original. Committing this row is the crash-safe point.
   Future<void> insertPending(TrashDraft d) async {
-    await _db.into(_db.trashEntries).insert(
+    await _db
+        .into(_db.trashEntries)
+        .insert(
           TrashEntriesCompanion.insert(
             id: d.id,
             originalAssetId: d.originalAssetId,
@@ -158,7 +163,8 @@ class TrashRepository {
         newAssetId: Value(newAssetId),
         newBytes: newBytes == null ? const Value.absent() : Value(newBytes),
         deletedAtMs: Value(
-            deletedAtMs ?? DateTime.now().millisecondsSinceEpoch),
+          deletedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+        ),
       ),
     );
   }
@@ -172,20 +178,21 @@ class TrashRepository {
 
   // ── Journal reads ─────────────────────────────────────────────────────────
 
-  Future<TrashEntry?> byId(String id) =>
-      (_db.select(_db.trashEntries)..where((t) => t.id.equals(id)))
-          .getSingleOrNull();
+  Future<TrashEntry?> byId(String id) => (_db.select(
+    _db.trashEntries,
+  )..where((t) => t.id.equals(id))).getSingleOrNull();
 
   /// Committed (restorable) items, newest deletion first — drives the screen.
-  Future<List<TrashEntry>> listCommitted() => (_db.select(_db.trashEntries)
-        ..where((t) => t.state.equals(TrashState.committed.index))
-        ..orderBy([(t) => OrderingTerm.desc(t.deletedAtMs)]))
-      .get();
+  Future<List<TrashEntry>> listCommitted() =>
+      (_db.select(_db.trashEntries)
+            ..where((t) => t.state.equals(TrashState.committed.index))
+            ..orderBy([(t) => OrderingTerm.desc(t.deletedAtMs)]))
+          .get();
 
   /// Leftover `pending` rows = a replacement interrupted mid-transaction.
-  Future<List<TrashEntry>> listPending() => (_db.select(_db.trashEntries)
-        ..where((t) => t.state.equals(TrashState.pending.index)))
-      .get();
+  Future<List<TrashEntry>> listPending() => (_db.select(
+    _db.trashEntries,
+  )..where((t) => t.state.equals(TrashState.pending.index))).get();
 
   /// Launch-time recovery of interrupted replacements (EDIT-03). A `pending`
   /// row means the app stopped between backing the original up and learning
@@ -212,20 +219,23 @@ class TrashRepository {
     final cutoff = DateTime.now()
         .subtract(Duration(days: retentionDays))
         .millisecondsSinceEpoch;
-    final expired = await (_db.select(_db.trashEntries)
-          ..where((t) =>
-              t.state.equals(TrashState.committed.index) &
-              t.deletedAtMs.isSmallerThanValue(cutoff) &
-              t.deletedAtMs.isBiggerThanValue(0)))
-        .get();
+    final expired =
+        await (_db.select(_db.trashEntries)..where(
+              (t) =>
+                  t.state.equals(TrashState.committed.index) &
+                  t.deletedAtMs.isSmallerThanValue(cutoff) &
+                  t.deletedAtMs.isBiggerThanValue(0),
+            ))
+            .get();
     for (final e in expired) {
       await _deleteBackupFile(e.backupPath);
     }
-    return (_db.delete(_db.trashEntries)
-          ..where((t) =>
+    return (_db.delete(_db.trashEntries)..where(
+          (t) =>
               t.state.equals(TrashState.committed.index) &
               t.deletedAtMs.isSmallerThanValue(cutoff) &
-              t.deletedAtMs.isBiggerThanValue(0)))
+              t.deletedAtMs.isBiggerThanValue(0),
+        ))
         .go();
   }
 

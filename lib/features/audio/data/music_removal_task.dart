@@ -256,7 +256,8 @@ class MusicRemovalTask extends MediaTask {
     }
 
     final nativeAudioFile = File(nativeAudioPath);
-    if (!await nativeAudioFile.exists() || await nativeAudioFile.length() == 0) {
+    if (!await nativeAudioFile.exists() ||
+        await nativeAudioFile.length() == 0) {
       throw StateError('Cleaned audio output is missing or empty');
     }
 

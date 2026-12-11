@@ -32,16 +32,16 @@ class ThemeNotifier extends Notifier<ThemeMode> {
   }
 
   static ThemeMode _fromString(String v) => switch (v) {
-        'light' => ThemeMode.light,
-        'dark' => ThemeMode.dark,
-        _ => ThemeMode.system,
-      };
+    'light' => ThemeMode.light,
+    'dark' => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
 
   static String _toString(ThemeMode m) => switch (m) {
-        ThemeMode.light => 'light',
-        ThemeMode.dark => 'dark',
-        ThemeMode.system => 'system',
-      };
+    ThemeMode.light => 'light',
+    ThemeMode.dark => 'dark',
+    ThemeMode.system => 'system',
+  };
 }
 
 final themeProvider = NotifierProvider<ThemeNotifier, ThemeMode>(
@@ -62,7 +62,6 @@ class AppliedThemeNotifier extends Notifier<ThemeMode?> {
   void release() => state = null;
 }
 
-final appliedThemeProvider =
-    NotifierProvider<AppliedThemeNotifier, ThemeMode?>(
+final appliedThemeProvider = NotifierProvider<AppliedThemeNotifier, ThemeMode?>(
   AppliedThemeNotifier.new,
 );

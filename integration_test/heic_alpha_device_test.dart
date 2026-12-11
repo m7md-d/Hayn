@@ -14,6 +14,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/core/darklib/darklib.dart';
+import 'package:flutter/painting.dart' show Rect;
+import 'package:hayn/core/capabilities/format_capabilities.dart';
+import 'package:hayn/core/diagnostics/media_diagnostics.dart';
+import 'package:hayn/features/image_ops/data/image_crop_task.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
 import 'package:hayn/features/image_ops/data/native_image_encoder.dart';
 import 'package:hayn/features/image_ops/data/source_facts.dart';
@@ -199,6 +203,64 @@ void main() {
     }
     report['apple-alpha-worst'] = worst;
     expect(worst, lessThanOrEqualTo(16));
+  });
+
+  // A transparent PNG cropped to HEIC on Android: RegionCrop sends the crop
+  // to HeicTiles with the alpha grid, joined by DarkLib (IMG-19). The
+  // reference is the same crop by the app's Dart transform of the source.
+  testWidgets('a transparent PNG cropped to HEIC keeps its alpha', (_) async {
+    if (!Platform.isAndroid) return;
+    final source = _source();
+    const fraction = Rect.fromLTWH(0.1, 0.2, 0.7, 0.6);
+    final result = await ImageCropTask.crop(
+      source,
+      rotationQuarters: 1,
+      flipH: true,
+      flipV: false,
+      cropFraction: fraction,
+      format: DefaultFormat.heic,
+      quality: 90,
+      keepMetadata: true,
+      caps: FormatCapabilities.detect(),
+    );
+    expect(result, isNotNull);
+    expect(result!.format, DefaultFormat.heic);
+    expect(result.backend, MediaBackend.androidHeic);
+    artifacts['crop-transparent.heic'] = result.bytes;
+    expect((await DarkLibCore.inspect(result.bytes))!.alpha, Presence.present);
+
+    final decoded = img.decodePng(source)!;
+    final want = transformRgba(
+      decoded.getBytes(order: img.ChannelOrder.rgba),
+      _w,
+      _h,
+      1,
+      true,
+      false,
+      fraction.left,
+      fraction.top,
+      fraction.width,
+      fraction.height,
+    )!;
+    final expected = img.decodePng(want.png)!;
+    final out = await _read(result.bytes);
+    expect((out.width, out.height), (expected.width, expected.height));
+    var worst = 0;
+    var sum = 0;
+    for (final p in out) {
+      final d = (p.a.toInt() - expected.getPixel(p.x, p.y).a.toInt()).abs();
+      worst = d > worst ? d : worst;
+      sum += d;
+    }
+    final mean = sum / (out.width * out.height);
+    report['crop-alpha'] = {
+      'size': '${out.width}x${out.height}',
+      'worst': worst,
+      'mean': mean,
+    };
+    // One pixel of rounding at the crop's edges is allowed; the ramp moves
+    // a level per 4 px, the blocks are 0 or 255.
+    expect(mean, lessThan(1));
   });
 
   // Large images (docs/31): time and peak memory of a 24 MP transparent PNG

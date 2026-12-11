@@ -95,45 +95,52 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
         caps.supportsAvifHardware || await NativeAvifEncoder.isAvailable();
     final options = <HaynPickerOption<DefaultFormat>>[
       HaynPickerOption(
-          value: DefaultFormat.auto,
-          note: formatNote?.call(DefaultFormat.auto),
-          label: l.formatAuto,
-          description: l.formatAutoDesc,
-          icon: Icons.auto_awesome_rounded),
+        value: DefaultFormat.auto,
+        note: formatNote?.call(DefaultFormat.auto),
+        label: l.formatAuto,
+        description: l.formatAutoDesc,
+        icon: Icons.auto_awesome_rounded,
+      ),
       HaynPickerOption(
-          value: DefaultFormat.avif,
-          note: formatNote?.call(DefaultFormat.avif),
-          label: 'AVIF',
-          description: l.formatAvifDesc,
-          warning: avifHardware ? null : l.formatAvifSoftwareWarning),
+        value: DefaultFormat.avif,
+        note: formatNote?.call(DefaultFormat.avif),
+        label: 'AVIF',
+        description: l.formatAvifDesc,
+        warning: avifHardware ? null : l.formatAvifSoftwareWarning,
+      ),
       if (caps.supportsHeic)
         HaynPickerOption(
-            value: DefaultFormat.heic,
-            note: formatNote?.call(DefaultFormat.heic),
-            label: 'HEIC',
-            description: l.formatHeicDesc)
+          value: DefaultFormat.heic,
+          note: formatNote?.call(DefaultFormat.heic),
+          label: 'HEIC',
+          description: l.formatHeicDesc,
+        )
       else if (caps.supportsHeif)
         HaynPickerOption(
-            value: DefaultFormat.heic,
-            note: formatNote?.call(DefaultFormat.heic),
-            label: 'HEIF',
-            description: l.formatHeicDesc),
+          value: DefaultFormat.heic,
+          note: formatNote?.call(DefaultFormat.heic),
+          label: 'HEIF',
+          description: l.formatHeicDesc,
+        ),
       if (caps.supportsWebp)
         HaynPickerOption(
-            value: DefaultFormat.webp,
-            note: formatNote?.call(DefaultFormat.webp),
-            label: 'WebP',
-            description: l.formatWebpDesc),
+          value: DefaultFormat.webp,
+          note: formatNote?.call(DefaultFormat.webp),
+          label: 'WebP',
+          description: l.formatWebpDesc,
+        ),
       HaynPickerOption(
-          value: DefaultFormat.jpeg,
-          note: formatNote?.call(DefaultFormat.jpeg),
-          label: 'JPEG',
-          description: l.formatJpegDesc),
+        value: DefaultFormat.jpeg,
+        note: formatNote?.call(DefaultFormat.jpeg),
+        label: 'JPEG',
+        description: l.formatJpegDesc,
+      ),
       HaynPickerOption(
-          value: DefaultFormat.png,
-          note: formatNote?.call(DefaultFormat.png),
-          label: 'PNG',
-          description: l.formatPngDesc),
+        value: DefaultFormat.png,
+        note: formatNote?.call(DefaultFormat.png),
+        label: 'PNG',
+        description: l.formatPngDesc,
+      ),
     ];
 
     if (!context.mounted) return;
@@ -159,10 +166,10 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
 
   /// The depth shown, as it is encoded: a 10 the format does not offer is 8.
   int _depth(FormatCapabilities caps) => ImageFormatPolicy.depthFor(
-        bitDepth!,
-        format == DefaultFormat.auto ? _auto(caps) : format,
-        caps,
-      );
+    bitDepth!,
+    format == DefaultFormat.auto ? _auto(caps) : format,
+    caps,
+  );
 
   /// 10 bits for AVIF always (DarkLib), for HEIC where the encoder writes
   /// it (IMG-23).
@@ -178,11 +185,13 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final caps = ref.watch(formatCapabilitiesProvider);
     final formatDisplay = format == DefaultFormat.auto
-        ? l.formatAutoResolved(DefaultFormat.labelFor(
-            _auto(caps),
-            supportsHeic: caps.supportsHeic,
-            supportsHeif: caps.supportsHeif,
-          ))
+        ? l.formatAutoResolved(
+            DefaultFormat.labelFor(
+              _auto(caps),
+              supportsHeic: caps.supportsHeic,
+              supportsHeif: caps.supportsHeif,
+            ),
+          )
         : DefaultFormat.labelFor(
             format,
             supportsHeic: caps.supportsHeic,
@@ -204,14 +213,19 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                  child: Text(l.compressFormat,
-                      style: theme.textTheme.bodyMedium)),
+                child: Text(
+                  l.compressFormat,
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
               InkWell(
                 borderRadius: BorderRadius.circular(AppRadius.full),
                 onTap: () => _openFormatPicker(context, ref),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.s3, vertical: AppSpacing.s1 + 2),
+                    horizontal: AppSpacing.s3,
+                    vertical: AppSpacing.s1 + 2,
+                  ),
                   decoration: BoxDecoration(
                     color: hc.accentSoft,
                     borderRadius: BorderRadius.circular(AppRadius.full),
@@ -219,14 +233,19 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(formatDisplay,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: hc.accent,
-                            fontWeight: FontWeight.w600,
-                          )),
+                      Text(
+                        formatDisplay,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: hc.accent,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                       const SizedBox(width: 4),
-                      Icon(Icons.expand_more_rounded,
-                          size: 14, color: hc.accent),
+                      Icon(
+                        Icons.expand_more_rounded,
+                        size: 14,
+                        color: hc.accent,
+                      ),
                     ],
                   ),
                 ),
@@ -237,9 +256,10 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
             const SizedBox(height: AppSpacing.s1),
             Align(
               alignment: AlignmentDirectional.centerEnd,
-              child: Text(currentNote,
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: hc.text3)),
+              child: Text(
+                currentNote,
+                style: theme.textTheme.bodySmall?.copyWith(color: hc.text3),
+              ),
             ),
           ],
 
@@ -257,8 +277,8 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
             helper: quality < 60
                 ? l.compressLowQ
                 : quality > 90
-                    ? l.compressHighQ
-                    : l.compressMidQ,
+                ? l.compressHighQ
+                : l.compressMidQ,
           ),
 
           // ── Bit depth (HEIC/AVIF only — where deep colour / HDR applies) ──
@@ -266,8 +286,10 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
             const Divider(height: AppSpacing.lg),
             Text(l.compressBitDepth, style: theme.textTheme.bodyMedium),
             const SizedBox(height: 2),
-            Text(l.compressBitDepthDesc,
-                style: theme.textTheme.bodySmall?.copyWith(color: hc.text2)),
+            Text(
+              l.compressBitDepthDesc,
+              style: theme.textTheme.bodySmall?.copyWith(color: hc.text2),
+            ),
             const SizedBox(height: AppSpacing.s2),
             HaynSegmentedPill<int>(
               value: _depth(caps),
@@ -285,14 +307,18 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
               const SizedBox(height: AppSpacing.s2),
               Row(
                 children: [
-                  Icon(Icons.info_outline_rounded,
-                      size: 14, color: hc.warningColor),
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 14,
+                    color: hc.warningColor,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       l.compressBitDepthHigher(sourceBitDepth!),
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: hc.warningColor),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: hc.warningColor,
+                      ),
                     ),
                   ),
                 ],
@@ -309,8 +335,7 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(l.compressKeepMeta,
-                        style: theme.textTheme.bodyMedium),
+                    Text(l.compressKeepMeta, style: theme.textTheme.bodyMedium),
                     const SizedBox(height: 2),
                     Text(
                       l.compressKeepMetaDesc,
@@ -329,7 +354,8 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
           ),
 
           // ── (Optional) keep-original-time toggle ────────────────────────
-          if (keepOriginalTime != null && onKeepOriginalTimeChanged != null) ...[
+          if (keepOriginalTime != null &&
+              onKeepOriginalTimeChanged != null) ...[
             const Divider(height: AppSpacing.lg),
             Row(
               children: [
@@ -337,8 +363,10 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(l.compressKeepTime,
-                          style: theme.textTheme.bodyMedium),
+                      Text(
+                        l.compressKeepTime,
+                        style: theme.textTheme.bodyMedium,
+                      ),
                       const SizedBox(height: 2),
                       Text(
                         l.compressKeepTimeDesc,
@@ -366,8 +394,10 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(l.surgicalKeepBackup,
-                          style: theme.textTheme.bodyMedium),
+                      Text(
+                        l.surgicalKeepBackup,
+                        style: theme.textTheme.bodyMedium,
+                      ),
                       const SizedBox(height: 2),
                       Text(
                         l.surgicalKeepBackupDesc,

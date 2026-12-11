@@ -53,7 +53,7 @@ abstract final class AppColors {
 
   // ── Scrim (dialog/sheet backdrop) ─────────────────────────────────────────
   static const scrimLight = Color(0x66000000); // 40 %
-  static const scrimDark = Color(0x99000000);  // 60 %
+  static const scrimDark = Color(0x99000000); // 60 %
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -151,21 +151,21 @@ abstract final class AppElevation {
         ];
 
   static List<BoxShadow> shadow2({required bool isDark}) => [
-        BoxShadow(
-          color: isDark ? const Color(0x66000000) : const Color(0x14000000),
-          blurRadius: 16,
-          offset: const Offset(0, 4),
-        ),
-      ];
+    BoxShadow(
+      color: isDark ? const Color(0x66000000) : const Color(0x14000000),
+      blurRadius: 16,
+      offset: const Offset(0, 4),
+    ),
+  ];
 
   /// For floating elements (FAB, sheets, dialogs).
   static List<BoxShadow> shadowFloat({required bool isDark}) => [
-        BoxShadow(
-          color: isDark ? const Color(0x80000000) : const Color(0x1F000000),
-          blurRadius: 30,
-          offset: const Offset(0, 8),
-        ),
-      ];
+    BoxShadow(
+      color: isDark ? const Color(0x80000000) : const Color(0x1F000000),
+      blurRadius: 30,
+      offset: const Offset(0, 8),
+    ),
+  ];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
