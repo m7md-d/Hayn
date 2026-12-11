@@ -51,7 +51,7 @@ pub struct Tables {
 
 /// Sample count limit: a day of 240 fps video, far above any phone file, so a
 /// corrupt count cannot ask for gigabytes of rows.
-const MAX_SAMPLES: u64 = 24 * 3600 * 240;
+pub(crate) const MAX_SAMPLES: u64 = 24 * 3600 * 240;
 
 fn bad(why: &'static str) -> Error {
     Error::Malformed(why)
@@ -367,7 +367,7 @@ pub fn write(stbl: &mut Node, t: &Tables, keep: &[usize], sizes: &[u32], chunks:
         stts.extend_from_slice(&d.to_be_bytes());
     }
 
-    let ctts = if t.had_ctts {
+    let mut ctts = if t.had_ctts {
         let r = runs((0..keep.len()).map(|i| sample(i).cto));
         let neg = r.iter().any(|(_, o)| *o < 0);
         let mut b = Vec::new();
@@ -381,7 +381,7 @@ pub fn write(stbl: &mut Node, t: &Tables, keep: &[usize], sizes: &[u32], chunks:
         None
     };
 
-    let stss = t.had_stss.then(|| {
+    let mut stss = t.had_stss.then(|| {
         let nums: Vec<u32> = (0..keep.len())
             .filter(|&i| sample(i).sync)
             .map(|i| i as u32 + 1)
@@ -427,8 +427,8 @@ pub fn write(stbl: &mut Node, t: &Tables, keep: &[usize], sizes: &[u32], chunks:
     for n in old {
         match &n.typ {
             b"stts" => out.push(Node::data(b"stts", fullbox(0, &stts))),
-            b"ctts" => out.push(Node::data(b"ctts", ctts.clone().unwrap())),
-            b"stss" => out.push(Node::data(b"stss", stss.clone().unwrap())),
+            b"ctts" => out.extend(ctts.take().map(|data| Node::data(b"ctts", data))),
+            b"stss" => out.extend(stss.take().map(|data| Node::data(b"stss", data))),
             b"stsz" => out.push(Node::data(b"stsz", fullbox(0, &stsz))),
             b"stsc" => out.push(Node::data(b"stsc", fullbox(0, &stsc))),
             b"stco" | b"co64" => out.push(Node::data(
@@ -464,6 +464,8 @@ pub fn write(stbl: &mut Node, t: &Tables, keep: &[usize], sizes: &[u32], chunks:
             _ => out.push(n),
         }
     }
+    out.extend(ctts.map(|data| Node::data(b"ctts", data)));
+    out.extend(stss.map(|data| Node::data(b"stss", data)));
     *stbl.children_mut().unwrap() = out;
 }
 

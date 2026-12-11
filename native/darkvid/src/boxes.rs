@@ -36,7 +36,7 @@ pub fn header(b: &[u8], pos: usize) -> Result<([u8; 4], usize, usize)> {
         }
         n => (8, n),
     };
-    if total < hl as u64 || pos as u64 + total > b.len() as u64 {
+    if total < hl as u64 || total > (b.len() - pos) as u64 {
         return Err(malformed);
     }
     Ok((typ, hl, total as usize))

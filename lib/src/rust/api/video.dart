@@ -343,6 +343,9 @@ class VideoEncoders {
 class VideoFacts {
   final PlatformInt64 durationUs;
 
+  /// Sample positions are indexed in movie fragments.
+  final bool fragmented;
+
   /// Displayed size (rotation and any existing crop applied).
   final int width;
   final int height;
@@ -367,6 +370,7 @@ class VideoFacts {
 
   const VideoFacts({
     required this.durationUs,
+    required this.fragmented,
     required this.width,
     required this.height,
     required this.rotation,
@@ -386,6 +390,7 @@ class VideoFacts {
   @override
   int get hashCode =>
       durationUs.hashCode ^
+      fragmented.hashCode ^
       width.hashCode ^
       height.hashCode ^
       rotation.hashCode ^
@@ -407,6 +412,7 @@ class VideoFacts {
       other is VideoFacts &&
           runtimeType == other.runtimeType &&
           durationUs == other.durationUs &&
+          fragmented == other.fragmented &&
           width == other.width &&
           height == other.height &&
           rotation == other.rotation &&

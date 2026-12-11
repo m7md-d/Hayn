@@ -15,6 +15,8 @@ use darkvid::{self as video, EditPlan};
 /// What a video file allows, for the trim and crop screens.
 pub struct VideoFacts {
     pub duration_us: i64,
+    /// Sample positions are indexed in movie fragments.
+    pub fragmented: bool,
     /// Displayed size (rotation and any existing crop applied).
     pub width: u32,
     pub height: u32,
@@ -274,6 +276,7 @@ pub fn video_facts(path: String) -> Result<VideoFacts, String> {
     let i = video::inspect(&mut BufReader::new(f)).map_err(error)?;
     Ok(VideoFacts {
         duration_us: i.duration_us,
+        fragmented: i.fragmented,
         width: i.width,
         height: i.height,
         rotation: i.rotation,

@@ -297,6 +297,7 @@ mod tests {
 
     fn phone_4k_hdr() -> VideoInfo {
         VideoInfo {
+            fragmented: false,
             duration_us: 10_000_000,
             needs_duration_limit: false,
             width: 2160,

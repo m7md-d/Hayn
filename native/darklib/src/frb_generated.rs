@@ -2449,6 +2449,7 @@ impl SseDecode for crate::api::video::VideoFacts {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_durationUs = <i64>::sse_decode(deserializer);
+        let mut var_fragmented = <bool>::sse_decode(deserializer);
         let mut var_width = <u32>::sse_decode(deserializer);
         let mut var_height = <u32>::sse_decode(deserializer);
         let mut var_rotation = <u32>::sse_decode(deserializer);
@@ -2465,6 +2466,7 @@ impl SseDecode for crate::api::video::VideoFacts {
         let mut var_tenBit = <bool>::sse_decode(deserializer);
         return crate::api::video::VideoFacts {
             duration_us: var_durationUs,
+            fragmented: var_fragmented,
             width: var_width,
             height: var_height,
             rotation: var_rotation,
@@ -3217,6 +3219,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::video::VideoFacts {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.duration_us.into_into_dart().into_dart(),
+            self.fragmented.into_into_dart().into_dart(),
             self.width.into_into_dart().into_dart(),
             self.height.into_into_dart().into_dart(),
             self.rotation.into_into_dart().into_dart(),
@@ -3858,6 +3861,7 @@ impl SseEncode for crate::api::video::VideoFacts {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i64>::sse_encode(self.duration_us, serializer);
+        <bool>::sse_encode(self.fragmented, serializer);
         <u32>::sse_encode(self.width, serializer);
         <u32>::sse_encode(self.height, serializer);
         <u32>::sse_encode(self.rotation, serializer);
