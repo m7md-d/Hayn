@@ -1943,6 +1943,44 @@
 - **كان باقيًا، وأُغلق بـIMG-19 (2026-12-11):** صورة شفافة فعلًا على Android يظهر لها «تلقائي · HEIF» والناتج WebP، لأن عرض الصيغة التلقائية (`DefaultFormat.resolveAuto`) لا ينظر إلى الشفافية. وHEIF المختار لها يفشل، لأن `ImageFormatPolicy.offers` يعرض HEIC دائمًا. صار HEIF يحفظ الشفافية على Android، فيطابق «تلقائي» ناتجه.
 - **لم يُتحقق منه:** الحفظ بـHEIF بعد رفع الدقة على Galaxy S25 Edge.
 
+## فحوص CI — 2026-12-11
+
+### BUILD-09 · P1 · فحص Flutter والجسر يفشلان في CI منذ 2026-11-29
+
+- **الحالة:** أُصلح جزئيًا. باقٍ قرار في ملاحظات `info`.
+- **السبب الأول:** [ci.yml](../.github/workflows/ci.yml) بقي على Flutter 3.47.2 بعد ترقية الجهازين إلى 3.50.1 (2026-11-26)، فرفضت `flutter pub get --enforce-lockfile` القفل.
+- **الإصلاح:** `FLUTTER_VERSION: 3.50.1`، وحُدّث الإصدار في [13-DEVELOPMENT](13-DEVELOPMENT.md) و[20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md) و[12-STABILIZATION](12-STABILIZATION.md). نجحت الخطوة محليًا والقفل لم يتغير.
+- **السبب الثاني:** `flutter analyze` يفشل بأي ملاحظة، والملاحظات `info` ‏160:
+  - 109 `deprecated_member_use`، أغلبها `package:flutter/material.dart` بعد فصل Material في Flutter 3.47+.
+  - 24 `curly_braces_in_flow_control_structures`.
+  - 14 `prefer_initializing_formals`.
+  - 11 `unnecessary_import`.
+  - 2 أخرى.
+- **وتحذير واحد** `unawaited_return_in_try_block` في `NativeImageEncoder._androidCrop` من قص HEIC الشفاف (IMG-19، 2026-12-11)، فاته فحصي لأن الفلتر لم يلتقط السطر. أُصلح بـ`return await`.
+- **باقٍ:** قرار المستخدم في ملاحظات `info`: إصلاحها، أو تشغيل التحليل في CI بـ`--no-fatal-infos` مع بقاء التحذيرات والأخطاء قاتلة.
+- **معيار الإغلاق:** فحصا App (Flutter) وReal DarkLib bridge خضراوان في CI.
+
+### IMG-50 · P2 · ملف PQ AVIF بترويسة AV1 بلا وصف لون يُرفض
+
+- **الحالة:** أُصلح، ومختبر محليًا وعلى Ubuntu 26.04 (2026-12-11).
+- **الدليل:** فشل فحص DarkLib (Rust) في CI منذ `c1715b0` بثلاثة اختبارات في `pq_avif.rs`: `PQ AVIF container and stream colour differ`. `ubuntu-latest` صار 26.04، وفيه avifenc 1.3.0 (aom 3.13.1). أُعيد إنتاجه في حاوية Ubuntu 26.04 x86_64.
+- **السبب:**
+  - avifenc 1.3.0 يكتب ترويسة AV1 بلا وصف لون (CICP ‏2/2/2)، ويترك 9/16/0 و9/16/9 لـ`colr` في الحاوية. avifenc 1.4.2 على الماك يكتبها في الاثنين.
+  - `Colour::check_stream` في [pq.rs](../native/darklib/src/engine/codec/avif_dav1d/pq.rs) كان يشترط تطابق الحقول الأربعة، فرفض ملفات سليمة: `colr` هو الحاكم (ISO/IEC 23000-22)، و«غير محدد» ليس تعارضًا.
+  - **والعيب الأعمق:** الفك كان يأخذ المصفوفة من الترويسة. فقبول الملف وحده كان سيفك RGB ‏(identity) على أنه YUV. قِيس: أكبر خطأ 216 ومتوسط 39.5.
+- **الإصلاح:** ترويسة بلا وصف لون تتبع مصفوفة الحاوية، ويبقى شرط تطابق المدى والعمق. وترويسة تصف لونًا مختلفًا تبقى مرفوضة.
+- **الاختبار:** `pq_stream_without_colour_follows_the_container`:
+  - عيّنتان كتبهما avifenc 1.3.0، مسجلتان في [fixtures/README](../native/darklib/tests/fixtures/README.md).
+  - تقارنان بالمخططين نفسيهما من avifenc المحلي.
+  - RGB بلا فقد يطابق تمامًا؛ YUV المضغوط متوسط فرقه 0.32 (ضجيج نسختي aom).
+  - فشل قبل الإصلاح، ونجح بعده.
+- **النتائج:**
+  - Rust على الماك: 234 ناجحًا.
+  - على Ubuntu 26.04: 233 (بلا اختبار ImageIO الخاص بالماك).
+  - fmt وclippy نظيفان.
+- **غير مغطى:** مسار AVIF غير PQ يأخذ المصفوفة من الترويسة كذلك. ملف SDR بترويسة بلا وصف لون ومصفوفة غير الافتراضية في `colr` لم يُختبر.
+- **ملاحظة جانبية:** ربط DarkLib على Linux بمعالج arm64 يفشل (relocation في assembly ‏dav1d، PERF-05). لا يمس CI (x86_64) ولا الهواتف.
+
 ## أمور أُصلحت أو استُبعدت — لا تُفتح من جديد بلا دليل
 
 | الملاحظة | الحالة والدليل | المتبقي المنفصل |

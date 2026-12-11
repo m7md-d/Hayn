@@ -447,9 +447,10 @@ unsafe fn picture_rows(
         Some(sh) => {
             let sh = sh.as_ref();
             if let Render::Pq(colour, _) = render {
-                colour.check_stream(sh.pri, sh.trc, sh.mtrx, sh.color_range != 0, bpc)?;
+                colour.check_stream(sh.pri, sh.trc, sh.mtrx, sh.color_range != 0, bpc)?
+            } else {
+                (sh.mtrx, sh.color_range != 0)
             }
-            (sh.mtrx, sh.color_range != 0)
         }
         None if !matches!(render, Render::Rgba8) => return Err(fail()),
         None => (6, true),
