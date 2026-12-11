@@ -17,12 +17,16 @@ class TaskState {
     this.error,
     this.startedAt,
     this.endedAt,
+    this.savedAssetIds = const [],
   });
 
   final MediaTask task;
   final TaskStatus status;
   final TaskProgress? progress;
   final Object? error;
+
+  /// Snapshot used to publish new gallery items, including saves after review.
+  final List<String> savedAssetIds;
 
   /// When the task entered the queue — drives the relative-time label.
   final DateTime enqueuedAt;
@@ -42,6 +46,7 @@ class TaskState {
     Object? error,
     DateTime? startedAt,
     DateTime? endedAt,
+    List<String>? savedAssetIds,
   }) {
     return TaskState(
       task: task,
@@ -51,6 +56,7 @@ class TaskState {
       enqueuedAt: enqueuedAt,
       startedAt: startedAt ?? this.startedAt,
       endedAt: endedAt ?? this.endedAt,
+      savedAssetIds: savedAssetIds ?? this.savedAssetIds,
     );
   }
 }
@@ -64,6 +70,7 @@ class _ActiveTask {
 
 class TaskRunner extends Notifier<List<TaskState>> {
   final _active = <String, _ActiveTask>{};
+  final _retained = <String, RetainedTaskResult>{};
   bool _disposed = false;
 
   @override
@@ -72,6 +79,9 @@ class TaskRunner extends Notifier<List<TaskState>> {
       _disposed = true;
       for (final run in _active.values.toList()) {
         unawaited(_finish(run, TaskStatus.cancelled));
+      }
+      for (final id in _retained.keys.toList()) {
+        _discardResult(id);
       }
     });
     return [];
@@ -197,9 +207,21 @@ class TaskRunner extends Notifier<List<TaskState>> {
       );
     }
     _active.remove(run.task.id);
+    if (run.task case final RetainedTaskResult result
+        when result.hasRetainedResult) {
+      _retained[run.task.id] = result;
+      if (_disposed || status != TaskStatus.completed) {
+        _discardResult(run.task.id);
+      }
+    }
     _updateTask(
       run.task.id,
-      (s) => s.copyWith(status: status, error: error, endedAt: DateTime.now()),
+      (s) => s.copyWith(
+        status: status,
+        error: error,
+        endedAt: DateTime.now(),
+        savedAssetIds: List.unmodifiable(run.task.outputAssetIds),
+      ),
     );
   }
 
@@ -219,6 +241,7 @@ class TaskRunner extends Notifier<List<TaskState>> {
       for (final t in state)
         if (t.task.id != taskId) t,
     ];
+    _discardResult(taskId);
   }
 
   /// Clear every finished task (completed / failed / cancelled), leaving only
@@ -228,6 +251,31 @@ class TaskRunner extends Notifier<List<TaskState>> {
       for (final t in state)
         if (t.status == TaskStatus.running || t.status == TaskStatus.pending) t,
     ];
+    for (final id in _retained.keys.toList()) {
+      _discardResult(id);
+    }
+  }
+
+  /// A completed result was saved to the gallery during review.
+  void publishSavedResult(String id) => _updateTask(
+    id,
+    (s) => s.copyWith(savedAssetIds: List.unmodifiable(s.task.outputAssetIds)),
+  );
+
+  void _discardResult(String id) {
+    final result = _retained.remove(id);
+    if (result == null) return;
+    unawaited(() async {
+      try {
+        await result.discardResult();
+      } catch (_) {
+        MediaDiagnostics.record(
+          MediaBackend.taskRunner,
+          MediaOperation.cleanup,
+          MediaDiagnosticCode.exception,
+        );
+      }
+    }());
   }
 
   void _updateTask(String id, TaskState Function(TaskState) update) {

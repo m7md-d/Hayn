@@ -194,7 +194,10 @@ String taskTitleFor(MediaTask task, AppLocalizations l) {
   if (task is PhotoAnimationTask && task.type != TaskType.compress) {
     return task.fromVideo ? l.toolAnimateFromVideo : l.toolAnimateFromPhotos;
   }
-  if (task is VideoCompressTask && task.isUpscale) return l.toolUpscaleVideo;
+  if (task is VideoCompressTask) {
+    if (task.sample != null) return l.videoReviewSample;
+    if (task.isUpscale) return l.toolUpscaleVideo;
+  }
   return switch (task.type) {
     TaskType.compress || TaskType.convert => l.toolCompress,
     TaskType.crop => l.toolCrop,
@@ -283,7 +286,14 @@ class _TaskCard extends StatelessWidget {
     final (statusLabel, statusKind) = switch (status) {
       TaskStatus.pending => (l.taskStatusPending, HaynStatusKind.pending),
       TaskStatus.running => (l.taskStatusRunning, HaynStatusKind.running),
-      TaskStatus.completed => (l.taskStatusCompleted, HaynStatusKind.completed),
+      TaskStatus.completed => (
+        task is VideoCompressTask &&
+                task.review != null &&
+                task.outputAssetIds.isEmpty
+            ? l.videoReviewReady
+            : l.taskStatusCompleted,
+        HaynStatusKind.completed,
+      ),
       TaskStatus.cancelled => (l.taskStatusCancelled, HaynStatusKind.cancelled),
       TaskStatus.failed => (l.taskStatusFailed, HaynStatusKind.failed),
     };
@@ -419,6 +429,14 @@ class _TaskCard extends StatelessWidget {
             label: Text(l.taskRemove, style: TextStyle(color: hc.text2)),
           ),
           const SizedBox(width: AppSpacing.s2),
+          if (task is VideoCompressTask &&
+              task.review != null &&
+              task.outputAssetIds.isEmpty)
+            TextButton.icon(
+              onPressed: () => context.push('/task/${task.id}'),
+              icon: const Icon(Icons.compare_rounded, size: 16),
+              label: Text(l.videoReviewAction),
+            ),
           if (task.outputAssetIds.isNotEmpty)
             TextButton.icon(
               onPressed: () async {

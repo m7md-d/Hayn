@@ -231,7 +231,10 @@ void main() {
       // Compression on: its settings join the screen and only a copy is
       // possible. Its request is given directly, whatever the simulator's
       // encoders allow.
-      await tester.tap(find.byType(Switch));
+      final compression = find.widgetWithText(HaynListCell, 'Compress');
+      await tester.ensureVisible(compression);
+      await tester.pumpAndSettle();
+      await tester.tap(compression);
       await tester.pumpAndSettle();
       expect(find.byType(VideoCompressSettings), findsOneWidget);
       tester
@@ -249,15 +252,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(taskRunnerProvider), isEmpty);
       expect(original, findsNothing);
-      expect(tester.widget<TextButton>(barSave()).onPressed, isNotNull);
+      expect(barSave(), findsNothing);
+      final compare = find.widgetWithText(TextButton, 'Compare video');
+      expect(tester.widget<TextButton>(compare).onPressed, isNotNull);
       await File(
         '${results.path}/video-editor-compress.png',
       ).writeAsBytes(await binding.takeScreenshot('video-editor-compress'));
 
       // Off again: the save choice returns; save a copy.
-      await tester.tap(find.byType(Switch));
+      await tester.ensureVisible(compression);
+      await tester.pumpAndSettle();
+      await tester.tap(compression);
       await tester.pumpAndSettle();
       expect(find.byType(VideoCompressSettings), findsNothing);
+      await tester.ensureVisible(copyChoice);
+      await tester.pumpAndSettle();
       await tester.tap(copyChoice);
       await tester.pumpAndSettle();
       expect(container.read(taskRunnerProvider), isEmpty);

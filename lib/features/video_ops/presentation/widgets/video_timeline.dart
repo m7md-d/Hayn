@@ -18,6 +18,7 @@ class VideoTimeline extends StatefulWidget {
     required this.start,
     required this.end,
     required this.onChanged,
+    this.onTapPosition,
     this.minimumLength = 0.5,
     super.key,
   });
@@ -28,6 +29,7 @@ class VideoTimeline extends StatefulWidget {
   final double end;
   final double minimumLength;
   final void Function(double start, double end) onChanged;
+  final ValueChanged<double>? onTapPosition;
 
   @override
   State<VideoTimeline> createState() => _VideoTimelineState();
@@ -316,6 +318,22 @@ class _VideoTimelineState extends State<VideoTimeline> {
                   ),
                 ),
               ),
+              if (widget.onTapPosition case final onTapPosition?)
+                Positioned.fill(
+                  left: inset,
+                  right: inset,
+                  child: GestureDetector(
+                    key: const ValueKey('timeline-position'),
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (details) {
+                      final time =
+                          left + span * details.localPosition.dx / width;
+                      onTapPosition(
+                        _indexed ? _boundaries[_nearestIndex(time)] : time,
+                      );
+                    },
+                  ),
+                ),
               for (final open in [true, false])
                 if (!zoomed || open == _opening)
                   Positioned(

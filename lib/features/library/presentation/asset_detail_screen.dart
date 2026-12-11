@@ -10,6 +10,8 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:photo_manager/photo_manager.dart';
 import '../../video_ops/presentation/confirm_remove_audio.dart';
+import '../../video_ops/data/video_selection.dart';
+import '../../settings/providers/preferences_providers.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
@@ -357,7 +359,25 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     final video = _entries[_currentIndex].isVideo;
     var animated = false;
     var tooLarge = false;
-    if (!video) {
+    var canShowVideoUpscale = false;
+    if (video) {
+      try {
+        final asset = await AssetEntityCache.load(id);
+        if (!mounted || _curId != id) return;
+        final allowLarge = await ref.read(largeVideoUpscaleProvider.future);
+        canShowVideoUpscale = showVideoUpscale(
+          asset?.width ?? 0,
+          asset?.height ?? 0,
+          allowLarge: allowLarge,
+        );
+      } catch (_) {
+        MediaDiagnostics.record(
+          MediaBackend.gallery,
+          MediaOperation.display,
+          MediaDiagnosticCode.exception,
+        );
+      }
+    } else {
       try {
         final asset = await AssetEntityCache.load(id);
         tooLarge =
@@ -390,7 +410,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                 : () => open('/upscale/$path'),
             dimmed: tooLarge,
           ),
-        if (video)
+        if (video && canShowVideoUpscale)
           (
             Icons.high_quality_outlined,
             l.toolUpscaleVideo,

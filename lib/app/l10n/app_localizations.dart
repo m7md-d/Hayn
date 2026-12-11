@@ -824,6 +824,24 @@ abstract class AppLocalizations {
   /// **'Safety'**
   String get settingsSectionSafety;
 
+  /// No description provided for @settingsSectionAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced settings'**
+  String get settingsSectionAdvanced;
+
+  /// No description provided for @settingsLargeVideoUpscale.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscale large videos'**
+  String get settingsLargeVideoUpscale;
+
+  /// No description provided for @settingsLargeVideoUpscaleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscaling videos above 720p takes longer and usually adds little detail.'**
+  String get settingsLargeVideoUpscaleHint;
+
   /// No description provided for @settingsSectionAbout.
   ///
   /// In en, this message translates to:
@@ -2455,6 +2473,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A frame could not be read for the crop preview.'**
   String get videoPreviewFailed;
+
+  /// No description provided for @videoReviewAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare video'**
+  String get videoReviewAction;
+
+  /// No description provided for @videoReviewPreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing video preview'**
+  String get videoReviewPreparing;
+
+  /// No description provided for @videoReviewElapsed.
+  ///
+  /// In en, this message translates to:
+  /// **'Elapsed'**
+  String get videoReviewElapsed;
+
+  /// No description provided for @videoReviewRemaining.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated time left'**
+  String get videoReviewRemaining;
+
+  /// No description provided for @videoReviewEstimating.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimating…'**
+  String get videoReviewEstimating;
+
+  /// No description provided for @videoReviewSample.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview a section'**
+  String get videoReviewSample;
+
+  /// No description provided for @videoReviewChangeRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change preview range'**
+  String get videoReviewChangeRange;
+
+  /// No description provided for @videoReviewFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Process full video'**
+  String get videoReviewFull;
+
+  /// No description provided for @videoReviewReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready to review'**
+  String get videoReviewReady;
+
+  /// No description provided for @videoReviewResult.
+  ///
+  /// In en, this message translates to:
+  /// **'Result'**
+  String get videoReviewResult;
+
+  /// No description provided for @videoReviewEditSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit settings'**
+  String get videoReviewEditSettings;
+
+  /// No description provided for @videoReviewMismatchSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving a copy requires a result that matches the settings.'**
+  String get videoReviewMismatchSave;
+
+  /// No description provided for @videoReviewRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare again'**
+  String get videoReviewRetry;
+
+  /// No description provided for @videoReviewSeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Video position'**
+  String get videoReviewSeek;
 
   /// No description provided for @videoCompressionNoEncoder.
   ///

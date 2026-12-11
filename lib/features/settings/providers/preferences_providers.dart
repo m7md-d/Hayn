@@ -197,3 +197,24 @@ class TrashRetentionNotifier extends Notifier<int> {
 final trashRetentionProvider = NotifierProvider<TrashRetentionNotifier, int>(
   TrashRetentionNotifier.new,
 );
+
+class LargeVideoUpscalePreference extends AsyncNotifier<bool> {
+  static const _key = 'allow_large_video_upscale';
+
+  @override
+  Future<bool> build() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_key) ?? false;
+  }
+
+  Future<void> setAllowed(bool allowed) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_key, allowed);
+    state = AsyncData(allowed);
+  }
+}
+
+final largeVideoUpscaleProvider =
+    AsyncNotifierProvider<LargeVideoUpscalePreference, bool>(
+      LargeVideoUpscalePreference.new,
+    );

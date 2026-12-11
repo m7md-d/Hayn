@@ -11,3 +11,8 @@ ffmpeg -nostdin -hide_banner -loglevel error -y \
   -c:v libx264 -pix_fmt yuv420p -c:a aac -b:a 96k "$scratch/source.mov"
 ffmpeg -nostdin -hide_banner -loglevel error -y \
   -display_rotation 90 -i "$scratch/source.mov" -map 0 -c copy "$out"
+if [ "$#" -ge 2 ]; then
+  ffmpeg -nostdin -hide_banner -loglevel error -y \
+    -f lavfi -i 'color=navy:s=1280x768:r=10:d=1' \
+    -c:v libx264 -pix_fmt yuv420p "$2"
+fi

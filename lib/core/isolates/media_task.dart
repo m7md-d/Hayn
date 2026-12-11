@@ -53,6 +53,12 @@ abstract class MediaTask {
   Future<void> cleanup();
 }
 
+/// A successful task can hold a temporary result while it is in the queue.
+abstract interface class RetainedTaskResult {
+  bool get hasRetainedResult;
+  Future<void> discardResult();
+}
+
 /// Some requested items failed. Already saved outputs remain accessible.
 class IncompleteBatch implements Exception {
   const IncompleteBatch({required this.saved, required this.total});

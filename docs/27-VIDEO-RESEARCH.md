@@ -53,7 +53,21 @@
 
 تحقق نموذج iOS FP16 على **iPhone 13 Pro، iOS 18.7.2** باستخدام تطبيق اختبار منفصل يستدعي `QuickSRNetVideo` من كود هين. أظهرت خطة Core ML اختيار Neural Engine للالتفافات الأربع وجميع عمليات النموذج المحسوبة. سجّل Instruments اثني عشر استدلالًا لـ`quicksrnet_x2` وطابق كل واحد منها فترة `Neural Engine Prediction` في سجل العتاد. السجل المحلي في `build/quicksrnet-video/ane/iphone.trace`، وخلاصة المطابقة في `iphone-trace-summary.json` في المجلد نفسه. اجتاز FP16 أيضًا الحفظ في Photos على محاكي iOS 27.2، وفحص الأبعاد والمدة والصوت والاتجاه بقارئ مستقل. بُني إصدار iOS وتحققت بايتات النموذج المرفق. [طريقة رصد Core ML](https://developer.apple.com/videos/play/wwdc2022/10027/)
 
-للتكرار يُنشأ الملف بـ`bash tool/video_research/make_upscale_fixture.sh <مسار>/video-upscale-input.mov`. يضبط iOS المتغير `HAYN_VIDEO_UPSCALE_FIXTURE` على الملف ويشغّل `bash tool/test_ios_preservation.sh integration_test/video_upscale_test.dart`. في Android يُوضع تحت دليل اسمه `video-upscale`، ويضبط مسار الدليل في `HAYN_EXTRA_FIXTURES` والهدف في `HAYN_TEST_TARGET=integration_test/video_upscale_test.dart` مع `bash tool/test_android_device.sh <serial>`. على محاكي Android تُضاف `ORG_GRADLE_PROJECT_haynUpscaleQa=true` لاختيار حزمة الاختبار التي تسمح بمرمّز المحاكي. بعد الحفظ، يُمرَّر المصدر والخرج إلى `python3 tool/video_research/check_upscale.py <source> <output>`. يُفحص خرج الضغط المشترك بإضافة `--size 480 1010`.
+للتكرار تُنشأ العينتان بـ`bash tool/video_research/make_upscale_fixture.sh <مسار>/video-upscale-input.mov <مسار>/video-upscale-large.mov`. يضبط iOS المتغير `HAYN_VIDEO_UPSCALE_FIXTURE` على الملف الأول ويشغّل `bash tool/test_ios_preservation.sh integration_test/video_upscale_test.dart`. في Android يوضع الملفان تحت دليل اسمه `video-upscale`، ويضبط مسار الدليل في `HAYN_EXTRA_FIXTURES` والهدف في `HAYN_TEST_TARGET=integration_test/video_upscale_test.dart` مع `bash tool/test_android_device.sh <serial>`. على محاكي Android تُضاف `ORG_GRADLE_PROJECT_haynUpscaleQa=true` لاختيار حزمة الاختبار التي تسمح بمرمّز المحاكي. بعد الحفظ، يُمرَّر المصدر والخرج إلى `python3 tool/video_research/check_upscale.py <source> <output>`. يُفحص خرج الضغط المشترك بإضافة `--size 480 1010`.
+
+### مراجعة الفيديو قبل الحفظ (2026-12-11)
+
+تُنهي مهمة الضغط أو رفع الدقة التصدير وتتحقق من الأبعاد والترميز والمدة. تفتح المقارنة الناتج النهائي ونسخة المصدر من جلسة التحرير. يطابق الأصل بداية القص ونطاق الحواف المختار، ويتحكم شريط واحد بالموضع والتشغيل. الصوت من الناتج. الأبعاد والحجم تحت الفيديو مستمدان من فحص الملفين.
+
+يبقى الملف المؤقت في المهمة خلال جلسة التطبيق. يفتح زر «مقارنة الفيديو» النتيجة نفسها من المحرر أو من تبويب المهام. ينقل «حفظ كنسخة» الملف الذي تمت مراجعته إلى الألبوم، ويضيف هين النسخة إلى المكتبة بعد الحفظ. يحذف مسح المهمة ملف المعاينة المؤقت. الفصل بين القص والمعاينة وحفظ القص على العنصر الأصلي موضح في [خطة الفيديو](19-VIDEO-PLAN.md).
+
+يعرض هين ملف المعاينة المقروء حتى إذا اختلفت مدته أو أبعاده أو ترميزه. تظهر القيم المقاسة بجوار المقارنة، وتظل شروط المطابقة مطبقة على الحفظ. يتيح المحرر تعديل الإعدادات، وتتيح المقارنة إعادة التجهيز من المحرر والمهام. [VID-31](14-ISSUES.md)
+
+أثناء التجهيز يعرض هين إطارًا من المصدر تبعًا لمؤشر المرمّز في نطاق التصدير. تُستقرأ النسبة من طابع العرض في AVAssetWriter، ومن تقدّم Media3 في Android. يُحسب الوقت المتبقي من معدل التقدم المقاس بعد بدء المرمّز، ويُعرض الوقت المنقضي من بدء المهمة.
+
+«معاينة جزء» تستخدم شريط مصغرات الفيديو لتحديد البداية والنهاية. النقر على الشريط ينقل النطاق بمدته الحالية. تُحسب خطة الجودة من مسودة التصدير الكاملة وتُطبق على النطاق القصير. يمكن تغيير النطاق أو معالجة كامل المقطع المحدد من المحرر أو المهام. يتحكم خيار «رفع الدقة للفيديوهات الكبيرة» بظهور الرفع إذا تجاوز الضلع الأقصر للمصدر 720 بكسل. تبقى حدود المحرك 1920 بكسل لأي ضلع و2,073,600 بكسل للمدخل بعد القص.
+
+اختبار [المحرر والألبوم](../integration_test/video_upscale_test.dart) يشغّل ضغطًا مستقلًا ورفعًا مع الضغط على الملف الاصطناعي المدوّر نفسه. يتحقق من بقاء المحرر، وفتح المقارنة من المهام بعد مغادرته، وتحكم الشريط في موضع المشغّلين، وقراءة النسخة المحفوظة من الألبوم، وحذف الملف المؤقت عند إزالة المهمة.
 
 ## العينات والأدوات
 
@@ -594,6 +608,16 @@ HAYN_VIDEO_FIXTURE_DIR=build/video-timing/timing tool/test_ios_device.sh integra
 HAYN_EXTRA_FIXTURES=build/video-timing/timing HAYN_TEST_TARGET=integration_test/video_timing_test.dart tool/test_android_device.sh
 python3 tool/video_research/check_timing.py build/video-timing/timing "$SAVED_RESULTS_DIR"
 ```
+
+## 24. اقتطاع نهاية الصوت عند تصدير iOS (2026-12-11)
+
+عينة المستخدم MP4، ‏AVC ‏480×854 بمعدل 30 إطارًا/ث، وصوت AAC-LC عند 48 كيلوهرتز. يقرأ FFprobe ‏183 إطارًا ينتهي عرضها عند 6.100000 ث، و292 حزمة AAC بما فيها حزمة التهيئة. تضع قوائم التعديل نهاية مسار الصوت والحاوية عند 6.201000 ث. أرسل هين النهاية نفسها إلى الجسر، لكن `AVAsset.duration` على الماك أعطى 6.178333 ث. أعاد `AVAssetTrack.timeRange` ‏6.201000 ث للصوت، و`AVAssetReader` قرأ النهاية الكاملة عند طلبها صراحة. تفعيل `AVURLAssetPreferPreciseDurationAndTimingKey` أعطى القيم نفسها لهذه العينة. [خيار القراءة الدقيقة من Apple](https://developer.apple.com/documentation/avfoundation/avurlassetpreferprecisedurationandtimingkey)
+
+عزل قياس مدة `AVAsset` خصم تهيئة AAC التاريخية من Apple. يحمل الملف `elst.media_time = 1024` عينة ومعه مجموعتا `sgpd` و`sbgp` من نوع `roll`، فتقرأ واجهة المسار مدة 6.201000 ث. حساب مدة الأصل يطابق `6.201 + (1024 − 2112) / 48000 = 6.178333333` ث. في نسخ الاختبار، حرّك تعديل `elst.media_time` وحده مدة الأصل بمقدار التعديل عينةً بعينة، مع بقاء مدة المسار 6.201 ث. أعادت قيمة 2112 نتيجة 6.201 ث في حساب المدة. تكرر خصم الفرق نفسه، 1088 عينة، في ملفات AAC صوتية مستقلة عند 32 و44.1 و48 كيلوهرتز. تغيير مدة `tkhd` أو `mdhd` أو مدة آخر حزمة في `stts` لم يغير الناتج في العينة. عند إزالة مجموعتي `roll` من نسخة الاختبار، أصبحت قراءة المسار نفسها 6.178333 ث. المصفوفة المحلية في `build/video-duration-study/header-ab.tsv`. [تهيئة AAC الضمنية](https://developer.apple.com/documentation/quicktime-file-format/historical_solution_implicit_encoder_delay) · [تمثيل التهيئة الصريح](https://developer.apple.com/documentation/quicktime-file-format/using_track_structures_to_represent_encode_delay_explictly)
+
+يستدعي `VideoCompressorNative` ‏`CMTimeMinimum` لحصر النهاية المطلوبة بمدة `AVAsset`. استخدم تصدير التطبيق على محاكي iOS 27.2 نهاية تقابل 296,560 عينة صوت. طلب DarkVid يقابل 297,648 عينة، والفرق 1088 عينة أو 22.667 مللي ثانية. ظهر الفرق نفسه عند الضغط دون رفع، وعند الرفع مع إعادة ترميز AAC بـ128 كيلوبت/ث. في الرفع مع نسخ الصوت طابقت بايتات وطوابع حزم AAC الـ291 الأولى المصدر. خرجت الحزمة الأخيرة من نطاق العرض، وقُصت 400 عينة من الحزمة السابقة. طابقت طوابع إطارات الصورة الـ183 المصدر بدقة ميكروثانية. [حد نهاية التصدير](../ios/Runner/AppDelegate.swift#L3114) · [نهاية جلسة الكتابة](../ios/Runner/AppDelegate.swift#L3377)
+
+نسخة القياس على macOS 27.2.1 استخدمت كود المرمّز نفسه. تمديد نافذة القراءة وحدها مع بقاء تعليمات تركيب الصورة عند المدة الأقصر أعطى خطأ `AVFoundationErrorDomain:-11841`. أعاد استخدام نهاية المسارات في نافذة القراءة والكتابة وتعليمات التركيب الملف إلى 6.201000 ث بأبعاد 960×1708 ومعدل البت الذي خططه التطبيق. تطابقت طوابع الإطارات الـ183 وحزم AAC الـ292 وطوابعها مع المصدر. سجلات القياس المحلية في `build/video-duration-study`، ونتائج محاكي iOS في `build/ios-video-editor/20261211-180805`.
 
 ## ما بعده
 

@@ -432,6 +432,16 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsSectionSafety => 'الأمان';
 
   @override
+  String get settingsSectionAdvanced => 'إعدادات متقدمة';
+
+  @override
+  String get settingsLargeVideoUpscale => 'رفع الدقة للفيديوهات الكبيرة';
+
+  @override
+  String get settingsLargeVideoUpscaleHint =>
+      'رفع دقة الفيديوهات فوق 720p يستغرق وقتًا أطول، وغالبًا يكون التحسّن محدودًا.';
+
+  @override
   String get settingsSectionAbout => 'حول التطبيق';
 
   @override
@@ -1417,6 +1427,48 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get videoPreviewFailed => 'تعذّر قراءة إطار لمعاينة القص.';
+
+  @override
+  String get videoReviewAction => 'مقارنة الفيديو';
+
+  @override
+  String get videoReviewPreparing => 'جاري تجهيز معاينة الفيديو';
+
+  @override
+  String get videoReviewElapsed => 'الوقت المنقضي';
+
+  @override
+  String get videoReviewRemaining => 'الوقت المقدّر المتبقي';
+
+  @override
+  String get videoReviewEstimating => 'جارٍ التقدير…';
+
+  @override
+  String get videoReviewSample => 'معاينة جزء';
+
+  @override
+  String get videoReviewChangeRange => 'تغيير نطاق المعاينة';
+
+  @override
+  String get videoReviewFull => 'معالجة الفيديو كاملًا';
+
+  @override
+  String get videoReviewReady => 'جاهز للمراجعة';
+
+  @override
+  String get videoReviewResult => 'النتيجة';
+
+  @override
+  String get videoReviewEditSettings => 'تعديل الإعدادات';
+
+  @override
+  String get videoReviewMismatchSave => 'حفظ نسخة يتطلب نتيجة تطابق الإعدادات.';
+
+  @override
+  String get videoReviewRetry => 'إعادة التجهيز';
+
+  @override
+  String get videoReviewSeek => 'موضع التشغيل';
 
   @override
   String get videoCompressionNoEncoder =>

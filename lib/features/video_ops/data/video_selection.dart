@@ -4,6 +4,9 @@ import '../../../src/rust/api/video.dart' as rust;
 
 typedef VideoTrim = ({Duration start, Duration end});
 
+bool showVideoUpscale(int width, int height, {required bool allowLarge}) =>
+    allowLarge || (width > 0 && height > 0 && (width <= 720 || height <= 720));
+
 /// Spatial and temporal edits in the current video's displayed coordinates.
 class VideoSelection {
   const VideoSelection({this.trim, this.crop});
@@ -11,6 +14,9 @@ class VideoSelection {
   static const fullFrame = Rect.fromLTRB(0, 0, 1, 1);
   final VideoTrim? trim;
   final Rect? crop;
+
+  VideoTrim timeRange(Duration duration) =>
+      trim ?? (start: Duration.zero, end: duration);
 
   Rect? cropPixels(rust.VideoFacts facts) {
     final fraction = crop;
