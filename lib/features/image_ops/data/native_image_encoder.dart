@@ -443,6 +443,32 @@ abstract final class NativeImageEncoder {
   ///   or `BitmapRegionDecoder.decodeRegion` for JPEG/PNG crops.
   ///
   /// Returns null when unavailable or unsupported so callers can fall back.
+  /// Android's crop file, with a transparent HEIC's alpha grid joined by
+  /// DarkLib (IMG-19). Null when declined or the join fails.
+  static Future<Uint8List?> _androidCrop(Map<String, Object?> args) async {
+    final res = await channel.invokeMapMethod<String, Object?>(
+      'cropImageFile',
+      args,
+    );
+    var alphaPath = res?['alphaPath'] as String?;
+    try {
+      final out = await _readTemp(res?['path'] as String?);
+      if (alphaPath == null || out == null || out.isEmpty) return out;
+      final plane = await _readTemp(alphaPath);
+      alphaPath = null;
+      if (plane == null || plane.isEmpty) return null;
+      return DarkLibCore.heifJoinAlpha(colour: out, alpha: plane);
+    } finally {
+      if (alphaPath != null) {
+        try {
+          File(alphaPath).deleteSync();
+        } catch (_) {
+          // Already gone; the cache directory is the platform's to clear.
+        }
+      }
+    }
+  }
+
   static Future<Uint8List?> cropImage({
     required Uint8List source,
     required int rotationQuarters,
@@ -478,9 +504,7 @@ abstract final class NativeImageEncoder {
         'hasAlpha': hasAlpha,
       };
       final out = onAndroid
-          ? await _readTemp(
-              await channel.invokeMethod<String>('cropImageFile', args),
-            )
+          ? await _androidCrop(args)
           : await channel.invokeMethod<Uint8List>('cropImage', args);
       if (out == null || out.isEmpty) {
         // A native decline (format, HEIF alpha, PQ/HLG…): the caller falls

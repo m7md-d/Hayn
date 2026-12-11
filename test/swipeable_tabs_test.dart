@@ -10,30 +10,38 @@ void main() {
   /// Hosts the tabs the way the shell does: a report becomes the new
   /// currentIndex (goBranch), and a tab tap sets it from outside.
   Future<ValueNotifier<int>> pumpHost(
-      WidgetTester tester, int initial, List<int> reported) async {
+    WidgetTester tester,
+    int initial,
+    List<int> reported,
+  ) async {
     final index = ValueNotifier(initial);
     addTearDown(index.dispose);
-    await tester.pumpWidget(MaterialApp(
-      home: ValueListenableBuilder<int>(
-        valueListenable: index,
-        builder: (_, current, __) => SwipeableTabs(
-          currentIndex: current,
-          onPageChanged: (page) {
-            reported.add(page);
-            index.value = page;
-          },
-          children: [for (var i = 0; i < 3; i++) Center(child: Text('page $i'))],
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ValueListenableBuilder<int>(
+          valueListenable: index,
+          builder: (_, current, __) => SwipeableTabs(
+            currentIndex: current,
+            onPageChanged: (page) {
+              reported.add(page);
+              index.value = page;
+            },
+            children: [
+              for (var i = 0; i < 3; i++) Center(child: Text('page $i')),
+            ],
+          ),
         ),
       ),
-    ));
+    );
     return index;
   }
 
   PageController controller(WidgetTester tester) =>
       tester.widget<PageView>(find.byType(PageView)).controller!;
 
-  testWidgets('a tab jump does not report the pages it sweeps past',
-      (tester) async {
+  testWidgets('a tab jump does not report the pages it sweeps past', (
+    tester,
+  ) async {
     final reported = <int>[];
     final index = await pumpHost(tester, 2, reported);
     index.value = 0;
@@ -53,8 +61,9 @@ void main() {
     expect(reported, [1]);
   });
 
-  testWidgets('a drag that interrupts a tab jump reports where it lands',
-      (tester) async {
+  testWidgets('a drag that interrupts a tab jump reports where it lands', (
+    tester,
+  ) async {
     final reported = <int>[];
     final index = await pumpHost(tester, 2, reported);
     index.value = 0;
@@ -64,8 +73,9 @@ void main() {
     while (controller(tester).page! > 1.3) {
       await tester.pump(const Duration(milliseconds: 8));
     }
-    final gesture = await tester
-        .startGesture(tester.getCenter(find.byType(PageView)));
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(PageView)),
+    );
     await gesture.moveBy(const Offset(4, 0));
     await gesture.up();
     await tester.pumpAndSettle();

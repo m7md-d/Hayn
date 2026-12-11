@@ -22,21 +22,33 @@ abstract final class HaynSnack {
   static Timer? _timer;
   static _SnackHandle? _handle;
 
-  static void info(BuildContext context, String message,
-          {String? actionLabel, VoidCallback? onAction}) =>
-      _show(context, _FeedbackTone.info, message, actionLabel, onAction);
+  static void info(
+    BuildContext context,
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) => _show(context, _FeedbackTone.info, message, actionLabel, onAction);
 
-  static void success(BuildContext context, String message,
-          {String? actionLabel, VoidCallback? onAction}) =>
-      _show(context, _FeedbackTone.success, message, actionLabel, onAction);
+  static void success(
+    BuildContext context,
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) => _show(context, _FeedbackTone.success, message, actionLabel, onAction);
 
-  static void warning(BuildContext context, String message,
-          {String? actionLabel, VoidCallback? onAction}) =>
-      _show(context, _FeedbackTone.warning, message, actionLabel, onAction);
+  static void warning(
+    BuildContext context,
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) => _show(context, _FeedbackTone.warning, message, actionLabel, onAction);
 
-  static void error(BuildContext context, String message,
-          {String? actionLabel, VoidCallback? onAction}) =>
-      _show(context, _FeedbackTone.danger, message, actionLabel, onAction);
+  static void error(
+    BuildContext context,
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) => _show(context, _FeedbackTone.danger, message, actionLabel, onAction);
 
   static void _show(
     BuildContext context,
@@ -148,14 +160,10 @@ class _SnackHostState extends State<_SnackHost>
     _enter = CurvedAnimation(parent: _ctrl, curve: AppCurves.emphasized);
     _opacity = CurvedAnimation(parent: _ctrl, curve: AppCurves.decelerate);
 
-    widget.handle._wire(
-      _dismiss,
-      _dismissImmediate,
-      () {
-        widget.handle._dismiss = null;
-        widget.handle._dismissAndRemove = null;
-      },
-    );
+    widget.handle._wire(_dismiss, _dismissImmediate, () {
+      widget.handle._dismiss = null;
+      widget.handle._dismissAndRemove = null;
+    });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _ctrl.forward();
@@ -187,12 +195,12 @@ class _SnackHostState extends State<_SnackHost>
     final theme = Theme.of(context);
     final (icon, fg) = switch (widget.tone) {
       _FeedbackTone.info => (Icons.info_outline_rounded, hc.accent),
-      _FeedbackTone.success =>
-        (Icons.check_circle_outline_rounded, hc.successColor),
-      _FeedbackTone.warning =>
-        (Icons.warning_amber_rounded, hc.warningColor),
-      _FeedbackTone.danger =>
-        (Icons.error_outline_rounded, hc.dangerColor),
+      _FeedbackTone.success => (
+        Icons.check_circle_outline_rounded,
+        hc.successColor,
+      ),
+      _FeedbackTone.warning => (Icons.warning_amber_rounded, hc.warningColor),
+      _FeedbackTone.danger => (Icons.error_outline_rounded, hc.dangerColor),
     };
 
     final isDark = theme.brightness == Brightness.dark;
@@ -230,7 +238,8 @@ class _SnackHostState extends State<_SnackHost>
                 constraints: const BoxConstraints(maxWidth: 480),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md),
+                    horizontal: AppSpacing.md,
+                  ),
                   child: Material(
                     color: Colors.transparent,
                     child: Container(
@@ -250,8 +259,9 @@ class _SnackHostState extends State<_SnackHost>
                           Expanded(
                             child: Text(
                               widget.message,
-                              style: theme.textTheme.bodyMedium
-                                  ?.copyWith(color: fgText),
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: fgText,
+                              ),
                             ),
                           ),
                           if (widget.actionLabel != null &&
@@ -266,7 +276,8 @@ class _SnackHostState extends State<_SnackHost>
                                 foregroundColor: hc.accent,
                                 minimumSize: const Size(0, 32),
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.s2),
+                                  horizontal: AppSpacing.s2,
+                                ),
                               ),
                               child: Text(widget.actionLabel!),
                             ),
@@ -313,14 +324,26 @@ class HaynInlineBanner extends StatelessWidget {
     final theme = Theme.of(context);
 
     final (bg, fg, defaultIcon) = switch (tone) {
-      HaynBannerTone.info =>
-        (hc.accentSoft, hc.accent, Icons.auto_awesome_rounded),
-      HaynBannerTone.success =>
-        (hc.successSoft, hc.successColor, Icons.check_circle_outline_rounded),
-      HaynBannerTone.warning =>
-        (hc.warningSoft, hc.warningColor, Icons.warning_amber_rounded),
-      HaynBannerTone.danger =>
-        (hc.dangerSoft, hc.dangerColor, Icons.error_outline_rounded),
+      HaynBannerTone.info => (
+        hc.accentSoft,
+        hc.accent,
+        Icons.auto_awesome_rounded,
+      ),
+      HaynBannerTone.success => (
+        hc.successSoft,
+        hc.successColor,
+        Icons.check_circle_outline_rounded,
+      ),
+      HaynBannerTone.warning => (
+        hc.warningSoft,
+        hc.warningColor,
+        Icons.warning_amber_rounded,
+      ),
+      HaynBannerTone.danger => (
+        hc.dangerSoft,
+        hc.dangerColor,
+        Icons.error_outline_rounded,
+      ),
     };
 
     return Container(

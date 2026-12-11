@@ -58,7 +58,8 @@ class TrashScreen extends ConsumerWidget {
                 if (i == 0) {
                   return Padding(
                     padding: const EdgeInsetsDirectional.only(
-                        bottom: AppSpacing.s2),
+                      bottom: AppSpacing.s2,
+                    ),
                     child: HaynInlineBanner(
                       tone: HaynBannerTone.info,
                       icon: Icons.restore_rounded,
@@ -81,7 +82,10 @@ class TrashScreen extends ConsumerWidget {
   }
 
   Future<void> _emptyAll(
-      BuildContext context, WidgetRef ref, AppLocalizations l) async {
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l,
+  ) async {
     final ok = await showHaynDestructiveConfirm(
       context: context,
       title: l.trashConfirmEmpty,
@@ -93,10 +97,11 @@ class TrashScreen extends ConsumerWidget {
   }
 
   Future<void> _restore(
-      BuildContext context,
-      WidgetRef ref,
-      TrashItem item,
-      AppLocalizations l) async {
+    BuildContext context,
+    WidgetRef ref,
+    TrashItem item,
+    AppLocalizations l,
+  ) async {
     HapticFeedback.lightImpact();
     final ok = await ref.read(trashProvider.notifier).restore(item.id);
     if (!context.mounted) return;
@@ -109,10 +114,11 @@ class TrashScreen extends ConsumerWidget {
   }
 
   Future<void> _deleteForever(
-      BuildContext context,
-      WidgetRef ref,
-      TrashItem item,
-      AppLocalizations l) async {
+    BuildContext context,
+    WidgetRef ref,
+    TrashItem item,
+    AppLocalizations l,
+  ) async {
     final ok = await showHaynDestructiveConfirm(
       context: context,
       title: l.trashConfirmDelete,
@@ -237,12 +243,12 @@ class _TrashRow extends StatelessWidget {
       item.backupPath.isNotEmpty && File(item.backupPath).existsSync();
 
   Widget _fallbackIcon(HaynColors hc) => Icon(
-        item.assetType == TrashAssetType.video
-            ? Icons.movie_outlined
-            : Icons.photo_outlined,
-        color: hc.text3,
-        size: 22,
-      );
+    item.assetType == TrashAssetType.video
+        ? Icons.movie_outlined
+        : Icons.photo_outlined,
+    color: hc.text3,
+    size: 22,
+  );
 
   /// "4000×3000 · 2.4 MB · HEIC" — from the stored entry, no decode needed.
   String _specs() {

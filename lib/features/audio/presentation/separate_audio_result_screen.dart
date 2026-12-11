@@ -397,8 +397,8 @@ class _SeparateAudioResultScreenState
                                     AspectRatio(
                                       aspectRatio:
                                           activeVideo.value.aspectRatio > 0
-                                              ? activeVideo.value.aspectRatio
-                                              : 16 / 9,
+                                          ? activeVideo.value.aspectRatio
+                                          : 16 / 9,
                                       child: KeyedSubtree(
                                         key: ValueKey(_showClean),
                                         child: IgnorePointer(
@@ -514,7 +514,8 @@ class _SeparateAudioResultScreenState
                             ),
                             const SizedBox(height: AppSpacing.md),
                             HaynWaveform(
-                              seed: widget.result.originalPath.hashCode +
+                              seed:
+                                  widget.result.originalPath.hashCode +
                                   (_showClean ? 1 : 0),
                               barCount: 56,
                               height: 76,
@@ -595,10 +596,7 @@ class _SeparateAudioResultScreenState
                         value: false,
                         label: l.audioOriginalLabel,
                       ),
-                      HaynSegmentItem(
-                        value: true,
-                        label: l.audioVocalsOnly,
-                      ),
+                      HaynSegmentItem(value: true, label: l.audioVocalsOnly),
                     ],
                   ),
 

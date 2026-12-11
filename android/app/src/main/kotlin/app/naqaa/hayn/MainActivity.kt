@@ -372,7 +372,11 @@ class MainActivity : FlutterActivity() {
                                     fl, ft, fw, fh, format, quality, depth,
                                     toSdr, hasAlpha, cacheDir,
                                 )
-                                mainHandler.post { result.success(out) }
+                                mainHandler.post {
+                                    result.success(
+                                        out?.let { mapOf("path" to it.path, "alphaPath" to it.alphaPath) },
+                                    )
+                                }
                             }
                         }
                     }

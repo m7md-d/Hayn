@@ -296,11 +296,7 @@ class _ButtonContent extends StatelessWidget {
           const SizedBox(width: AppSpacing.s2),
         ],
         Flexible(
-          child: Text(
-            label,
-            overflow: TextOverflow.ellipsis,
-            maxLines: 1,
-          ),
+          child: Text(label, overflow: TextOverflow.ellipsis, maxLines: 1),
         ),
       ],
     );

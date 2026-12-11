@@ -158,22 +158,22 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
   }
 
   static TrashItem _toItem(TrashEntry e) => TrashItem(
-        id: e.id,
-        filename: e.filename.isEmpty ? 'IMG' : e.filename,
-        deletedAt: DateTime.fromMillisecondsSinceEpoch(
-          e.deletedAtMs == 0
-              ? DateTime.now().millisecondsSinceEpoch
-              : e.deletedAtMs,
-        ),
-        originalBytes: e.originalBytes,
-        backupPath: e.backupPath,
-        width: e.width,
-        height: e.height,
-        mimeType: e.mimeType,
-        assetType:
-            e.assetType == 2 ? TrashAssetType.video : TrashAssetType.image,
-      );
+    id: e.id,
+    filename: e.filename.isEmpty ? 'IMG' : e.filename,
+    deletedAt: DateTime.fromMillisecondsSinceEpoch(
+      e.deletedAtMs == 0
+          ? DateTime.now().millisecondsSinceEpoch
+          : e.deletedAtMs,
+    ),
+    originalBytes: e.originalBytes,
+    backupPath: e.backupPath,
+    width: e.width,
+    height: e.height,
+    mimeType: e.mimeType,
+    assetType: e.assetType == 2 ? TrashAssetType.video : TrashAssetType.image,
+  );
 }
 
-final trashProvider =
-    NotifierProvider<TrashNotifier, List<TrashItem>>(TrashNotifier.new);
+final trashProvider = NotifierProvider<TrashNotifier, List<TrashItem>>(
+  TrashNotifier.new,
+);

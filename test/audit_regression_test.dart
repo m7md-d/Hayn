@@ -44,9 +44,7 @@ class _TransplantDarkLib extends Fake implements DarkLibApi {
   bool failTransplant = false;
 
   @override
-  Future<Facts> crateApiInspectInspectImage({
-    required List<int> bytes,
-  }) async {
+  Future<Facts> crateApiInspectInspectImage({required List<int> bytes}) async {
     return const Facts(
       transfer: Transfer.noHdrSignal,
       gainMap: Presence.absent,
@@ -65,10 +63,7 @@ class _TransplantDarkLib extends Fake implements DarkLibApi {
   }) async {
     transplantCalls++;
     if (failTransplant) throw 'transplant failed';
-    return Transplanted(
-      bytes: Uint8List.fromList(target),
-      dropped: const [],
-    );
+    return Transplanted(bytes: Uint8List.fromList(target), dropped: const []);
   }
 }
 
@@ -139,82 +134,88 @@ class _RecordingRegion extends RegionImage {
 }
 
 void main() {
-  test('HeavyWorkTicket.child withdraws when parent ticket withdraws', () async {
-    final gate = HeavyWork(maxConcurrent: 1);
-    final blocker = Completer<void>();
-    final firstRunning = Completer<void>();
+  test(
+    'HeavyWorkTicket.child withdraws when parent ticket withdraws',
+    () async {
+      final gate = HeavyWork(maxConcurrent: 1);
+      final blocker = Completer<void>();
+      final firstRunning = Completer<void>();
 
-    final f1 = gate.run<void>(
-      estimateBytes: 100,
-      body: () async {
-        firstRunning.complete();
-        await blocker.future;
-      },
-    );
-    await firstRunning.future;
+      final f1 = gate.run<void>(
+        estimateBytes: 100,
+        body: () async {
+          firstRunning.complete();
+          await blocker.future;
+        },
+      );
+      await firstRunning.future;
 
-    final parent = HeavyWorkTicket();
-    final child = parent.child();
-    final f2 = gate.run<void>(
-      estimateBytes: 100,
-      ticket: child,
-      body: () async {},
-    );
+      final parent = HeavyWorkTicket();
+      final child = parent.child();
+      final f2 = gate.run<void>(
+        estimateBytes: 100,
+        ticket: child,
+        body: () async {},
+      );
 
-    parent.withdraw();
-    await expectLater(f2, throwsA(isA<HeavyWorkWithdrawn>()));
+      parent.withdraw();
+      await expectLater(f2, throwsA(isA<HeavyWorkWithdrawn>()));
 
-    blocker.complete();
-    await f1;
-  });
+      blocker.complete();
+      await f1;
+    },
+  );
 
-  test('HeavyWork.grow serializes concurrent requests against free room', () async {
-    const mb = 1024 * 1024;
-    var calls = 0;
-    final gate = HeavyWork(
-      maxConcurrent: 2,
-      memory: () async {
-        calls++;
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-        return const DeviceMemory(available: 1000 * mb, reserve: 100 * mb);
-      },
-    );
+  test(
+    'HeavyWork.grow serializes concurrent requests against free room',
+    () async {
+      const mb = 1024 * 1024;
+      var calls = 0;
+      final gate = HeavyWork(
+        maxConcurrent: 2,
+        memory: () async {
+          calls++;
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          return const DeviceMemory(available: 1000 * mb, reserve: 100 * mb);
+        },
+      );
 
-    final started = Completer<void>();
-    final finish = Completer<void>();
-    final t1 = HeavyWorkTicket();
-    final t2 = HeavyWorkTicket();
-    var running = 0;
+      final started = Completer<void>();
+      final finish = Completer<void>();
+      final t1 = HeavyWorkTicket();
+      final t2 = HeavyWorkTicket();
+      var running = 0;
 
-    final j1 = gate.run<void>(
-      estimateBytes: 200 * mb,
-      ticket: t1,
-      body: () async {
-        if (++running == 2) started.complete();
-        await finish.future;
-      },
-    );
-    final j2 = gate.run<void>(
-      estimateBytes: 200 * mb,
-      ticket: t2,
-      body: () async {
-        if (++running == 2) started.complete();
-        await finish.future;
-      },
-    );
-    await started.future;
+      final j1 = gate.run<void>(
+        estimateBytes: 200 * mb,
+        ticket: t1,
+        body: () async {
+          if (++running == 2) started.complete();
+          await finish.future;
+        },
+      );
+      final j2 = gate.run<void>(
+        estimateBytes: 200 * mb,
+        ticket: t2,
+        body: () async {
+          if (++running == 2) started.complete();
+          await finish.future;
+        },
+      );
+      await started.future;
 
-    final results = await Future.wait([
-      gate.grow(t1, 600 * mb),
-      gate.grow(t2, 600 * mb),
-    ]);
-    expect(results.where((ok) => ok).length, 1);
-    expect(results.where((ok) => !ok).length, 1);
-    expect(calls, greaterThanOrEqualTo(4));
+      final results = await Future.wait([
+        gate.grow(t1, 600 * mb),
+        gate.grow(t2, 600 * mb),
+      ]);
+      expect(results.where((ok) => ok).length, 1);
+      expect(results.where((ok) => !ok).length, 1);
+      expect(calls, greaterThanOrEqualTo(4));
 
-    finish.complete();
-    await Future.wait([j1, j2]);
-  });
+      finish.complete();
+      await Future.wait([j1, j2]);
+    },
+  );
 
   test('LibrarySortFilter value equality prevents redundant reloads', () {
     const a = LibrarySortFilter(
@@ -237,21 +238,24 @@ void main() {
     expect(a, isNot(equals(c)));
   });
 
-  test('LibraryState keeps selectionType locked when filter hides selected items', () {
-    final s = const LibraryState().copyWith(
-      entries: const [LibraryEntry(id: 'p1', type: AssetType.image)],
-      selectedIds: {'p1'},
-      selectionLockType: AssetType.image,
-      isSelecting: true,
-    );
-    final switched = s.copyWith(
-      filter: MediaFilter.videos,
-      entries: const [LibraryEntry(id: 'v1', type: AssetType.video)],
-    );
-    expect(switched.selectionType, AssetType.image);
-    final cleared = switched.copyWith(selectedIds: const <String>{});
-    expect(cleared.selectionType, isNull);
-  });
+  test(
+    'LibraryState keeps selectionType locked when filter hides selected items',
+    () {
+      final s = const LibraryState().copyWith(
+        entries: const [LibraryEntry(id: 'p1', type: AssetType.image)],
+        selectedIds: {'p1'},
+        selectionLockType: AssetType.image,
+        isSelecting: true,
+      );
+      final switched = s.copyWith(
+        filter: MediaFilter.videos,
+        entries: const [LibraryEntry(id: 'v1', type: AssetType.video)],
+      );
+      expect(switched.selectionType, AssetType.image);
+      final cleared = switched.copyWith(selectedIds: const <String>{});
+      expect(cleared.selectionType, isNull);
+    },
+  );
 
   testWidgets(
     'CropCanvas emits post-transform crop coordinates matching transformRgba',
@@ -298,7 +302,18 @@ void main() {
       expect(latest!.bottom, closeTo(1.0, 0.02));
 
       final rgba = Uint8List.fromList(im.toUint8List());
-      final out = transformRgba(rgba, 40, 20, 1, true, false, 0.0, 0.0, 0.5, 0.5);
+      final out = transformRgba(
+        rgba,
+        40,
+        20,
+        1,
+        true,
+        false,
+        0.0,
+        0.0,
+        0.5,
+        0.5,
+      );
       expect(out, isNotNull);
       expect((out!.width, out.height), (10, 20));
       final decoded = img.decodePng(out.png)!;
@@ -374,7 +389,9 @@ void main() {
       final first = ProviderContainer();
       addTearDown(first.dispose);
 
-      await first.read(defaultFormatProvider.notifier).setFormat(DefaultFormat.heic);
+      await first
+          .read(defaultFormatProvider.notifier)
+          .setFormat(DefaultFormat.heic);
       await first
           .read(defaultQualityProvider.notifier)
           .setQuality(DefaultQuality.highest);
@@ -386,8 +403,9 @@ void main() {
       // Kick off builds and await retention hydration.
       second.read(defaultFormatProvider);
       second.read(defaultQualityProvider);
-      final retention =
-          await second.read(trashRetentionProvider.notifier).ensureLoaded();
+      final retention = await second
+          .read(trashRetentionProvider.notifier)
+          .ensureLoaded();
       await Future<void>.delayed(Duration.zero);
 
       expect(retention, 30);
@@ -412,7 +430,10 @@ void main() {
 
     expect(en.deleteConfirmMessage.toLowerCase(), isNot(contains('ios')));
     expect(ar.deleteConfirmMessage.toLowerCase(), isNot(contains('ios')));
-    expect(en.trashEmptyStateMessage(14).toLowerCase(), isNot(contains('surgic')));
+    expect(
+      en.trashEmptyStateMessage(14).toLowerCase(),
+      isNot(contains('surgic')),
+    );
     expect(ar.trashEmptyStateMessage(14), isNot(contains('جراحي')));
   });
 
@@ -432,7 +453,7 @@ void main() {
       if (call.method == 'cropImageFile') {
         final f = File('${dir.path}/crop.png');
         await f.writeAsBytes(img.encodePng(img.Image(width: 4, height: 4)));
-        return f.path;
+        return {'path': f.path};
       }
       return null;
     });
@@ -522,11 +543,7 @@ void main() {
         source: encodedHeader(DefaultFormat.heic),
         target: DefaultFormat.jpeg,
         quality: 85,
-        facts: const SourceFacts(
-          alpha: false,
-          directHdr: false,
-          gainMap: true,
-        ),
+        facts: const SourceFacts(alpha: false, directHdr: false, gainMap: true),
         keepMetadata: true,
         keepOriginalTime: true,
       );
@@ -586,7 +603,11 @@ void main() {
             source: SniffedFormat.jpeg,
           ) >>
           20;
-      expect(heicEstMb, lessThan(600), reason: 'tiled 200 MP HEIC crop stays bounded');
+      expect(
+        heicEstMb,
+        lessThan(600),
+        reason: 'tiled 200 MP HEIC crop stays bounded',
+      );
 
       final res = await ImageCropTask.crop(
         encodedHeader(DefaultFormat.jpeg),
@@ -632,9 +653,7 @@ void main() {
       final runner = _CapturingTaskRunner();
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            taskRunnerProvider.overrideWith(() => runner),
-          ],
+          overrides: [taskRunnerProvider.overrideWith(() => runner)],
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
@@ -683,12 +702,39 @@ void main() {
       expect(task.replaceOriginal, isTrue);
 
       // Verify platform format gating for in-place editing.
-      expect(NativeInPlaceEditor.supportsFormat(DefaultFormat.jpeg, isAndroid: false), isTrue);
-      expect(NativeInPlaceEditor.supportsFormat(DefaultFormat.heic, isAndroid: false), isTrue);
-      expect(NativeInPlaceEditor.supportsFormat(DefaultFormat.png, isAndroid: false), isFalse);
-      expect(NativeInPlaceEditor.supportsFormat(DefaultFormat.avif, isAndroid: false), isFalse);
-      expect(NativeInPlaceEditor.supportsFormat(DefaultFormat.png, isAndroid: true), isTrue);
-      expect(NativeInPlaceEditor.supportsFormat(DefaultFormat.avif, isAndroid: true), isTrue);
+      expect(
+        NativeInPlaceEditor.supportsFormat(
+          DefaultFormat.jpeg,
+          isAndroid: false,
+        ),
+        isTrue,
+      );
+      expect(
+        NativeInPlaceEditor.supportsFormat(
+          DefaultFormat.heic,
+          isAndroid: false,
+        ),
+        isTrue,
+      );
+      expect(
+        NativeInPlaceEditor.supportsFormat(DefaultFormat.png, isAndroid: false),
+        isFalse,
+      );
+      expect(
+        NativeInPlaceEditor.supportsFormat(
+          DefaultFormat.avif,
+          isAndroid: false,
+        ),
+        isFalse,
+      );
+      expect(
+        NativeInPlaceEditor.supportsFormat(DefaultFormat.png, isAndroid: true),
+        isTrue,
+      );
+      expect(
+        NativeInPlaceEditor.supportsFormat(DefaultFormat.avif, isAndroid: true),
+        isTrue,
+      );
 
       // Flush HaynSnack's auto-dismiss timer before teardown.
       await tester.pump(const Duration(seconds: 4));
@@ -728,8 +774,12 @@ void main() {
       await tester.pumpAndSettle();
 
       final pillRect = tester.getRect(find.text('Auto'));
-      final settingsRect = tester.getRect(find.byType(HaynAdvancedSettingsCard));
-      final cardRect = tester.getRect(find.text("Couldn't compress this image").last);
+      final settingsRect = tester.getRect(
+        find.byType(HaynAdvancedSettingsCard),
+      );
+      final cardRect = tester.getRect(
+        find.text("Couldn't compress this image").last,
+      );
       expect(cardRect.top, greaterThanOrEqualTo(pillRect.bottom));
       expect(cardRect.bottom, lessThanOrEqualTo(settingsRect.top));
     },

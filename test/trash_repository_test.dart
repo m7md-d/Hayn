@@ -17,7 +17,8 @@ void main() {
   });
   tearDown(() => db.close());
 
-  TrashDraft draft(String id, {int width = 4000, int height = 3000}) => TrashDraft(
+  TrashDraft draft(String id, {int width = 4000, int height = 3000}) =>
+      TrashDraft(
         id: id,
         originalAssetId: 'asset-$id',
         filename: '$id.jpg',
@@ -73,24 +74,28 @@ void main() {
     expect((await repo.listCommitted()).map((e) => e.id), ['new', 'old']);
   });
 
-  test('purgeExpired drops lapsed committed rows, keeps recent + pending',
-      () async {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    await repo.insertPending(draft('expired'));
-    await repo.insertPending(draft('fresh'));
-    await repo.insertPending(draft('pendingRow'));
-    // 40 days ago vs just now; retention 14 days.
-    await repo.markCommitted('expired',
-        deletedAtMs: now - const Duration(days: 40).inMilliseconds);
-    await repo.markCommitted('fresh', deletedAtMs: now);
-    // 'pendingRow' stays pending.
+  test(
+    'purgeExpired drops lapsed committed rows, keeps recent + pending',
+    () async {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await repo.insertPending(draft('expired'));
+      await repo.insertPending(draft('fresh'));
+      await repo.insertPending(draft('pendingRow'));
+      // 40 days ago vs just now; retention 14 days.
+      await repo.markCommitted(
+        'expired',
+        deletedAtMs: now - const Duration(days: 40).inMilliseconds,
+      );
+      await repo.markCommitted('fresh', deletedAtMs: now);
+      // 'pendingRow' stays pending.
 
-    final removed = await repo.purgeExpired(14);
-    expect(removed, 1);
-    expect((await repo.listCommitted()).map((e) => e.id), ['fresh']);
-    // A pending row is never purged by retention (it's mid-transaction).
-    expect((await repo.listPending()).map((e) => e.id), ['pendingRow']);
-  });
+      final removed = await repo.purgeExpired(14);
+      expect(removed, 1);
+      expect((await repo.listCommitted()).map((e) => e.id), ['fresh']);
+      // A pending row is never purged by retention (it's mid-transaction).
+      expect((await repo.listPending()).map((e) => e.id), ['pendingRow']);
+    },
+  );
 
   test('userAlbumIds JSON round-trips through the journal', () async {
     await repo.insertPending(draft('a'));

@@ -64,7 +64,10 @@ class SettingsScreen extends ConsumerWidget {
 
           SliverPadding(
             padding: const EdgeInsetsDirectional.fromSTEB(
-              AppSpacing.md, AppSpacing.s2, AppSpacing.md, AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.s2,
+              AppSpacing.md,
+              AppSpacing.lg,
             ),
             sliver: SliverList.list(
               children: [
@@ -131,8 +134,8 @@ class SettingsScreen extends ConsumerWidget {
                       leadingIcon: Icons.restore_from_trash_rounded,
                       label: l.settingsTrashRetention,
                       value: l.settingsTrashDays(trashRetention),
-                      onTap: () => _pickRetention(
-                          context, ref, trashRetention, l),
+                      onTap: () =>
+                          _pickRetention(context, ref, trashRetention, l),
                     ),
                   ],
                 ),
@@ -171,7 +174,6 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.lg),
-
               ],
             ),
           ),
@@ -226,14 +228,15 @@ class SettingsScreen extends ConsumerWidget {
       context: context,
       title: l.settingsLanguage,
       currentValue: current?.languageCode ?? sentinel,
-      onChanged: (v) => ref.read(localeProvider.notifier).setLocale(
-            v == sentinel ? null : Locale(v),
-          ),
+      onChanged: (v) => ref
+          .read(localeProvider.notifier)
+          .setLocale(v == sentinel ? null : Locale(v)),
       options: [
         HaynPickerOption(
-            value: sentinel,
-            label: l.settingsLanguageSystem,
-            icon: Icons.translate_rounded),
+          value: sentinel,
+          label: l.settingsLanguageSystem,
+          icon: Icons.translate_rounded,
+        ),
         HaynPickerOption(value: 'ar', label: l.settingsLangArabic),
         HaynPickerOption(value: 'en', label: l.settingsLangEnglish),
       ],
@@ -251,34 +254,40 @@ class SettingsScreen extends ConsumerWidget {
         caps.supportsAvifHardware || await NativeAvifEncoder.isAvailable();
     final options = <HaynPickerOption<DefaultFormat>>[
       HaynPickerOption(
-          value: DefaultFormat.auto,
-          label: l.formatAuto,
-          description: l.formatAutoDesc,
-          icon: Icons.auto_awesome_rounded),
+        value: DefaultFormat.auto,
+        label: l.formatAuto,
+        description: l.formatAutoDesc,
+        icon: Icons.auto_awesome_rounded,
+      ),
       HaynPickerOption(
-          value: DefaultFormat.avif,
-          label: 'AVIF',
-          description: l.formatAvifDesc,
-          warning: avifHardware ? null : l.formatAvifSoftwareWarning),
+        value: DefaultFormat.avif,
+        label: 'AVIF',
+        description: l.formatAvifDesc,
+        warning: avifHardware ? null : l.formatAvifSoftwareWarning,
+      ),
       if (caps.supportsHeic)
         HaynPickerOption(
-            value: DefaultFormat.heic,
-            label: 'HEIC',
-            description: l.formatHeicDesc)
+          value: DefaultFormat.heic,
+          label: 'HEIC',
+          description: l.formatHeicDesc,
+        )
       else if (caps.supportsHeif)
         HaynPickerOption(
-            value: DefaultFormat.heic,
-            label: 'HEIF',
-            description: l.formatHeicDesc),
+          value: DefaultFormat.heic,
+          label: 'HEIF',
+          description: l.formatHeicDesc,
+        ),
       if (caps.supportsWebp)
         HaynPickerOption(
-            value: DefaultFormat.webp,
-            label: 'WebP',
-            description: l.formatWebpDesc),
+          value: DefaultFormat.webp,
+          label: 'WebP',
+          description: l.formatWebpDesc,
+        ),
       HaynPickerOption(
-          value: DefaultFormat.jpeg,
-          label: 'JPEG',
-          description: l.formatJpegDesc),
+        value: DefaultFormat.jpeg,
+        label: 'JPEG',
+        description: l.formatJpegDesc,
+      ),
     ];
 
     if (!context.mounted) return;
@@ -353,10 +362,10 @@ class SettingsScreen extends ConsumerWidget {
   // ── Label helpers ──────────────────────────────────────────────────────
 
   String _themeLabel(ThemeMode mode, AppLocalizations l) => switch (mode) {
-        ThemeMode.system => l.settingsThemeSystem,
-        ThemeMode.light => l.settingsThemeLight,
-        ThemeMode.dark => l.settingsThemeDark,
-      };
+    ThemeMode.system => l.settingsThemeSystem,
+    ThemeMode.light => l.settingsThemeLight,
+    ThemeMode.dark => l.settingsThemeDark,
+  };
 
   String _languageLabel(Locale? locale, AppLocalizations l) {
     if (locale == null) return l.settingsLanguageSystem;
@@ -368,12 +377,16 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   String _qualityLabel(DefaultQuality q, AppLocalizations l) => switch (q) {
-        DefaultQuality.lightning => l.qualityLightning,
-        DefaultQuality.balanced => l.qualityBalanced,
-        DefaultQuality.highest => l.qualityHighest,
-      };
+    DefaultQuality.lightning => l.qualityLightning,
+    DefaultQuality.balanced => l.qualityBalanced,
+    DefaultQuality.highest => l.qualityHighest,
+  };
 
-  String _formatLabel(DefaultFormat f, AppLocalizations l, FormatCapabilities caps) {
+  String _formatLabel(
+    DefaultFormat f,
+    AppLocalizations l,
+    FormatCapabilities caps,
+  ) {
     if (f == DefaultFormat.auto) {
       // Surface what Auto will actually use, e.g. "Auto · AVIF" — gives
       // the user a peek at the priority chain without opening the picker.

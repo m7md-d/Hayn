@@ -30,10 +30,7 @@ Route<T> fadeThroughRoute<T>(WidgetBuilder builder, {Duration? duration}) {
     transitionsBuilder: (ctx, animation, secondary, child) {
       if (prefersReducedMotion(ctx)) return child;
       return FadeTransition(
-        opacity: CurvedAnimation(
-          parent: animation,
-          curve: AppCurves.standard,
-        ),
+        opacity: CurvedAnimation(parent: animation, curve: AppCurves.standard),
         child: child,
       );
     },
@@ -93,14 +90,14 @@ Route<T> slideUpRoute<T>(WidgetBuilder builder, {Duration? duration}) {
     pageBuilder: (ctx, _, __) => builder(ctx),
     transitionsBuilder: (ctx, animation, _, child) {
       if (prefersReducedMotion(ctx)) return child;
-      final slide = Tween<Offset>(
-        begin: const Offset(0, 1),
-        end: Offset.zero,
-      ).animate(CurvedAnimation(
-        parent: animation,
-        curve: AppCurves.emphasized,
-        reverseCurve: AppCurves.accelerate,
-      ));
+      final slide = Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
+          .animate(
+            CurvedAnimation(
+              parent: animation,
+              curve: AppCurves.emphasized,
+              reverseCurve: AppCurves.accelerate,
+            ),
+          );
       return SlideTransition(position: slide, child: child);
     },
   );
@@ -240,12 +237,10 @@ Widget slideUpFadeTransition(Widget child, Animation<double> animation) {
   return FadeTransition(
     opacity: animation,
     child: SlideTransition(
-      position: Tween<Offset>(
-        begin: const Offset(0, 0.15),
-        end: Offset.zero,
-      ).animate(
-        CurvedAnimation(parent: animation, curve: AppCurves.decelerate),
-      ),
+      position: Tween<Offset>(begin: const Offset(0, 0.15), end: Offset.zero)
+          .animate(
+            CurvedAnimation(parent: animation, curve: AppCurves.decelerate),
+          ),
       child: child,
     ),
   );

@@ -14,11 +14,7 @@ import '../../app/theme/design_tokens.dart';
 enum HaynStatusKind { pending, running, completed, cancelled, failed }
 
 class HaynStatusBadge extends StatelessWidget {
-  const HaynStatusBadge({
-    required this.kind,
-    required this.label,
-    super.key,
-  });
+  const HaynStatusBadge({required this.kind, required this.label, super.key});
 
   final HaynStatusKind kind;
   final String label;
@@ -112,19 +108,23 @@ class HaynSavingsBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(grew ? Icons.north_rounded : Icons.south_rounded,
-              size: compact ? 12 : 14, color: color),
+          Icon(
+            grew ? Icons.north_rounded : Icons.south_rounded,
+            size: compact ? 12 : 14,
+            color: color,
+          ),
           const SizedBox(width: 4),
           Text(
             label,
-            style: (compact
-                    ? theme.textTheme.labelSmall
-                    : theme.textTheme.labelLarge)
-                ?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w600,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+            style:
+                (compact
+                        ? theme.textTheme.labelSmall
+                        : theme.textTheme.labelLarge)
+                    ?.copyWith(
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
           ),
         ],
       ),

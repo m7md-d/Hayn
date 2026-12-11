@@ -8,35 +8,38 @@ import 'package:go_router/go_router.dart';
 // go_router decodes the param back to the original id.
 
 void main() {
-  testWidgets('an iOS-style asset id with slashes round-trips through /asset/:id',
-      (tester) async {
-    String? receivedId;
-    final router = GoRouter(
-      initialLocation: '/',
-      routes: [
-        GoRoute(path: '/', builder: (_, __) => const SizedBox.shrink()),
-        GoRoute(
-          path: '/asset/:id',
-          builder: (_, state) {
-            receivedId = state.pathParameters['id'];
-            return const SizedBox.shrink();
-          },
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
+  testWidgets(
+    'an iOS-style asset id with slashes round-trips through /asset/:id',
+    (tester) async {
+      String? receivedId;
+      final router = GoRouter(
+        initialLocation: '/',
+        routes: [
+          GoRoute(path: '/', builder: (_, __) => const SizedBox.shrink()),
+          GoRoute(
+            path: '/asset/:id',
+            builder: (_, state) {
+              receivedId = state.pathParameters['id'];
+              return const SizedBox.shrink();
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
 
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
 
-    const iosId = '2C48646E-3B5B-4E24-B03E-F880A2C6B74D/L0/001';
-    router.push('/asset/${Uri.encodeComponent(iosId)}');
-    await tester.pumpAndSettle();
+      const iosId = '2C48646E-3B5B-4E24-B03E-F880A2C6B74D/L0/001';
+      router.push('/asset/${Uri.encodeComponent(iosId)}');
+      await tester.pumpAndSettle();
 
-    expect(receivedId, iosId);
-  });
+      expect(receivedId, iosId);
+    },
+  );
 
-  testWidgets('a plain Android numeric id is unaffected by encoding',
-      (tester) async {
+  testWidgets('a plain Android numeric id is unaffected by encoding', (
+    tester,
+  ) async {
     String? receivedId;
     final router = GoRouter(
       initialLocation: '/',

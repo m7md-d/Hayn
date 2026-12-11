@@ -20,9 +20,9 @@ void main() {
     tmpDir = await Directory.systemTemp.createTemp('hayn_music_test_');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(pathChannel, (call) async {
-      if (call.method == 'getTemporaryDirectory') return tmpDir.path;
-      return tmpDir.path;
-    });
+          if (call.method == 'getTemporaryDirectory') return tmpDir.path;
+          return tmpDir.path;
+        });
     HeavyWork.instance = HeavyWork(memory: () async => null);
   });
 
@@ -36,109 +36,124 @@ void main() {
     }
   });
 
-  test('NativeMusicRemover parses capabilities and handles missing plugin', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'capabilities') {
-        return <String, Object>{
-          'available': true,
-          'model': 'TIGER-DnR (music branch, 1.4M)',
-          'accelerator': 'CoreML (Apple Neural Engine)',
-          'sampleRate': 44100,
-          'chunkSamples': 130560,
-          'hopSamples': 65536,
-        };
-      }
-      return null;
-    });
+  test(
+    'NativeMusicRemover parses capabilities and handles missing plugin',
+    () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'capabilities') {
+              return <String, Object>{
+                'available': true,
+                'model': 'TIGER-DnR (music branch, 1.4M)',
+                'accelerator': 'CoreML (Apple Neural Engine)',
+                'sampleRate': 44100,
+                'chunkSamples': 130560,
+                'hopSamples': 65536,
+              };
+            }
+            return null;
+          });
 
-    final caps = await NativeMusicRemover.capabilities();
-    expect(caps.available, isTrue);
-    expect(caps.sampleRate, 44100);
-    expect(caps.chunkSamples, 130560);
-    expect(caps.accelerator, contains('CoreML'));
+      final caps = await NativeMusicRemover.capabilities();
+      expect(caps.available, isTrue);
+      expect(caps.sampleRate, 44100);
+      expect(caps.chunkSamples, 130560);
+      expect(caps.accelerator, contains('CoreML'));
 
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null);
-    final unavailable = await NativeMusicRemover.capabilities();
-    expect(unavailable.available, isFalse);
-  });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      final unavailable = await NativeMusicRemover.capabilities();
+      expect(unavailable.available, isFalse);
+    },
+  );
 
-  test('NativeMusicRemover clamps strength and converts cancel PlatformException', () async {
-    double? seenStrength;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'process') {
-        final args = (call.arguments as Map).cast<String, Object?>();
-        seenStrength = (args['strength'] as num).toDouble();
-        throw PlatformException(code: 'cancelled', message: 'cancelled');
-      }
-      return null;
-    });
+  test(
+    'NativeMusicRemover clamps strength and converts cancel PlatformException',
+    () async {
+      double? seenStrength;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'process') {
+              final args = (call.arguments as Map).cast<String, Object?>();
+              seenStrength = (args['strength'] as num).toDouble();
+              throw PlatformException(code: 'cancelled', message: 'cancelled');
+            }
+            return null;
+          });
 
-    await expectLater(
-      NativeMusicRemover.process(
-        id: 'job-1',
-        inputPath: '/in.m4a',
-        outputAudioPath: '/out.m4a',
-        strength: 1.5,
-      ),
-      throwsA(isA<MusicRemovalCancelled>()),
-    );
-    expect(seenStrength, 1.0);
-  });
+      await expectLater(
+        NativeMusicRemover.process(
+          id: 'job-1',
+          inputPath: '/in.m4a',
+          outputAudioPath: '/out.m4a',
+          strength: 1.5,
+        ),
+        throwsA(isA<MusicRemovalCancelled>()),
+      );
+      expect(seenStrength, 1.0);
+    },
+  );
 
-  test('MusicRemovalTask succeeds for audio file and returns result metrics', () async {
-    final src = File('${tmpDir.path}/sample.m4a');
-    await src.writeAsBytes(List<int>.filled(128, 1));
+  test(
+    'MusicRemovalTask succeeds for audio file and returns result metrics',
+    () async {
+      final src = File('${tmpDir.path}/sample.m4a');
+      await src.writeAsBytes(List<int>.filled(128, 1));
 
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      switch (call.method) {
-        case 'process':
-          final args = (call.arguments as Map).cast<String, Object?>();
-          final outPath = args['outputAudioPath']! as String;
-          await File(outPath).writeAsBytes(List<int>.filled(64, 2));
-          return <String, Object>{
-            'outputPath': outPath,
-            'sampleRate': 44100,
-            'samples': 44100 * 10,
-            'chunks': 7,
-            'elapsedMs': 950,
-            'accelerator': 'CoreML (ANE)',
-            'timingsMs': {
-              'modelLoad': 20, 'audioRead': 10, 'inference': 880, 'audioWrite': 30,
-            },
-          };
-        case 'progress':
-          return 0.5;
-        default:
-          return null;
-      }
-    });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            switch (call.method) {
+              case 'process':
+                final args = (call.arguments as Map).cast<String, Object?>();
+                final outPath = args['outputAudioPath']! as String;
+                await File(outPath).writeAsBytes(List<int>.filled(64, 2));
+                return <String, Object>{
+                  'outputPath': outPath,
+                  'sampleRate': 44100,
+                  'samples': 44100 * 10,
+                  'chunks': 7,
+                  'elapsedMs': 950,
+                  'accelerator': 'CoreML (ANE)',
+                  'timingsMs': {
+                    'modelLoad': 20,
+                    'audioRead': 10,
+                    'inference': 880,
+                    'audioWrite': 30,
+                  },
+                };
+              case 'progress':
+                return 0.5;
+              default:
+                return null;
+            }
+          });
 
-    final task = MusicRemovalTask(
-      input: MusicRemovalInput.audioFile(
-        audioFilePath: src.path,
-        displayName: 'sample.m4a',
-      ),
-      strength: 0.9,
-      saveToGallery: false,
-      keepResultFiles: true,
-    );
+      final task = MusicRemovalTask(
+        input: MusicRemovalInput.audioFile(
+          audioFilePath: src.path,
+          displayName: 'sample.m4a',
+        ),
+        strength: 0.9,
+        saveToGallery: false,
+        keepResultFiles: true,
+      );
 
-    final events = await task.run().toList();
-    expect(events.last, isA<TaskSucceeded>());
-    final res = task.completedResult;
-    expect(res, isNotNull);
-    expect(res!.isVideo, isFalse);
-    expect(res.accelerator, 'CoreML (ANE)');
-    expect(res.elapsedMs, 950);
-    expect(res.timingsMs, {
-      'modelLoad': 20, 'audioRead': 10, 'inference': 880, 'audioWrite': 30,
-    });
-    expect(await File(res.outputPath).exists(), isTrue);
-  });
+      final events = await task.run().toList();
+      expect(events.last, isA<TaskSucceeded>());
+      final res = task.completedResult;
+      expect(res, isNotNull);
+      expect(res!.isVideo, isFalse);
+      expect(res.accelerator, 'CoreML (ANE)');
+      expect(res.elapsedMs, 950);
+      expect(res.timingsMs, {
+        'modelLoad': 20,
+        'audioRead': 10,
+        'inference': 880,
+        'audioWrite': 30,
+      });
+      expect(await File(res.outputPath).exists(), isTrue);
+    },
+  );
 
   test('MusicRemovalTask propagates cancellation to native engine', () async {
     final src = File('${tmpDir.path}/long.m4a');
@@ -149,23 +164,23 @@ void main() {
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-      switch (call.method) {
-        case 'process':
-          return processCompleter.future;
-        case 'cancel':
-          cancelledId = ((call.arguments as Map)['id']) as String?;
-          if (!processCompleter.isCompleted) {
-            processCompleter.completeError(
-              PlatformException(code: 'cancelled', message: 'cancelled'),
-            );
+          switch (call.method) {
+            case 'process':
+              return processCompleter.future;
+            case 'cancel':
+              cancelledId = ((call.arguments as Map)['id']) as String?;
+              if (!processCompleter.isCompleted) {
+                processCompleter.completeError(
+                  PlatformException(code: 'cancelled', message: 'cancelled'),
+                );
+              }
+              return null;
+            case 'progress':
+              return 0.2;
+            default:
+              return null;
           }
-          return null;
-        case 'progress':
-          return 0.2;
-        default:
-          return null;
-      }
-    });
+        });
 
     final task = MusicRemovalTask(
       input: MusicRemovalInput.audioFile(audioFilePath: src.path),
@@ -209,7 +224,11 @@ void main() {
       }
 
       final cur = interp.tick(now);
-      expect(cur, greaterThanOrEqualTo(prev), reason: 'must never go backwards');
+      expect(
+        cur,
+        greaterThanOrEqualTo(prev),
+        reason: 'must never go backwards',
+      );
       expect(cur, lessThanOrEqualTo(1.0));
       final step = cur - prev;
       if (step > maxStep) maxStep = step;

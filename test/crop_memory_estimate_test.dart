@@ -21,14 +21,17 @@ void main() {
     heicTenBit: true,
   );
   const mp200 = 16128 * 12096;
-  SourceFacts facts({bool gainMap = false, bool directHdr = false}) =>
-      SourceFacts(
-        alpha: false,
-        directHdr: directHdr,
-        gainMap: gainMap,
-        width: 16128,
-        height: 12096,
-      );
+  SourceFacts facts({
+    bool gainMap = false,
+    bool directHdr = false,
+    bool alpha = false,
+  }) => SourceFacts(
+    alpha: alpha,
+    directHdr: directHdr,
+    gainMap: gainMap,
+    width: 16128,
+    height: 12096,
+  );
   int mb(
     SourceFacts f,
     SniffedFormat source,
@@ -57,6 +60,22 @@ void main() {
     expect(png, greaterThan((mp200 * 4) >> 20));
     expect(png, lessThan((mp200 * 21) >> 20));
   });
+
+  // IMG-19: Android crops a transparent PNG/WebP to HEIC on the tiles (the
+  // source whole once, colour then alpha grid); a transparent HEIF is
+  // declined there and takes the full path.
+  test(
+    'a transparent PNG to HEIC on Android is the tiles, not the full path',
+    () {
+      final png = mb(facts(alpha: true), SniffedFormat.png, DefaultFormat.heic);
+      expect(png, greaterThan((mp200 * 4) >> 20));
+      expect(png, lessThan((mp200 * 21) >> 20));
+      expect(
+        mb(facts(alpha: true), SniffedFormat.heic, DefaultFormat.heic),
+        greaterThanOrEqualTo((mp200 * 21) >> 20),
+      );
+    },
+  );
 
   test('JPEG from AVIF on Android is the full-RGBA path', () {
     expect(

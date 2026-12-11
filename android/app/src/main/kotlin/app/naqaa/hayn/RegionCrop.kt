@@ -16,9 +16,10 @@ import kotlin.math.roundToInt
 // RegionCrop — bounded-memory crop + rotate + flip on Android (RUN-01 / RV-02).
 //
 // Maps the post-transform crop rectangle back into stored-pixel coordinates:
-//   • Opaque SDR HEIC output: streams only the bands intersecting the crop rect
+//   • SDR HEIC output: streams only the bands intersecting the crop rect
 //     straight into HeicTiles (512×512 HEVC grid + irot/mirror), keeping memory
-//     ~33 MB even for a full-frame 200 MP 90° rotation.
+//     ~33 MB even for a full-frame 200 MP 90° rotation. A transparent source
+//     also gets the alpha grid, which the Dart caller joins (IMG-19).
 //   • JPEG / PNG (and intermediate PNG for WebP/AVIF): decodes ONLY the cropped
 //     stored region via BitmapRegionDecoder (never the uncropped whole image),
 //     applies the composed orientation transform, and writes JPEG or untagged
@@ -70,6 +71,9 @@ object RegionCrop {
         return 1
     }
 
+    /// The cropped file, and for a transparent HEIC the alpha grid to join.
+    class Cropped(val path: String, val alphaPath: String?)
+
     @Suppress("DEPRECATION")
     fun cropToFile(
         src: ByteArray,
@@ -87,7 +91,7 @@ object RegionCrop {
         toSdr: Boolean,
         hasAlpha: Boolean,
         dir: File,
-    ): String? {
+    ): Cropped? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return decline("below Android 9")
         if (toSdr) return decline("PQ/HLG") // Direct HDR has no verified Android tone mapper.
 
@@ -116,16 +120,18 @@ object RegionCrop {
         if (cropRect.width() < 1 || cropRect.height() < 1) return decline("empty crop")
 
         val fmt = format.lowercase()
-        // Opaque HEIC output: banded tiled HEVC straight from stored cropRect.
-        if (fmt == "heic" && !hasAlpha) {
+        // HEIC output: banded tiled HEVC straight from stored cropRect; with
+        // alpha, the alpha grid too, at 8 bits (HeicTiles has no 10-bit alpha).
+        if (fmt == "heic") {
             return HeicTiles.encodeToFile(
                 src = src,
                 quality = quality.coerceIn(1, 100),
                 orientation = combinedOri,
-                depth = if (depth >= 10 && HeicTiles.tenBitAvailable()) 10 else 8,
+                depth = if (!hasAlpha && depth >= 10 && HeicTiles.tenBitAvailable()) 10 else 8,
                 dir = dir,
                 cropRect = cropRect,
-            )?.path
+                alpha = hasAlpha,
+            )?.let { Cropped(it.path, it.alphaPath) }
         }
 
         // JPEG / PNG output via BitmapRegionDecoder so only the cropped pixels
@@ -177,7 +183,7 @@ object RegionCrop {
                     // Untagged raw PNG: Dart carries the source's ICC + metadata.
                     PngFile.write(bitmap, file, tagged = false)
                 }
-                file.absolutePath
+                Cropped(file.absolutePath, null)
             } finally {
                 if (!bitmap.isRecycled) bitmap.recycle()
             }
@@ -193,7 +199,7 @@ object RegionCrop {
     /// [bitmap] turned upright by the EXIF code [orientation]; shared with
     /// PlatformDecoder (IMG-28).
     /** A classified decline (Hayn RUN-17): Dart falls back and records it. */
-    private fun decline(reason: String): String? {
+    private fun decline(reason: String): Cropped? {
         Log.i("RegionCrop", "declined: $reason")
         return null
     }

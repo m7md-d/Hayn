@@ -25,8 +25,18 @@ void main() {
   }
 
   test('crops the requested fraction at full resolution', () {
-    final out = transformRgba(checker(4, 4), 4, 4, 0, false, false,
-        0.5, 0.0, 0.5, 1.0); // right half
+    final out = transformRgba(
+      checker(4, 4),
+      4,
+      4,
+      0,
+      false,
+      false,
+      0.5,
+      0.0,
+      0.5,
+      1.0,
+    ); // right half
     expect(out, isNotNull);
     final im = img.decodePng(out!.png)!;
     expect(im.width, 2);
@@ -38,8 +48,7 @@ void main() {
   });
 
   test('full-frame crop keeps original dimensions', () {
-    final out =
-        transformRgba(checker(4, 4), 4, 4, 0, false, false, 0, 0, 1, 1);
+    final out = transformRgba(checker(4, 4), 4, 4, 0, false, false, 0, 0, 1, 1);
     final im = img.decodePng(out!.png)!;
     expect(im.width, 4);
     expect(im.height, 4);
@@ -47,8 +56,7 @@ void main() {
   });
 
   test('90° rotation swaps width/height', () {
-    final out =
-        transformRgba(checker(4, 2), 4, 2, 1, false, false, 0, 0, 1, 1);
+    final out = transformRgba(checker(4, 2), 4, 2, 1, false, false, 0, 0, 1, 1);
     final im = img.decodePng(out!.png)!;
     expect(im.width, 2);
     expect(im.height, 4);
@@ -56,7 +64,9 @@ void main() {
   });
 
   test('returns null on a truncated buffer', () {
-    expect(transformRgba(Uint8List(3), 4, 4, 0, false, false, 0, 0, 1, 1),
-        isNull);
+    expect(
+      transformRgba(Uint8List(3), 4, 4, 0, false, false, 0, 0, 1, 1),
+      isNull,
+    );
   });
 }

@@ -101,13 +101,11 @@ class HaynLargeTitleScaffold extends StatelessWidget {
             // The large/expanded title style:
             flexibleSpace: FlexibleSpaceBar(
               titlePadding: const EdgeInsetsDirectional.only(
-                start: AppSpacing.md, bottom: AppSpacing.s3,
+                start: AppSpacing.md,
+                bottom: AppSpacing.s3,
               ),
               expandedTitleScale: 1.65,
-              title: Text(
-                title,
-                style: theme.textTheme.titleLarge,
-              ),
+              title: Text(title, style: theme.textTheme.titleLarge),
             ),
           ),
           ...slivers,
@@ -145,8 +143,9 @@ class HaynDetailAppBar extends StatelessWidget implements PreferredSizeWidget {
     final hc = context.hc;
     return AppBar(
       toolbarHeight: 52,
-      backgroundColor:
-          transparent ? Colors.transparent : theme.scaffoldBackgroundColor,
+      backgroundColor: transparent
+          ? Colors.transparent
+          : theme.scaffoldBackgroundColor,
       surfaceTintColor: Colors.transparent,
       shadowColor: hc.border,
       elevation: 0,

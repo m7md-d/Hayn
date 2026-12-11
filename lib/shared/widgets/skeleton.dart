@@ -23,8 +23,7 @@ class HaynShimmerGroup extends StatefulWidget {
   final Duration duration;
 
   static Animation<double>? maybeOf(BuildContext context) {
-    final inh = context
-        .dependOnInheritedWidgetOfExactType<_ShimmerInherited>();
+    final inh = context.dependOnInheritedWidgetOfExactType<_ShimmerInherited>();
     return inh?.animation;
   }
 
@@ -39,8 +38,10 @@ class _HaynShimmerGroupState extends State<HaynShimmerGroup>
     duration: widget.duration,
   )..repeat(reverse: true);
 
-  late final Animation<double> _anim = Tween<double>(begin: 0.4, end: 0.95)
-      .animate(CurvedAnimation(parent: _ctrl, curve: AppCurves.standard));
+  late final Animation<double> _anim = Tween<double>(
+    begin: 0.4,
+    end: 0.95,
+  ).animate(CurvedAnimation(parent: _ctrl, curve: AppCurves.standard));
 
   @override
   void dispose() {
@@ -68,12 +69,9 @@ class _ShimmerInherited extends InheritedWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class HaynSkeleton extends StatelessWidget {
-  const HaynSkeleton.line({
-    this.width,
-    this.height = 12,
-    super.key,
-  })  : _shape = _Shape.line,
-        radius = 6;
+  const HaynSkeleton.line({this.width, this.height = 12, super.key})
+    : _shape = _Shape.line,
+      radius = 6;
 
   const HaynSkeleton.rect({
     required this.width,
@@ -82,13 +80,11 @@ class HaynSkeleton extends StatelessWidget {
     super.key,
   }) : _shape = _Shape.rect;
 
-  const HaynSkeleton.circle({
-    required double size,
-    super.key,
-  })  : _shape = _Shape.circle,
-        width = size,
-        height = size,
-        radius = 0;
+  const HaynSkeleton.circle({required double size, super.key})
+    : _shape = _Shape.circle,
+      width = size,
+      height = size,
+      radius = 0;
 
   final double? width;
   final double height;
@@ -142,8 +138,10 @@ class _SoloShimmerState extends State<_SoloShimmer>
     vsync: this,
     duration: const Duration(milliseconds: 1100),
   )..repeat(reverse: true);
-  late final Animation<double> _anim = Tween<double>(begin: 0.4, end: 0.95)
-      .animate(CurvedAnimation(parent: _ctrl, curve: AppCurves.standard));
+  late final Animation<double> _anim = Tween<double>(
+    begin: 0.4,
+    end: 0.95,
+  ).animate(CurvedAnimation(parent: _ctrl, curve: AppCurves.standard));
 
   @override
   void dispose() {

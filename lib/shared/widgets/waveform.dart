@@ -71,7 +71,8 @@ class _WaveformPainter extends CustomPainter {
     final cursorX = size.width * cursorFraction;
 
     for (var i = 0; i < barCount; i++) {
-      final amp = 0.25 +
+      final amp =
+          0.25 +
           math.pow(math.sin(i * 0.6) * 0.5 + 0.5, 1.6) * 0.5 +
           rng.nextDouble() * 0.15;
       final barH = size.height * amp.clamp(0.15, 1.0);

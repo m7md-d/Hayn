@@ -105,7 +105,9 @@ class _AnimateFromVideoScreenState
       _ => 720,
     };
     unawaited(
-      ref.read(taskRunnerProvider.notifier).enqueue(
+      ref
+          .read(taskRunnerProvider.notifier)
+          .enqueue(
             AnimateGifFromVideoTask(
               assetId: widget.assetId,
               startSeconds: _start,
@@ -138,7 +140,10 @@ class _AnimateFromVideoScreenState
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md, AppSpacing.s2, AppSpacing.md, 120,
+          AppSpacing.md,
+          AppSpacing.s2,
+          AppSpacing.md,
+          120,
         ),
         children: [
           // ── Preview ────────────────────────────────────────────────────
@@ -160,14 +165,18 @@ class _AnimateFromVideoScreenState
                       gaplessPlayback: true,
                     ),
                   Container(
-                    width: 56, height: 56,
+                    width: 56,
+                    height: 56,
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.5),
                       shape: BoxShape.circle,
                     ),
                     alignment: Alignment.center,
-                    child: const Icon(Icons.play_arrow_rounded,
-                        color: Colors.white, size: 30),
+                    child: const Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 30,
+                    ),
                   ),
                 ],
               ),
@@ -179,7 +188,8 @@ class _AnimateFromVideoScreenState
           // ── Range timeline ─────────────────────────────────────────────
           Container(
             padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md, vertical: AppSpacing.s3,
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.s3,
             ),
             decoration: BoxDecoration(
               color: hc.surface,
@@ -249,7 +259,12 @@ class _AnimateFromVideoScreenState
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(l.animatedFormat, style: theme.textTheme.bodyMedium)),
+                    Expanded(
+                      child: Text(
+                        l.animatedFormat,
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
                     _PickChip(
                       label: 'WebP',
                       selected: _format == _AnimFormat.webp,
@@ -282,7 +297,12 @@ class _AnimateFromVideoScreenState
                 const Divider(height: AppSpacing.lg),
                 Row(
                   children: [
-                    Expanded(child: Text(l.animatedSize, style: theme.textTheme.bodyMedium)),
+                    Expanded(
+                      child: Text(
+                        l.animatedSize,
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
                     for (final r in const ['480p', '720p', '1080p'])
                       Padding(
                         padding: const EdgeInsetsDirectional.only(start: 4),
@@ -315,7 +335,9 @@ class _AnimateFromVideoScreenState
                 Expanded(
                   child: Text(
                     l.animatedEstimatedSize,
-                    style: theme.textTheme.bodyMedium?.copyWith(color: hc.text2),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: hc.text2,
+                    ),
                   ),
                 ),
                 Text(
@@ -337,7 +359,6 @@ class _AnimateFromVideoScreenState
             onPressed: _export,
             size: HaynButtonSize.large,
           ),
-
         ],
       ),
     );
@@ -372,7 +393,9 @@ class _PickChip extends StatelessWidget {
       child: AnimatedContainer(
         duration: AppDuration.fast,
         padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.s3, vertical: AppSpacing.s1 + 1),
+          horizontal: AppSpacing.s3,
+          vertical: AppSpacing.s1 + 1,
+        ),
         decoration: BoxDecoration(
           color: selected ? hc.accent : hc.surface2,
           borderRadius: BorderRadius.circular(AppRadius.full),
