@@ -39,6 +39,7 @@ class AssetVideoPlayer extends StatefulWidget {
     this.controlsVisible = true,
     this.controls,
     this.inlineTimeline = true,
+    this.poster,
     super.key,
   });
   final AssetEntity asset;
@@ -68,6 +69,11 @@ class AssetVideoPlayer extends StatefulWidget {
   /// the player's corner button.
   final bool? muted;
   final ValueChanged<bool>? onMutedChanged;
+
+  /// Shown in the video's frame while the player opens, and beneath the
+  /// surface until its first frame covers it, so the viewer never flashes
+  /// black or a spinner where the library tile just landed.
+  final Widget? poster;
 
   @override
   State<AssetVideoPlayer> createState() => _AssetVideoPlayerState();
@@ -345,8 +351,9 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
   @override
   Widget build(BuildContext context) {
     if (_fullscreen) return const SizedBox.expand();
+    final poster = widget.poster;
     if (_initialising) {
-      return const _PlayerLoading();
+      return poster ?? const _PlayerLoading();
     }
     final c = _ctrl;
     if (!_ready || c == null || c.value.hasError) {
@@ -358,7 +365,7 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       );
     }
 
-    return _player(
+    final player = _player(
       context,
       c,
       fullscreen: false,
@@ -366,6 +373,14 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       chrome: widget.onTap == null || widget.controlsVisible,
       onTapOutside: widget.onTap,
       onFullscreen: widget.allowFullscreen ? () => _showFullscreen(c) : null,
+    );
+    if (poster == null) return player;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Positioned.fill(child: IgnorePointer(child: poster)),
+        player,
+      ],
     );
   }
 
