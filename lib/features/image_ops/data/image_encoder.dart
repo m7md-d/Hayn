@@ -720,22 +720,36 @@ abstract final class ImageEncoder {
       // The plugin's HeifWriter took RGB_565 through a GL texture: banding,
       // and a crash in the GPU driver at an odd width (user report
       // 2026-10-09). The source's profile and, on request, its metadata
-      // carried by DarkLib. No alpha plane: a transparent source has no HEIC
-      // on Android (IMG-19).
+      // carried by DarkLib. A source that may be transparent also gets the
+      // alpha grid, joined by DarkLib (IMG-19, docs/31-HEIC-ALPHA.md).
       if (format == DefaultFormat.heic &&
           NativeImageEncoder.androidHeic &&
-          hasAlpha != true &&
           facts.directHdr != true) {
         backend = MediaBackend.androidHeic;
-        final tiles = await NativeImageEncoder.encodeHeicTiles(
-          source: source,
-          quality: quality.clamp(1, 100),
-          orientation: facts.orientation,
-          depth: await _androidHeicDepth(bitDepth, facts),
-        );
+        final alpha = hasAlpha != false;
+        // Android's HEIF decoder drops a HEIC's alpha plane (IMG-15): such a
+        // source goes in as the bridge's upright PNG, its alpha restored and
+        // its metadata carried, upright, so no orientation goes in again.
+        final baked = alpha && ImageProbe.sniff(source) == SniffedFormat.heic
+            ? await NativeImageEncoder.bakeUpright(
+                source: source,
+                keepMetadata: keepMetadata,
+                keepOriginalTime: keepOriginalTime,
+              )
+            : null;
+        final input = baked ?? source;
+        final tiles = baked != null && baked.isEmpty
+            ? null
+            : await NativeImageEncoder.encodeHeicTiles(
+                source: input,
+                quality: quality.clamp(1, 100),
+                orientation: baked == null ? facts.orientation : 0,
+                depth: await _androidHeicDepth(bitDepth, facts, alpha: alpha),
+                alpha: alpha,
+              );
         if (tiles != null) {
           return EncodedImage(
-            await _withMetadata(source, tiles.bytes, keepMetadata, backend),
+            await _withMetadata(input, tiles.bytes, keepMetadata, backend),
             format,
             backend: backend,
           );
@@ -945,9 +959,16 @@ abstract final class ImageEncoder {
   /// The HEIC depth on Android: [depthFor]. 10 needs HEVC Main10; a device
   /// without it writes 8, recorded (the picker offers 10 only where it
   /// exists, so this is a "match" of a deep source).
-  static Future<int> _androidHeicDepth(int bitDepth, SourceFacts facts) async {
+  static Future<int> _androidHeicDepth(
+    int bitDepth,
+    SourceFacts facts, {
+    bool alpha = false,
+  }) async {
     final want = depthFor(bitDepth, facts);
-    if (want == 8 || await NativeImageEncoder.heicTenBit()) return want;
+    // The alpha grid is 8 bits, and a 10-bit band keeps only 2 of alpha.
+    if (want == 8 || (!alpha && await NativeImageEncoder.heicTenBit())) {
+      return want;
+    }
     MediaDiagnostics.record(
       MediaBackend.androidHeic,
       MediaOperation.encode,

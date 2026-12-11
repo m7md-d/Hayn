@@ -7,6 +7,13 @@ the engine API may change between minor versions.
 
 ## [Unreleased]
 
+### Added
+- `heif_alpha::join_alpha` / `heif_join_alpha` (Hayn IMG-19): joins two HEIF
+  grids of the same tiling, colour and alpha-as-luma, into one HEIF in
+  Apple's layout (hidden alpha grid with `auxC` and `auxl`). Grids that
+  differ in canvas, tiling, tile size or orientation, or files holding more
+  than the grid, are refused. `isobmff::items` lists a file's items.
+
 ### Fixed
 - Upscaling an opaque image now writes an RGB PNG instead of RGBA with
   every pixel opaque (Hayn UI-44). The alpha channel made `inspect` report

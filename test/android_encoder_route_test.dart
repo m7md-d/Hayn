@@ -60,12 +60,28 @@ class _Api extends Fake implements DarkLibApi {
     return encodedHeader(DefaultFormat.jpeg);
   }
 
-  /// The plugin's HEIC (HeifWriter) never keeps transparency.
+  /// Joined colour and alpha grids (IMG-19) end in [joinedMark]; [joinFails]
+  /// stands for grids DarkLib refuses.
+  static const joinedMark = 0xA1;
+  final joins = <(int, int)>[];
+  bool joinFails = false;
+
+  @override
+  Future<Uint8List> crateApiCodecHeifJoinAlpha({
+    required List<int> colour,
+    required List<int> alpha,
+  }) async {
+    joins.add((colour.length, alpha.length));
+    if (joinFails) throw 'heif alpha join: grids differ';
+    return Uint8List.fromList([...colour, joinedMark]);
+  }
+
+  /// Only a joined HEIC declares an alpha plane; any other output lost it.
   @override
   Future<AlphaKept> crateApiVerifyAlphaKept({
     required List<int> source,
     required List<int> output,
-  }) async => AlphaKept.lost;
+  }) async => output.last == joinedMark ? AlphaKept.declared : AlphaKept.lost;
 
   @override
   Future<Transplanted> crateApiMetadataTransplantMetadata({
@@ -128,6 +144,8 @@ void main() {
     api.metadataCalls.clear();
     api.reencodeQualities.clear();
     api.reencodeError = null;
+    api.joins.clear();
+    api.joinFails = false;
     tileCalls = [];
     tilesFail = false;
     tenBit = true;
@@ -152,7 +170,16 @@ void main() {
       if (tilesFail) return null;
       final file = File('${dir.path}/out.heic');
       await file.writeAsBytes(encodedHeader(DefaultFormat.heic));
-      return {'path': file.path, 'codec': 'test.hevc', 'rateMode': 'qp'};
+      final alpha = File('${dir.path}/alpha.heic');
+      if ((call.arguments as Map)['alpha'] == true) {
+        await alpha.writeAsBytes(encodedHeader(DefaultFormat.heic));
+      }
+      return {
+        'path': file.path,
+        'codec': 'test.hevc',
+        'rateMode': 'qp',
+        if (alpha.existsSync()) 'alphaPath': alpha.path,
+      };
     });
   });
   tearDown(() {
@@ -234,20 +261,82 @@ void main() {
     expect(plugin.calls, isEmpty);
   });
 
-  test('unknown alpha takes the tiles; alpha and iOS never do', () async {
+  // IMG-19: a source that is or may be transparent gets the alpha grid too,
+  // joined by DarkLib; an opaque one does not.
+  test('alpha and unknown alpha take the tiles with the alpha grid', () async {
+    await heic(opaque);
+    expect(tileCalls.single['alpha'], isNull);
+    expect(api.joins, isEmpty);
+
+    final known = await heic(
+      const SourceFacts(alpha: true, directHdr: false, gainMap: false),
+    );
+    expect(tileCalls.last['alpha'], isTrue);
+    expect(known.backend, MediaBackend.androidHeic);
+    expect(known.bytes.last, _Api.joinedMark);
+
     await heic(
       const SourceFacts(alpha: null, directHdr: false, gainMap: false),
     );
-    expect(tileCalls, hasLength(1));
-    await expectLater(
-      heic(const SourceFacts(alpha: true, directHdr: false, gainMap: false)),
-      throwsA(isA<ImageEncodingFailure>()),
-    );
-    expect(tileCalls, hasLength(1));
+    expect(tileCalls.last['alpha'], isTrue);
+    expect(api.joins, hasLength(2));
+    expect(plugin.calls, isEmpty);
+
     NativeImageEncoder.onAndroid = false;
     await heic(opaque);
-    expect(tileCalls, hasLength(1));
+    expect(tileCalls, hasLength(3));
     expect(plugin.calls, [CompressFormat.heic], reason: 'iOS fallback only');
+  });
+
+  // Android's HEIF decoder drops a HEIC's alpha (IMG-15): a transparent HEIC
+  // goes in as the bridge's upright decode, with no orientation again.
+  test('a transparent HEIC source goes in through the bridge', () async {
+    await ImageEncoder.encode(
+      source: encodedHeader(DefaultFormat.heic),
+      target: DefaultFormat.heic,
+      quality: 85,
+      facts: const SourceFacts(
+        alpha: true,
+        directHdr: false,
+        gainMap: false,
+        orientation: 6,
+      ),
+      keepMetadata: true,
+    );
+    expect(jpegCalls, hasLength(1), reason: 'bakeUprightFile');
+    expect(tileCalls.single['orientation'], 0);
+    expect(tileCalls.single['alpha'], isTrue);
+  });
+
+  test('a join DarkLib refuses fails the HEIC: no other encoder', () async {
+    api.joinFails = true;
+    final failure = await heic(
+      const SourceFacts(alpha: true, directHdr: false, gainMap: false),
+    ).then<Object?>((_) => null, onError: (Object e) => e);
+    expect(failure, isA<ImageEncodingFailure>());
+    expect(plugin.calls, isEmpty);
+    expect(
+      (failure! as ImageEncodingFailure).diagnostics.map((d) => d.toString()),
+      contains('androidHeic.encode.emptyOutput'),
+    );
+  });
+
+  // The alpha grid is 8 bits: a transparent source asked for 10 gets 8,
+  // recorded as for a phone without Main10.
+  test('a transparent HEIC is 8 bits', () async {
+    final r = await ImageEncoder.encode(
+      source: source,
+      target: DefaultFormat.heic,
+      quality: 85,
+      facts: const SourceFacts(alpha: true, directHdr: false, gainMap: false),
+      keepMetadata: false,
+      bitDepth: 10,
+    );
+    expect(tileCalls.single['depth'], 8);
+    expect(
+      r.diagnostics.map((d) => d.toString()),
+      contains('androidHeic.encode.depthReduced'),
+    );
   });
 
   test('when the tiles fail, it fails: the plugin is never asked', () async {

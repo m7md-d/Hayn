@@ -5,11 +5,15 @@
 
 use std::io::Cursor;
 
-use darklib::engine::codec::heif_alpha::{alpha_stream, attach_alpha};
+use darklib::engine::codec::heif_alpha::{alpha_stream, attach_alpha, join_alpha};
+use darklib::engine::inspect::{inspect, Presence};
+use darklib::engine::metadata::isobmff;
 use image::{ImageFormat, RgbaImage};
 
 const HEIC_ALPHA: &[u8] = include_bytes!("fixtures/apple_heic_alpha.heic");
 const GREY: &[u8] = include_bytes!("fixtures/apple_heic_alpha.gray");
+const ANDROID_GRID: &[u8] = include_bytes!("fixtures/android_heifwriter_grid.heic");
+const APPLE_ALPHA_GRID: &[u8] = include_bytes!("fixtures/apple_heic_alpha_grid.heic");
 
 /// What Android's decoder returns: the hidden colour, opaque everywhere.
 fn opaque_base(w: u32, h: u32) -> Vec<u8> {
@@ -88,4 +92,61 @@ fn mismatches_are_errors_not_a_guessed_plane() {
     assert!(attach_alpha(HEIC_ALPHA, &opaque_base(40, 40), GREY).is_err());
     let opaque = include_bytes!("fixtures/apple_heic_10bit_p3.heic");
     assert!(attach_alpha(opaque, &opaque_base(64, 48), GREY).is_err());
+}
+
+// IMG-19: Android writes the colour and the alpha (its luma) as two MediaMuxer
+// grids; DarkLib joins them in Apple's layout. A grid stands in for both.
+#[test]
+fn two_android_grids_join_into_a_heif_with_an_alpha_grid() {
+    let joined = join_alpha(ANDROID_GRID, ANDROID_GRID).unwrap();
+    assert_eq!(inspect(&joined).alpha, Presence::Present);
+
+    let primary = isobmff::primary_item_id(&joined).unwrap();
+    let grid = isobmff::read_grid(&joined, primary).unwrap();
+    let source = isobmff::read_grid(
+        ANDROID_GRID,
+        isobmff::primary_item_id(ANDROID_GRID).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        (grid.rows, grid.cols, grid.width, grid.height),
+        (source.rows, source.cols, source.width, source.height)
+    );
+    // The colour tiles are carried byte for byte.
+    for (&new, &old) in grid.tiles.iter().zip(&source.tiles) {
+        assert_eq!(
+            isobmff::read_item_by_id(&joined, new),
+            isobmff::read_item_by_id(ANDROID_GRID, old)
+        );
+    }
+
+    // The alpha grid: hidden, auxl to the colour grid, one frame per tile.
+    let alpha = isobmff::items(&joined)
+        .unwrap()
+        .into_iter()
+        .find(|&(id, typ)| typ == *b"grid" && id != primary)
+        .unwrap()
+        .0;
+    assert_eq!(
+        isobmff::iref_targets(&joined, b"auxl", alpha),
+        Some(vec![primary])
+    );
+    let s = alpha_stream(&joined).unwrap().unwrap();
+    assert_eq!(s.frames as usize, source.tiles.len());
+
+    // Metadata goes in afterwards as for any HEIC, and the alpha stays.
+    let icc = isobmff::extract_icc(include_bytes!("fixtures/libheif_p3_icc.heic")).unwrap();
+    let with_icc = isobmff::inject(&joined, None, None, Some(&icc));
+    assert_eq!(isobmff::extract_icc(&with_icc), Some(icc));
+    assert_eq!(inspect(&with_icc).alpha, Presence::Present);
+    assert!(alpha_stream(&with_icc).unwrap().is_some());
+}
+
+#[test]
+fn grids_that_do_not_match_are_not_joined() {
+    // Another canvas, and a file that already has more than a grid.
+    assert!(join_alpha(ANDROID_GRID, APPLE_ALPHA_GRID).is_err());
+    assert!(join_alpha(APPLE_ALPHA_GRID, ANDROID_GRID).is_err());
+    // Not a grid at all.
+    assert!(join_alpha(HEIC_ALPHA, HEIC_ALPHA).is_err());
 }

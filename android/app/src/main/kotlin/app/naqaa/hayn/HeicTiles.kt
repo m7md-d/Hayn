@@ -34,9 +34,17 @@ import java.nio.ByteOrder
 // MediaMuxer writes as `irot`. Colours stay in the space the decoder chose
 // (the source's own when Android can represent it, IMG-18), BT.601 limited
 // range YUV as HeifWriter writes; the caller carries the source's profile
-// and metadata onto the file (DarkLib). Alpha is not encoded: the caller runs
-// this for opaque sources only. Every failure returns null, with a reason in
-// the log.
+// and metadata onto the file (DarkLib). Every failure returns null, with a
+// reason in the log.
+//
+// Alpha (IMG-19, docs/31): MediaMuxer writes no alpha item and the encoder
+// has no 4:0:0, so a transparent source gives a second grid of the same
+// tiling whose luma is the alpha (full range, chroma 128); DarkLib joins the
+// two as the colour's alpha auxiliary, which ImageIO and Hayn's Android
+// reader take. The alpha grid has the colour's QP (user decision 2026-12-11)
+// and is 8 bits. Android decodes premultiplied: the colour tiles undo that
+// per pixel for luma, and average chroma weighted by alpha so a cut-out's
+// edge does not darken toward its transparent neighbours.
 //
 // Each tile gets a fixed QP (Android 12+; the encoder has no CQ mode). Every
 // HEIC on Android comes from here since IMG-24: HeifWriter took RGB_565
@@ -62,7 +70,8 @@ object HeicTiles {
     private const val STALL_MS = 10_000L
 
     /// [rateMode]: "qp" (a fixed QP per tile), "cq" or "vbr".
-    class Result(val path: String, val codec: String, val rateMode: String)
+    /// [alphaPath]: the alpha grid for a transparent source, else null.
+    class Result(val path: String, val codec: String, val rateMode: String, val alphaPath: String?)
 
     /// True when [encodeToFile] can write 10 bits: an HEVC encoder with Main10
     /// and P010 input (Android 13+).
@@ -71,7 +80,8 @@ object HeicTiles {
 
     /// Encodes [src] to a HEIC file in [dir]. [orientation] is the EXIF code
     /// (1–8, 0 = none) that turns the decoded pixels upright; [depth] 10
-    /// writes Main10 (see [tenBitAvailable]), anything else 8 bits.
+    /// writes Main10 (see [tenBitAvailable]), anything else 8 bits. [alpha]
+    /// also writes the alpha grid; it is 8 bits only, so [depth] must be 8.
     ///
     /// [encoder] and [rateMode] stand in for other phones in the device
     /// tests (one phone, by the user's decision): a named HEVC encoder that
@@ -86,11 +96,15 @@ object HeicTiles {
         encoder: String? = null,
         rateMode: String? = null,
         cropRect: Rect? = null,
+        alpha: Boolean = false,
     ): Result? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
         val tenBit = depth >= 10
         if (tenBit && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return fail("10-bit needs Android 13")
+        // RGBA_1010102 keeps 2 bits of alpha, and the colour premultiplied by them.
+        if (tenBit && alpha) return fail("10-bit with alpha")
         var file: File? = null
+        var alphaFile: File? = null
         var bands: Bands? = null
         return try {
             bands = bandsOf(src, tenBit, cropRect) ?: return fail("no decoder")
@@ -117,11 +131,27 @@ object HeicTiles {
                 (rateMode == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
             val name = encoderName(tenBit, encoder, preferCq) ?: return fail("no HEVC encoder (10-bit $tenBit)")
             file = File.createTempFile("hayn-heic-", ".heic", dir)
-            val mode = encode(name, bands, w, h, rows, cols, mirror, degrees, quality, tenBit, file, rateMode)
-                ?: throw IllegalStateException("encode")
-            Result(file.absolutePath, name, mode)
+            val mode = encode(
+                name, bands, w, h, rows, cols, mirror, degrees, quality, tenBit, file, rateMode,
+                straighten = alpha,
+            ) ?: throw IllegalStateException("encode")
+            if (alpha) {
+                // A second decode: the colour's bands are gone, and the whole
+                // image is never held twice.
+                bands.close()
+                bands = null
+                val alphaBands = bandsOf(src, false, cropRect) ?: return fail("no decoder for alpha")
+                bands = alphaBands
+                alphaFile = File.createTempFile("hayn-heic-alpha-", ".heic", dir)
+                encode(
+                    name, alphaBands, w, h, rows, cols, mirror, degrees, quality, false, alphaFile, mode,
+                    alphaPlane = true,
+                ) ?: throw IllegalStateException("encode alpha")
+            }
+            Result(file.absolutePath, name, mode, alphaFile?.absolutePath)
         } catch (e: Throwable) {
             file?.delete()
+            alphaFile?.delete()
             fail(e.javaClass.simpleName + ": " + e.message)
         } finally {
             bands?.close()
@@ -293,6 +323,8 @@ object HeicTiles {
         tenBit: Boolean,
         out: File,
         forcedMode: String? = null,
+        straighten: Boolean = false,
+        alphaPlane: Boolean = false,
     ): String? {
         val codec = MediaCodec.createByCodecName(name)
         var muxer: MediaMuxer? = null
@@ -328,7 +360,11 @@ object HeicTiles {
                 setInteger(MediaFormat.KEY_FRAME_RATE, 30)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 0)
                 setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT601_PAL)
-                setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+                // Alpha samples are stored as they are: full range.
+                setInteger(
+                    MediaFormat.KEY_COLOR_RANGE,
+                    if (alphaPlane) MediaFormat.COLOR_RANGE_FULL else MediaFormat.COLOR_RANGE_LIMITED,
+                )
                 setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
                 when (mode) {
                     "qp" -> {
@@ -451,10 +487,10 @@ object HeicTiles {
                             }
                         } while (ix < 0)
                         val image = checkNotNull(codec.getInputImage(ix))
-                        if (tenBit) {
-                            fillTile10(image, pixels, stride, w, bh, c * TILE, mirror)
-                        } else {
-                            fillTile(image, pixels, stride, w, bh, c * TILE, mirror)
+                        when {
+                            alphaPlane -> fillAlphaTile(image, pixels, stride, w, bh, c * TILE, mirror)
+                            tenBit -> fillTile10(image, pixels, stride, w, bh, c * TILE, mirror)
+                            else -> fillTile(image, pixels, stride, w, bh, c * TILE, mirror, straighten)
                         }
                         val size = TILE * TILE * 3 / 2 * (if (tenBit) 2 else 1)
                         codec.queueInputBuffer(ix, 0, size, queued * 33_333L, 0)
@@ -511,7 +547,12 @@ object HeicTiles {
         bh: Int,
         x0: Int,
         mirror: Boolean,
+        straighten: Boolean = false,
     ) {
+        if (straighten) {
+            fillStraightTile(image, px, stride, w, bh, x0, mirror)
+            return
+        }
         val yPlane = image.planes[0]
         val uPlane = image.planes[1]
         val vPlane = image.planes[2]
@@ -635,6 +676,132 @@ object HeicTiles {
                 val cy = ty shr 1
                 uBuf.putShort(cy * uRow + cx * uPix, (u shl 6).toShort())
                 vBuf.putShort(cy * vRow + cx * vPix, (v shl 6).toShort())
+            }
+        }
+    }
+
+    /// [fillTile] for a premultiplied band with alpha: each pixel's luma from
+    /// its unpremultiplied colour, each 2×2 block's chroma from the
+    /// alpha-weighted mean (premultiplied sums over the alpha sum), so a clear
+    /// pixel adds nothing to its block. A clear block has no colour left (the
+    /// decoder zeroed it): it takes its left neighbour's chroma, else the one
+    /// above, so the reader's chroma upsampling does not pull a visible edge
+    /// toward grey (measured with ImageIO: red off by 34 at such an edge, 8
+    /// with this).
+    private fun fillStraightTile(
+        image: android.media.Image,
+        px: ByteArray,
+        stride: Int,
+        w: Int,
+        bh: Int,
+        x0: Int,
+        mirror: Boolean,
+    ) {
+        val yPlane = image.planes[0]
+        val uPlane = image.planes[1]
+        val vPlane = image.planes[2]
+        val yLine = Array(2) { ByteArray(TILE) }
+        val col = IntArray(TILE) { tx ->
+            val x = minOf(x0 + tx, w - 1)
+            (if (mirror) w - 1 - x else x) * 4
+        }
+        // The chroma row above, per block; -1 where none was coloured.
+        val aboveU = IntArray(TILE / 2) { -1 }
+        val aboveV = IntArray(TILE / 2) { -1 }
+        for (ty in 0 until TILE step 2) {
+            val rows = intArrayOf(minOf(ty, bh - 1) * stride, minOf(ty + 1, bh - 1) * stride)
+            var leftU = -1
+            var leftV = -1
+            for (tx in 0 until TILE step 2) {
+                var sr = 0
+                var sg = 0
+                var sb = 0
+                var sa = 0
+                for (dy in 0..1) {
+                    for (dx in 0..1) {
+                        val o = rows[dy] + col[tx + dx]
+                        val r = px[o].toInt() and 0xFF
+                        val g = px[o + 1].toInt() and 0xFF
+                        val b = px[o + 2].toInt() and 0xFF
+                        val a = px[o + 3].toInt() and 0xFF
+                        sr += r
+                        sg += g
+                        sb += b
+                        sa += a
+                        yLine[dy][tx + dx] = when (a) {
+                            0 -> luma(0, 0, 0)
+                            255 -> luma(r, g, b)
+                            else -> luma(
+                                minOf(255, (r * 255 + a / 2) / a),
+                                minOf(255, (g * 255 + a / 2) / a),
+                                minOf(255, (b * 255 + a / 2) / a),
+                            )
+                        }
+                    }
+                }
+                val cx = tx shr 1
+                val cy = ty shr 1
+                var u: Int
+                var v: Int
+                if (sa == 0) {
+                    u = if (leftU >= 0) leftU else aboveU[cx]
+                    v = if (leftV >= 0) leftV else aboveV[cx]
+                } else {
+                    val r = minOf(255, (sr * 255 + sa / 2) / sa)
+                    val g = minOf(255, (sg * 255 + sa / 2) / sa)
+                    val bl = minOf(255, (sb * 255 + sa / 2) / sa)
+                    u = chroma(-9714 * r - 19071 * g + 28784 * bl).toInt() and 0xFF
+                    v = chroma(28784 * r - 24103 * g - 4681 * bl).toInt() and 0xFF
+                }
+                if (u < 0) {
+                    u = 128
+                    v = 128
+                } else {
+                    leftU = u
+                    leftV = v
+                    aboveU[cx] = u
+                    aboveV[cx] = v
+                }
+                uPlane.buffer.put(cy * uPlane.rowStride + cx * uPlane.pixelStride, u.toByte())
+                vPlane.buffer.put(cy * vPlane.rowStride + cx * vPlane.pixelStride, v.toByte())
+            }
+            for (dy in 0..1) {
+                yPlane.buffer.position((ty + dy) * yPlane.rowStride)
+                yPlane.buffer.put(yLine[dy])
+            }
+        }
+    }
+
+    /// The alpha grid's frame: luma = the band's alpha byte (full range, as
+    /// HEIF alpha is read), chroma neutral.
+    private fun fillAlphaTile(
+        image: android.media.Image,
+        px: ByteArray,
+        stride: Int,
+        w: Int,
+        bh: Int,
+        x0: Int,
+        mirror: Boolean,
+    ) {
+        val yPlane = image.planes[0]
+        val uPlane = image.planes[1]
+        val vPlane = image.planes[2]
+        val line = ByteArray(TILE)
+        val col = IntArray(TILE) { tx ->
+            val x = minOf(x0 + tx, w - 1)
+            (if (mirror) w - 1 - x else x) * 4 + 3
+        }
+        for (ty in 0 until TILE) {
+            val row = minOf(ty, bh - 1) * stride
+            for (tx in 0 until TILE) line[tx] = px[row + col[tx]]
+            yPlane.buffer.position(ty * yPlane.rowStride)
+            yPlane.buffer.put(line)
+        }
+        val neutral = 128.toByte()
+        for (cy in 0 until TILE / 2) {
+            for (cx in 0 until TILE / 2) {
+                uPlane.buffer.put(cy * uPlane.rowStride + cx * uPlane.pixelStride, neutral)
+                vPlane.buffer.put(cy * vPlane.rowStride + cx * vPlane.pixelStride, neutral)
             }
         }
     }

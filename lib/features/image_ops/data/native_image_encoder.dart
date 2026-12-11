@@ -91,17 +91,21 @@ abstract final class NativeImageEncoder {
   /// plugin fed HeifWriter RGB_565 through a GL texture, banding every
   /// image and crashing the GPU driver at an odd width. The pixels
   /// stay as stored and [orientation] (an EXIF code, 0 = none) goes into the
-  /// container. No metadata, no profile and no alpha are written: the caller
-  /// carries the first two and sends only opaque, SDR sources. Null when
-  /// unavailable or failed, with a diagnostic.
+  /// container. No metadata and no profile are written: the caller carries
+  /// them, and sends only SDR sources. With [alpha] the encoder also writes
+  /// the alpha as a second grid, which DarkLib joins as the colour's alpha
+  /// item (IMG-19, 8 bits only). Null when unavailable or failed, with a
+  /// diagnostic.
   static Future<HeicTilesOutput?> encodeHeicTiles({
     required Uint8List source,
     required int quality,
     required int orientation,
     int depth = 8,
+    bool alpha = false,
     @visibleForTesting String? encoder,
     @visibleForTesting String? rateMode,
   }) async {
+    String? alphaPath;
     try {
       final res = await channel.invokeMapMethod<String, Object?>(
         'encodeHeicTiles',
@@ -114,9 +118,18 @@ abstract final class NativeImageEncoder {
           // mode below Android 12.
           'encoder': ?encoder,
           'rateMode': ?rateMode,
+          if (alpha) 'alpha': true,
         },
       );
-      final bytes = await _readTemp(res?['path'] as String?);
+      alphaPath = res?['alphaPath'] as String?;
+      var bytes = await _readTemp(res?['path'] as String?);
+      if (alpha && bytes != null && bytes.isNotEmpty) {
+        final plane = await _readTemp(alphaPath);
+        alphaPath = null;
+        bytes = plane == null || plane.isEmpty
+            ? null
+            : await DarkLibCore.heifJoinAlpha(colour: bytes, alpha: plane);
+      }
       if (bytes == null || bytes.isEmpty) {
         MediaDiagnostics.record(
           MediaBackend.androidHeic,
@@ -144,6 +157,15 @@ abstract final class NativeImageEncoder {
         MediaDiagnosticCode.exception,
       );
       return null;
+    } finally {
+      // The alpha grid's temporary file when the join never read it.
+      if (alphaPath != null) {
+        try {
+          File(alphaPath).deleteSync();
+        } catch (_) {
+          // Already gone; the cache directory is the platform's to clear.
+        }
+      }
     }
   }
 

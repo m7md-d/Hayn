@@ -230,6 +230,18 @@ abstract final class DarkLibCore {
     isEmpty: (b) => b.isEmpty,
   );
 
+  /// One HEIF from Android's two grids: [colour], and [alpha] whose luma is
+  /// the alpha (IMG-19). Null when the grids differ or DarkLib is
+  /// unavailable.
+  static Future<Uint8List?> heifJoinAlpha({
+    required Uint8List colour,
+    required Uint8List alpha,
+  }) => _call(
+    MediaOperation.encode,
+    () => rust_codec.heifJoinAlpha(colour: colour, alpha: alpha),
+    isEmpty: (b) => b.isEmpty,
+  );
+
   /// HDR facts read from the container, without decoding pixels. Null when
   /// DarkLib is unavailable; unreadable containers come back as unknown.
   static Future<Facts?> inspect(Uint8List bytes) => _call(

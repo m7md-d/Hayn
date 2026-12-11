@@ -86,6 +86,18 @@ Future<Uint8List> heifAttachAlpha({
   grey: grey,
 );
 
+/// One HEIF from two grids of the same tiling: `colour`, and `alpha` whose
+/// luma holds the alpha samples, joined as the colour's alpha auxiliary
+/// (Hayn IMG-19: Android's muxer writes no alpha item). Throws when the grids
+/// differ or either holds anything else.
+Future<Uint8List> heifJoinAlpha({
+  required List<int> colour,
+  required List<int> alpha,
+}) => DarkLib.instance.api.crateApiCodecHeifJoinAlpha(
+  colour: colour,
+  alpha: alpha,
+);
+
 Future<HlgStream> heifHlgStream({required List<int> source}) =>
     DarkLib.instance.api.crateApiCodecHeifHlgStream(source: source);
 
