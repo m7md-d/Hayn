@@ -15,7 +15,7 @@ on:
 env:
   # Match the development machine (docs/13-DEVELOPMENT.md); analyzer results
   # and generated code drift between versions.
-  FLUTTER_VERSION: 3.47.2
+  FLUTTER_VERSION: 3.50.1
 
 jobs:
   darklib:

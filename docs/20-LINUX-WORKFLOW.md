@@ -46,7 +46,7 @@
 
 | الأداة | الإصدار | ملاحظات |
 |---|---|---|
-| Flutter / Dart | **3.47.2** / 3.13.2 | أرشيف Flutter الرسمي لهذه النسخة، أو في checkout موجود: `git fetch --tags && git checkout 3.47.2` داخل مجلد Flutter (جُرّب 2026-10-02). نسخة أقدم (3.44) تغيّر `pubspec.lock` خمس حزم. `flutter doctor -v` بعد التثبيت |
+| Flutter / Dart | **3.50.1** / 3.14.0 | منذ 2026-11-26 (ترقية Gradle 9، في 14-ISSUES)، وCI مثبت عليها. أرشيف Flutter الرسمي لهذه النسخة، أو في checkout موجود: `git fetch --tags && git checkout 3.50.1` داخل مجلد Flutter. نسخة أقدم تفشل في `flutter pub get --enforce-lockfile`. `flutter doctor -v` بعد التثبيت |
 | Java | **Temurin 21** | تُجمَّع Java وKotlin بمستوى 17 |
 | Android SDK | API 36، وBuild Tools **35.0.0**، وNDK **28.2.13676358**، وCMake **3.22.1**، وplatform-tools | `sdkmanager` ثم `flutter doctor --android-licenses`. قد ينزل Gradle منصات إضافية |
 | Rust | **stable** للتطوير، و**1.88.0** لفحص MSRV | `rustup toolchain install 1.88.0`. هدف Android `aarch64-linux-android`؛ Cargokit يضيفه عند أول بناء إن غاب |
