@@ -114,7 +114,7 @@ class _VideoReviewPanelState extends ConsumerState<VideoReviewPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _VideoComparisonPlayer(
+        VideoComparisonPlayer(
           files: files,
           onZoomStateChanged: widget.onZoomStateChanged,
         ),
@@ -194,17 +194,25 @@ class _VideoReviewPanelState extends ConsumerState<VideoReviewPanel> {
   );
 }
 
-class _VideoComparisonPlayer extends StatefulWidget {
-  const _VideoComparisonPlayer({required this.files, this.onZoomStateChanged});
+@visibleForTesting
+class VideoComparisonPlayer extends StatefulWidget {
+  const VideoComparisonPlayer({required this.files, this.onZoomStateChanged});
 
   final VideoReviewFiles files;
   final ValueChanged<bool>? onZoomStateChanged;
 
   @override
-  State<_VideoComparisonPlayer> createState() => _VideoComparisonPlayerState();
+  State<VideoComparisonPlayer> createState() => _VideoComparisonPlayerState();
 }
 
-class _VideoComparisonPlayerState extends State<_VideoComparisonPlayer>
+const _syncInterval = Duration(milliseconds: 200);
+const _syncDeadband = Duration(milliseconds: 15);
+const _syncSeek = Duration(milliseconds: 250);
+// An offset is closed in about this long at the steering rate it sets.
+const _syncHorizon = Duration(milliseconds: 500);
+const _syncMaxNudge = 0.15;
+
+class _VideoComparisonPlayerState extends State<VideoComparisonPlayer>
     with WidgetsBindingObserver {
   VideoPlayback? _before;
   VideoPlayback? _after;
@@ -215,6 +223,9 @@ class _VideoComparisonPlayerState extends State<_VideoComparisonPlayer>
   double? _dragMillis;
   Future<void>? _dragPause;
   bool _resumeAfterDrag = false;
+  Timer? _syncTimer;
+  bool _aligning = false;
+  double _beforeSpeed = 1;
 
   bool get _canPlay => _visible && _foreground;
 
@@ -247,6 +258,7 @@ class _VideoComparisonPlayerState extends State<_VideoComparisonPlayer>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _syncTimer?.cancel();
     for (final player in [_before, _after].nonNulls) {
       player.removeListener(_onPlayback);
       unawaited(_close(player));
@@ -273,8 +285,14 @@ class _VideoComparisonPlayerState extends State<_VideoComparisonPlayer>
     VideoPlayback? after;
     try {
       await Future.wait([
-        VideoPlayback.open(widget.files.original).then((p) => before = p),
-        VideoPlayback.open(widget.files.output).then((p) => after = p),
+        VideoPlayback.open(
+          widget.files.original,
+          together: true,
+        ).then((p) => before = p),
+        VideoPlayback.open(
+          widget.files.output,
+          together: true,
+        ).then((p) => after = p),
       ]);
       if (!mounted) return;
       await before!.setVolume(0);
@@ -286,6 +304,7 @@ class _VideoComparisonPlayerState extends State<_VideoComparisonPlayer>
         _before = before!..addListener(_onPlayback);
         _after = after!..addListener(_onPlayback);
       });
+      _syncTimer = Timer.periodic(_syncInterval, (_) => unawaited(_align()));
       before = after = null;
     } catch (_) {
       _recordPlaybackError();
@@ -302,16 +321,83 @@ class _VideoComparisonPlayerState extends State<_VideoComparisonPlayer>
     final after = _after;
     if (before == null || after == null) return;
     await Future.wait([before.pause(), after.pause()]);
+    await _setBeforeSpeed(1);
+    // Each player stops on its own tick; put the original on the output's
+    // exact frame so a paused comparison never shows two moments.
+    final position = await after.currentPosition();
+    if (!mounted || widget.files.start + position >= before.value.duration) {
+      return;
+    }
+    await _seekBoth(position);
   }
 
   Future<void> _play() async {
     final before = _before!;
     final after = _after!;
-    await Future.wait([
+    await _setBeforeSpeed(1);
+    await VideoPlayback.playTogether([
       if (widget.files.start + after.value.position < before.value.duration)
-        before.play(),
-      after.play(),
+        before,
+      after,
     ]);
+  }
+
+  // The original is muted, so it follows the output: a rate change on it is
+  // invisible, while a seek during playback stalls its decoder and opens a
+  // new offset.
+  Future<void> _setBeforeSpeed(double speed) async {
+    if (speed == _beforeSpeed) return;
+    _beforeSpeed = speed;
+    await _before?.setSpeed(speed);
+  }
+
+  /// Samples both players back to back and steers the original towards the
+  /// output. Offsets under [_syncDeadband] are left alone so sampling jitter
+  /// does not wobble the rate; offsets over [_syncSeek] are too far to steer.
+  Future<void> _align() async {
+    final before = _before;
+    final after = _after;
+    if (before == null || after == null || _aligning || _working) return;
+    if (!mounted || _failed || !_canPlay || _dragMillis != null) return;
+    if (!after.value.isPlaying || !before.value.isPlaying) return;
+    _aligning = true;
+    try {
+      final positions = await Future.wait([
+        before.currentPosition(),
+        after.currentPosition(),
+      ]);
+      if (!mounted || _working || _dragMillis != null) return;
+      if (!_after!.value.isPlaying) return;
+      final expected = widget.files.start + positions[1];
+      if (expected >= before.value.duration) return;
+      final ahead = positions[0] - expected;
+      if (ahead.abs() > _syncSeek) {
+        await _command(() async {
+          await _setBeforeSpeed(1);
+          await before.seekTo(
+            widget.files.start + await after.currentPosition(),
+          );
+          if (mounted &&
+              _canPlay &&
+              after.value.isPlaying &&
+              !before.value.isPlaying) {
+            await before.play();
+          }
+        });
+        return;
+      }
+      final speed = ahead.abs() <= _syncDeadband
+          ? 1.0
+          : (1 - ahead.inMicroseconds / _syncHorizon.inMicroseconds).clamp(
+              1 - _syncMaxNudge,
+              1 + _syncMaxNudge,
+            );
+      await _setBeforeSpeed(speed);
+    } catch (_) {
+      _recordPlaybackError();
+    } finally {
+      _aligning = false;
+    }
   }
 
   Future<void> _seekBoth(Duration position) async {
@@ -355,27 +441,8 @@ class _VideoComparisonPlayerState extends State<_VideoComparisonPlayer>
       return;
     }
     if (!_canPlay || _working || _dragMillis != null) return;
-    if (!after.value.isPlaying) {
-      if (before.value.isPlaying) unawaited(_command(before.pause));
-      return;
-    }
-    final expected = widget.files.start + after.value.position;
-    // Correct sustained drift between platform decoders without chasing
-    // position samples delivered on different ticks.
-    if (expected < before.value.duration &&
-        (expected - before.value.position).abs() >
-            const Duration(milliseconds: 250)) {
-      unawaited(
-        _command(() async {
-          await before.seekTo(expected);
-          if (mounted &&
-              _canPlay &&
-              after.value.isPlaying &&
-              !before.value.isPlaying) {
-            await before.play();
-          }
-        }),
-      );
+    if (!after.value.isPlaying && before.value.isPlaying) {
+      unawaited(_command(_pause));
     }
   }
 
@@ -388,9 +455,9 @@ class _VideoComparisonPlayerState extends State<_VideoComparisonPlayer>
           await _pause();
           return;
         }
-        await _seekBoth(
-          value.position >= value.duration ? Duration.zero : value.position,
-        );
+        final position = await _after!.currentPosition();
+        if (!mounted) return;
+        await _seekBoth(position >= value.duration ? Duration.zero : position);
         if (mounted && _canPlay) await _play();
       }),
     );
