@@ -56,6 +56,8 @@ Future<VideoTrim?> pickVideoSample(
                   minimumLength: minimumLength / Duration.microsecondsPerSecond,
                   start: seconds(range.start),
                   end: seconds(range.end),
+                  lower: seconds(bounds.start),
+                  upper: seconds(bounds.end),
                   onTapPosition: (position) {
                     final length = range.end - range.start;
                     final lastStart = bounds.end - length;

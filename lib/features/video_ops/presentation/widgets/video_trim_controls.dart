@@ -16,6 +16,8 @@ class VideoTrimControls extends StatelessWidget {
     required this.end,
     required this.onChanged,
     this.onTapPosition,
+    this.lower = 0,
+    this.upper,
     super.key,
   });
 
@@ -26,6 +28,8 @@ class VideoTrimControls extends StatelessWidget {
   final double end;
   final void Function(double start, double end, double moved) onChanged;
   final ValueChanged<double>? onTapPosition;
+  final double lower;
+  final double? upper;
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +47,8 @@ class VideoTrimControls extends StatelessWidget {
           end: end,
           onChanged: (s, e) => onChanged(s, e, s != start ? s : e),
           onTapPosition: onTapPosition,
+          lower: lower,
+          upper: upper,
         ),
         const SizedBox(height: AppSpacing.s2),
         Row(

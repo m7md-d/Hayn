@@ -20,6 +20,8 @@ class VideoTimeline extends StatefulWidget {
     required this.onChanged,
     this.onTapPosition,
     this.minimumLength = 0.5,
+    this.lower = 0,
+    this.upper,
     super.key,
   });
 
@@ -30,6 +32,10 @@ class VideoTimeline extends StatefulWidget {
   final double minimumLength;
   final void Function(double start, double end) onChanged;
   final ValueChanged<double>? onTapPosition;
+
+  /// The part of the video the range may occupy; the whole video by default.
+  final double lower;
+  final double? upper;
 
   @override
   State<VideoTimeline> createState() => _VideoTimelineState();
@@ -58,6 +64,18 @@ class _VideoTimelineState extends State<VideoTimeline> {
   double? _zoomSpan;
   double? _dragPosition;
   Timer? _hold;
+
+  // Moving the whole selection: the start and length when the drag began,
+  // and the unsnapped distance travelled since.
+  bool _shifting = false;
+  double _shiftStart = 0;
+  double _shiftLength = 0;
+  double _shiftDistance = 0;
+
+  static const _epsilon = .0000005;
+  double get _lower => widget.lower.clamp(0.0, widget.duration);
+  double get _upper =>
+      (widget.upper ?? widget.duration).clamp(_lower, widget.duration);
 
   @override
   void initState() {
@@ -96,14 +114,14 @@ class _VideoTimelineState extends State<VideoTimeline> {
   }
 
   double _bound(double time, {required bool open}) {
-    final min = open ? 0.0 : widget.start;
-    final max = open ? widget.end : widget.duration;
+    final min = open ? _lower : widget.start;
+    final max = open ? widget.end : _upper;
     if (!_indexed) {
       final length = widget.minimumLength.clamp(0.0, max - min);
       return time.clamp(open ? min : min + length, open ? max - length : max);
     }
-    final first = open ? 0 : _atOrAfter(min + .0000005);
-    final last = open ? _atOrAfter(max) - 1 : _boundaries.length - 1;
+    final first = _atOrAfter(open ? min - _epsilon : min + _epsilon);
+    final last = _atOrAfter(open ? max : max + _epsilon) - 1;
     if (first > last) return open ? widget.start : widget.end;
     final next = _atOrAfter(time).clamp(first, last);
     final before = math.max(first, next - 1);
@@ -153,7 +171,7 @@ class _VideoTimelineState extends State<VideoTimeline> {
     final previous = open ? widget.start : widget.end;
     // Keep sub-frame motion until it crosses a real frame boundary.
     _dragPosition = ((_dragPosition ?? previous) + event.delta.dx * scale)
-        .clamp(open ? 0.0 : widget.start, open ? widget.end : widget.duration);
+        .clamp(open ? _lower : widget.start, open ? widget.end : _upper);
     final snapped = _bound(_dragPosition!, open: open);
     if (snapped != previous) {
       if (_indexed) unawaited(HapticFeedback.selectionClick());
@@ -173,9 +191,53 @@ class _VideoTimelineState extends State<VideoTimeline> {
     setState(() {
       _pointer = null;
       _opening = null;
+      _shifting = false;
       _zoomSpan = null;
       _dragPosition = null;
     });
+  }
+
+  // Raw pointer events like the handles: a gesture recognizer here competes
+  // with the sheet and the page scroll and can lose the drag mid-way.
+  void _startShift(PointerDownEvent event, double width) {
+    if (_pointer != null || width <= 0 || widget.duration <= 0) return;
+    _pointer = event.pointer;
+    _shifting = true;
+    _shiftStart = widget.start;
+    _shiftLength = widget.end - widget.start;
+    _shiftDistance = 0;
+    _secondsPerPixel = widget.duration / width;
+  }
+
+  void _shift(PointerMoveEvent event) {
+    if (event.pointer != _pointer || !_shifting) return;
+    final origin = _shiftStart;
+    final length = _shiftLength;
+    // Keep the travelled distance inside the limits: pushing past an edge
+    // must not store motion the finger then has to undo.
+    _shiftDistance = (_shiftDistance + event.delta.dx * _secondsPerPixel)
+        .clamp(_lower - origin, math.max(_lower, _upper - length) - origin)
+        .toDouble();
+    final wanted = origin + _shiftDistance;
+    var start = wanted;
+    var end = wanted + length;
+    if (_indexed) {
+      // Snap the leading edge, then the trailing edge to the frame nearest
+      // the original length, so the length never creeps across drags.
+      final last = _boundaries.length - 1;
+      var first = _nearestIndex(wanted);
+      if (_boundaries[first] < _lower - _epsilon)
+        first = math.min(last, first + 1);
+      start = _boundaries[first];
+      var index = _nearestIndex(start + length);
+      if (_boundaries[index] <= start) index = math.min(last, index + 1);
+      if (_boundaries[index] > _upper + _epsilon) index -= 1;
+      end = _boundaries[index];
+      if (end <= start) return;
+    }
+    if (start == widget.start && end == widget.end) return;
+    if (_indexed) unawaited(HapticFeedback.selectionClick());
+    widget.onChanged(start, end);
   }
 
   int _atOrAfter(double value) {
@@ -332,6 +394,23 @@ class _VideoTimelineState extends State<VideoTimeline> {
                         _indexed ? _boundaries[_nearestIndex(time)] : time,
                       );
                     },
+                  ),
+                ),
+              if (!zoomed && end > start)
+                Positioned(
+                  left: start + inset,
+                  width: end - start,
+                  top: 0,
+                  bottom: 0,
+                  // Translucent: a tap without movement still reaches the
+                  // position layer underneath.
+                  child: Listener(
+                    key: const ValueKey('trim-range'),
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: (event) => _startShift(event, width),
+                    onPointerMove: _shift,
+                    onPointerUp: _finish,
+                    onPointerCancel: _finish,
                   ),
                 ),
               for (final open in [true, false])
