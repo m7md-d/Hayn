@@ -1563,8 +1563,17 @@
 
 ### STORE-05 · P2 · ملفات InfoPlist.strings خارج هدف Runner
 
-- **الحالة:** مفتوح، لم يوافق المستخدم على صيغة الإصلاح.
+- **الحالة:** أُصلح، ومختبر في البناء (2026-12-11). لم يُرَ نص الإذن على جهاز بالعربية.
 - **الدليل:** `ar.lproj/InfoPlist.strings` و`en.lproj/InfoPlist.strings` غير مذكورين في `project.pbxproj`، و`knownRegions` فيها `en` و`Base` فقط. `Runner.app` المبني ليس فيه إلا `Base.lproj`، فنص إذن الصور العربي لا يظهر. و`NSPhotoLibraryAddUsageDescription` غير موجود في ملفّي الترجمة.
+- **الإصلاح:**
+  - النص المعتمد من المستخدم:
+    - قراءة المكتبة: "Browse and edit your media." و«لاستعراض الوسائط وتعديلها.»
+    - الحفظ: "Save processed media to your photo library." و«لحفظ الوسائط بعد معالجتها في مكتبة الصور.»
+  - الإنجليزي في `Info.plist` وفي `en.lproj`، والعربي في `ar.lproj`.
+  - الملفان صارا مجموعة `InfoPlist.strings` في هدف Runner، و`ar` أضيفت إلى `knownRegions`.
+- **التحقق:**
+  - بناء release بلا توقيع فيه `ar.lproj` و`en.lproj`، وقرأ `plutil` المفتاحين بالنص المعتمد في كل منهما.
+  - الاختبار: `both permission texts are localised and in the Runner target` في [ios_store_config_test.dart](../test/ios_store_config_test.dart).
 - **معيار الإغلاق:** يظهر `ar.lproj/InfoPlist.strings` داخل `Runner.app`، ويعرض الآيفون بالعربية نص الإذن العربي.
 
 ### STORE-07 · P1 · رخص مكتبات Rust غائبة عن التطبيق

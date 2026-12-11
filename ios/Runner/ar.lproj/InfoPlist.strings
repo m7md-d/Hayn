@@ -1,2 +1,2 @@
-"NSPhotoLibraryUsageDescription" = "يحتاج التطبيق للوصول إلى مكتبة الصور لتتمكن من اختيار الصور وضغطها.";
-
+"NSPhotoLibraryUsageDescription" = "لاستعراض الوسائط وتعديلها.";
+"NSPhotoLibraryAddUsageDescription" = "لحفظ الوسائط بعد معالجتها في مكتبة الصور.";
