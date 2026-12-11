@@ -383,7 +383,9 @@ class _VideoTimelineState extends State<VideoTimeline> {
     required bool zoomed,
   }) {
     if (!zoomed) {
+      // Time runs left to right like the handles, in every language.
       return Row(
+        textDirection: TextDirection.ltr,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var i = 0; i < _sampleCount; i++)
