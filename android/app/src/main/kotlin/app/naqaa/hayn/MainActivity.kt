@@ -322,12 +322,14 @@ class MainActivity : FlutterActivity() {
                         // Device tests only: another encoder, another rate mode.
                         val encoder = call.argument<String>("encoder")
                         val rateMode = call.argument<String>("rateMode")
+                        val alpha = call.argument<Boolean>("alpha") == true
                         if (bytes == null) {
                             result.success(null)
                         } else {
                             decodeExecutor.execute {
                                 val out = HeicTiles.encodeToFile(
                                     bytes, quality, orientation, depth, cacheDir, encoder, rateMode,
+                                    alpha = alpha,
                                 )
                                 mainHandler.post {
                                     result.success(
@@ -336,6 +338,7 @@ class MainActivity : FlutterActivity() {
                                                 "path" to it.path,
                                                 "codec" to it.codec,
                                                 "rateMode" to it.rateMode,
+                                                "alphaPath" to it.alphaPath,
                                             )
                                         },
                                     )

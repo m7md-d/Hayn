@@ -284,3 +284,197 @@ fn same_shape(full: (u32, u32), small: (u32, u32)) -> bool {
         && (full.0 as u64 * small.1 as u64).abs_diff(full.1 as u64 * small.0 as u64)
             <= full.0.max(full.1) as u64
 }
+
+/// Joins two HEIF grids written by the same tiling (Android's MediaMuxer, Hayn
+/// IMG-19): `colour` and `alpha`, whose luma holds the alpha samples. The
+/// result has Apple's layout: the alpha grid and its tiles are hidden items,
+/// the grid carries `auxC` (`urn:mpeg:hevc:2015:auxid:1`) and an `auxl`
+/// reference to the colour grid. Readers take the alpha item's luma only, so a
+/// 4:2:0 plane with neutral chroma serves where encoders have no 4:0:0.
+///
+/// Both inputs must be a primary `grid` of `hvc1` tiles and nothing else, on
+/// the same canvas, tile grid and tile size, with the same orientation; any
+/// other layout is an error, never a guessed join.
+pub fn join_alpha(colour: &[u8], alpha: &[u8]) -> Result<Vec<u8>> {
+    let c = grid_file(colour)?;
+    let a = grid_file(alpha)?;
+    if (c.grid.rows, c.grid.cols, c.grid.width, c.grid.height)
+        != (a.grid.rows, a.grid.cols, a.grid.width, a.grid.height)
+    {
+        return Err(bad("heif alpha join: grids differ"));
+    }
+    if ispe(colour, c.grid.tiles[0]) != ispe(alpha, a.grid.tiles[0]) {
+        return Err(bad("heif alpha join: tiles differ"));
+    }
+    let transform = |b: &[u8], id: u32| -> Vec<Vec<u8>> {
+        isobmff::item_properties(b, id)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| matches!(p.get(4..8), Some(b"irot" | b"imir" | b"clap")))
+            .collect()
+    };
+    if transform(colour, c.primary) != transform(alpha, a.primary) {
+        return Err(bad("heif alpha join: orientation differs"));
+    }
+
+    // Items renumbered 1..: colour grid, its tiles, alpha grid, its tiles.
+    struct Out {
+        typ: [u8; 4],
+        hidden: bool,
+        data: Vec<u8>,
+        in_idat: bool,
+        props: Vec<Vec<u8>>,
+    }
+    let mut items: Vec<Out> = Vec::new();
+    let mut add = |b: &[u8], file: &GridFile, hidden_grid: bool| -> Result<(u16, Vec<u16>)> {
+        let mut ids = Vec::new();
+        for &id in std::iter::once(&file.primary).chain(&file.grid.tiles) {
+            let grid = id == file.primary;
+            items.push(Out {
+                typ: if grid { *b"grid" } else { *b"hvc1" },
+                hidden: !grid || hidden_grid,
+                data: isobmff::read_item_by_id(b, id)
+                    .ok_or(bad("heif alpha join: unreadable item"))?,
+                in_idat: grid,
+                props: isobmff::item_properties(b, id)
+                    .ok_or(bad("heif alpha join: no properties"))?,
+            });
+            ids.push(
+                u16::try_from(items.len()).map_err(|_| bad("heif alpha join: too many items"))?,
+            );
+        }
+        Ok((ids[0], ids[1..].to_vec()))
+    };
+    let (colour_grid, colour_tiles) = add(colour, &c, false)?;
+    let (alpha_grid, alpha_tiles) = add(alpha, &a, true)?;
+    let auxc = {
+        let mut p = vec![0u8; 4];
+        p.extend_from_slice(b"urn:mpeg:hevc:2015:auxid:1\0");
+        isobmff::wrap_box(b"auxC", &p)
+    };
+    items[alpha_grid as usize - 1].props.push(auxc);
+
+    // One ipco entry per distinct property; transformative ones and the
+    // decoder configuration are essential.
+    let mut ipco: Vec<Vec<u8>> = Vec::new();
+    let mut ipma = Vec::new();
+    ipma.extend_from_slice(&(items.len() as u32).to_be_bytes());
+    for (i, item) in items.iter().enumerate() {
+        ipma.extend_from_slice(&((i + 1) as u16).to_be_bytes());
+        ipma.push(u8::try_from(item.props.len()).map_err(|_| bad("heif alpha join: properties"))?);
+        for p in &item.props {
+            let index = match ipco.iter().position(|q| q == p) {
+                Some(k) => k + 1,
+                None => {
+                    ipco.push(p.clone());
+                    ipco.len()
+                }
+            };
+            let index = u8::try_from(index)
+                .ok()
+                .filter(|&k| k < 0x80)
+                .ok_or(bad("heif alpha join: too many properties"))?;
+            let essential = matches!(p.get(4..8), Some(b"hvcC" | b"irot" | b"imir" | b"clap"));
+            ipma.push(index | if essential { 0x80 } else { 0 });
+        }
+    }
+
+    let full = |typ: &[u8; 4], version: u8, flags: u32, body: &[u8]| -> Vec<u8> {
+        let mut p = ((version as u32) << 24 | flags).to_be_bytes().to_vec();
+        p.extend_from_slice(body);
+        isobmff::wrap_box(typ, &p)
+    };
+    let refs = |typ: &[u8; 4], from: u16, to: &[u16]| -> Vec<u8> {
+        let mut p = from.to_be_bytes().to_vec();
+        p.extend_from_slice(&(to.len() as u16).to_be_bytes());
+        for t in to {
+            p.extend_from_slice(&t.to_be_bytes());
+        }
+        isobmff::wrap_box(typ, &p)
+    };
+    let ftyp = isobmff::wrap_box(b"ftyp", b"heic\0\0\0\0mif1heic");
+    let hdlr = full(b"hdlr", 0, 0, b"\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0");
+    let pitm = full(b"pitm", 0, 0, &colour_grid.to_be_bytes());
+    let mut iinf = (items.len() as u16).to_be_bytes().to_vec();
+    for (i, item) in items.iter().enumerate() {
+        let mut infe = ((i + 1) as u16).to_be_bytes().to_vec();
+        infe.extend_from_slice(&[0, 0]);
+        infe.extend_from_slice(&item.typ);
+        infe.push(0);
+        iinf.extend(full(b"infe", 2, item.hidden as u32, &infe));
+    }
+    let iinf = full(b"iinf", 0, 0, &iinf);
+    let mut iref = refs(b"dimg", colour_grid, &colour_tiles);
+    iref.extend(refs(b"dimg", alpha_grid, &alpha_tiles));
+    iref.extend(refs(b"auxl", alpha_grid, &[colour_grid]));
+    let iref = full(b"iref", 0, 0, &iref);
+    let mut iprp = isobmff::wrap_box(b"ipco", &ipco.concat());
+    iprp.extend(full(b"ipma", 0, 0, &ipma));
+    let iprp = isobmff::wrap_box(b"iprp", &iprp);
+    let mut idat = Vec::new();
+    let mut mdat = Vec::new();
+    let mut places = Vec::new();
+    for item in &items {
+        let store = if item.in_idat { &mut idat } else { &mut mdat };
+        places.push((item.in_idat, store.len(), item.data.len()));
+        store.extend_from_slice(&item.data);
+    }
+    let idat = isobmff::wrap_box(b"idat", &idat);
+    let meta = |mdat_start: usize| -> Result<Vec<u8>> {
+        // iloc v1: 4-byte offsets and lengths, no base offset.
+        let mut iloc = vec![0x44, 0x00];
+        iloc.extend_from_slice(&(places.len() as u16).to_be_bytes());
+        for (i, &(in_idat, at, len)) in places.iter().enumerate() {
+            let offset = if in_idat { at } else { mdat_start + at };
+            iloc.extend_from_slice(&((i + 1) as u16).to_be_bytes());
+            iloc.extend_from_slice(&(in_idat as u16).to_be_bytes());
+            iloc.extend_from_slice(&[0, 0, 0, 1]); // data reference 0, one extent
+            iloc.extend_from_slice(
+                &u32::try_from(offset)
+                    .map_err(|_| DarkError::TooLarge)?
+                    .to_be_bytes(),
+            );
+            iloc.extend_from_slice(
+                &u32::try_from(len)
+                    .map_err(|_| DarkError::TooLarge)?
+                    .to_be_bytes(),
+            );
+        }
+        let iloc = full(b"iloc", 1, 0, &iloc);
+        Ok(full(
+            b"meta",
+            0,
+            0,
+            &[&hdlr[..], &pitm, &iinf, &iref, &iprp, &idat, &iloc].concat(),
+        ))
+    };
+    let start = ftyp.len() + meta(0)?.len() + 8;
+    let mut out = ftyp;
+    out.extend(meta(start)?);
+    out.extend(isobmff::wrap_box(b"mdat", &mdat));
+    Ok(out)
+}
+
+struct GridFile {
+    primary: u32,
+    grid: isobmff::GridInfo,
+}
+
+/// A HEIF holding exactly a primary grid of `hvc1` tiles.
+fn grid_file(b: &[u8]) -> Result<GridFile> {
+    let primary = isobmff::primary_item_id(b).ok_or(bad("heif: no primary item"))?;
+    let grid = isobmff::read_grid(b, primary).ok_or(bad("heif alpha join: not a grid"))?;
+    let items = isobmff::items(b).ok_or(bad("heif: unreadable items"))?;
+    if items.len() != grid.tiles.len() + 1 {
+        return Err(bad("heif alpha join: items besides the grid"));
+    }
+    for &id in &grid.tiles {
+        if isobmff::item_type(b, id) != Some(*b"hvc1") {
+            return Err(bad("heif alpha join: tile is not HEVC"));
+        }
+    }
+    if grid.tiles.is_empty() {
+        return Err(bad("heif: empty grid"));
+    }
+    Ok(GridFile { primary, grid })
+}

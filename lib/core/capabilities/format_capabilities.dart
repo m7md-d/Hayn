@@ -36,8 +36,9 @@ class FormatCapabilities {
 
   final bool supportsWebp;
 
-  /// The HEIC/HEIF encoder writes an alpha plane: ImageIO does; Android's
-  /// HeifWriter does not (IMG-19), so there a transparent image needs PNG.
+  /// The HEIC/HEIF encoder writes an alpha plane: ImageIO does, and on
+  /// Android HeicTiles writes a second grid that DarkLib joins as the alpha
+  /// item (IMG-19). Where it does not, a transparent image needs PNG.
   final bool heicKeepsAlpha;
 
   /// The HEIC/HEIF encoder writes 10 bits per channel: ImageIO does; on
@@ -84,6 +85,7 @@ class FormatCapabilities {
         supportsHeif: true,
         supportsAvifHardware: false,
         supportsWebp: true,
+        heicKeepsAlpha: true,
         heicTenBit: androidHeicTenBit,
       );
     }

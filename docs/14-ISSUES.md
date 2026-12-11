@@ -250,7 +250,15 @@
 
 ### IMG-19 · P2 · لا HEIC شفاف على Android
 
-- **الحالة (2026-10-02): مسجل، لم يُدرس بعد.** الرفض هنا قائم قبل IMG-15 ومستقل عنه: الإضافة (HeifWriter) لا تكتب ألفا، فيُرفض التحويل `alphaLost`. ظهر في الأداء لـ`pngAlpha` و`heicAlpha` إلى HEIC.
+- **الحالة (2026-12-11): أُصلح، ومختبر على Galaxy S25 Edge، وقُرئ ناتجه على iPhone 13 Pro وبـImageIO على الماك.** التفاصيل والأرقام في [31-HEIC-ALPHA](31-HEIC-ALPHA.md).
+  - شبكة ألوان وشبكة شفافية (إضاءتها الشفافية) من مرمّز الجهاز، تدمجهما DarkLib (`join_alpha`) ببنية آبل.
+  - الشفافية بـQP الألوان (قرار المستخدم).
+  - الاختبارات: `two_android_grids_join_into_a_heif_with_an_alpha_grid` و`grids_that_do_not_match_are_not_joined` (Rust)، و`android_encoder_route_test.dart`، و`heic_alpha_device_test.dart` (Galaxy وiPhone).
+- **الدراسة (2026-12-11):** ممكن ومثبت بنموذج: [31-HEIC-ALPHA](31-HEIC-ALPHA.md).
+  - مرمّز Galaxy S25 Edge العتادي رمّز الشفافية صورةً 4:2:0 بالنطاق الكامل.
+  - الملف المدمج ببنية آبل قرأه ImageIO على الماك والآيفون ومسار Android في التطبيق، بأكبر فرق 8 ومتوسط 0.17.
+  - نُفّذ بعدها (البند أعلاه).
+- **الحالة الأصلية (2026-10-02): مسجل، لم يُدرس بعد.** الرفض هنا قائم قبل IMG-15 ومستقل عنه: الإضافة (HeifWriter) لا تكتب ألفا، فيُرفض التحويل `alphaLost`. ظهر في الأداء لـ`pngAlpha` و`heicAlpha` إلى HEIC.
 - **اتجاه ممكن:** مرمّز HEVC العتادي يرمّز الألوان، ثم يرمّز الألفا صورة 4:2:0 منفصلة تؤخذ قيمها من الإضاءة (القارئ يأخذ إضاءة عنصر الألفا وحدها). ثم تبني DarkLib حاوية HEIF فيها العنصران و`auxl`، كما تبني AVIF الآن. يحتاج دراسة: هل يقبل ImageIO وAndroid ألفا بـ4:2:0 من غير Apple؟
 - **معيار الإغلاق:** HEIC شفاف من Android يقرؤه ImageIO (مهمة ماك) ومفكك Android بالشفافية، أو قرار من المستخدم.
 
@@ -1893,8 +1901,10 @@
   - الناتج المعتم كله يُكتب PNG بثلاث قنوات (`Rgb8`)، والشفاف يبقى RGBA.
   - التحويل من RGBA إلى RGB في المخزن نفسه، بلا مخزن ثانٍ؛ لصورة 12 ميقابكسل بعد الرفع كان سيكلف 146 MB.
 - **الاختبار:** `an_opaque_source_gives_an_image_without_an_alpha_channel` في [upscale/tests.rs](../native/darklib/src/engine/upscale/tests.rs): الأصل المعتم يعطي `Presence::Absent`، والشفاف `Present`.
-- **النتيجة:** نجحت `cargo test --locked` كلها، و`fmt` و`clippy -D warnings`، وبناء APK release وiOS release بلا توقيع.
-- **باقٍ (لم يُغيَّر):** صورة شفافة فعلًا على Android يظهر لها «تلقائي · HEIF» والناتج WebP، لأن عرض الصيغة التلقائية (`DefaultFormat.resolveAuto`) لا ينظر إلى الشفافية. وHEIF المختار لها يفشل، لأن `ImageFormatPolicy.offers` يعرض HEIC دائمًا. ينتظر قرار المستخدم.
+- **النتيجة:** نجحت `fmt` و`clippy -D warnings`، وبناء APK release وiOS release بلا توقيع.
+  - **تصحيح:** شُغّلت `cargo test --locked` مباشرة، ففشلت خمسة اختبارات في `pq_avif.rs`، لأنها لا تعمل إلا عبر `tool/hdr_fixtures.py`. فقُرئ الفشل خطأً نجاحًا.
+  - أُعيدت عبره مع IMG-19، فنجحت كلها (233).
+- **كان باقيًا، وأُغلق بـIMG-19 (2026-12-11):** صورة شفافة فعلًا على Android يظهر لها «تلقائي · HEIF» والناتج WebP، لأن عرض الصيغة التلقائية (`DefaultFormat.resolveAuto`) لا ينظر إلى الشفافية. وHEIF المختار لها يفشل، لأن `ImageFormatPolicy.offers` يعرض HEIC دائمًا. صار HEIF يحفظ الشفافية على Android، فيطابق «تلقائي» ناتجه.
 - **لم يُتحقق منه:** الحفظ بـHEIF بعد رفع الدقة على Galaxy S25 Edge.
 
 ## أمور أُصلحت أو استُبعدت — لا تُفتح من جديد بلا دليل

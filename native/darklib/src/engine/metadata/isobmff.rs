@@ -349,6 +349,13 @@ pub fn primary_item_id(b: &[u8]) -> Option<u32> {
     parse_pitm(b, *mc.iter().find(|x| x.typ == *b"pitm")?)
 }
 
+/// Every item's ID and 4CC type, in `iinf` order.
+pub fn items(b: &[u8]) -> Option<Vec<(u32, [u8; 4])>> {
+    let mc = meta_children(b)?;
+    let (_v, items) = parse_iinf(b, *mc.iter().find(|x| x.typ == *b"iinf")?)?;
+    Some(items.iter().map(|(it, _)| (it.id, it.typ)).collect())
+}
+
 /// The 4CC item type of item `id` (e.g. `av01`, `grid`, `Exif`).
 pub fn item_type(b: &[u8], id: u32) -> Option<[u8; 4]> {
     let mc = meta_children(b)?;
@@ -1316,7 +1323,7 @@ fn boxes_in(b: &[u8], start: usize, end: usize) -> Option<Vec<Bx>> {
     Some(v)
 }
 
-fn wrap_box(typ: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+pub(crate) fn wrap_box(typ: &[u8; 4], payload: &[u8]) -> Vec<u8> {
     let mut v = Vec::with_capacity(8 + payload.len());
     v.extend_from_slice(&((8 + payload.len()) as u32).to_be_bytes());
     v.extend_from_slice(typ);

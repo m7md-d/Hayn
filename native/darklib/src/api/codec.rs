@@ -112,6 +112,14 @@ pub fn heif_attach_alpha(source: Vec<u8>, base: Vec<u8>, grey: Vec<u8>) -> Resul
     heif_alpha::attach_alpha(&source, &base, &grey).map_err(|e| e.to_string())
 }
 
+/// One HEIF from two grids of the same tiling: `colour`, and `alpha` whose
+/// luma holds the alpha samples, joined as the colour's alpha auxiliary
+/// (Hayn IMG-19: Android's muxer writes no alpha item). Throws when the grids
+/// differ or either holds anything else.
+pub fn heif_join_alpha(colour: Vec<u8>, alpha: Vec<u8>) -> Result<Vec<u8>, String> {
+    heif_alpha::join_alpha(&colour, &alpha).map_err(|e| e.to_string())
+}
+
 pub fn heif_hlg_stream(source: Vec<u8>) -> Result<HlgStream, String> {
     heif_hlg::stream(&source).map_err(|e| e.to_string())
 }
