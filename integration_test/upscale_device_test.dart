@@ -9,7 +9,6 @@ import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/features/image_ops/data/image_upscale_task.dart';
 import 'package:hayn/features/image_ops/data/image_upscaler.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
-import 'package:hayn/src/rust/engine/inspect.dart';
 import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
@@ -91,7 +90,7 @@ void main() {
       final mse = squares / enlarged.length;
       final psnr = mse == 0 ? 99.0 : 10 * math.log(255 * 255 / mse) / math.ln10;
       report['tile'] =
-          'PSNR ${psnr.toStringAsFixed(1)} dB, max ${worst}/255, '
+          'PSNR ${psnr.toStringAsFixed(1)} dB, max $worst/255, '
           'first $firstMs ms (with load), then $steadyMs ms';
       // ignore: avoid_print
       print('UPSCALE_TILE ${report['tile']}');

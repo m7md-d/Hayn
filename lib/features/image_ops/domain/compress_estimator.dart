@@ -43,8 +43,9 @@ extension SourceFamilyFromMime on SourceFamily {
       return SourceFamily.jpeg;
     }
     if (has('png')) return SourceFamily.png;
-    if (m.contains('hei') || e == 'heic' || e == 'heif')
+    if (m.contains('hei') || e == 'heic' || e == 'heif') {
       return SourceFamily.heif;
+    }
     if (m.contains('avif') || e == 'avif') return SourceFamily.avif;
     if (m.contains('webp') || e == 'webp') return SourceFamily.webp;
     return SourceFamily.other;
@@ -250,8 +251,9 @@ abstract final class CompressEstimator {
 
     double alphaFor(EstimateItem it) {
       final fk = _fineKey(it);
-      if ((fineN[fk] ?? 0) >= 2 && (fineP[fk] ?? 0) > 0)
+      if ((fineN[fk] ?? 0) >= 2 && (fineP[fk] ?? 0) > 0) {
         return fineA[fk]! / fineP[fk]!;
+      }
       final ck = _coarseKey(it);
       if ((coarseN[ck] ?? 0) >= 2 && (coarseP[ck] ?? 0) > 0) {
         return coarseA[ck]! / coarseP[ck]!;

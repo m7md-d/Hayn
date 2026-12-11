@@ -81,14 +81,13 @@ typedef OutputDecodes = Future<bool> Function(Uint8List bytes);
 
 class InPlaceReplacer {
   InPlaceReplacer({
-    TrashRepository? trash,
+    this._trash,
     InPlaceWrite? write,
     OutputSize? outputSize,
     OutputDecodes? decodes,
     bool? android,
     HeifExifForm? exifForm,
-  }) : _trash = trash,
-       _exifForm = exifForm ?? HeifExifForm.instance,
+  }) : _exifForm = exifForm ?? HeifExifForm.instance,
        _write = write ?? NativeInPlaceEditor.editInPlace,
        _outputSize = outputSize ?? uprightSize,
        _decodes = decodes ?? NativeImageEncoder.decodesFully,

@@ -80,8 +80,9 @@ Future<Uint8List> renderPhotoFrame(
                 ? ui.ImageByteFormat.rawStraightRgba
                 : ui.ImageByteFormat.png,
           );
-          if (data == null)
+          if (data == null) {
             throw StateError('Could not render animation frame');
+          }
           return data.buffer.asUint8List(
             data.offsetInBytes,
             data.lengthInBytes,

@@ -68,7 +68,7 @@ class TrashDraft {
 }
 
 class TrashRepository {
-  TrashRepository(this._db, {Directory? backupRoot}) : _backupRoot = backupRoot;
+  TrashRepository(this._db, {this._backupRoot});
   final MediaIndexDatabase _db;
 
   /// Where backups go; the app support directory unless a test sets it.

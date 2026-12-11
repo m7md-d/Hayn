@@ -411,8 +411,9 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
     void and(Expression<bool> e) => pred = pred == null ? e : pred! & e;
 
     if (typeFilter != null) and(mediaAssets.type.equals(typeFilter));
-    if (minSize != null)
+    if (minSize != null) {
       and(mediaAssets.sizeBytes.isBiggerOrEqualValue(minSize));
+    }
     if (maxSize != null) and(mediaAssets.sizeBytes.isSmallerThanValue(maxSize));
 
     if (formatNeedles.isNotEmpty) {

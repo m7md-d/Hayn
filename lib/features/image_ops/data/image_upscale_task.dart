@@ -56,15 +56,12 @@ class ImageUpscaleTask extends MediaTask {
     this.keepOriginalTime = false,
     this.bitDepth = 0,
     this.replaceOriginal = false,
-    EncodedImage? precomputed,
-    Uint8List? upscaledBytes,
+    this._precomputed,
+    this._upscaledBytes,
     this.platformDecode = false,
-    TrashRepository? trash,
+    this._trash,
     FormatCapabilities? caps,
-  }) : _precomputed = precomputed,
-       _upscaledBytes = upscaledBytes,
-       _trash = trash,
-       _caps = caps ?? FormatCapabilities.detect();
+  }) : _caps = caps ?? FormatCapabilities.detect();
 
   @override
   final String sourceAssetId;

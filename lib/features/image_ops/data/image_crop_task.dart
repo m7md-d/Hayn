@@ -53,14 +53,11 @@ class ImageCropTask extends MediaTask {
     this.keepOriginalTime = true,
     this.bitDepth = 0,
     this.replaceOriginal = false,
-    EncodedImage? precomputed,
-    TrashRepository? trash,
+    this._precomputed,
+    this._trash,
     FormatCapabilities? caps,
-    InPlaceReplacer? replacer,
+    this._replacer,
   }) : id = 'crop-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}',
-       _precomputed = precomputed,
-       _trash = trash,
-       _replacer = replacer,
        _caps = caps ?? FormatCapabilities.detect();
 
   final String assetId;

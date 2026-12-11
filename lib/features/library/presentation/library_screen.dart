@@ -91,8 +91,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   @override
   void handleStatusBarTap() {
-    if (!_primaryController.hasClients || _primaryController.offset <= 0)
+    if (!_primaryController.hasClients || _primaryController.offset <= 0) {
       return;
+    }
     HapticFeedback.selectionClick();
     _primaryController.animateTo(
       0,

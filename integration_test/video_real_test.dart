@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui' show Rect, Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';

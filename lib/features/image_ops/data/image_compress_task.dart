@@ -42,15 +42,12 @@ class ImageCompressTask extends MediaTask {
     this.keepOriginalTime = false,
     this.bitDepth = 0,
     this.precomputedId,
-    EncodedImage? precomputed,
+    this._precomputed,
     FormatCapabilities? caps,
     this.replaceOriginal = false,
-    TrashRepository? trash,
-    OriginalReplacement? replacement,
-  }) : _precomputed = precomputed,
-       _trash = trash,
-       _replacement = replacement,
-       id =
+    this._trash,
+    this._replacement,
+  }) : id =
            'compress-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}',
        _caps = caps ?? FormatCapabilities.detect();
 
