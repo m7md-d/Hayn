@@ -912,6 +912,19 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
         : Image.memory(poster, fit: BoxFit.contain),
   );
 
+  /// A video's cached thumb in the frame its player will fill.
+  Widget _videoPoster(Uint8List bytes) {
+    final image = Image.memory(
+      bytes,
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.low,
+    );
+    return _aspect == null
+        ? SizedBox.expand(child: image)
+        : AspectRatio(aspectRatio: _aspect!, child: image);
+  }
+
   /// The photo's display frame: as large as fits, at the photo's aspect.
   Widget _framed(Widget renditions) => _aspect == null
       ? renditions
@@ -1357,8 +1370,9 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
     }
 
     // Nothing to paint yet (no cached thumb and the entity is still
-    // resolving), or a video whose entity hasn't loaded → show the loader.
-    if (!shown || (isVideo && _entity == null)) {
+    // resolving) → show the loader. A video with a cached thumb shows it
+    // while its entity resolves, so the Hero lands on the first frame.
+    if (!shown || (isVideo && _entity == null && bytesToShow == null)) {
       return GestureDetector(
         onTap: widget.onTap,
         child: const Center(child: _LoadingBlock()),
@@ -1386,9 +1400,14 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
             // the screen. (The default Material arc made it swoop, which read as
             // a janky entry.)
             createRectTween: (a, b) => RectTween(begin: a, end: b),
-            child: isVideo
+            child: isVideo && _entity == null
+                ? _videoPoster(bytesToShow!)
+                : isVideo
                 ? AssetVideoPlayer(
                     asset: _entity!,
+                    poster: bytesToShow == null
+                        ? null
+                        : _videoPoster(bytesToShow),
                     muted: widget.muted,
                     onMutedChanged: widget.onMutedChanged,
                     allowFullscreen: true,

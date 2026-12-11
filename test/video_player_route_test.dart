@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -262,5 +263,59 @@ void main() {
     await playback.pause();
     await tester.pump(const Duration(seconds: 3));
     expect(opacity(Icons.play_arrow_rounded), 1);
+  });
+
+  testWidgets('the poster holds the frame while opening and stays beneath', (
+    tester,
+  ) async {
+    final opened = Completer<VideoPlayback>();
+    VideoPlayback.debugOpen = (_) => opened.future;
+    const poster = ColoredBox(key: ValueKey('poster'), color: Colors.red);
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: AssetVideoPlayer(
+              asset: AssetEntity(
+                id: 'clip',
+                typeInt: 2,
+                width: 1920,
+                height: 1080,
+              ),
+              path: clip.path,
+              poster: poster,
+            ),
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+    // Opening: the poster, not a spinner.
+    expect(find.byKey(const ValueKey('poster')), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    await tester.runAsync(() async {
+      opened.complete(playback);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+    // Open: the surface is drawn over the poster, which stays beneath it.
+    final stack = find
+        .ancestor(
+          of: find.byKey(const ValueKey('poster')),
+          matching: find.byType(Stack),
+        )
+        .first;
+    final layers = tester.widget<Stack>(stack).children;
+    expect(layers.length, 2);
+    expect(
+      find.descendant(of: stack, matching: find.byType(ColoredBox)),
+      findsAtLeastNWidgets(2),
+    );
+    expect(find.byIcon(Icons.play_arrow_rounded), findsWidgets);
   });
 }
