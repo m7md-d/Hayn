@@ -457,7 +457,7 @@ abstract final class NativeImageEncoder {
       final plane = await _readTemp(alphaPath);
       alphaPath = null;
       if (plane == null || plane.isEmpty) return null;
-      return DarkLibCore.heifJoinAlpha(colour: out, alpha: plane);
+      return await DarkLibCore.heifJoinAlpha(colour: out, alpha: plane);
     } finally {
       if (alphaPath != null) {
         try {

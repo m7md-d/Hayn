@@ -108,6 +108,46 @@ fn pq_refuses_disagreement_with_the_sequence_and_keeps_sdr_opt_in() {
     assert!(codec::transcode(SEINE, codec::Target::Png, None, false).is_err());
 }
 
+// libavif 1.3.0 (Ubuntu 26.04, aom 3.13.1) writes the PQ charts' AV1
+// sequence headers without a colour description (CICP 2/2/2) and leaves
+// 9/16/0 and 9/16/9 to the container's `colr`. The container governs: the
+// files decode as the charts libavif 1.4 writes with both described, by the
+// container's matrix (identity RGB, BT.2020 YUV), not refused or read as YUV.
+// The lossless RGB chart matches exactly (with the stream's unspecified
+// matrix it was off by up to 216, mean 39.5); the lossy YUV one carries the
+// two aom versions' encoding noise (measured worst 34, mean 0.32).
+#[test]
+fn pq_stream_without_colour_follows_the_container() {
+    for (unspecified, described, worst_allowed, mean_allowed) in [
+        (
+            &include_bytes!("fixtures/libavif130_pq_rgb_unspecified_stream.avif")[..],
+            "pq_chart_rgb_12.avif",
+            0,
+            0.0,
+        ),
+        (
+            &include_bytes!("fixtures/libavif130_pq_yuv_unspecified_stream.avif")[..],
+            "pq_chart_limited_10.avif",
+            48,
+            1.0,
+        ),
+    ] {
+        let (actual, reference) = (convert(unspecified), convert(&fixture(described)));
+        assert_eq!(actual.dimensions(), reference.dimensions(), "{described}");
+        let diffs: Vec<u8> = actual
+            .pixels()
+            .zip(reference.pixels())
+            .flat_map(|(a, b)| (0..4).map(move |c| a[c].abs_diff(b[c])))
+            .collect();
+        let worst = *diffs.iter().max().unwrap();
+        let mean = diffs.iter().map(|&d| f64::from(d)).sum::<f64>() / diffs.len() as f64;
+        assert!(
+            worst <= worst_allowed && mean <= mean_allowed,
+            "{described}: worst {worst}, mean {mean:.3}"
+        );
+    }
+}
+
 #[test]
 fn pq_unpremultiplies_before_tone_mapping() {
     let premultiplied = convert(&fixture("pq_premultiplied_12.avif"));

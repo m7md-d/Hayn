@@ -15,6 +15,10 @@ the engine API may change between minor versions.
   than the grid, are refused. `isobmff::items` lists a file's items.
 
 ### Fixed
+- PQ AVIF whose AV1 sequence header carries no colour description (CICP
+  2/2/2, as libavif 1.3.0 writes) was refused as "container and stream colour
+  differ"; it now follows the container's `colr`, decoding with the
+  container's matrix (Hayn IMG-50).
 - Upscaling an opaque image now writes an RGB PNG instead of RGBA with
   every pixel opaque (Hayn UI-44). The alpha channel made `inspect` report
   transparency, and Android's HEIC encoder refuses transparent sources. The

@@ -165,6 +165,10 @@ P3 بـICC وحده بلا وسم لون آخر موجود في `apple_gainmap_*
 
 `exiftool_le.jpg` (2026-12-01): بكسلات `meta_rich.jpg` وEXIF نفسه (التاريخ والإزاحة والكاميرا وGPS والاتجاه 6) بترتيب البايتات الصغير `II`، كتبه ExifTool 13 بلا ICC (EDIT-16: كيف يقرأ معرض Android ‏HEIF بـEXIF ‏`II`).
 
+`libavif130_pq_rgb_unspecified_stream.avif` و`libavif130_pq_yuv_unspecified_stream.avif` (2026-12-11): مخططا PQ من `tool/hdr_fixtures.py` (‏`pq_chart_rgb_12` بلا فقد 12 بت 4:4:4 بـ`--cicp 9/16/0`، و`pq_chart_limited_10` بـ10 بت 4:2:0 محدود بـ`--cicp 9/16/9`)، كتبهما avifenc 1.3.0 من Ubuntu 26.04 (aom 3.13.1). ترويسة AV1 فيهما بلا وصف لون (CICP ‏2/2/2)، والقيم في `colr` وحدها؛ avifenc 1.4.2 يكتبها في الاثنين. اختبار `pq_stream_without_colour_follows_the_container`. الحجمان 6325 و1674 بايتًا، وSHA-256:
+- `libavif130_pq_rgb_unspecified_stream.avif`: `a7d8ec88f9f38e0afcc5bb732826614c13a6f664fd5e26c793559d956b63cef3`
+- `libavif130_pq_yuv_unspecified_stream.avif`: `787723f7bbb6b2462151393cd4f7f20766692d774ce68aa0135590aa19407542`
+
 ## الاستخدام الحالي
 
 `preservation.rs` يستخدم الأولين، وينشئ منهما مشتقين في الذاكرة فقط: تعطيل اسم علاقة dimg، وتغيير أول خانة IFD0 في EXIF إلى Orientation=6 دون تحريك offsets. كلاهما اختبار رفض، لا صورة مرجعية للعرض. القارئ المستقل في `test_native/inspect_preservation.swift`. اختبار الهاتف (`integration_test/android_device_test.dart`) يستخدم عينات HEIC الثلاث و`seine_sdr_gainmap_srgb.jpg` (Ultra HDR: XMP `hdrgm` وMPF). `tests/jpeg_mpf_strip.rs` ينظف عينات JPEG الثلاث ذات MPF، و`test_native/check_jpeg_mpf.py` يتحقق من الناتج بقارئ MPF مستقل (IMG-06). `tests/avif_alpha.rs` يفك ألفا عينات AVIF الثلاث الشفافة، و`test_native/compare_avif_alpha.swift` يقارنها بـImageIO وffmpeg (IMG-02). `tests/alpha_facts.rs` يقرأ ألفا كل العينات من الحاوية ويقارنها بما يراه ImageIO. `color_grid_alpha_nogrid.avif` هو الاستثناء: ImageIO لا يرى ألفا البلاطات فيه، والمواصفة تجيزها، ووصف libavif يعدّه ملفًا بألفا (IMG-02). بقية العينات مُحضَّرة للبنود المذكورة ولم تدخل اختبارًا بعد؛ وجودها هنا لا يعني أن بندها مختبر. لا عينة HLG من كاتب ثالث مستقل عن Apple بعد.

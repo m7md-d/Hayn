@@ -5,11 +5,14 @@ use crate::engine::metadata::isobmff;
 
 const BT2020: u32 = 9;
 const ST2084: u32 = 16;
+/// CICP "unspecified": the AV1 sequence header carries no colour description.
+const UNSPECIFIED: u32 = 2;
 const HDR_REFERENCE_WHITE_NITS: f32 = 203.0;
 const LUT_SIZE: usize = 4096;
 
 /// The container's supported BT.2020 PQ signal. The decoder verifies all four
-/// CICP fields against the AV1 stream before touching the colour samples.
+/// CICP fields against the AV1 stream before touching the colour samples; a
+/// stream that leaves its colour unspecified follows the container.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Colour {
     matrix: u32,
@@ -42,6 +45,10 @@ impl Colour {
         Ok(found)
     }
 
+    /// The matrix and range to decode with: the stream's, which must agree
+    /// with the container. A stream without a colour description (CICP 2/2/2,
+    /// as libavif 1.3 writes) takes the container's matrix: `colr` governs
+    /// (ISO/IEC 23000-22), and its range must still match the stream's.
     pub(super) fn check_stream(
         self,
         primaries: u32,
@@ -49,16 +56,19 @@ impl Colour {
         matrix: u32,
         full_range: bool,
         depth: u8,
-    ) -> Result<()> {
-        if (primaries, transfer, matrix, full_range)
-            != (BT2020, ST2084, self.matrix, self.full_range)
-            || !matches!(depth, 10 | 12)
-        {
+    ) -> Result<(u32, bool)> {
+        let described = (primaries, transfer, matrix) != (UNSPECIFIED, UNSPECIFIED, UNSPECIFIED);
+        let agrees = if described {
+            (primaries, transfer, matrix) == (BT2020, ST2084, self.matrix)
+        } else {
+            true
+        };
+        if !agrees || full_range != self.full_range || !matches!(depth, 10 | 12) {
             return Err(DarkError::Unsupported(
                 "PQ AVIF container and stream colour differ",
             ));
         }
-        Ok(())
+        Ok((self.matrix, self.full_range))
     }
 }
 
