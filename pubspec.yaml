@@ -74,6 +74,7 @@ flutter:
     - tool/upscale/NOTICE.txt
     - tool/upscale/QUICKSRNET-NOTICE.txt
     - tool/music_removal/NOTICE.txt
+    - tool/licenses/RUST-NOTICES.txt
 
   # Fonts are BUNDLED (IBM Plex Sans Arabic, OFL) — the app is offline-only
   # (CLAUDE.md §2), so it must never fetch fonts at runtime. See assets/fonts/.

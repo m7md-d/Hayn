@@ -3,6 +3,11 @@
 DarkLib touches users' irreplaceable photos, so correctness and safety come
 before speed or cleverness.
 
+Contributions are accepted under Hayn's
+[Contributor License Agreement](../../CLA.md); agree to it in your first pull
+request. A dependency change regenerates the app's licence notices with
+`python3 tool/licenses/rust_notices.py` from the repository root.
+
 ## The green gate
 
 Every change must pass, with no warnings:

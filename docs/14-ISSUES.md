@@ -1567,6 +1567,32 @@
 - **الدليل:** `ar.lproj/InfoPlist.strings` و`en.lproj/InfoPlist.strings` غير مذكورين في `project.pbxproj`، و`knownRegions` فيها `en` و`Base` فقط. `Runner.app` المبني ليس فيه إلا `Base.lproj`، فنص إذن الصور العربي لا يظهر. و`NSPhotoLibraryAddUsageDescription` غير موجود في ملفّي الترجمة.
 - **معيار الإغلاق:** يظهر `ar.lproj/InfoPlist.strings` داخل `Runner.app`، ويعرض الآيفون بالعربية نص الإذن العربي.
 
+### STORE-07 · P1 · رخص مكتبات Rust غائبة عن التطبيق
+
+- **الحالة:** أُصلح، ومختبر محليًا (2026-12-11).
+- **السبب:** صفحة الرخص في «عن التطبيق» تعرض حزم Dart وإشعارات النماذج فقط. مكتبة DarkLib الأصلية تربط 109 مكتبة Rust، ومكتبات C مضمّنة فيها (libjpeg-turbo عبر `mozjpeg-sys`، وlibwebp، وdav1d عبر rav1d). رخص MIT وBSD وApache تشترط إشعارها مع التطبيق الموزَّع.
+- **الإصلاح:**
+  - [rust_notices.py](../tool/licenses/rust_notices.py) يحصر المكتبات المربوطة فعلًا: اعتماديات normal لأهداف Android وiOS، بلا proc-macro ولا أدوات البناء.
+  - يتخطى ما يُتاح بـUnlicense أو 0BSD أو CC0، لأنها بلا شرط إشعار.
+  - ينسخ نص MIT أو BSD أو Zlib أو Apache من ملفات كل مكتبة إلى [RUST-NOTICES.txt](../tool/licenses/RUST-NOTICES.txt): 99 مكتبة.
+  - ثلاث مكتبات حزمتها بلا ملف رخصة، فنصوصها في `tool/licenses/upstream/`:
+    - `dart-sys` و`flutter_rust_bridge`: من مستودعيهما.
+    - `libwebp-sys`: مستودعه بلا ملف، فنص MIT المعلن مع مؤلفيه.
+  - [rust_licenses.dart](../lib/app/rust_licenses.dart) يحوّل الملف إلى مدخل لكل مكتبة في صفحة الرخص.
+- **الاختبار:** [rust_licenses_test.dart](../test/rust_licenses_test.dart) (3 حالات): كل مدخل له اسم ونص رخصة، وإشعارات IJG وlibwebp وrav1d وflutter_rust_bridge موجودة، والملف من أصول التطبيق.
+- **الصيانة:** تغيير اعتماديات Rust يُعيد تشغيل السكربت. يفشل بلا كتابة إذا لم يجد ملف رخصة لمكتبة.
+- **معيار الإغلاق:** تظهر مكتبات Rust في صفحة الرخص على الآيفون والأندرويد.
+
+### STORE-08 · P2 · اتفاقية المساهمة (قرار المستخدم 2026-12-11)
+
+- **الحالة:** منفذ.
+- **القرار:** المساهمات بعد اليوم تدخل بموجب [CLA.md](../CLA.md):
+  - المساهم يحتفظ بحقوقه.
+  - ويعطي المالك ترخيصًا دائمًا يشمل إعادة الترخيص بأي رخصة، والنشر عبر أي متجر.
+  - والإصدارات المنشورة تبقى برخصتها.
+- **الربط:** قسم «Contributing» في [README](../README.md)، و[CONTRIBUTING.md](../native/darklib/CONTRIBUTING.md) في DarkLib.
+- **الملاحظة:** كل commits المستودع حتى الآن من المالك نفسه، فلا مساهمة سابقة تحتاج موافقة.
+
 ### STORE-06 · P3 · الإصدار ووسم البناء
 
 - **الحالة:** أُصلح، ومختبر محليًا. يغلق UI-25.

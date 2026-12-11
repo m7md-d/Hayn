@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/app.dart';
+import 'app/rust_licenses.dart';
 import 'app/app_orientation.dart';
 import 'core/capabilities/format_capabilities.dart';
 import 'features/image_ops/data/native_image_encoder.dart';
@@ -21,6 +22,11 @@ Future<void> main() async {
     yield LicenseEntryWithLineBreaks(const [
       'TIGER-DnR music removal model',
     ], await rootBundle.loadString('tool/music_removal/NOTICE.txt'));
+    yield* Stream.fromIterable(
+      rustLicenseEntries(
+        await rootBundle.loadString('tool/licenses/RUST-NOTICES.txt'),
+      ),
+    );
   });
 
   // Pre-load onboarding flag so the first frame already knows whether to
