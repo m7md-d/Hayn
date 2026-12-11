@@ -17,6 +17,7 @@ pub mod boxes;
 pub mod compress;
 mod edit;
 mod error;
+mod fragments;
 pub mod sps;
 pub mod tables;
 

@@ -8,6 +8,7 @@ import 'package:hayn/src/rust/api/video.dart' as rust;
 // displayed pixels of the file as DarkLib reads it (docs/27 §4).
 void main() {
   rust.VideoFacts facts(int w, int h) => rust.VideoFacts(
+    fragmented: false,
     durationUs: 10000000,
     width: w,
     height: h,

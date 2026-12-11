@@ -67,6 +67,10 @@ cp native/darklib/tests/fixtures/apple_gainmap_new.jpg native/darklib/tests/fixt
 if [[ "$TARGET" == *video_hdr_test.dart ]]; then
   cp native/darkvid/tests/fixtures/hevc_pq_colr_unspecified.mp4 "$CONTAINER/Documents/"
 fi
+if [[ "$TARGET" == *video_fragments_test.dart ]]; then
+  : "${HAYN_FRAGMENT_FIXTURES:?Set HAYN_FRAGMENT_FIXTURES to the generated video-fragments directory}"
+  cp -R "$HAYN_FRAGMENT_FIXTURES" "$CONTAINER/Documents/video-fragments"
+fi
 # Orientation quadrant images, when made (orientation_album_test.dart).
 if [ -d build/orientation-quadrants/orientation-fixtures ]; then
   cp -R build/orientation-quadrants/orientation-fixtures "$CONTAINER/Documents/"
@@ -134,8 +138,13 @@ boot
 echo "Running preservation tests on $UDID ($RUNTIME)"
 flutter test "$TARGET" --no-pub -d "$UDID" --reporter expanded --no-uninstall \
   --dart-define=HAYN_TEST_SIMULATOR=true "$@"
+CONTAINER=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)
 RESULTS="$CONTAINER/Documents/video-editor-results"
 if [[ "$TARGET" == *video_upscale_test.dart && -f "$RESULTS/aac-tail-full.mp4" ]]; then
   python3 tool/video_research/check_upscale.py \
     "$RESULTS/aac-tail-source.mp4" "$RESULTS/aac-tail-full.mp4" --preserve-timeline
+fi
+if [[ "$TARGET" == *video_fragments_test.dart ]]; then
+  PYTHONDONTWRITEBYTECODE=1 python3 tool/video_research/check_fragments.py "$HAYN_FRAGMENT_FIXTURES" "$RESULTS"
+  swift tool/video_research/check_fragment_audio.swift "$RESULTS/audio.mov-trimmed.mp4" 1.5
 fi

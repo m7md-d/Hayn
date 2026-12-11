@@ -6,8 +6,8 @@ use std::fmt;
 /// them on as plain strings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// A valid file this editor does not take (fragmented MP4, an edit list
-    /// with several segments, …), with the reason.
+    /// A valid file this editor does not take (discontinuous fragments,
+    /// an edit list with several segments, …), with the reason.
     Unsupported(&'static str),
     /// The bytes are malformed.
     Malformed(&'static str),

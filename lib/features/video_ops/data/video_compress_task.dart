@@ -14,6 +14,7 @@ import '../../../core/isolates/media_task.dart'
 import '../../../core/isolates/task_progress.dart';
 import '../../../src/rust/api/video.dart' as rust;
 import '../../image_ops/data/gallery_saver.dart';
+import 'ffmpeg_runner.dart';
 import 'video_failure.dart';
 import 'video_selection.dart';
 import 'video_source.dart';
@@ -119,6 +120,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
   String? get sourceAssetId => assetId;
 
   bool _cancelled = false;
+  FfmpegRun? _preparation;
   String? _outPath;
   File? _leasedInput;
   VideoReviewFiles? _review;
@@ -291,12 +293,68 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
     Map<String, Object?>? report;
     Object? failure;
     var done = false;
+    var encoding = false;
     Future<void> encode() async {
+      Directory? normalization;
       try {
+        var encoderInput = input.path;
+        // Android's timing index needs ordinary sample tables. AVFoundation
+        // also needs them to preserve the full timeline of fragmented audio.
+        if (source.fragmented &&
+            (Platform.isAndroid || (Platform.isIOS && source.hasAudio))) {
+          normalization = await dir.createTemp('hayn-video-normalize-');
+          final name = Platform.isIOS ? 'source.mov' : 'source.mp4';
+          encoderInput = p.join(normalization.path, name);
+          final remux = await FfmpegRunner.run([
+            '-nostdin',
+            '-xerror',
+            '-copyts',
+            '-i',
+            input.path,
+            '-map',
+            '0',
+            '-c',
+            'copy',
+            '-avoid_negative_ts',
+            'disabled',
+            '-movie_timescale',
+            '1000000',
+            '-movflags',
+            '+write_colr',
+            encoderInput,
+          ]);
+          _preparation = remux;
+          if (_cancelled) await remux.cancel();
+          if (!await remux.success && !_cancelled) {
+            throw VideoFailure.encodingFailed;
+          }
+          _preparation = null;
+          if (_cancelled) return;
+          final normalized = await rust.videoFacts(path: encoderInput);
+          int transfer(int value) => value == 2 ? 0 : value;
+          if ((normalized.durationUs - source.durationUs).abs() > 1 ||
+              normalized.width != source.width ||
+              normalized.height != source.height ||
+              normalized.rotation != source.rotation ||
+              normalized.tracks != source.tracks ||
+              normalized.codec != source.codec ||
+              normalized.tenBit != source.tenBit ||
+              normalized.dolbyVision != source.dolbyVision ||
+              transfer(normalized.transfer) != transfer(source.transfer)) {
+            MediaDiagnostics.record(
+              MediaBackend.ffmpeg,
+              MediaOperation.probe,
+              MediaDiagnosticCode.verificationFailed,
+            );
+            throw VideoFailure.outputUnreadable;
+          }
+        }
+        if (_cancelled) return;
+        encoding = true;
         report = await VideoEncoderChannel.channel
             .invokeMapMethod<String, Object?>('compress', {
               'id': id,
-              'input': input.path,
+              'input': encoderInput,
               'output': out,
               'hevc': codec == rust.VideoCodec.hevc,
               'bitrate': plan.videoBitrate.toInt(),
@@ -326,6 +384,16 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
       } catch (e) {
         failure = e;
       } finally {
+        _preparation = null;
+        try {
+          await normalization?.delete(recursive: true);
+        } on FileSystemException {
+          MediaDiagnostics.record(
+            MediaBackend.ffmpeg,
+            MediaOperation.cleanup,
+            MediaDiagnosticCode.exception,
+          );
+        }
         done = true;
       }
     }
@@ -337,6 +405,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
     while (!done) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
       if (done) break;
+      if (!encoding) continue;
       final p = await VideoEncoderChannel.channel.invokeMethod<double>(
         'progress',
         {'id': id},
@@ -387,7 +456,10 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
       await verifyVideoOutput(
         output,
         durationToleranceUs:
-            sample == null && selection.trim == null && !isUpscale
+            sample == null &&
+                selection.trim == null &&
+                !isUpscale &&
+                !source.fragmented
             ? slack
             : 2000,
         dimensionTolerance: crop != null || isUpscale ? 0 : 2,
@@ -494,6 +566,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
   @override
   Future<void> cancel() async {
     _cancelled = true;
+    await _preparation?.cancel();
     await VideoEncoderChannel.channel.invokeMethod<void>('cancel', {'id': id});
   }
 

@@ -1,11 +1,14 @@
 //! The lossless trim and crop (see `mod.rs`).
 
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::ops::Range;
 
 use super::boxes::{header, put_u32, put_u64, u16_at, u32_at, u64_at, Node};
 use super::sps::{self, Codec, Window};
 use super::tables::{self, OutChunk, Tables};
 use crate::error::{Error, Result};
+use crate::fragments::{self, FragmentTrack};
 
 /// How the crop is written (user decision 2026-12-02: `clap` on the iPhone,
 /// the parameter-set window everywhere else).
@@ -65,6 +68,7 @@ pub struct EditReport {
 pub struct VideoInfo {
     pub duration_us: i64,
     pub needs_duration_limit: bool,
+    pub fragmented: bool,
     /// Displayed size (rotation and any existing crop applied).
     pub width: u32,
     pub height: u32,
@@ -141,10 +145,14 @@ fn track_bitrate(t: &Track) -> u64 {
 
 /// A movie header larger than this is not a phone video.
 const MAX_MOOV: u64 = 256 << 20;
+const MAX_MOOF: u64 = 32 << 20;
+const MAX_MEDIA_BOXES: usize = 1_000_000;
 
 struct Layout {
     ftyp: Option<Vec<u8>>,
     moov: Vec<u8>,
+    fragments: Vec<Range<u64>>,
+    media: Vec<Range<u64>>,
     /// Top-level boxes copied as they are (`uuid`).
     extra: Vec<Vec<u8>>,
 }
@@ -164,19 +172,23 @@ fn scan<R: Read + Seek>(r: &mut R) -> Result<Layout> {
         .map_err(|_| Error::Malformed("mp4 read"))?;
     let mut pos = 0u64;
     let (mut ftyp, mut moov, mut extra) = (None, None, Vec::new());
-    while pos + 8 <= len {
+    let (mut fragments, mut media) = (Vec::new(), Vec::new());
+    while len - pos >= 8 {
         let h = read_exact_at(r, pos, 8)?;
         let size32 = u32::from_be_bytes([h[0], h[1], h[2], h[3]]) as u64;
         let typ: [u8; 4] = [h[4], h[5], h[6], h[7]];
         let (hl, size) = match size32 {
             0 => (8, len - pos),
             1 => {
+                if len - pos < 16 {
+                    return Err(Error::Malformed("mp4 top-level box"));
+                }
                 let l = read_exact_at(r, pos + 8, 8)?;
                 (16, u64::from_be_bytes(l.try_into().unwrap()))
             }
             n => (8, n),
         };
-        if size < hl || pos + size > len {
+        if size < hl || size > len - pos {
             return Err(Error::Malformed("mp4 top-level box"));
         }
         match &typ {
@@ -196,7 +208,21 @@ fn scan<R: Read + Seek>(r: &mut R) -> Result<Layout> {
                     _ => extra.push(b),
                 }
             }
-            b"moof" | b"mfra" | b"sidx" => return Err(Error::Unsupported("fragmented mp4")),
+            b"moof" | b"mdat" => {
+                let boxes = if &typ == b"moof" {
+                    if size > MAX_MOOF {
+                        return Err(Error::TooLarge);
+                    }
+                    &mut fragments
+                } else {
+                    &mut media
+                };
+                if boxes.len() >= MAX_MEDIA_BOXES {
+                    return Err(Error::TooLarge);
+                }
+                let start = if &typ == b"mdat" { pos + hl } else { pos };
+                boxes.push(start..pos + size);
+            }
             // Sample data is read by offset; padding and unknown boxes are
             // not carried (a top-level `meta` would hold stale offsets).
             _ => {}
@@ -206,6 +232,8 @@ fn scan<R: Read + Seek>(r: &mut R) -> Result<Layout> {
     Ok(Layout {
         ftyp,
         moov: moov.ok_or(Error::Malformed("no moov"))?,
+        fragments,
+        media,
         extra,
     })
 }
@@ -381,6 +409,88 @@ fn self_contained(trak: &Node) -> Result<()> {
     Ok(())
 }
 
+/// Read a length-delimited MPEG-4 descriptor, including its tag.
+fn descriptor(data: &[u8], tag: u8) -> Option<&[u8]> {
+    if *data.first()? != tag {
+        return None;
+    }
+    let mut size = 0usize;
+    for i in 1..=4 {
+        let b = *data.get(i)?;
+        size = size * 128 + usize::from(b & 0x7f);
+        if b & 0x80 == 0 {
+            return data.get(i + 1..i + 1 + size);
+        }
+    }
+    None
+}
+
+fn aac_lc_entry(stbl: &Node) -> Option<()> {
+    let stsd = stbl.child(b"stsd")?.payload()?;
+    if u32_at(stsd, 4)? != 1 {
+        return None;
+    }
+    let (kind, start, end) = header(stsd, 8).ok()?;
+    if &kind != b"mp4a" {
+        return None;
+    }
+    let entry = stsd.get(8 + start..8 + end)?;
+    let prefix = match u16_at(entry, 8)? {
+        0 => 28,
+        1 => 44,
+        2 => 64,
+        _ => return None,
+    };
+    let children = Node::parse_all(entry.get(prefix..)?).ok()?;
+    let bytes = children.iter().find_map(|node| match &node.typ {
+        b"esds" => node.payload().map(ToOwned::to_owned),
+        b"wave" => Node::parse_all(node.payload()?)
+            .ok()?
+            .into_iter()
+            .find(|child| &child.typ == b"esds")?
+            .payload()
+            .map(ToOwned::to_owned),
+        _ => None,
+    })?;
+    let es = descriptor(bytes.get(4..)?, 3)?;
+    let flags = *es.get(2)?;
+    let mut start = 3 + if flags & 0x80 != 0 { 2 } else { 0 };
+    if flags & 0x40 != 0 {
+        start += 1 + usize::from(*es.get(start)?);
+    }
+    if flags & 0x20 != 0 {
+        start += 2;
+    }
+    let config = descriptor(es.get(start..)?, 4)?;
+    if config.first() != Some(&0x40) {
+        return None;
+    }
+    let asc = descriptor(config.get(13..)?, 5)?;
+    (asc.first()? >> 3 == 2).then_some(())
+}
+
+fn write_aac_roll(stbl: &mut Node, count: u32) {
+    let children = stbl.children_mut().expect("sample table container");
+    if children.iter().any(|node| {
+        matches!(&node.typ, b"sgpd" | b"sbgp")
+            && node.payload().and_then(|p| p.get(4..8)) == Some(b"roll")
+    }) {
+        return;
+    }
+    // The trim retains one AAC-LC packet before the edit for decoder overlap.
+    // Advertise that roll distance so readers respect the explicit edit list.
+    let mut description = b"\x01\0\0\0roll".to_vec();
+    description.extend_from_slice(&2u32.to_be_bytes());
+    description.extend_from_slice(&1u32.to_be_bytes());
+    description.extend_from_slice(&(-1i16).to_be_bytes());
+    let mut mapping = b"\0\0\0\0roll".to_vec();
+    mapping.extend_from_slice(&1u32.to_be_bytes());
+    mapping.extend_from_slice(&count.to_be_bytes());
+    mapping.extend_from_slice(&1u32.to_be_bytes());
+    children.push(Node::data(b"sgpd", description));
+    children.push(Node::data(b"sbgp", mapping));
+}
+
 struct Track {
     /// Index among `moov`'s children.
     at: usize,
@@ -397,7 +507,13 @@ impl Track {
     }
     /// Movie-timescale length the track presents.
     fn shown(&self, movie_ts: u32) -> i64 {
-        let seg = self.edit.seg.unwrap_or_else(|| {
+        self.shown_at(movie_ts, movie_ts)
+    }
+
+    fn shown_at(&self, movie_ts: u32, target_ts: u32) -> i64 {
+        let seg = if let Some(seg) = self.edit.seg {
+            rescale(seg, movie_ts, target_ts, Round::Nearest)
+        } else {
             let end = self
                 .tables
                 .samples
@@ -408,12 +524,12 @@ impl Track {
             rescale(
                 end - self.edit.media_time,
                 self.timescale,
-                movie_ts,
+                target_ts,
                 Round::Ceil,
             )
             .max(0)
-        });
-        self.edit.empty + seg
+        };
+        rescale(self.edit.empty, movie_ts, target_ts, Round::Nearest) + seg
     }
 }
 
@@ -508,6 +624,69 @@ fn tracks(moov: &Node) -> Result<Vec<Track>> {
         });
     }
     Ok(out)
+}
+
+fn read_tracks<R: Read + Seek>(src: &mut R, layout: &Layout, moov: &Node) -> Result<Vec<Track>> {
+    let mut tracks = tracks(moov)?;
+    if layout.fragments.is_empty() {
+        return Ok(tracks);
+    }
+    let defaults = fragments::defaults(
+        moov.child(b"mvex")
+            .and_then(Node::payload)
+            .ok_or(Error::Malformed("missing mvex"))?,
+    )?;
+    let mut indexed = HashMap::new();
+    for track in &mut tracks {
+        let Some(&defaults) = defaults.get(&track.id) else {
+            continue;
+        };
+        let tables = &mut track.tables;
+        if !tables.samples.is_empty() || tables.sdtp.is_some() || !tables.groupings.is_empty() {
+            return Err(Error::Unsupported(
+                "fragment track with initial sample tables",
+            ));
+        }
+        let descriptions = moov.children()[track.at]
+            .path(&[b"mdia", b"minf", b"stbl", b"stsd"])
+            .and_then(Node::payload)
+            .and_then(|data| u32_at(data, 4))
+            .ok_or(Error::Malformed("fragment sample descriptions"))?;
+        if indexed
+            .insert(
+                track.id,
+                FragmentTrack {
+                    defaults,
+                    descriptions,
+                    tables,
+                },
+            )
+            .is_some()
+        {
+            return Err(Error::Malformed("duplicate track id"));
+        }
+    }
+    for fragment in &layout.fragments {
+        let data = read_exact_at(
+            src,
+            fragment.start,
+            (fragment.end - fragment.start) as usize,
+        )?;
+        let (_, start, end) = header(&data, 0)?;
+        fragments::index(
+            &data[start..end],
+            fragment.start,
+            &layout.media,
+            &mut indexed,
+        )?;
+    }
+    if !tracks
+        .iter()
+        .any(|t| t.is_video() && !t.tables.samples.is_empty())
+    {
+        return Err(Error::Malformed("no fragment video samples"));
+    }
+    Ok(tracks)
 }
 
 #[derive(Clone, Copy)]
@@ -1103,11 +1282,14 @@ fn movie(layout: &Layout) -> Result<(Node, u32, u64)> {
 pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
     let layout = scan(src)?;
     let (moov, ts, dur) = movie(&layout)?;
-    let mut tracks = tracks(&moov)?;
-    normalize_video_tail(&mut tracks, ts);
+    let fragmented = !layout.fragments.is_empty();
+    let mut tracks = read_tracks(src, &layout, &moov)?;
+    if !fragmented {
+        normalize_video_tail(&mut tracks, ts);
+    }
     let video = tracks
         .iter()
-        .find(|t| t.is_video())
+        .find(|t| t.is_video() && (!fragmented || !t.tables.samples.is_empty()))
         .ok_or(Error::Unsupported("no video track"))?;
     let trak = &moov.children()[video.at];
     let tk = trak.child(b"tkhd").and_then(Node::payload).unwrap();
@@ -1157,8 +1339,18 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
         .unwrap_or(0)
         .max(0) as u64;
     Ok(VideoInfo {
-        duration_us: rescale(dur.min(playable_end) as i64, ts, 1_000_000, Round::Nearest),
-        needs_duration_limit: playable_end < dur,
+        duration_us: if fragmented {
+            tracks
+                .iter()
+                .filter(|t| t.is_video() || &t.handler == b"soun")
+                .map(|t| t.shown_at(ts, 1_000_000))
+                .max()
+                .unwrap_or(0)
+        } else {
+            rescale(dur.min(playable_end) as i64, ts, 1_000_000, Round::Nearest)
+        },
+        needs_duration_limit: fragmented || playable_end < dur,
+        fragmented,
         width: width as u32,
         height: height as u32,
         rotation: rot.degrees(),
@@ -1279,11 +1471,25 @@ pub fn edit<R: Read + Seek, W: Write>(
         return Err(Error::Unsupported("nothing to edit"));
     }
     let layout = scan(src)?;
-    let (mut moov, movie_ts, movie_dur) = movie(&layout)?;
-    let mut tracks = tracks(&moov)?;
-    let normalized = normalize_video_tail(&mut tracks, movie_ts);
+    let (mut moov, movie_ts, mut movie_dur) = movie(&layout)?;
+    let fragmented = !layout.fragments.is_empty();
+    let mut tracks = read_tracks(src, &layout, &moov)?;
+    let normalized = if fragmented {
+        None
+    } else {
+        normalize_video_tail(&mut tracks, movie_ts)
+    };
+    if fragmented {
+        movie_dur = tracks
+            .iter()
+            .filter(|t| t.is_video() || &t.handler == b"soun")
+            .map(|t| t.shown(movie_ts))
+            .max()
+            .unwrap_or(0)
+            .max(0) as u64;
+    }
     let videos: Vec<usize> = (0..tracks.len())
-        .filter(|&i| tracks[i].is_video())
+        .filter(|&i| tracks[i].is_video() && (!fragmented || !tracks[i].tables.samples.is_empty()))
         .collect();
     let &video = videos.first().ok_or(Error::Unsupported("no video track"))?;
 
@@ -1363,6 +1569,16 @@ pub fn edit<R: Read + Seek, W: Write>(
             new_edits[ti] = edit.seg.map(|seg| (edit.empty, edit.media_time, seg));
         }
         for (ti, t) in tracks.iter().enumerate() {
+            if fragmented {
+                let Some(first) = t.tables.samples.first() else {
+                    continue;
+                };
+                let media_time = t.edit.media_time - first.dts;
+                if media_time < 0 {
+                    return Err(Error::Unsupported("leading fragment decode gap"));
+                }
+                new_edits[ti] = Some((t.edit.empty, media_time, t.shown(movie_ts) - t.edit.empty));
+            }
             kept.push(Kept {
                 track: ti,
                 samples: (0..t.tables.samples.len()).collect(),
@@ -1520,7 +1736,7 @@ pub fn edit<R: Read + Seek, W: Write>(
             *tref.payload_mut().unwrap() = out;
         }
     }
-    if plan.trim.is_some() || normalized.is_some() {
+    if plan.trim.is_some() || fragmented || normalized.is_some() {
         set_duration(
             moov.child_mut(b"mvhd").unwrap().payload_mut().unwrap(),
             new_movie_dur as u64,
@@ -1542,8 +1758,8 @@ pub fn edit<R: Read + Seek, W: Write>(
         .collect();
     let children = moov.children_mut().unwrap();
     let mut i = 0;
-    children.retain(|_| {
-        let keep = !drop_at.contains(&i);
+    children.retain(|node| {
+        let keep = !drop_at.contains(&i) && !(fragmented && &node.typ == b"mvex");
         i += 1;
         keep
     });
@@ -1603,6 +1819,9 @@ pub fn edit<R: Read + Seek, W: Write>(
                 &k.sizes,
                 &chunks[ki],
             );
+            if fragmented && &tracks[k.track].handler == b"soun" && aac_lc_entry(stbl).is_some() {
+                write_aac_roll(stbl, k.samples.len() as u32);
+            }
         }
         Ok(m)
     };

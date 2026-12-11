@@ -2319,24 +2319,25 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   VideoFacts dco_decode_video_facts(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return VideoFacts(
       durationUs: dco_decode_i_64(arr[0]),
-      width: dco_decode_u_32(arr[1]),
-      height: dco_decode_u_32(arr[2]),
-      rotation: dco_decode_u_32(arr[3]),
-      codec: dco_decode_String(arr[4]),
-      tracks: dco_decode_u_32(arr[5]),
-      hasAudio: dco_decode_bool(arr[6]),
-      cropStep: dco_decode_u_32(arr[7]),
-      frameUs: dco_decode_i_64(arr[8]),
-      fps: dco_decode_f_64(arr[9]),
-      videoBitrate: dco_decode_u_64(arr[10]),
-      audioBitrate: dco_decode_u_64(arr[11]),
-      transfer: dco_decode_u_8(arr[12]),
-      dolbyVision: dco_decode_bool(arr[13]),
-      tenBit: dco_decode_bool(arr[14]),
+      fragmented: dco_decode_bool(arr[1]),
+      width: dco_decode_u_32(arr[2]),
+      height: dco_decode_u_32(arr[3]),
+      rotation: dco_decode_u_32(arr[4]),
+      codec: dco_decode_String(arr[5]),
+      tracks: dco_decode_u_32(arr[6]),
+      hasAudio: dco_decode_bool(arr[7]),
+      cropStep: dco_decode_u_32(arr[8]),
+      frameUs: dco_decode_i_64(arr[9]),
+      fps: dco_decode_f_64(arr[10]),
+      videoBitrate: dco_decode_u_64(arr[11]),
+      audioBitrate: dco_decode_u_64(arr[12]),
+      transfer: dco_decode_u_8(arr[13]),
+      dolbyVision: dco_decode_bool(arr[14]),
+      tenBit: dco_decode_bool(arr[15]),
     );
   }
 
@@ -3034,6 +3035,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   VideoFacts sse_decode_video_facts(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_durationUs = sse_decode_i_64(deserializer);
+    var var_fragmented = sse_decode_bool(deserializer);
     var var_width = sse_decode_u_32(deserializer);
     var var_height = sse_decode_u_32(deserializer);
     var var_rotation = sse_decode_u_32(deserializer);
@@ -3050,6 +3052,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     var var_tenBit = sse_decode_bool(deserializer);
     return VideoFacts(
       durationUs: var_durationUs,
+      fragmented: var_fragmented,
       width: var_width,
       height: var_height,
       rotation: var_rotation,
@@ -3709,6 +3712,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   void sse_encode_video_facts(VideoFacts self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_64(self.durationUs, serializer);
+    sse_encode_bool(self.fragmented, serializer);
     sse_encode_u_32(self.width, serializer);
     sse_encode_u_32(self.height, serializer);
     sse_encode_u_32(self.rotation, serializer);
