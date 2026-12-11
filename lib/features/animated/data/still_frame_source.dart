@@ -13,13 +13,11 @@ import 'image_sequence.dart';
 class StillFrameSource {
   StillFrameSource._({
     this.video,
-    List<int> times = const [],
+    this._times = const [],
     this.bytes,
-    int? decodeEdge,
+    this._decodeEdge,
     ui.Codec? codec,
-  }) : _times = times,
-       _decodeEdge = decodeEdge,
-       _imageFrameCount = codec?.frameCount,
+  }) : _imageFrameCount = codec?.frameCount,
        _codec = codec;
 
   final File? video;
@@ -102,11 +100,12 @@ class StillFrameSource {
         final bytes = await frame.image.toByteData(
           format: ui.ImageByteFormat.png,
         );
-        if (bytes != null)
+        if (bytes != null) {
           return bytes.buffer.asUint8List(
             bytes.offsetInBytes,
             bytes.lengthInBytes,
           );
+        }
       } finally {
         frame.image.dispose();
       }

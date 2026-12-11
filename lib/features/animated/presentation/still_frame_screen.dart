@@ -79,12 +79,13 @@ class _StillFrameScreenState extends ConsumerState<StillFrameScreen> {
         await _readPreview(0);
       }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _failed = true;
           _indexing = false;
           _hdr = error is UnsupportedError;
         });
+      }
     }
   }
 
@@ -102,8 +103,9 @@ class _StillFrameScreenState extends ConsumerState<StillFrameScreen> {
     if (source == null) return Future.value(null);
     final read = _decoding.then((_) async {
       if (!mounted ||
-          (thumbnail ? !_thumbnails.containsKey(index) : _index != index))
+          (thumbnail ? !_thumbnails.containsKey(index) : _index != index)) {
         return null;
+      }
       try {
         return await source.read(
           index,
@@ -262,12 +264,13 @@ class _StillFrameScreenState extends ConsumerState<StillFrameScreen> {
             ),
           ),
         );
-    if (mounted && result != null)
+    if (mounted && result != null) {
       _export(
         format: result.format,
         quality: result.quality,
         maxEdge: result.maxEdge == 0 ? null : result.maxEdge,
       );
+    }
   }
 
   @override
@@ -317,7 +320,7 @@ class _StillFrameScreenState extends ConsumerState<StillFrameScreen> {
                     scrollDirection: Axis.horizontal,
                     itemCount: source.count,
                     itemExtent: 64,
-                    cacheExtent: 128,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(128),
                     itemBuilder: (context, index) =>
                         _buildThumbnail(context, l, index, source.count),
                   ),

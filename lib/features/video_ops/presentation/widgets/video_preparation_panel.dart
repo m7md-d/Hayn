@@ -209,8 +209,9 @@ class _ProgressFrameState extends State<_ProgressFrame> {
   @override
   Widget build(BuildContext context) {
     final player = _player;
-    if (player == null || _shown == null || _failed)
+    if (player == null || _shown == null || _failed) {
       return const SizedBox.shrink();
+    }
     return ColoredBox(
       color: Colors.black,
       child: Center(

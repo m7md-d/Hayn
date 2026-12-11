@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui' show Rect;
 
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
@@ -88,7 +87,7 @@ void main() {
 
   Future<List<TaskEvent>> run(ImageCropTask task) => task.run().toList();
 
-  final expected = () => InPlaceReplacer.expectedCrop(
+  (int, int) expected() => InPlaceReplacer.expectedCrop(
     sourceFacts,
     rotationQuarters: 0,
     fw: 0.5,

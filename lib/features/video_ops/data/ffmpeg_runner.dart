@@ -134,8 +134,9 @@ abstract final class FfmpegRunner {
       final duration = double.tryParse('${packet['duration_time']}');
       if (start == null ||
           duration == null ||
-          (start * 1000).round() != elapsed)
+          (start * 1000).round() != elapsed) {
         return null;
+      }
       final ms = (duration * 1000).round();
       delays.add(ms);
       elapsed += ms;

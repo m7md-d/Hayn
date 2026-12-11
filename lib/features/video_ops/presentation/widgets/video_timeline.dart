@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -226,8 +225,9 @@ class _VideoTimelineState extends State<VideoTimeline> {
       // the original length, so the length never creeps across drags.
       final last = _boundaries.length - 1;
       var first = _nearestIndex(wanted);
-      if (_boundaries[first] < _lower - _epsilon)
+      if (_boundaries[first] < _lower - _epsilon) {
         first = math.min(last, first + 1);
+      }
       start = _boundaries[first];
       var index = _nearestIndex(start + length);
       if (_boundaries[index] <= start) index = math.min(last, index + 1);

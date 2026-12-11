@@ -140,8 +140,9 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen> {
   }) {
     if (_previewReady || _failed) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _comparison != comparison || _previewReady || _failed)
+      if (!mounted || _comparison != comparison || _previewReady || _failed) {
         return;
+      }
       setState(() {
         _previewReady = !failed;
         _failed = failed;

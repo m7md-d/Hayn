@@ -257,8 +257,9 @@ int _avifRepetitions(Uint8List bytes) {
       }
       if (size == 0) size = end - at;
       if (size < header || size > end - at) return null;
-      if (data.getUint32(at + 4) == type)
+      if (data.getUint32(at + 4) == type) {
         return (start: at + header, end: at + size);
+      }
       at += size;
     }
     return null;
@@ -273,8 +274,9 @@ int _avifRepetitions(Uint8List bytes) {
   final list = child(edits.start, edits.end, 0x656c7374); // elst
   if (list == null ||
       list.end - list.start < 12 ||
-      data.getUint32(list.start) & 1 == 0)
+      data.getUint32(list.start) & 1 == 0) {
     return 0;
+  }
   final header = child(track.start, track.end, 0x746b6864); // tkhd
   if (header == null || header.end == header.start) return 0;
   final longTrack = data.getUint8(header.start) == 1;
@@ -282,14 +284,16 @@ int _avifRepetitions(Uint8List bytes) {
   final offset = longTrack ? 28 : 20;
   final width = longTrack ? 8 : 4;
   if (header.end - header.start < offset + width ||
-      list.end - list.start < (longEdit ? 16 : 12))
+      list.end - list.start < (longEdit ? 16 : 12)) {
     return 0;
+  }
   final duration = header.start + offset;
   final high = data.getUint32(duration);
   final low = data.getUint32(duration + (longTrack ? 4 : 0));
   if (high == 0xffffffff ||
-      (longTrack && high == 0x7fffffff && low == 0xffffffff))
+      (longTrack && high == 0x7fffffff && low == 0xffffffff)) {
     return -1;
+  }
   final cycle = longEdit
       ? data.getUint64(list.start + 8)
       : data.getUint32(list.start + 8);

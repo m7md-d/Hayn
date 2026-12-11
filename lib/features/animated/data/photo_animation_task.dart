@@ -287,8 +287,9 @@ class PhotoAnimationTask extends MediaTask {
                     ? ui.ImageByteFormat.rawStraightRgba
                     : ui.ImageByteFormat.png,
               );
-              if (data == null)
+              if (data == null) {
                 throw const PhotoExportFailure(PhotoExportStage.encode);
+              }
               final file = File(
                 '${dir.path}/$index.${_frameExtension(format)}',
               );
@@ -364,8 +365,9 @@ class PhotoAnimationTask extends MediaTask {
     ]);
     final pngs = (await decoded.list().toList()).whereType<File>().toList()
       ..sort((a, b) => a.path.compareTo(b.path));
-    if (pngs.length < 2)
+    if (pngs.length < 2) {
       throw const PhotoExportFailure(PhotoExportStage.source);
+    }
     final first = await _decodePng(await pngs.first.readAsBytes());
     final width = first.width;
     final height = first.height;
@@ -442,8 +444,9 @@ class PhotoAnimationTask extends MediaTask {
             keepMetadata: false,
           ))?.bytes
         : pixels;
-    if (encoded == null)
+    if (encoded == null) {
       throw const PhotoExportFailure(PhotoExportStage.encode);
+    }
     await file.writeAsBytes(encoded);
   }
 

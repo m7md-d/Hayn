@@ -204,8 +204,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             SwipeableTabs(
               currentIndex: navigationShell.currentIndex,
               onPageChanged: (i) {
-                if (navigationShell.currentIndex != i)
+                if (navigationShell.currentIndex != i) {
                   navigationShell.goBranch(i);
+                }
               },
               children: children,
             ),

@@ -221,11 +221,12 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
             ? MediaDiagnosticCode.videoFileRead
             : MediaDiagnosticCode.unavailable,
       );
-      if (mounted)
+      if (mounted) {
         setState(() {
           _fileReadFailed = readFailed;
           _initialising = false;
         });
+      }
     }
   }
 
@@ -471,13 +472,13 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
 /// What a host needs to draw a player's timeline itself.
 class VideoControls {
   VideoControls._({
-    required Object owner,
+    required this._owner,
     required this.playback,
     required this.start,
     required this.end,
     required this.seek,
     this.fullscreen,
-  }) : _owner = owner;
+  });
 
   final Object _owner;
   final VideoPlayback playback;

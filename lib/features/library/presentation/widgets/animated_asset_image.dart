@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
@@ -22,8 +21,9 @@ Future<ImageProvider?> loadAnimatedAsset(AssetEntity entity) async {
   if (!namedAnimation(entity.title) &&
       !matchesMime(entity.mimeType) &&
       !namedAnimation(await entity.titleAsync) &&
-      !matchesMime(await entity.mimeTypeAsync))
+      !matchesMime(await entity.mimeTypeAsync)) {
     return null;
+  }
   final bytes = await CurrentAssetBytes.read(entity);
   return bytes == null ? null : animatedAssetImage(bytes);
 }

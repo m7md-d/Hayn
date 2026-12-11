@@ -74,8 +74,9 @@ Future<VideoTrim?> pickVideoSample(
                     final nextEnd = time(end) > bounds.end
                         ? bounds.end
                         : time(end);
-                    if ((nextEnd - nextStart).inMicroseconds < minimumLength)
+                    if ((nextEnd - nextStart).inMicroseconds < minimumLength) {
                       return;
+                    }
                     setState(() => range = (start: nextStart, end: nextEnd));
                   },
                 ),
