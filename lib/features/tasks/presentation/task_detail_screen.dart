@@ -16,6 +16,8 @@ import '../../library/presentation/widgets/id_thumbnail.dart';
 import '../../video_ops/data/video_compress_task.dart';
 import '../../video_ops/data/video_task.dart';
 import '../../video_ops/presentation/video_failure_text.dart';
+import '../../video_ops/presentation/widgets/video_preparation_panel.dart';
+import '../../video_ops/presentation/widgets/video_review_panel.dart';
 import '../../animated/presentation/photo_failure_text.dart';
 import '../../animated/data/photo_animation_task.dart';
 import 'tasks_screen.dart'
@@ -35,18 +37,25 @@ import 'tasks_screen.dart'
 // the tasks list automatically.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class TaskDetailScreen extends ConsumerWidget {
+class TaskDetailScreen extends ConsumerStatefulWidget {
   const TaskDetailScreen({required this.taskId, super.key});
   final String taskId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TaskDetailScreen> createState() => _TaskDetailScreenState();
+}
+
+class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
+  bool _reviewZoomed = false;
+
+  @override
+  Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final hc = context.hc;
     final theme = Theme.of(context);
 
     final tasks = ref.watch(taskRunnerProvider);
-    final task = tasks.where((t) => t.task.id == taskId).firstOrNull;
+    final task = tasks.where((t) => t.task.id == widget.taskId).firstOrNull;
 
     if (task == null) {
       // Task gone — show a transient placeholder and pop on next frame.
@@ -66,10 +75,27 @@ class TaskDetailScreen extends ConsumerWidget {
     }
 
     final progress = task.progress;
+    final preparingReview = switch (task.task) {
+      final VideoCompressTask t
+          when t.reviewBeforeSave && task.status == TaskStatus.running =>
+        t,
+      _ => null,
+    };
+    final review = switch (task.task) {
+      final VideoCompressTask t
+          when t.review != null && task.status == TaskStatus.completed =>
+        t,
+      _ => null,
+    };
     final (statusLabel, statusKind) = switch (task.status) {
       TaskStatus.pending => (l.taskStatusPending, HaynStatusKind.pending),
       TaskStatus.running => (l.taskStatusRunning, HaynStatusKind.running),
-      TaskStatus.completed => (l.taskStatusCompleted, HaynStatusKind.completed),
+      TaskStatus.completed => (
+        review != null && review.outputAssetIds.isEmpty
+            ? l.videoReviewReady
+            : l.taskStatusCompleted,
+        HaynStatusKind.completed,
+      ),
       TaskStatus.cancelled => (l.taskStatusCancelled, HaynStatusKind.cancelled),
       TaskStatus.failed => (l.taskStatusFailed, HaynStatusKind.failed),
     };
@@ -79,8 +105,31 @@ class TaskDetailScreen extends ConsumerWidget {
     return HaynScaffold(
       appBar: HaynDetailAppBar(title: taskTitleFor(task.task, l)),
       body: ListView(
+        physics: _reviewZoomed ? const NeverScrollableScrollPhysics() : null,
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
+          if (preparingReview != null) ...[
+            VideoPreparationPanel(
+              key: ValueKey(preparingReview.id),
+              task: preparingReview,
+              state: task,
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+          if (review != null) ...[
+            VideoReviewPanel(
+              key: ValueKey(review.id),
+              task: review,
+              onReviewQueued: (next) {
+                setState(() => _reviewZoomed = false);
+                context.pushReplacement('/task/${next.id}');
+              },
+              onZoomStateChanged: (zoomed) {
+                if (mounted) setState(() => _reviewZoomed = zoomed);
+              },
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
           // ── Header card ────────────────────────────────────────────────
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
@@ -144,7 +193,9 @@ class TaskDetailScreen extends ConsumerWidget {
                     HaynStatusBadge(kind: statusKind, label: statusLabel),
                   ],
                 ),
-                if (progress != null && task.status == TaskStatus.running) ...[
+                if (progress != null &&
+                    task.status == TaskStatus.running &&
+                    preparingReview == null) ...[
                   const SizedBox(height: AppSpacing.md),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(AppRadius.sm),

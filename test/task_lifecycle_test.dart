@@ -35,6 +35,18 @@ class _ControlledTask extends MediaTask {
   }
 }
 
+class _ReviewTask extends _ControlledTask implements RetainedTaskResult {
+  @override
+  String get id => 'review';
+  final discarded = Completer<void>();
+
+  @override
+  bool get hasRetainedResult => true;
+
+  @override
+  Future<void> discardResult() async => discarded.complete();
+}
+
 Future<void> flush() => Future<void>.delayed(const Duration(milliseconds: 10));
 
 void main() {
@@ -155,4 +167,26 @@ void main() {
       TaskStatus.cancelled,
     );
   });
+
+  for (final clear in [false, true]) {
+    test(
+      'verified preview stays available until ${clear ? 'clear' : 'remove'}',
+      () async {
+        final review = _ReviewTask();
+        await runner.enqueue(review);
+        review.events.add(const TaskSucceeded());
+        await review.cleaned.future;
+        await flush();
+        expect(review.discarded.isCompleted, isFalse);
+        if (clear) {
+          runner.clearFinished();
+        } else {
+          runner.remove(review.id);
+        }
+        await review.discarded.future;
+        expect(container.read(taskRunnerProvider).single.task, task);
+        await review.events.close();
+      },
+    );
+  }
 }

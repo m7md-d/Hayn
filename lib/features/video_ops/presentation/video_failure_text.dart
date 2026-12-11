@@ -41,21 +41,7 @@ extension VideoTaskFailureText on TaskState {
       final VideoOutputMismatch mismatch,
       VideoTask(:final targetMedia?, :final outputMedia?),
     )) {
-      return [
-        if (mismatch.dimensions)
-          l.videoOutputDimensionsMismatch(
-            '\u2066${videoDimensions(targetMedia)}\u2069',
-            '\u2066${videoDimensions(outputMedia)}\u2069',
-          ),
-        if (mismatch.duration)
-          l.videoOutputDurationMismatch(
-            videoDuration(l, targetMedia.durationUs),
-            videoDuration(l, outputMedia.durationUs),
-          ),
-        if (mismatch.codec)
-          l.videoOutputCodecMismatch(targetMedia.codec, outputMedia.codec),
-        l.videoOutputNotSaved,
-      ].join(' ');
+      return '${mismatch.message(l, targetMedia, outputMedia)} ${l.videoOutputNotSaved}';
     }
     final fallback = switch (task) {
       VideoEditTask() => VideoFailure.editFailed,
@@ -80,6 +66,26 @@ extension VideoTaskFailureText on TaskState {
     }
     return message;
   }
+}
+
+extension VideoOutputMismatchText on VideoOutputMismatch {
+  String message(
+    AppLocalizations l,
+    VideoTaskMedia target,
+    VideoTaskMedia actual,
+  ) => [
+    if (dimensions)
+      l.videoOutputDimensionsMismatch(
+        '\u2066${videoDimensions(target)}\u2069',
+        '\u2066${videoDimensions(actual)}\u2069',
+      ),
+    if (duration)
+      l.videoOutputDurationMismatch(
+        videoDuration(l, target.durationUs),
+        videoDuration(l, actual.durationUs),
+      ),
+    if (codec) l.videoOutputCodecMismatch(target.codec, actual.codec),
+  ].join(' ');
 }
 
 extension MediaTaskItemCount on MediaTask {

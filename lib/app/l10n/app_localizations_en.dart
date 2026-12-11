@@ -418,6 +418,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSectionSafety => 'Safety';
 
   @override
+  String get settingsSectionAdvanced => 'Advanced settings';
+
+  @override
+  String get settingsLargeVideoUpscale => 'Upscale large videos';
+
+  @override
+  String get settingsLargeVideoUpscaleHint =>
+      'Upscaling videos above 720p takes longer and usually adds little detail.';
+
+  @override
   String get settingsSectionAbout => 'About';
 
   @override
@@ -1379,6 +1389,49 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get videoPreviewFailed =>
       'A frame could not be read for the crop preview.';
+
+  @override
+  String get videoReviewAction => 'Compare video';
+
+  @override
+  String get videoReviewPreparing => 'Preparing video preview';
+
+  @override
+  String get videoReviewElapsed => 'Elapsed';
+
+  @override
+  String get videoReviewRemaining => 'Estimated time left';
+
+  @override
+  String get videoReviewEstimating => 'Estimating…';
+
+  @override
+  String get videoReviewSample => 'Preview a section';
+
+  @override
+  String get videoReviewChangeRange => 'Change preview range';
+
+  @override
+  String get videoReviewFull => 'Process full video';
+
+  @override
+  String get videoReviewReady => 'Ready to review';
+
+  @override
+  String get videoReviewResult => 'Result';
+
+  @override
+  String get videoReviewEditSettings => 'Edit settings';
+
+  @override
+  String get videoReviewMismatchSave =>
+      'Saving a copy requires a result that matches the settings.';
+
+  @override
+  String get videoReviewRetry => 'Prepare again';
+
+  @override
+  String get videoReviewSeek => 'Video position';
 
   @override
   String get videoCompressionNoEncoder =>

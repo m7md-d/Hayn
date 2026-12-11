@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -7,7 +8,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/darklib/darklib.dart';
-import '../../../core/isolates/media_task.dart' show TaskType;
+import '../../../core/diagnostics/media_diagnostics.dart';
+import '../../../core/isolates/media_task.dart'
+    show RetainedTaskResult, TaskType;
 import '../../../core/isolates/task_progress.dart';
 import '../../../src/rust/api/video.dart' as rust;
 import '../../image_ops/data/gallery_saver.dart';
@@ -41,13 +44,23 @@ abstract final class VideoEncoderChannel {
   }
 }
 
-class VideoCompressTask extends VideoTask {
+typedef VideoReviewFiles = ({
+  File original,
+  File output,
+  Duration start,
+  Rect? crop,
+  VideoOutputMismatch? mismatch,
+});
+
+class VideoCompressTask extends VideoTask implements RetainedTaskResult {
   VideoCompressTask({
     required this.assetId,
     required rust.VideoCompressRequest this.request,
     this.selection = const VideoSelection(),
     this.sourceRevision,
     this.stagedInput,
+    this.reviewBeforeSave = false,
+    this.sample,
   }) : isUpscale = false,
        saveOriginal = false;
 
@@ -58,7 +71,9 @@ class VideoCompressTask extends VideoTask {
     this.sourceRevision,
     this.stagedInput,
   }) : request = null,
-       isUpscale = false;
+       isUpscale = false,
+       reviewBeforeSave = false,
+       sample = null;
 
   VideoCompressTask.upscale({
     required this.assetId,
@@ -66,6 +81,8 @@ class VideoCompressTask extends VideoTask {
     this.selection = const VideoSelection(),
     this.sourceRevision,
     this.stagedInput,
+    this.reviewBeforeSave = false,
+    this.sample,
   }) : isUpscale = true,
        saveOriginal = false;
 
@@ -76,6 +93,8 @@ class VideoCompressTask extends VideoTask {
   final bool saveOriginal;
   final int? sourceRevision;
   final File? stagedInput;
+  final bool reviewBeforeSave;
+  final VideoTrim? sample;
 
   static String _codecName(rust.VideoCodec codec) =>
       codec == rust.VideoCodec.hevc ? 'HEVC' : 'H.264';
@@ -102,6 +121,38 @@ class VideoCompressTask extends VideoTask {
   bool _cancelled = false;
   String? _outPath;
   File? _leasedInput;
+  VideoReviewFiles? _review;
+  Future<void>? _savingReview;
+
+  VideoReviewFiles? get review => _review;
+  File? get reviewSource => stagedInput ?? _leasedInput;
+
+  VideoCompressTask repeatReview({VideoTrim? sample}) {
+    final files = _review;
+    if (files == null) throw StateError('No review');
+    return isUpscale
+        ? VideoCompressTask.upscale(
+            assetId: assetId,
+            request: request,
+            selection: selection,
+            sourceRevision: sourceRevision,
+            stagedInput: files.original,
+            reviewBeforeSave: true,
+            sample: sample,
+          )
+        : VideoCompressTask(
+            assetId: assetId,
+            request: request!,
+            selection: selection,
+            sourceRevision: sourceRevision,
+            stagedInput: files.original,
+            reviewBeforeSave: true,
+            sample: sample,
+          );
+  }
+
+  @override
+  bool get hasRetainedResult => _review != null;
 
   /// What the encoder reported, for diagnostics and tests.
   Map<String, Object?>? encoderReport;
@@ -109,7 +160,12 @@ class VideoCompressTask extends VideoTask {
 
   @override
   Stream<TaskEvent> run() async* {
-    yield const TaskProgress(progress: 0, phase: 'prepare');
+    final sample = this.sample;
+    yield TaskProgress(
+      progress: 0,
+      phase: 'prepare',
+      mediaPosition: sample?.start ?? selection.trim?.start ?? Duration.zero,
+    );
     if (!await DarkLibCore.ensureReady()) {
       throw VideoFailure.engineUnavailable;
     }
@@ -130,6 +186,17 @@ class VideoCompressTask extends VideoTask {
     }
     if (_cancelled) return;
     final source = await rust.videoFacts(path: input.path);
+    final range = selection.timeRange(
+      Duration(microseconds: source.durationUs),
+    );
+    if (sample != null &&
+        (!reviewBeforeSave ||
+            sample.start < range.start ||
+            sample.end > range.end ||
+            sample.start >= sample.end)) {
+      throw VideoFailure.compressionSettings;
+    }
+    final outputRange = sample ?? range;
     sourceMedia = VideoTaskMedia.fromFile(input, source, await input.length());
     final encoders = await VideoEncoderChannel.encoders();
     if (!encoders.avc && !encoders.hevc) throw VideoFailure.noEncoder;
@@ -195,9 +262,8 @@ class VideoCompressTask extends VideoTask {
             (saveOriginal || p.extension(input.path).toLowerCase() == '.mov')
         ? '.mov'
         : '.mp4';
-    final durationUs = region == null
-        ? source.durationUs
-        : region.endUs - region.startUs;
+    final durationUs = (outputRange.end - outputRange.start).inMicroseconds;
+    final plannedDurationUs = (range.end - range.start).inMicroseconds;
     targetMedia = VideoTaskMedia(
       container: ext.substring(1).toUpperCase(),
       codec: _codecName(codec),
@@ -206,7 +272,12 @@ class VideoCompressTask extends VideoTask {
       durationUs: durationUs,
       fps: plan.fps,
       bitrate: plan.videoBitrate.toInt(),
-      bytes: plan.estimatedBytes.toInt(),
+      bytes: sample == null
+          ? plan.estimatedBytes.toInt()
+          : (plan.estimatedBytes *
+                    BigInt.from(durationUs) ~/
+                    BigInt.from(plannedDurationUs))
+                .toInt(),
     );
     final dir = await getTemporaryDirectory();
     final out = p.join(
@@ -242,8 +313,8 @@ class VideoCompressTask extends VideoTask {
               'audioBitrate': plan.copyAudio ? 0 : plan.audioBitrate.toInt(),
               // Keep the encoder on the same presentation timeline as the
               // plan, even when the container overstates a track's end.
-              if (needsTimeRange) 'startUs': region?.startUs ?? 0,
-              if (needsTimeRange) 'endUs': region?.endUs ?? durationUs,
+              if (needsTimeRange) 'startUs': outputRange.start.inMicroseconds,
+              if (needsTimeRange) 'endUs': outputRange.end.inMicroseconds,
               if (crop != null)
                 'crop': [
                   crop.left / source.width,
@@ -260,6 +331,8 @@ class VideoCompressTask extends VideoTask {
     }
 
     if (_cancelled) return;
+    final encodingClock = Stopwatch()..start();
+    var fraction = 0.0;
     unawaited(encode());
     while (!done) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
@@ -268,8 +341,23 @@ class VideoCompressTask extends VideoTask {
         'progress',
         {'id': id},
       );
-      if (p != null && p >= 0) {
-        yield TaskProgress(progress: 0.02 + 0.88 * p, phase: 'process');
+      if (p != null && p.isFinite && p >= 0) {
+        fraction = p.clamp(fraction, 1.0);
+        final elapsed = encodingClock.elapsed;
+        yield TaskProgress(
+          progress: 0.02 + 0.88 * fraction,
+          phase: 'process',
+          mediaPosition:
+              outputRange.start +
+              Duration(microseconds: (durationUs * fraction).round()),
+          estimatedRemaining: fraction > 0 && elapsed.inMilliseconds >= 500
+              ? Duration(
+                  milliseconds:
+                      (elapsed.inMilliseconds * (1 - fraction) / fraction)
+                          .round(),
+                )
+              : null,
+        );
       }
     }
     if (_cancelled) return;
@@ -281,22 +369,64 @@ class VideoCompressTask extends VideoTask {
       );
     }
     encoderReport = report;
+    if (reviewBeforeSave) {
+      yield TaskProgress(
+        progress: 0.92,
+        phase: 'verify',
+        mediaPosition: outputRange.end,
+      );
+      if (_cancelled) return;
+    }
 
     // An explicit cut has its own presentation endpoint. Allow only
     // container clock rounding for that endpoint.
     final slack = 2 * (source.frameUs > 0 ? source.frameUs : 40000) + 50000;
-    await verifyVideoOutput(
-      File(out),
-      durationToleranceUs: selection.trim == null && !isUpscale ? slack : 2000,
-      dimensionTolerance: crop != null || isUpscale ? 0 : 2,
-    );
+    final output = File(out);
+    VideoOutputMismatch? mismatch;
+    try {
+      await verifyVideoOutput(
+        output,
+        durationToleranceUs:
+            sample == null && selection.trim == null && !isUpscale
+            ? slack
+            : 2000,
+        dimensionTolerance: crop != null || isUpscale ? 0 : 2,
+      );
+    } on VideoOutputMismatch catch (error) {
+      if (!reviewBeforeSave) rethrow;
+      mismatch = error;
+      MediaDiagnostics.record(
+        MediaBackend.darklib,
+        MediaOperation.probe,
+        MediaDiagnosticCode.preservationRejected,
+      );
+    }
+    if (_cancelled) return;
+    if (reviewBeforeSave) {
+      _review = (
+        original: input,
+        output: output,
+        start: outputRange.start,
+        crop: crop == null
+            ? null
+            : Rect.fromLTWH(
+                crop.left / source.width,
+                crop.top / source.height,
+                crop.width / source.width,
+                crop.height / source.height,
+              ),
+        mismatch: mismatch,
+      );
+      yield const TaskSucceeded();
+      return;
+    }
 
     yield const TaskProgress(progress: 0.92, phase: 'save');
     if (_cancelled) return;
     if (saveOriginal) {
       await VideoSource.saveEdit(
         entity,
-        File(out),
+        output,
         revision: revision!,
         adjustment: {
           'crop': [
@@ -313,6 +443,31 @@ class VideoCompressTask extends VideoTask {
       yield const TaskSucceeded();
       return;
     }
+    await _saveCopy(entity, output);
+    if (_cancelled) return;
+    yield const TaskProgress(progress: 1, phase: 'done');
+    yield const TaskSucceeded();
+  }
+
+  Future<void> saveReview() async {
+    if (sample != null) throw VideoFailure.saveFailed;
+    final files = _review;
+    if (files == null) throw VideoFailure.outputUnreadable;
+    if (files.mismatch case final mismatch?) throw mismatch;
+    if (outputAssetIds.isNotEmpty) return;
+    final saving = _savingReview ??= () async {
+      final entity = await AssetEntity.fromId(assetId);
+      if (entity == null) throw VideoFailure.missing;
+      await _saveCopy(entity, files.output);
+    }();
+    try {
+      await saving;
+    } finally {
+      if (identical(_savingReview, saving)) _savingReview = null;
+    }
+  }
+
+  Future<void> _saveCopy(AssetEntity entity, File output) async {
     final at = await entity.latlngAsync();
     final title = await entity.titleAsync;
     final name = p.basenameWithoutExtension(title.isNotEmpty ? title : 'video');
@@ -323,8 +478,8 @@ class VideoCompressTask extends VideoTask {
         ? 'crop'
         : 'compressed';
     final saved = await GallerySaver.saveVideo(
-      File(out),
-      filename: '${name}_$suffix$ext',
+      output,
+      filename: '${name}_$suffix${p.extension(output.path)}',
       creationDate: entity.createDateTime,
       latitude: at?.latitude,
       longitude: at?.longitude,
@@ -333,10 +488,7 @@ class VideoCompressTask extends VideoTask {
       irreversibleDone = true;
       outputAssetIds.add(saved.id);
     }
-    if (_cancelled) return;
-    if (saved == null) throw VideoFailure.saveFailed;
-    yield const TaskProgress(progress: 1, phase: 'done');
-    yield const TaskSucceeded();
+    if (saved == null && !_cancelled) throw VideoFailure.saveFailed;
   }
 
   @override
@@ -347,13 +499,24 @@ class VideoCompressTask extends VideoTask {
 
   @override
   Future<void> cleanup() async {
+    if (hasRetainedResult && !_cancelled) return;
+    await discardResult();
+  }
+
+  @override
+  Future<void> discardResult() async {
+    _review = null;
     try {
-      if (_outPath case final path?) {
-        final file = File(path);
-        if (await file.exists()) await file.delete();
-      }
+      await _savingReview;
     } finally {
-      await VideoSource.release(stagedInput ?? _leasedInput);
+      try {
+        if (_outPath case final path?) {
+          final file = File(path);
+          if (await file.exists()) await file.delete();
+        }
+      } finally {
+        await VideoSource.release(stagedInput ?? _leasedInput);
+      }
     }
   }
 }

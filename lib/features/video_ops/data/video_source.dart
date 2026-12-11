@@ -9,6 +9,7 @@ import 'video_failure.dart';
 /// Fetches the displayed version without asking the gallery to export it.
 abstract final class VideoSource {
   static const _channel = MethodChannel('hayn/video');
+  static final _extraLeases = <String, int>{};
 
   static Future<File> current(
     AssetEntity asset, {
@@ -33,9 +34,24 @@ abstract final class VideoSource {
     }
   }
 
+  /// Share the private iOS copy between the editor and its queued preview.
+  static void retain(File source) {
+    if (!Platform.isIOS) return;
+    _extraLeases.update(source.path, (count) => count + 1, ifAbsent: () => 1);
+  }
+
   /// iOS creates a private temporary directory for each opened source.
   static Future<void> release(File? source) async {
     if (!Platform.isIOS || source == null) return;
+    final extra = _extraLeases[source.path];
+    if (extra != null) {
+      if (extra == 1) {
+        _extraLeases.remove(source.path);
+      } else {
+        _extraLeases[source.path] = extra - 1;
+      }
+      return;
+    }
     final directory = source.parent;
     if (!directory.uri.pathSegments.any(
       (p) => p.startsWith('hayn-video-source-'),

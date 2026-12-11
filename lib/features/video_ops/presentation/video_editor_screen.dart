@@ -22,6 +22,7 @@ import '../../animated/data/photo_animation_task.dart';
 import '../../image_ops/presentation/widgets/aspect_ratio_chips.dart';
 import '../../image_ops/presentation/widgets/crop_canvas.dart';
 import '../../library/presentation/widgets/asset_video_player.dart';
+import '../../settings/providers/preferences_providers.dart';
 import '../data/video_compress_task.dart';
 import '../data/video_edit_task.dart';
 import '../data/video_failure.dart';
@@ -29,6 +30,9 @@ import '../data/video_selection.dart';
 import '../data/video_source.dart';
 import 'video_failure_text.dart';
 import 'widgets/video_compress_settings.dart';
+import 'widgets/video_preparation_panel.dart';
+import 'widgets/video_review_panel.dart';
+import 'widgets/video_sample_picker.dart';
 import 'widgets/video_trim_controls.dart';
 
 /// The setting the editor opens on: crop opens the crop canvas, compress
@@ -80,6 +84,9 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
   /// The settled compression request; null while it is planned or failed.
   rust.VideoCompressRequest? _compress;
   bool _replace = true;
+  String? _reviewId;
+  VideoTrim? _sampleRange;
+  bool _reviewZoomed = false;
 
   // Animation output.
   static const _animationFps = [10, 15, 20, 25];
@@ -90,7 +97,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
   double _quality = 80;
 
   bool get _hasChanges =>
-      _trim != null || _crop != null || _compressing || _upscale;
+      _trim != null || _crop != null || _compressing || _upscaleActive;
   VideoSelection get _selection => VideoSelection(trim: _trim, crop: _crop);
 
   @override
@@ -206,7 +213,19 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     }
   }
 
-  bool get _canSaveHere => _canSave && !_compressing && !_upscale;
+  bool get _canShowUpscale {
+    final facts = _facts;
+    return facts != null &&
+        showVideoUpscale(
+          facts.width,
+          facts.height,
+          allowLarge: ref.read(largeVideoUpscaleProvider).valueOrNull ?? false,
+        );
+  }
+
+  bool get _upscaleActive => _upscale && _canShowUpscale;
+
+  bool get _canSaveHere => _canSave && !_compressing && !_upscaleActive;
 
   (int, int) _selectedSize(rust.VideoFacts facts) {
     final crop = _selection.cropPixels(facts);
@@ -228,11 +247,80 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
       (widget.animation ||
           (_hasChanges &&
               (!_compressing || _compress != null) &&
-              (!_upscale || _upscaleFits)));
+              (!_upscaleActive || _upscaleFits)));
 
-  void _act() => widget.animation
-      ? _exportAnimation()
-      : _save(saveOriginal: _canSaveHere && _replace);
+  bool get _needsReview =>
+      !widget.animation && (_compressing || _upscaleActive);
+
+  void _act() {
+    if (widget.animation) {
+      _exportAnimation();
+    } else if (_needsReview) {
+      _prepareReview();
+    } else {
+      _save(saveOriginal: _canSaveHere && _replace);
+    }
+  }
+
+  Future<void> _chooseSample() async {
+    final facts = _facts;
+    final path = _path;
+    if (facts == null || path == null || !_ready) return;
+    final duration = Duration(microseconds: facts.durationUs);
+    final sample = await pickVideoSample(
+      context,
+      path: path,
+      duration: duration,
+      bounds: _selection.timeRange(duration),
+      initial: _sampleRange,
+      frame: Duration(microseconds: facts.frameUs > 0 ? facts.frameUs : 40000),
+    );
+    if (mounted && sample != null) await _prepareReview(sample: sample);
+  }
+
+  Future<void> _prepareReview({VideoTrim? sample}) async {
+    final input = _file;
+    final compression = _compressing ? _compress : null;
+    if (input == null || _reviewId != null || !_ready || !_needsReview) {
+      return;
+    }
+    final task = _upscaleActive
+        ? VideoCompressTask.upscale(
+            assetId: widget.assetId,
+            request: compression,
+            selection: _selection,
+            sourceRevision: _revision,
+            stagedInput: input,
+            reviewBeforeSave: true,
+            sample: sample,
+          )
+        : VideoCompressTask(
+            assetId: widget.assetId,
+            request: compression!,
+            selection: _selection,
+            sourceRevision: _revision,
+            stagedInput: input,
+            reviewBeforeSave: true,
+            sample: sample,
+          );
+    _showReview(task);
+    try {
+      await enqueueVideoReview(ref.read(taskRunnerProvider.notifier), task);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _reviewId = null);
+      HaynSnack.error(
+        context,
+        AppLocalizations.of(context).videoEditQueueFailed,
+      );
+    }
+  }
+
+  void _showReview(VideoCompressTask task) => setState(() {
+    _reviewId = task.id;
+    _sampleRange = task.sample ?? _sampleRange;
+    _reviewZoomed = false;
+  });
 
   Future<void> _save({required bool saveOriginal}) async {
     final input = _file;
@@ -240,26 +328,8 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
       return;
     }
     final l = AppLocalizations.of(context);
-    final compression = _compressing ? _compress : null;
-    if (_compressing && compression == null) return;
     final selection = _selection;
-    final task = _upscale
-        ? VideoCompressTask.upscale(
-            assetId: widget.assetId,
-            request: compression,
-            selection: selection,
-            sourceRevision: _revision,
-            stagedInput: input,
-          )
-        : compression != null
-        ? VideoCompressTask(
-            assetId: widget.assetId,
-            request: compression,
-            selection: selection,
-            sourceRevision: _revision,
-            stagedInput: input,
-          )
-        : selection.crop == null
+    final task = selection.crop == null
         ? VideoEditTask(
             assetId: widget.assetId,
             trim: selection.trim!,
@@ -318,14 +388,16 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(largeVideoUpscaleProvider);
     final l = AppLocalizations.of(context);
+    if (_reviewId case final id?) return _review(id, l);
     final asset = _asset;
     final facts = _facts;
     final failure = _failure;
     final actionLabel = widget.animation
         ? l.animatedExport
-        : _upscale
-        ? l.cropSaveModeCopy
+        : _needsReview
+        ? l.videoReviewAction
         : l.commonSave;
     return HaynScaffold(
       appBar: HaynModalAppBar(
@@ -401,13 +473,26 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
                       AppSpacing.lg + MediaQuery.paddingOf(context).bottom,
                     ),
                     children: [
+                      if (_needsReview) ...[
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            onPressed: _ready ? _chooseSample : null,
+                            icon: const Icon(Icons.movie_outlined),
+                            label: Text(l.videoReviewSample),
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.s2),
+                      ],
                       _cropSection(facts),
                       const SizedBox(height: AppSpacing.md),
                       if (widget.animation)
                         _animationOptions(facts)
                       else ...[
-                        _upscaleSection(facts),
-                        const SizedBox(height: AppSpacing.md),
+                        if (_canShowUpscale) ...[
+                          _upscaleSection(facts),
+                          const SizedBox(height: AppSpacing.md),
+                        ],
                         ..._compressSection(asset, facts),
                       ],
                       if (!widget.animation && _canSaveHere) ...[
@@ -430,7 +515,9 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
                       const SizedBox(height: AppSpacing.lg),
                       HaynPrimaryButton(
                         label: actionLabel,
-                        icon: Icons.check_rounded,
+                        icon: _needsReview
+                            ? Icons.compare_rounded
+                            : Icons.check_rounded,
                         onPressed: _ready ? _act : null,
                         size: HaynButtonSize.large,
                       ),
@@ -439,6 +526,63 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
                 ),
               ],
             ),
+    );
+  }
+
+  Widget _review(String id, AppLocalizations l) {
+    final state = ref.watch(
+      taskRunnerProvider.select(
+        (tasks) => tasks.where((s) => s.task.id == id).firstOrNull,
+      ),
+    );
+    final task = state?.task;
+    final running = state?.status == TaskStatus.running;
+    return HaynScaffold(
+      appBar: HaynModalAppBar(title: l.videoReviewAction),
+      body: ListView(
+        physics: _reviewZoomed ? const NeverScrollableScrollPhysics() : null,
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.s2,
+          AppSpacing.md,
+          AppSpacing.lg + MediaQuery.paddingOf(context).bottom,
+        ),
+        children: [
+          if (running && state != null && task is VideoCompressTask) ...[
+            VideoPreparationPanel(key: ValueKey(id), task: task, state: state),
+            const SizedBox(height: AppSpacing.s2),
+            TextButton(
+              onPressed: () => ref.read(taskRunnerProvider.notifier).cancel(id),
+              child: Text(l.taskCancelButton),
+            ),
+          ] else ...[
+            if (task is VideoCompressTask && task.review != null)
+              VideoReviewPanel(
+                key: ValueKey(id),
+                task: task,
+                onReviewQueued: _showReview,
+                onZoomStateChanged: (zoomed) {
+                  if (mounted) setState(() => _reviewZoomed = zoomed);
+                },
+              )
+            else
+              Text(
+                state?.videoFailureMessage(l) ??
+                    (state?.status == TaskStatus.cancelled
+                        ? l.taskStatusCancelled
+                        : l.videoPlaybackReadFailed),
+              ),
+            const SizedBox(height: AppSpacing.s2),
+            TextButton(
+              onPressed: () => setState(() {
+                _reviewId = null;
+                _reviewZoomed = false;
+              }),
+              child: Text(l.videoReviewEditSettings),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -613,7 +757,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
           path: _path!,
           facts: facts,
           selection: _selection,
-          upscale: _upscale,
+          upscale: _upscaleActive,
           initialRequest: _compress,
           onChanged: (request) {
             if (mounted) setState(() => _compress = request);

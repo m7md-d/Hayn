@@ -60,8 +60,14 @@ class _Task extends MediaTask {
   Future<void> cleanup() async {}
 }
 
-TaskState _state(MediaTask task, TaskStatus status) =>
-    TaskState(task: task, status: status, enqueuedAt: DateTime(2026));
+TaskState _state(MediaTask task, TaskStatus status) => TaskState(
+  task: task,
+  status: status,
+  enqueuedAt: DateTime(2026),
+  savedAssetIds: status == TaskStatus.running
+      ? const []
+      : List.unmodifiable(task.outputAssetIds),
+);
 
 void main() {
   test('a filter load that ends last does not replace the newer one', () async {
@@ -118,5 +124,15 @@ void main() {
     expect(freshTaskOutputs(before, after), ['a', 'b', 'c']);
     // Once: a later change to the list does not bring them again.
     expect(freshTaskOutputs(after, after), isEmpty);
+  });
+
+  test('a video saved after review appears in the library once', () {
+    final task = _Task('review');
+    final ready = _state(task, TaskStatus.completed);
+    task.outputAssetIds.add('reviewed-copy');
+    final saved = _state(task, TaskStatus.completed);
+    expect(freshTaskOutputs([], [ready]), isEmpty);
+    expect(freshTaskOutputs([ready], [saved]), ['reviewed-copy']);
+    expect(freshTaskOutputs([saved], [saved]), isEmpty);
   });
 }

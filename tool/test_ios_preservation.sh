@@ -110,6 +110,8 @@ fi
 if [[ "$TARGET" == *video_upscale_test.dart ]]; then
   : "${HAYN_VIDEO_UPSCALE_FIXTURE:?Set HAYN_VIDEO_UPSCALE_FIXTURE to the generated video fixture}"
   cp "$HAYN_VIDEO_UPSCALE_FIXTURE" "$CONTAINER/Documents/video-upscale-input.mov"
+  cp "$(dirname "$HAYN_VIDEO_UPSCALE_FIXTURE")/video-upscale-large.mov" \
+    "$CONTAINER/Documents/video-upscale-large.mov"
 fi
 case "$TARGET" in
   *animation_qa_test.dart|*animation_editor_test.dart)

@@ -256,22 +256,14 @@ class _LifecycleObserver extends WidgetsBindingObserver {
   }
 }
 
-/// The copies saved by tasks that ended between [prev] and [next]: completed,
-/// and also failed or cancelled, since a batch that stopped partway kept the
-/// copies it saved (RV-07). Each task once, when it reaches its end.
+/// Each saved item enters the library once, including partial batches and
+/// a video saved after its export task has finished.
 List<String> freshTaskOutputs(List<TaskState> prev, List<TaskState> next) {
-  bool ended(TaskStatus s) =>
-      s == TaskStatus.completed ||
-      s == TaskStatus.failed ||
-      s == TaskStatus.cancelled;
-  final endedBefore = <String>{
-    for (final t in prev)
-      if (ended(t.status)) t.task.id,
+  final counts = <String, int>{
+    for (final t in prev) t.task.id: t.savedAssetIds.length,
   };
   return [
-    for (final t in next)
-      if (ended(t.status) && !endedBefore.contains(t.task.id))
-        ...t.task.outputAssetIds,
+    for (final t in next) ...t.savedAssetIds.skip(counts[t.task.id] ?? 0),
   ];
 }
 
@@ -301,7 +293,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
   @override
   LibraryState build() {
     // Fold fresh task outputs (compressed/duplicated copies) into the library
-    // the moment a task ends — immediate + cheap (indexes just those ids),
+    // the moment they are published — immediate + cheap (indexes just those ids),
     // so new assets appear without waiting for the debounced device-change sync.
     ref.listen<List<TaskState>>(taskRunnerProvider, (prev, next) {
       final fresh = freshTaskOutputs(prev ?? const [], next);
