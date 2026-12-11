@@ -1947,7 +1947,7 @@
 
 ### BUILD-09 · P1 · فحص Flutter والجسر يفشلان في CI منذ 2026-11-29
 
-- **الحالة:** أُصلح جزئيًا. باقٍ قرار في ملاحظات `info`.
+- **الحالة:** أُصلح محليًا (2026-12-11): `flutter analyze --no-fatal-infos` يخرج بـ0، وتبقى 108 ملاحظات فصل Material ظاهرة. CI لم يُرَ أخضر بعد.
 - **السبب الأول:** [ci.yml](../.github/workflows/ci.yml) بقي على Flutter 3.47.2 بعد ترقية الجهازين إلى 3.50.1 (2026-11-26)، فرفضت `flutter pub get --enforce-lockfile` القفل.
 - **الإصلاح:** `FLUTTER_VERSION: 3.50.1`، وحُدّث الإصدار في [13-DEVELOPMENT](13-DEVELOPMENT.md) و[20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md) و[12-STABILIZATION](12-STABILIZATION.md). نجحت الخطوة محليًا والقفل لم يتغير.
 - **السبب الثاني:** `flutter analyze` يفشل بأي ملاحظة، والملاحظات `info` ‏160:
@@ -1957,7 +1957,16 @@
   - 11 `unnecessary_import`.
   - 2 أخرى.
 - **وتحذير واحد** `unawaited_return_in_try_block` في `NativeImageEncoder._androidCrop` من قص HEIC الشفاف (IMG-19، 2026-12-11)، فاته فحصي لأن الفلتر لم يلتقط السطر. أُصلح بـ`return await`.
-- **باقٍ:** قرار المستخدم في ملاحظات `info`: إصلاحها، أو تشغيل التحليل في CI بـ`--no-fatal-infos` مع بقاء التحذيرات والأخطاء قاتلة.
+- **الملاحظات (قرار المستخدم: تُصلح):**
+  - **51 ملاحظة أسلوب** في 30 ملفًا: أصلحها `dart fix --apply` مقيّدًا بأنواعها الخمسة. الملفات كانت منسقة، فلم يُشغَّل التنسيق.
+  - **`cacheExtent`** صار `scrollCacheExtent: ScrollCacheExtent.pixels(128)` في `still_frame_screen.dart`.
+  - **108 من فصل Material وCupertino** (Flutter 3.47): `package:flutter/material.dart` و`cupertino.dart` و`GlobalMaterialLocalizations` و`GlobalCupertinoLocalizations`.
+    - البديل `material_ui` و`cupertino_ui` نسختان كاملتان مستقلتان، لا غلاف.
+    - `go_router` و`video_player` و`flutter_localizations` و`photo_manager` ما زالت على Material الإطار، فالنقل الآن يضع نسختين في التطبيق ويقسم الثيم والترجمات.
+    - رفض المستخدم إيقافها في `analysis_options.yaml`، لأنه يخفي كل استخدام قديم.
+    - **قرار المستخدم:** لا نقل الآن. `material_ui` نسخة من الكود نفسه، بلا فائدة في السلاسة أو الأداء، والتطبيق باقٍ على Flutter ثابت.
+    - CI يشغّل `flutter analyze --no-fatal-infos`: الملاحظات تظهر ولا تُفشل، والتحذيرات والأخطاء تُفشل.
+    - **يُعاد النظر** عند ترقية Flutter إلى إصدار يزيل Material من الإطار.
 - **معيار الإغلاق:** فحصا App (Flutter) وReal DarkLib bridge خضراوان في CI.
 
 ### IMG-50 · P2 · ملف PQ AVIF بترويسة AV1 بلا وصف لون يُرفض
