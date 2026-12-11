@@ -35,6 +35,7 @@ import 'full_res_image.dart';
 import 'widgets/animated_asset_image.dart';
 import 'widgets/asset_filmstrip.dart';
 import 'widgets/asset_metadata_sheet.dart';
+import 'widgets/media_thumbnail.dart' show assetHeroShuttle;
 import 'widgets/asset_video_player.dart';
 import '../../image_ops/data/current_asset_bytes.dart';
 
@@ -1400,6 +1401,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
             // the screen. (The default Material arc made it swoop, which read as
             // a janky entry.)
             createRectTween: (a, b) => RectTween(begin: a, end: b),
+            flightShuttleBuilder: assetHeroShuttle(widget.entry.id),
             child: isVideo && _entity == null
                 ? _videoPoster(bytesToShow!)
                 : isVideo

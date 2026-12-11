@@ -4,6 +4,7 @@ import 'package:photo_manager/photo_manager.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
 import '../../../../shared/widgets/badges.dart';
+import '../providers/thumbnail_cache.dart';
 import 'id_thumbnail.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -98,6 +99,7 @@ class MediaThumbnail extends StatelessWidget {
               // up into the viewer — matches the detail Hero for a clean flight.
               createRectTween: (begin, end) =>
                   RectTween(begin: begin, end: end),
+              flightShuttleBuilder: assetHeroShuttle(id),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -213,3 +215,21 @@ class MediaThumbnail extends StatelessWidget {
     );
   }
 }
+
+/// The picture that flies between a library tile and the viewer.
+///
+/// It fills the flying rect with [BoxFit.cover]. On the tile's square that
+/// is exactly the tile's crop; on the viewer's frame, which has the picture's
+/// own aspect, it is the whole picture. In between the rect reshapes from one
+/// to the other, so the flight starts and lands on the frames the user sees.
+HeroFlightShuttleBuilder assetHeroShuttle(String id) =>
+    (context, animation, direction, from, to) {
+      final bytes = ThumbnailCache.get(id);
+      if (bytes == null) return (to.widget as Hero).child;
+      return Image.memory(
+        bytes,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
+      );
+    };
