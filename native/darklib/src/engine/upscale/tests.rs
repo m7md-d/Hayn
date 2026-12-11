@@ -83,6 +83,17 @@ fn tiles_cover_every_pixel_once_at_any_size() {
 }
 
 #[test]
+fn an_opaque_source_gives_an_image_without_an_alpha_channel() {
+    // Android cannot write HEIC for a transparent source, and every probe
+    // reads an RGBA PNG as transparent (UI-44).
+    for (alpha, presence) in [(false, Presence::Absent), (true, Presence::Present)] {
+        let png = codec::encode(&fixture(700, 530, alpha), Target::Png).unwrap();
+        let enlarged = enlarge(&png, None).unwrap();
+        assert_eq!(inspect(&enlarged).alpha, presence, "alpha {alpha}");
+    }
+}
+
+#[test]
 fn windows_stay_inside_the_image_and_hold_their_tile_with_context() {
     let all = tiles(1795, 1170);
     assert_eq!(all.len(), 12);

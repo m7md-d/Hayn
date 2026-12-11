@@ -1877,6 +1877,26 @@
   - الإحساس على الهاتف.
   - حالة لم تُعرف فيها نسبة الأبعاد عند أول إطار (الكيان غير محفوظ في الذاكرة): يكون إطار العرض الشاشة كلها، فيبقى قص طفيف حتى الهبوط.
 
+### UI-44 · رفع الدقة على Android: «تلقائي» يعطي WebP، وHEIF يفشل
+
+- **الحالة:** أُصلح في الكود (2026-12-11)، ومختبر في Rust وبناءي Android وiOS. لم يُجرَّب على الهاتف.
+- **البلاغ:** بلقطتين من Galaxy S25 Edge.
+  - في رفع دقة صورة، الصيغة «تلقائي · HEIF»، والناتج المعروض WebP.
+  - وباختيار HEIF يدويًا يظهر «تعذّر ضغط هذه الصورة».
+- **الدليل:** من الجهاز، `1796823728739.jpg` ‏(JPEG ‏384×512، ثلاث قنوات)، وناتجه بعد الرفع `1796823728739_upscale.png` هو «768 x 1024, 8-bit/color RGBA».
+- **السبب:**
+  - `Job::finish` في [upscale/mod.rs](../native/darklib/src/engine/upscale/mod.rs) يكتب PNG عبر `codec::encode`، وهو RGBA دائمًا، حتى لأصل معتم.
+  - و`inspect` يقرأ نوع اللون 6 في `IHDR` شفافية، فـ`SourceFacts.alpha` للناتج `true`.
+  - وفي [image_encoder.dart](../lib/features/image_ops/data/image_encoder.dart) مسار HEIC في Android مشروط بـ`hasAlpha != true` (IMG-19).
+  - فـ«تلقائي» يحسم HEIC، ثم يسقط في `fallbackChain` إلى WebP. وHEIF المختار بلا بديل يفشل.
+- **الإصلاح:**
+  - الناتج المعتم كله يُكتب PNG بثلاث قنوات (`Rgb8`)، والشفاف يبقى RGBA.
+  - التحويل من RGBA إلى RGB في المخزن نفسه، بلا مخزن ثانٍ؛ لصورة 12 ميقابكسل بعد الرفع كان سيكلف 146 MB.
+- **الاختبار:** `an_opaque_source_gives_an_image_without_an_alpha_channel` في [upscale/tests.rs](../native/darklib/src/engine/upscale/tests.rs): الأصل المعتم يعطي `Presence::Absent`، والشفاف `Present`.
+- **النتيجة:** نجحت `cargo test --locked` كلها، و`fmt` و`clippy -D warnings`، وبناء APK release وiOS release بلا توقيع.
+- **باقٍ (لم يُغيَّر):** صورة شفافة فعلًا على Android يظهر لها «تلقائي · HEIF» والناتج WebP، لأن عرض الصيغة التلقائية (`DefaultFormat.resolveAuto`) لا ينظر إلى الشفافية. وHEIF المختار لها يفشل، لأن `ImageFormatPolicy.offers` يعرض HEIC دائمًا. ينتظر قرار المستخدم.
+- **لم يُتحقق منه:** الحفظ بـHEIF بعد رفع الدقة على Galaxy S25 Edge.
+
 ## أمور أُصلحت أو استُبعدت — لا تُفتح من جديد بلا دليل
 
 | الملاحظة | الحالة والدليل | المتبقي المنفصل |

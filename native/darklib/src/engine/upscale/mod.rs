@@ -8,7 +8,7 @@
 use std::io::Cursor;
 
 use image::imageops::{resize, FilterType};
-use image::GrayImage;
+use image::{GrayImage, ImageEncoder};
 
 use super::{
     codec::{self, Decoded, Target},
@@ -270,7 +270,7 @@ impl Job {
         if self.done.contains(&false) {
             return Err(Failure::Engine);
         }
-        let png = codec::encode(&self.output, Target::Png).map_err(|_| Failure::Encode)?;
+        let png = png(self.output)?;
         let Some(icc) = self.icc else {
             return Ok(png);
         };
@@ -286,6 +286,39 @@ impl Job {
         }
         Ok(carried.bytes)
     }
+}
+
+/// The output as PNG: RGB when every pixel is opaque, RGBA otherwise. An
+/// alpha channel on an opaque image reads as transparency to every probe
+/// after it, and Android's HEIC encoder refuses transparent sources, so an
+/// opaque JPEG enlarged to an RGBA PNG could not be saved as HEIF there.
+fn png(output: Decoded) -> Result<Vec<u8>> {
+    if output
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|pixel| pixel[3] != 255)
+    {
+        return codec::encode(&output, Target::Png).map_err(|_| Failure::Encode);
+    }
+    let Decoded {
+        width,
+        height,
+        mut rgba,
+    } = output;
+    // Compact RGBA to RGB in place: an enlarged 12 MP photo is 48 MP, and a
+    // second buffer would be another 146 MB.
+    let pixels = rgba.len() / 4;
+    for index in 0..pixels {
+        rgba.copy_within(index * 4..index * 4 + 3, index * 3);
+    }
+    rgba.truncate(pixels * 3);
+    let mut out = Cursor::new(Vec::new());
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(&rgba, width, height, image::ExtendedColorType::Rgb8)
+        .map_err(|_| Failure::Encode)?;
+    Ok(out.into_inner())
 }
 
 /// The output canvas: opaque, or the source alpha resized (the model sees

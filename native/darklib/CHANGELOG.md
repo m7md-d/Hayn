@@ -7,6 +7,12 @@ the engine API may change between minor versions.
 
 ## [Unreleased]
 
+### Fixed
+- Upscaling an opaque image now writes an RGB PNG instead of RGBA with
+  every pixel opaque (Hayn UI-44). The alpha channel made `inspect` report
+  transparency, and Android's HEIC encoder refuses transparent sources. The
+  RGBA buffer is compacted in place, so no second buffer is allocated.
+
 ### Added
 - Offline still-image upscaling (Fallin Soft ×2) by tiles: DarkLib plans,
   decodes and cuts the image into fixed 608×608 tiles and joins the enlarged
