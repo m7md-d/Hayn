@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
-    show Uint64List;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -46,12 +44,11 @@ abstract final class VideoEncoderChannel {
 class VideoCompressTask extends VideoTask {
   VideoCompressTask({
     required this.assetId,
-    required rust.VideoCompressRequest request,
+    required rust.VideoCompressRequest this.request,
     this.selection = const VideoSelection(),
     this.sourceRevision,
     this.stagedInput,
-  }) : _request = request,
-       isUpscale = false,
+  }) : isUpscale = false,
        saveOriginal = false;
 
   VideoCompressTask.crop({
@@ -60,21 +57,21 @@ class VideoCompressTask extends VideoTask {
     this.saveOriginal = false,
     this.sourceRevision,
     this.stagedInput,
-  }) : _request = null,
+  }) : request = null,
        isUpscale = false;
 
   VideoCompressTask.upscale({
     required this.assetId,
+    this.request,
     this.selection = const VideoSelection(),
     this.sourceRevision,
     this.stagedInput,
-  }) : _request = null,
-       isUpscale = true,
+  }) : isUpscale = true,
        saveOriginal = false;
 
   final String assetId;
   final bool isUpscale;
-  final rust.VideoCompressRequest? _request;
+  final rust.VideoCompressRequest? request;
   final VideoSelection selection;
   final bool saveOriginal;
   final int? sourceRevision;
@@ -83,8 +80,10 @@ class VideoCompressTask extends VideoTask {
   static String _codecName(rust.VideoCodec codec) =>
       codec == rust.VideoCodec.hevc ? 'HEVC' : 'H.264';
 
-  String? get requestedCodec =>
-      _request == null ? null : _codecName(_request.codec);
+  String? get requestedCodec {
+    final compression = request;
+    return compression == null ? null : _codecName(compression.codec);
+  }
 
   @override
   final String id =
@@ -93,7 +92,7 @@ class VideoCompressTask extends VideoTask {
   @override
   TaskType get type => isUpscale
       ? TaskType.upscale
-      : _request == null
+      : request == null
       ? TaskType.crop
       : TaskType.compress;
 
@@ -136,29 +135,43 @@ class VideoCompressTask extends VideoTask {
     if (!encoders.avc && !encoders.hevc) throw VideoFailure.noEncoder;
     final region = selection.compressionRegion(source);
     final crop = selection.cropPixels(source);
-    final request = _request;
+    final inputWidth = region?.width ?? source.width;
+    final inputHeight = region?.height ?? source.height;
+    final request = this.request;
     final rust.VideoCompressPlan plan;
     final rust.VideoCodec codec;
     final bool needsTimeRange;
     try {
-      if (isUpscale) {
-        final width = region?.width ?? source.width;
-        final height = region?.height ?? source.height;
-        if (!canUpscaleVideo(width, height)) throw VideoFailure.upscaleLimit;
-        final sourceAvc = source.codec == 'avc1' || source.codec == 'avc3';
-        codec = encoders.avc && (sourceAvc || !encoders.hevc)
-            ? rust.VideoCodec.avc
-            : rust.VideoCodec.hevc;
-        plan = _upscalePlan(
-          source,
-          width,
-          height,
-          region?.endUs ?? source.durationUs,
-          region?.startUs ?? 0,
-          codec,
+      if (isUpscale || request != null) {
+        if (isUpscale && !canUpscaleVideo(inputWidth, inputHeight)) {
+          throw VideoFailure.upscaleLimit;
+        }
+        final rust.VideoCompressRequest settings;
+        if (request != null) {
+          settings = request;
+        } else {
+          final sourceAvc = source.codec == 'avc1' || source.codec == 'avc3';
+          settings = rust.VideoCompressRequest(
+            codec: encoders.avc && (sourceAvc || !encoders.hevc)
+                ? rust.VideoCodec.avc
+                : rust.VideoCodec.hevc,
+            shortSide: 0,
+            fps: 0,
+            videoBitrate: BigInt.zero,
+            quality: rust.VideoQuality.high,
+            audioBitrate: BigInt.zero,
+          );
+        }
+        codec = settings.codec;
+        plan = await rust.videoCompressPlan(
+          path: input.path,
+          encoders: encoders,
+          request: settings,
+          region: region,
+          upscale: isUpscale,
         );
         needsTimeRange = true;
-      } else if (request == null) {
+      } else {
         if (crop == null || region == null) {
           throw VideoFailure.compressionSettings;
         }
@@ -170,15 +183,6 @@ class VideoCompressTask extends VideoTask {
         plan = spatial.settings;
         codec = spatial.codec;
         needsTimeRange = selection.trim != null || spatial.needsDurationLimit;
-      } else {
-        plan = await rust.videoCompressPlan(
-          path: input.path,
-          encoders: encoders,
-          request: request,
-          region: region,
-        );
-        needsTimeRange = true;
-        codec = request.codec;
       }
       this.plan = plan;
     } catch (error) {
@@ -210,9 +214,7 @@ class VideoCompressTask extends VideoTask {
       'vcomp_${DateTime.now().microsecondsSinceEpoch}$ext',
     );
     _outPath = out;
-    final scaled =
-        plan.width != (region?.width ?? source.width) ||
-        plan.height != (region?.height ?? source.height);
+    final scaled = plan.width != inputWidth || plan.height != inputHeight;
     final reducedFps = (plan.fps - source.fps).abs() > 0.5;
 
     Map<String, Object?>? report;
@@ -231,7 +233,7 @@ class VideoCompressTask extends VideoTask {
               'shortSide': scaled && !isUpscale
                   ? (plan.width < plan.height ? plan.width : plan.height)
                   : 0,
-              if (isUpscale) 'upscale': true,
+              if (isUpscale) 'upscaleInput': [inputWidth, inputHeight],
               'width': plan.width,
               'height': plan.height,
               'fps': reducedFps ? plan.fps.round() : 0,
@@ -364,40 +366,3 @@ bool canUpscaleVideo(int width, int height) =>
     width <= 1920 &&
     height <= 1920 &&
     width * height <= 1920 * 1080;
-
-rust.VideoCompressPlan _upscalePlan(
-  rust.VideoFacts source,
-  int width,
-  int height,
-  int endUs,
-  int startUs,
-  rust.VideoCodec codec,
-) {
-  final outputWidth = width * 2;
-  final outputHeight = height * 2;
-  // Same high-quality bitrate density as the video editor's encoder plan.
-  final density = codec == rust.VideoCodec.hevc ? 0.09 : 0.135;
-  final bitrate = BigInt.from(
-    (outputWidth * outputHeight * source.fps * density).round().clamp(
-      100000,
-      80000000,
-    ),
-  );
-  return rust.VideoCompressPlan(
-    width: outputWidth,
-    height: outputHeight,
-    fps: source.fps,
-    videoBitrate: bitrate,
-    audioBitrate: source.audioBitrate,
-    copyAudio: true,
-    hdr: false,
-    presets: Uint64List(0),
-    minBitrate: bitrate,
-    maxBitrate: bitrate,
-    estimatedBytes:
-        (bitrate + source.audioBitrate) *
-        BigInt.from(endUs - startUs) *
-        BigInt.from(101) ~/
-        BigInt.from(800000000),
-  );
-}

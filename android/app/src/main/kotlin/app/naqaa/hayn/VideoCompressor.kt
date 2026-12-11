@@ -187,7 +187,7 @@ object VideoCompressor {
         startUs: Long?,
         endUs: Long?,
         crop: List<Double>?,
-        upscale: Boolean,
+        upscaleInput: List<Int>?,
         done: (Map<String, Any?>?, String?) -> Unit,
     ) {
         require((startUs == null) == (endUs == null) && (startUs != null || fps == 0))
@@ -199,7 +199,7 @@ object VideoCompressor {
             try {
                 export(
                     context, id, input, output, hevc, bitrate, shortSide, width, height,
-                    keepHdr, audioBitrate, crop, upscale, timing, job,
+                    keepHdr, audioBitrate, crop, upscaleInput, timing, job,
                 )
             } catch (error: Exception) {
                 jobs.remove(id)
@@ -238,10 +238,13 @@ object VideoCompressor {
         keepHdr: Boolean,
         audioBitrate: Int,
         crop: List<Double>?,
-        upscale: Boolean,
+        upscaleInput: List<Int>?,
         timing: VideoTiming?,
         job: Job,
     ) {
+        require(upscaleInput == null || (upscaleInput.size == 2 && upscaleInput.all { it > 0 }))
+        val inputWidth = upscaleInput?.get(0) ?: width
+        val inputHeight = upscaleInput?.get(1) ?: height
         val settings = VideoEncoderSettings.Builder()
             .setBitrate(bitrate)
             .setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
@@ -249,7 +252,7 @@ object VideoCompressor {
         val factory = DefaultEncoderFactory.Builder(context.applicationContext)
             .setVideoEncoderSelector(if (emulatorQa(context)) EncoderSelector.DEFAULT else hardwareOnly)
             .setRequestedVideoEncoderSettings(settings)
-            .setEnableFallback(!upscale)
+            .setEnableFallback(upscaleInput == null)
         // Requested audio settings make Transformer re-encode the audio (AAC)
         // instead of copying it (advanced setting, user decision 2026-12-02).
         if (audioBitrate > 0) {
@@ -258,7 +261,6 @@ object VideoCompressor {
             )
         }
         val encoders = factory.build()
-        val scale = if (upscale) 2 else 1
         val videoEffects = buildList {
             if (crop != null) {
                 require(crop.size == 4 && crop.all { it in 0.0..1.0 })
@@ -268,13 +270,20 @@ object VideoCompressor {
                     (1 - 2 * crop[3]).toFloat(), (1 - 2 * crop[1]).toFloat(),
                 ))
                 add(Presentation.createForWidthAndHeight(
-                    width / scale, height / scale, Presentation.LAYOUT_SCALE_TO_FIT,
+                    inputWidth, inputHeight, Presentation.LAYOUT_SCALE_TO_FIT,
                 ))
             } else if (shortSide > 0) {
                 add(Presentation.createForShortSide(shortSide))
             }
             if (timing != null) add(GlEffect { _, _ -> timing.shader() })
-            if (upscale) add(GlEffect { effectContext, _ -> QuickSRNetVideo(effectContext, width / 2, height / 2) })
+            if (upscaleInput != null) {
+                add(GlEffect { effectContext, _ -> QuickSRNetVideo(effectContext, inputWidth, inputHeight) })
+                if (width != inputWidth * 2 || height != inputHeight * 2) {
+                    add(Presentation.createForWidthAndHeight(
+                        width, height, Presentation.LAYOUT_SCALE_TO_FIT,
+                    ))
+                }
+            }
         }
         val uri = Uri.fromFile(File(input))
         fun media(start: Long, end: Long) = MediaItem.Builder().setUri(uri)

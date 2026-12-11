@@ -28,6 +28,7 @@ class VideoCompressSettings extends StatefulWidget {
     required this.selection,
     required this.onChanged,
     this.initialRequest,
+    this.upscale = false,
     super.key,
   });
 
@@ -39,6 +40,7 @@ class VideoCompressSettings extends StatefulWidget {
   final VideoSelection selection;
   final ValueChanged<rust.VideoCompressRequest?> onChanged;
   final rust.VideoCompressRequest? initialRequest;
+  final bool upscale;
 
   @override
   State<VideoCompressSettings> createState() => _VideoCompressSettingsState();
@@ -69,20 +71,33 @@ class _VideoCompressSettingsState extends State<VideoCompressSettings> {
   }
 
   Future<void> _load() async {
+    _bitrateUpdate?.cancel();
+    final seq = ++_planSeq;
+    final region = widget.selection.compressionRegion(widget.facts);
+    final upscale = widget.upscale;
     setState(() {
+      _plan = null;
       _error = null;
       _planning = true;
     });
     try {
       final enc = await VideoEncoderChannel.encoders();
+      if (upscale &&
+          !canUpscaleVideo(
+            region?.width ?? widget.facts.width,
+            region?.height ?? widget.facts.height,
+          )) {
+        throw VideoFailure.upscaleLimit;
+      }
       if (!enc.avc && !enc.hevc) throw VideoFailure.noEncoder;
       final sourceBytes = await File(widget.path).length();
       final opts = await rust.videoCompressOptions(
         path: widget.path,
         encoders: enc,
-        region: widget.selection.compressionRegion(widget.facts),
+        region: region,
+        upscale: upscale,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _planSeq) return;
       final initial = _options == null ? widget.initialRequest : _request;
       setState(() {
         _sourceBytes = sourceBytes;
@@ -114,7 +129,7 @@ class _VideoCompressSettingsState extends State<VideoCompressSettings> {
       });
       await _replan();
     } catch (error) {
-      _showFailure(error);
+      if (seq == _planSeq) _showFailure(error);
     }
   }
 
@@ -137,6 +152,7 @@ class _VideoCompressSettingsState extends State<VideoCompressSettings> {
         encoders: enc,
         request: _request,
         region: widget.selection.compressionRegion(widget.facts),
+        upscale: widget.upscale,
       );
       if (mounted && seq == _planSeq) {
         setState(() {
@@ -181,7 +197,8 @@ class _VideoCompressSettingsState extends State<VideoCompressSettings> {
   void didUpdateWidget(VideoCompressSettings old) {
     super.didUpdateWidget(old);
     if (old.selection.trim != widget.selection.trim ||
-        old.selection.crop != widget.selection.crop) {
+        old.selection.crop != widget.selection.crop ||
+        old.upscale != widget.upscale) {
       // The choices themselves depend on the region (sizes it can keep).
       unawaited(_load());
     }
@@ -336,6 +353,9 @@ class _VideoCompressSettingsState extends State<VideoCompressSettings> {
       fps: l.taskVideoFps(NumberFormat('0.##', l.localeName).format(plan.fps)),
       updating: _planning,
     );
+    final crop = widget.selection.cropPixels(widget.facts);
+    final keptWidth = (crop?.width.toInt() ?? widget.facts.width) * 2;
+    final keptHeight = (crop?.height.toInt() ?? widget.facts.height) * 2;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -362,7 +382,9 @@ class _VideoCompressSettingsState extends State<VideoCompressSettings> {
             label: l.videoResolution,
             value: _shortSide,
             choices: {
-              0: l.videoCompressionKeep,
+              0: widget.upscale
+                  ? '\u2066$keptWidth × $keptHeight\u2069'
+                  : l.videoCompressionKeep,
               for (final side in options.shortSides) side: '${side}p',
             },
             onChanged: (side) => _shortSide = side,

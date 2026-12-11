@@ -1492,6 +1492,7 @@ fn wire__crate__api__video__video_compress_options_impl(
             let api_encoders = <crate::api::video::VideoEncoders>::sse_decode(&mut deserializer);
             let api_region =
                 <Option<crate::api::video::VideoCompressRegion>>::sse_decode(&mut deserializer);
+            let api_upscale = <Option<bool>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -1499,6 +1500,7 @@ fn wire__crate__api__video__video_compress_options_impl(
                         api_path,
                         api_encoders,
                         api_region,
+                        api_upscale,
                     )?;
                     Ok(output_ok)
                 })())
@@ -1534,6 +1536,7 @@ fn wire__crate__api__video__video_compress_plan_impl(
                 <crate::api::video::VideoCompressRequest>::sse_decode(&mut deserializer);
             let api_region =
                 <Option<crate::api::video::VideoCompressRegion>>::sse_decode(&mut deserializer);
+            let api_upscale = <Option<bool>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -1542,6 +1545,7 @@ fn wire__crate__api__video__video_compress_plan_impl(
                         api_encoders,
                         api_request,
                         api_region,
+                        api_upscale,
                     )?;
                     Ok(output_ok)
                 })())
@@ -2126,6 +2130,17 @@ impl SseDecode for Option<crate::engine::codec::heif_alpha::AlphaStream> {
             return Some(<crate::engine::codec::heif_alpha::AlphaStream>::sse_decode(
                 deserializer,
             ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<bool> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<bool>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -3588,6 +3603,16 @@ impl SseEncode for Option<crate::engine::codec::heif_alpha::AlphaStream> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::engine::codec::heif_alpha::AlphaStream>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<bool> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <bool>::sse_encode(value, serializer);
         }
     }
 }

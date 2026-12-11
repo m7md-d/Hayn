@@ -26,7 +26,7 @@ def rgb(frame, width, x, y):
     return frame[offset:offset + 3]
 
 
-def verify(source, output):
+def verify(source, output, output_size):
     fields = "frame=best_effort_timestamp_time,duration_time"
     before = probe(source, "v:0", "frames", fields)
     after = probe(output, "v:0", "frames", fields)
@@ -45,11 +45,12 @@ def verify(source, output):
 
     # Work in displayed coordinates (ffmpeg auto-orients the source).
     w, h = 304, 640
+    out_w, out_h = output_size
     a = geometry(source, w, h)
-    b = geometry(output, w * 2, h * 2)
+    b = geometry(output, out_w, out_h)
     for x, y in [(w//4, h//4), (3*w//4, h//4), (w//4, 3*h//4), (3*w//4, 3*h//4)]:
         color = rgb(a, w, x, y)
-        scaled = rgb(b, w*2, x*2, y*2)
+        scaled = rgb(b, out_w, round(x * out_w / w), round(y * out_h / h))
         assert sum(abs(i-j) for i, j in zip(color, scaled)) < 60, (x, y, color, scaled)
 
     # Detect a displaced horizontal or vertical edge even if corners match.
@@ -58,14 +59,15 @@ def verify(source, output):
             abs(a-b) for a, b in zip(sample(frame, width, i-1), sample(frame, width, i))
         ))
 
-    for side, get_pixel in [
-        (w, lambda pixels, width, i: rgb(pixels, width, i, width//4)),
-        (h, lambda pixels, width, i: rgb(pixels, width, width//4, i)),
+    for side, out_side, get_pixel in [
+        (w, out_w, lambda pixels, width, i: rgb(pixels, width, i, width//4)),
+        (h, out_h, lambda pixels, width, i: rgb(pixels, width, width//4, i)),
     ]:
         mid = side // 2
+        out_mid = out_side // 2
         original_edge = edge(a, w, mid-8, mid+8, get_pixel)
-        scaled_edge = edge(b, w*2, 2*mid-16, 2*mid+16, get_pixel)
-        assert abs(2*original_edge - scaled_edge) <= 3, (original_edge, scaled_edge)
+        scaled_edge = edge(b, out_w, out_mid-16, out_mid+16, get_pixel)
+        assert abs(round(original_edge * out_side / side) - scaled_edge) <= 3, (original_edge, scaled_edge)
     print("7 frame timestamps and durations, copied AAC payload/timing, and both seams verified")
 
 
@@ -73,5 +75,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("source")
     parser.add_argument("output")
+    parser.add_argument("--size", type=int, nargs=2, default=(608, 1280))
     args = parser.parse_args()
-    verify(args.source, args.output)
+    verify(args.source, args.output, args.size)

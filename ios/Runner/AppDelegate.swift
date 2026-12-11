@@ -127,7 +127,7 @@ import VideoToolbox
             startUs: (args?["startUs"] as? NSNumber)?.int64Value,
             endUs: (args?["endUs"] as? NSNumber)?.int64Value,
             crop: (args?["crop"] as? [NSNumber])?.map(\.doubleValue),
-            upscale: args?["upscale"] as? Bool ?? false
+            upscaleInput: (args?["upscaleInput"] as? [NSNumber])?.map(\.intValue)
           ) { out, error in
             DispatchQueue.main.async {
               if let error { result(FlutterError(code: "export", message: error, details: nil)) } else { result(out) }
@@ -3009,7 +3009,7 @@ enum VideoCompressorNative {
   static func start(
     id: String, input: String, output: String, hevc: Bool, bitrate: Int,
     width: Int, height: Int, fps: Int, keepHdr: Bool, audioBitrate: Int,
-    startUs: Int64?, endUs: Int64?, crop: [Double]?, upscale: Bool,
+    startUs: Int64?, endUs: Int64?, crop: [Double]?, upscaleInput: [Int]?,
     done: @escaping ([String: Any]?, String?) -> Void
   ) {
     let job = Job()
@@ -3019,7 +3019,7 @@ enum VideoCompressorNative {
         let out = try await run(job: job, input: input, output: output, hevc: hevc,
                                 bitrate: bitrate, width: width, height: height,
                                 fps: fps, keepHdr: keepHdr, audioBitrate: audioBitrate,
-                                startUs: startUs, endUs: endUs, crop: crop, upscale: upscale)
+                                startUs: startUs, endUs: endUs, crop: crop, upscaleInput: upscaleInput)
         finish(id)
         done(out, nil)
       } catch {
@@ -3089,7 +3089,7 @@ enum VideoCompressorNative {
   private static func run(
     job: Job, input: String, output: String, hevc: Bool, bitrate: Int,
     width: Int, height: Int, fps: Int, keepHdr: Bool, audioBitrate: Int,
-    startUs: Int64?, endUs: Int64?, crop: [Double]?, upscale: Bool
+    startUs: Int64?, endUs: Int64?, crop: [Double]?, upscaleInput: [Int]?
   ) async throws -> [String: Any] {
     let asset = AVURLAsset(url: URL(fileURLWithPath: input))
     guard let video = try await asset.loadTracks(withMediaType: .video).first else {
@@ -3147,11 +3147,25 @@ enum VideoCompressorNative {
 
     // Stored orientation of the planned (shown) size.
     let swaps = abs(transform.b) > 0.5
+    let upscale = upscaleInput != nil
     let rendersUpright = toSdr || selected != nil || fps > 0 || upscale
     let (w, h) = (rendersUpright || !swaps) ? (width, height) : (height, width)
 
-    let model = try upscale ? QuickSRNetVideo(width: w, height: h) : nil
-    let scale = upscale ? 2 : 1
+    let inputWidth: Int
+    let inputHeight: Int
+    let model: QuickSRNetVideo?
+    if let upscaleInput {
+      guard upscaleInput.count == 2, upscaleInput.allSatisfy({ $0 > 0 && $0 <= 1920 }) else {
+        throw Failure(why: "upscale dimensions")
+      }
+      inputWidth = upscaleInput[0]
+      inputHeight = upscaleInput[1]
+      model = try QuickSRNetVideo(width: inputWidth * 2, height: inputHeight * 2)
+    } else {
+      inputWidth = w
+      inputHeight = h
+      model = nil
+    }
     let videoOut: AVAssetReaderOutput
     if rendersUpright {
       let comp = AVMutableVideoComposition(propertiesOf: asset)
@@ -3179,14 +3193,14 @@ enum VideoCompressorNative {
       let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
       layer.setTransform(
         upright.concatenating(CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
-          .concatenating(CGAffineTransform(scaleX: CGFloat(w / scale) / rect.width, y: CGFloat(h / scale) / rect.height)),
+          .concatenating(CGAffineTransform(scaleX: CGFloat(inputWidth) / rect.width, y: CGFloat(inputHeight) / rect.height)),
         at: .zero
       )
       let instruction = AVMutableVideoCompositionInstruction()
       instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
       instruction.layerInstructions = [layer]
       comp.instructions = [instruction]
-      comp.renderSize = CGSize(width: w / scale, height: h / scale)
+      comp.renderSize = CGSize(width: inputWidth, height: inputHeight)
       comp.sourceTrackIDForFrameTiming = video.trackID
       let o = AVAssetReaderVideoCompositionOutput(
         videoTracks: [video],

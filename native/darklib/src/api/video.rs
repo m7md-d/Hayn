@@ -182,8 +182,14 @@ pub fn video_compress_options(
     path: String,
     encoders: VideoEncoders,
     region: Option<VideoCompressRegion>,
+    upscale: Option<bool>,
 ) -> Result<VideoCompressOptions, String> {
     let info = compression_info(&path, region)?;
+    let info = if upscale == Some(true) {
+        video::compress::upscaled(info).map_err(error)?
+    } else {
+        info
+    };
     let o = video::compress::options(&info, &encoders_of(&encoders)).map_err(error)?;
     Ok(VideoCompressOptions {
         codecs: o
@@ -208,6 +214,7 @@ pub fn video_compress_plan(
     encoders: VideoEncoders,
     request: VideoCompressRequest,
     region: Option<VideoCompressRegion>,
+    upscale: Option<bool>,
 ) -> Result<VideoCompressPlan, String> {
     let info = compression_info(&path, region)?;
     let nz = |v: u64| (v > 0).then_some(v);
@@ -223,7 +230,14 @@ pub fn video_compress_plan(
         },
         audio_bitrate: nz(request.audio_bitrate),
     };
-    let p = video::compress::plan(&info, &encoders_of(&encoders), &req).map_err(error)?;
+    let enc = encoders_of(&encoders);
+    let p = if upscale == Some(true) {
+        let info = video::compress::upscaled(info).map_err(error)?;
+        video::compress::plan_upscaled(&info, &enc, &req)
+    } else {
+        video::compress::plan(&info, &enc, &req)
+    }
+    .map_err(error)?;
     Ok(compression_plan_of(p))
 }
 
