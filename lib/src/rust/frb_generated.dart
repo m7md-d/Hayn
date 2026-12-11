@@ -240,6 +240,7 @@ abstract class DarkLibApi extends BaseApi {
     required String path,
     required VideoEncoders encoders,
     VideoCompressRegion? region,
+    bool? upscale,
   });
 
   Future<VideoCompressPlan> crateApiVideoVideoCompressPlan({
@@ -247,6 +248,7 @@ abstract class DarkLibApi extends BaseApi {
     required VideoEncoders encoders,
     required VideoCompressRequest request,
     VideoCompressRegion? region,
+    bool? upscale,
   });
 
   Future<VideoCropEncodePlan> crateApiVideoVideoCropEncodePlan({
@@ -1503,6 +1505,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     required String path,
     required VideoEncoders encoders,
     VideoCompressRegion? region,
+    bool? upscale,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1511,6 +1514,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           sse_encode_String(path, serializer);
           sse_encode_box_autoadd_video_encoders(encoders, serializer);
           sse_encode_opt_box_autoadd_video_compress_region(region, serializer);
+          sse_encode_opt_box_autoadd_bool(upscale, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1523,7 +1527,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiVideoVideoCompressOptionsConstMeta,
-        argValues: [path, encoders, region],
+        argValues: [path, encoders, region, upscale],
         apiImpl: this,
       ),
     );
@@ -1532,7 +1536,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   TaskConstMeta get kCrateApiVideoVideoCompressOptionsConstMeta =>
       const TaskConstMeta(
         debugName: "video_compress_options",
-        argNames: ["path", "encoders", "region"],
+        argNames: ["path", "encoders", "region", "upscale"],
       );
 
   @override
@@ -1541,6 +1545,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     required VideoEncoders encoders,
     required VideoCompressRequest request,
     VideoCompressRegion? region,
+    bool? upscale,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1550,6 +1555,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           sse_encode_box_autoadd_video_encoders(encoders, serializer);
           sse_encode_box_autoadd_video_compress_request(request, serializer);
           sse_encode_opt_box_autoadd_video_compress_region(region, serializer);
+          sse_encode_opt_box_autoadd_bool(upscale, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1562,7 +1568,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiVideoVideoCompressPlanConstMeta,
-        argValues: [path, encoders, request, region],
+        argValues: [path, encoders, request, region, upscale],
         apiImpl: this,
       ),
     );
@@ -1571,7 +1577,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   TaskConstMeta get kCrateApiVideoVideoCompressPlanConstMeta =>
       const TaskConstMeta(
         debugName: "video_compress_plan",
-        argNames: ["path", "encoders", "request", "region"],
+        argNames: ["path", "encoders", "request", "region", "upscale"],
       );
 
   @override
@@ -1834,6 +1840,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as bool;
+  }
+
+  @protected
   ProfileSpace dco_decode_box_autoadd_profile_space(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_profile_space(raw);
@@ -2062,6 +2074,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   AlphaStream? dco_decode_opt_box_autoadd_alpha_stream(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_alpha_stream(raw);
+  }
+
+  @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bool(raw);
   }
 
   @protected
@@ -2444,6 +2462,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bool(deserializer));
+  }
+
+  @protected
   ProfileSpace sse_decode_box_autoadd_profile_space(
     SseDeserializer deserializer,
   ) {
@@ -2730,6 +2754,17 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_alpha_stream(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bool(deserializer));
     } else {
       return null;
     }
@@ -3154,6 +3189,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_profile_space(
     ProfileSpace self,
     SseSerializer serializer,
@@ -3439,6 +3480,16 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_alpha_stream(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bool(self, serializer);
     }
   }
 

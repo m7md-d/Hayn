@@ -93,6 +93,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   AlphaStream dco_decode_box_autoadd_alpha_stream(dynamic raw);
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
   ProfileSpace dco_decode_box_autoadd_profile_space(dynamic raw);
 
   @protected
@@ -183,6 +186,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   AlphaStream? dco_decode_opt_box_autoadd_alpha_stream(dynamic raw);
+
+  @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
 
   @protected
   ProfileSpace? dco_decode_opt_box_autoadd_profile_space(dynamic raw);
@@ -313,6 +319,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   AlphaStream sse_decode_box_autoadd_alpha_stream(SseDeserializer deserializer);
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   ProfileSpace sse_decode_box_autoadd_profile_space(
     SseDeserializer deserializer,
   );
@@ -413,6 +422,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   AlphaStream? sse_decode_opt_box_autoadd_alpha_stream(
     SseDeserializer deserializer,
   );
+
+  @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
   ProfileSpace? sse_decode_opt_box_autoadd_profile_space(
@@ -564,6 +576,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_profile_space(
     ProfileSpace self,
     SseSerializer serializer,
@@ -703,6 +718,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
     AlphaStream? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_profile_space(

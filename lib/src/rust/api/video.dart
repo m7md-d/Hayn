@@ -23,10 +23,12 @@ Future<VideoCompressOptions> videoCompressOptions({
   required String path,
   required VideoEncoders encoders,
   VideoCompressRegion? region,
+  bool? upscale,
 }) => DarkLib.instance.api.crateApiVideoVideoCompressOptions(
   path: path,
   encoders: encoders,
   region: region,
+  upscale: upscale,
 );
 
 /// The numbers for one compress request: size, frame rate, bit rates, the
@@ -36,11 +38,13 @@ Future<VideoCompressPlan> videoCompressPlan({
   required VideoEncoders encoders,
   required VideoCompressRequest request,
   VideoCompressRegion? region,
+  bool? upscale,
 }) => DarkLib.instance.api.crateApiVideoVideoCompressPlan(
   path: path,
   encoders: encoders,
   request: request,
   region: region,
+  upscale: upscale,
 );
 
 /// Reads what the editor needs; throws `unsupported:…` for a file it cannot

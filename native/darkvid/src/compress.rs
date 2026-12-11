@@ -89,6 +89,7 @@ pub struct Plan {
 const SHORT_SIDES: [u32; 3] = [1080, 720, 480];
 const ADVANCED_FPS: [u32; 6] = [24, 25, 30, 48, 50, 60];
 const MIN_BITRATE: u64 = 100_000;
+const UPSCALE_MAX_BITRATE: u64 = 80_000_000;
 const AUDIO_BITRATES: [u64; 5] = [64_000, 96_000, 128_000, 192_000, 256_000];
 
 /// Bits per pixel per frame for each quality (HEVC); H.264 needs about half
@@ -108,6 +109,26 @@ fn bits_per_pixel(codec: VideoCodec, q: Quality, hdr: bool) -> f64 {
 
 fn source_is_hdr(info: &VideoInfo) -> bool {
     info.dolby_vision || matches!(info.transfer, 16 | 18)
+}
+
+/// Describe the SDR frames that QuickSRNet produces before compression.
+pub fn upscaled(mut info: VideoInfo) -> Result<VideoInfo> {
+    if info.width == 0
+        || info.height == 0
+        || info.width > 1920
+        || info.height > 1920
+        || info.width * info.height > 1920 * 1080
+    {
+        return Err(Error::Unsupported("video upscale dimensions"));
+    }
+    info.width *= 2;
+    info.height *= 2;
+    info.transfer = 0;
+    info.dolby_vision = false;
+    info.ten_bit = false;
+    // The original file's bitrate neither describes nor caps these new pixels.
+    info.video_bitrate = 0;
+    Ok(info)
 }
 
 pub fn options(info: &VideoInfo, enc: &Encoders) -> Result<Options> {
@@ -156,6 +177,19 @@ fn scaled(w: u32, h: u32, short_side: Option<u32>) -> (u32, u32) {
 }
 
 pub fn plan(info: &VideoInfo, enc: &Encoders, req: &Request) -> Result<Plan> {
+    plan_with_ceiling(info, enc, req, None)
+}
+
+pub fn plan_upscaled(info: &VideoInfo, enc: &Encoders, req: &Request) -> Result<Plan> {
+    plan_with_ceiling(info, enc, req, Some(UPSCALE_MAX_BITRATE))
+}
+
+fn plan_with_ceiling(
+    info: &VideoInfo,
+    enc: &Encoders,
+    req: &Request,
+    ceiling: Option<u64>,
+) -> Result<Plan> {
     let opts = options(info, enc)?;
     if !opts.codecs.contains(&req.codec) {
         return Err(Error::Unsupported("codec without a hardware encoder"));
@@ -175,7 +209,7 @@ pub fn plan(info: &VideoInfo, enc: &Encoders, req: &Request) -> Result<Plan> {
         let src_pixels = info.width as f64 * info.height as f64 * info.fps;
         Some((info.video_bitrate as f64 * pixels / src_pixels) as u64)
     } else {
-        None
+        ceiling
     };
     let preset = |q| {
         let b = (bits_per_pixel(req.codec, q, hdr) * pixels) as u64;
@@ -367,6 +401,35 @@ mod tests {
             "{}",
             p.estimated_bytes
         );
+    }
+
+    #[test]
+    fn compression_plans_against_upscaled_sdr_frames() {
+        let mut source = phone_4k_hdr();
+        source.width = 384;
+        source.height = 640;
+        source.video_bitrate = 100_000;
+        let frames = upscaled(source).unwrap();
+        assert_eq!((frames.width, frames.height), (768, 1280));
+        assert_eq!(options(&frames, &BOTH).unwrap().short_sides, [720, 480]);
+
+        let mut request = req(VideoCodec::Hevc);
+        request.short_side = None;
+        let full = plan_upscaled(&frames, &BOTH, &request).unwrap();
+        assert_eq!((full.width, full.height, full.fps), (768, 1280, 30.0));
+        assert!(!full.hdr && full.copy_audio);
+        assert!(full.video_bitrate > MIN_BITRATE);
+        assert!(full.presets[0] > full.video_bitrate);
+
+        request.short_side = Some(480);
+        request.video_bitrate = Some(500_000);
+        request.audio_bitrate = Some(96_000);
+        let scaled = plan_upscaled(&frames, &BOTH, &request).unwrap();
+        assert_eq!((scaled.width, scaled.height), (480, 800));
+        assert_eq!(scaled.video_bitrate, 500_000);
+        assert_eq!(scaled.audio_bitrate, 96_000);
+        assert!(!scaled.copy_audio && !scaled.hdr);
+        assert!(upscaled(phone_4k_hdr()).is_err());
     }
 
     #[test]

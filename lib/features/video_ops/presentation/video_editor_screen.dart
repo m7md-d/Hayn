@@ -246,6 +246,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     final task = _upscale
         ? VideoCompressTask.upscale(
             assetId: widget.assetId,
+            request: compression,
             selection: selection,
             sourceRevision: _revision,
             stagedInput: input,
@@ -405,9 +406,9 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
                       if (widget.animation)
                         _animationOptions(facts)
                       else ...[
-                        ..._compressSection(asset, facts),
-                        const SizedBox(height: AppSpacing.md),
                         _upscaleSection(facts),
+                        const SizedBox(height: AppSpacing.md),
+                        ..._compressSection(asset, facts),
                       ],
                       if (!widget.animation && _canSaveHere) ...[
                         const SizedBox(height: AppSpacing.md),
@@ -457,9 +458,11 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
       end: seconds(_trim?.end ?? duration),
       onChanged: (start, end, moved) => setState(() {
         final trim = (start: at(start), end: at(end));
-        _trim = trim.start == Duration.zero && trim.end == duration
+        final next = trim.start == Duration.zero && trim.end == duration
             ? null
             : trim;
+        if (_trim != next) _compress = null;
+        _trim = next;
         _previewPosition = at(moved);
       }),
     );
@@ -493,8 +496,11 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
         rotationQuarters: 0,
       ),
       initialFraction: _crop,
-      onChange: (r) =>
-          setState(() => _crop = r == VideoSelection.fullFrame ? null : r),
+      onChange: (r) => setState(() {
+        final next = r == VideoSelection.fullFrame ? null : r;
+        if (_crop != next) _compress = null;
+        _crop = next;
+      }),
     );
   }
 
@@ -518,6 +524,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
                     tooltip: l.videoEditClear(l.toolCropVideo),
                     onPressed: () => setState(() {
                       _crop = null;
+                      _compress = null;
                       _ratio = CropAspectRatio.free;
                       _cropping = false;
                     }),
@@ -544,10 +551,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     final (width, height) = _selectedSize(facts);
     void setUpscale(bool value) => setState(() {
       _upscale = value;
-      if (value) {
-        _compressing = false;
-        _compress = null;
-      }
+      _compress = null;
     });
     final hdr =
         facts.transfer == 16 || facts.transfer == 18 || facts.dolbyVision;
@@ -586,23 +590,19 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
 
   List<Widget> _compressSection(AssetEntity asset, rust.VideoFacts facts) {
     final l = AppLocalizations.of(context);
+    void setCompressing(bool value) => setState(() {
+      _compressing = value;
+      _compress = null;
+    });
     return [
       _SectionCard(
         child: HaynListCell(
           leadingIcon: Icons.compress_rounded,
           label: l.toolCompressVideo,
-          onTap: () => setState(() {
-            _compressing = !_compressing;
-            if (_compressing) _upscale = false;
-            _compress = null;
-          }),
+          onTap: () => setCompressing(!_compressing),
           trailing: Switch.adaptive(
             value: _compressing,
-            onChanged: (v) => setState(() {
-              _compressing = v;
-              if (v) _upscale = false;
-              _compress = null;
-            }),
+            onChanged: setCompressing,
           ),
         ),
       ),
@@ -613,6 +613,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
           path: _path!,
           facts: facts,
           selection: _selection,
+          upscale: _upscale,
           initialRequest: _compress,
           onChanged: (request) {
             if (mounted) setState(() => _compress = request);
