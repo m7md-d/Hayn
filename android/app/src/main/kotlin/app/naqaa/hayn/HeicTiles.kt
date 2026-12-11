@@ -136,15 +136,12 @@ object HeicTiles {
                 straighten = alpha,
             ) ?: throw IllegalStateException("encode")
             if (alpha) {
-                // A second decode: the colour's bands are gone, and the whole
-                // image is never held twice.
-                bands.close()
-                bands = null
-                val alphaBands = bandsOf(src, false, cropRect) ?: return fail("no decoder for alpha")
-                bands = alphaBands
+                // The same bands: a source decoded whole (PNG, WebP, a HEIC
+                // through the bridge) is decoded once, and the alpha is 8 bits
+                // as the colour's bands are here.
                 alphaFile = File.createTempFile("hayn-heic-alpha-", ".heic", dir)
                 encode(
-                    name, alphaBands, w, h, rows, cols, mirror, degrees, quality, false, alphaFile, mode,
+                    name, bands, w, h, rows, cols, mirror, degrees, quality, false, alphaFile, mode,
                     alphaPlane = true,
                 ) ?: throw IllegalStateException("encode alpha")
             }
