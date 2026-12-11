@@ -112,6 +112,12 @@ if [[ "$TARGET" == *video_upscale_test.dart ]]; then
   cp "$HAYN_VIDEO_UPSCALE_FIXTURE" "$CONTAINER/Documents/video-upscale-input.mov"
   cp "$(dirname "$HAYN_VIDEO_UPSCALE_FIXTURE")/video-upscale-large.mov" \
     "$CONTAINER/Documents/video-upscale-large.mov"
+  # FFmpeg's AAC priming edit and audio ending after the last picture.
+  ffmpeg -nostdin -v error -y \
+    -f lavfi -i 'testsrc2=size=160x96:rate=30:duration=0.9' \
+    -f lavfi -i 'sine=frequency=431:sample_rate=48000:duration=1.001' \
+    -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart \
+    "$CONTAINER/Documents/video-upscale-aac-tail.mp4"
 fi
 case "$TARGET" in
   *animation_qa_test.dart|*animation_editor_test.dart)
@@ -128,3 +134,8 @@ boot
 echo "Running preservation tests on $UDID ($RUNTIME)"
 flutter test "$TARGET" --no-pub -d "$UDID" --reporter expanded --no-uninstall \
   --dart-define=HAYN_TEST_SIMULATOR=true "$@"
+RESULTS="$CONTAINER/Documents/video-editor-results"
+if [[ "$TARGET" == *video_upscale_test.dart && -f "$RESULTS/aac-tail-full.mp4" ]]; then
+  python3 tool/video_research/check_upscale.py \
+    "$RESULTS/aac-tail-source.mp4" "$RESULTS/aac-tail-full.mp4" --preserve-timeline
+fi

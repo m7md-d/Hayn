@@ -21,6 +21,7 @@ import 'package:hayn/features/tasks/presentation/task_detail_screen.dart';
 import 'package:hayn/features/tasks/presentation/tasks_screen.dart';
 import 'package:hayn/features/video_ops/data/video_compress_task.dart';
 import 'package:hayn/features/video_ops/data/video_failure.dart';
+import 'package:hayn/features/video_ops/data/video_selection.dart';
 import 'package:hayn/features/video_ops/data/video_source.dart';
 import 'package:hayn/features/video_ops/data/video_task.dart';
 import 'package:hayn/features/video_ops/presentation/video_editor_screen.dart';
@@ -109,6 +110,56 @@ void main() {
       filename: 'hayn-test-upscale-large.mov',
     ))!;
   });
+
+  for (final trim in [
+    null,
+    (
+      start: const Duration(milliseconds: 100),
+      end: const Duration(milliseconds: 990),
+    ),
+  ]) {
+    testWidgets(
+      trim == null
+          ? 'AAC tail survives full upscale on iOS'
+          : 'AAC tail respects the explicit trim end on iOS',
+      (_) async {
+        final source = File('${docs.path}/video-upscale-aac-tail.mp4');
+        final sourceFacts = await rust.videoFacts(path: source.path);
+        expect(sourceFacts.durationUs, 1001000);
+        final fixture = (await GallerySaver.saveVideo(
+          source,
+          filename: 'hayn-aac-tail-source.mp4',
+        ))!;
+        final task = VideoCompressTask.upscale(
+          assetId: fixture.id,
+          selection: VideoSelection(trim: trim),
+          reviewBeforeSave: true,
+        );
+        try {
+          final events = await task.run().toList();
+          expect(events.last, isA<TaskSucceeded>());
+          final review = task.review!;
+          final results = Directory('${docs.path}/video-editor-results');
+          await results.create(recursive: true);
+          await source.copy('${results.path}/aac-tail-source.mp4');
+          final label = trim == null ? 'full' : 'trimmed';
+          await review.output.copy('${results.path}/aac-tail-$label.mp4');
+          final expected = trim == null
+              ? sourceFacts.durationUs
+              : (trim.end - trim.start).inMicroseconds;
+          expect(task.outputMedia?.durationUs, closeTo(expected, 1000));
+          expect(review.mismatch, isNull);
+          expect(task.plan?.copyAudio, isTrue);
+          await task.saveReview();
+          expect(task.outputAssetIds, hasLength(1));
+        } finally {
+          await task.discardResult();
+        }
+      },
+      skip:
+          !Platform.isIOS || !const bool.fromEnvironment('HAYN_TEST_SIMULATOR'),
+    );
+  }
 
   for (final compress in [false, true]) {
     testWidgets(

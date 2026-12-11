@@ -26,6 +26,25 @@ def rgb(frame, width, x, y):
     return frame[offset:offset + 3]
 
 
+def verify_preserved_timeline(source, output):
+    fields = "frame=best_effort_timestamp_time"
+    before = probe(source, "v:0", "frames", fields)
+    after = probe(output, "v:0", "frames", fields)
+    assert len(before) == len(after) > 0, (len(before), len(after))
+    for a, b in zip(before, after):
+        key = "best_effort_timestamp_time"
+        assert abs(float(a[key]) - float(b[key])) <= 0.000002, (a, b)
+
+    fields = "packet=pts_time,data_hash"
+    original = probe(source, "a:0", "packets", fields, "-show_data_hash", "sha256")
+    copied = probe(output, "a:0", "packets", fields, "-show_data_hash", "sha256")
+    assert len(original) == len(copied) > 0, (len(original), len(copied))
+    for a, b in zip(original, copied):
+        assert a["data_hash"] == b["data_hash"], (a, b)
+        assert abs(float(a["pts_time"]) - float(b["pts_time"])) <= 0.000002, (a, b)
+    print(f"Preserved {len(after)} frame timestamps and {len(copied)} AAC packet hashes and timestamps")
+
+
 def verify(source, output, output_size):
     fields = "frame=best_effort_timestamp_time,duration_time"
     before = probe(source, "v:0", "frames", fields)
@@ -76,5 +95,9 @@ if __name__ == "__main__":
     parser.add_argument("source")
     parser.add_argument("output")
     parser.add_argument("--size", type=int, nargs=2, default=(608, 1280))
+    parser.add_argument("--preserve-timeline", action="store_true")
     args = parser.parse_args()
-    verify(args.source, args.output, args.size)
+    if args.preserve_timeline:
+        verify_preserved_timeline(args.source, args.output)
+    else:
+        verify(args.source, args.output, args.size)
