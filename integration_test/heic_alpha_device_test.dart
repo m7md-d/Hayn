@@ -7,6 +7,7 @@
 // tool/test_android_device.sh. On an iPhone the same file reads those
 // artifacts through ImageIO, copied into Documents/preservation-fixtures/
 // heic-alpha/ with Apple's apple_heic_alpha.heic (tool/test_ios_device.sh).
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -42,6 +43,33 @@ Future<Uint8List> _fixture(String name) async {
   }
 }
 
+/// [name] when the computer serves it, else null.
+Future<Uint8List?> _optionalFixture(String name) async {
+  final client = HttpClient();
+  try {
+    final res = await (await client.getUrl(
+      Uri.parse('$_fixturesUrl/$name'),
+    )).close();
+    if (res.statusCode != HttpStatus.ok) return null;
+    final b = BytesBuilder(copy: false);
+    await for (final chunk in res) {
+      b.add(chunk);
+    }
+    return b.takeBytes();
+  } finally {
+    client.close();
+  }
+}
+
+/// The process's resident memory now, in MB (VmRSS). The peak counter
+/// cannot be reset by an app, so the test samples this while it works.
+int _rssMb() {
+  final line = File(
+    '/proc/self/status',
+  ).readAsLinesSync().firstWhere((l) => l.startsWith('VmRSS:'));
+  return int.parse(line.split(RegExp(r'\s+'))[1]) ~/ 1024;
+}
+
 /// Alpha: a left-to-right ramp on top, 50 px blocks of 0 and 255 below; the
 /// colour is (200, rows, 60) everywhere, transparent pixels included.
 int _alpha(int x, int y) => y < _h ~/ 2
@@ -58,11 +86,12 @@ Uint8List _source() {
 
 /// The app's Android decode of [heic]: the platform's pixels with the HEIF
 /// alpha restored (HeifAlpha), as an image.
-Future<img.Image> _read(Uint8List heic) async {
+Future<img.Image> _read(Uint8List heic, {int maxEdge = 0}) async {
   final png = await NativeImageEncoder.bakeUpright(
     source: heic,
     keepMetadata: false,
     keepOriginalTime: false,
+    maxEdge: maxEdge,
   );
   expect(png, isNotNull);
   return img.decodePng(png!)!;
@@ -170,6 +199,78 @@ void main() {
     }
     report['apple-alpha-worst'] = worst;
     expect(worst, lessThanOrEqualTo(16));
+  });
+
+  // Large images (docs/31): time and peak memory of a 24 MP transparent PNG
+  // and Apple's transparent HEIC of it, against the same picture opaque, and
+  // the output's alpha against the source's (both read at 1500 px). Runs when
+  // the computer serves the large-*.png/heic made by the study script.
+  testWidgets('large transparent images to HEIC: time, memory, alpha', (
+    _,
+  ) async {
+    if (!Platform.isAndroid) return;
+    for (final name in [
+      'large-rgb.png',
+      'large-opaque-rgba.png',
+      'large-alpha.png',
+      'large-alpha.heic',
+    ]) {
+      final source = await _optionalFixture(name);
+      if (source == null) {
+        report['large'] = 'not served';
+        return;
+      }
+      final facts = await SourceInspector.inspect(source);
+      // Three runs: a phone's timings move with its temperature.
+      final times = <int>[];
+      final peaks = <int>[];
+      late EncodedImage result;
+      for (var run = 0; run < 3; run++) {
+        final before = _rssMb();
+        var peak = before;
+        final sampler = Timer.periodic(const Duration(milliseconds: 20), (_) {
+          final now = _rssMb();
+          if (now > peak) peak = now;
+        });
+        final watch = Stopwatch()..start();
+        try {
+          result = await ImageEncoder.encode(
+            source: source,
+            target: DefaultFormat.heic,
+            quality: 90,
+            facts: facts,
+            keepMetadata: true,
+          );
+        } finally {
+          sampler.cancel();
+        }
+        times.add(watch.elapsedMilliseconds);
+        peaks.add(peak - before);
+      }
+      final entry = <String, Object>{
+        'ms': times,
+        'rssRiseMb': peaks,
+        'bytes': result.bytes.length,
+        'alpha': '${(await DarkLibCore.inspect(result.bytes))!.alpha}',
+      };
+      if (facts.alpha == true) {
+        final a = await _read(source, maxEdge: 1500);
+        final b = await _read(result.bytes, maxEdge: 1500);
+        expect((b.width, b.height), (a.width, a.height));
+        var worst = 0;
+        var sum = 0;
+        for (final p in b) {
+          final d = (p.a.toInt() - a.getPixel(p.x, p.y).a.toInt()).abs();
+          worst = d > worst ? d : worst;
+          sum += d;
+        }
+        entry['alphaWorst'] = worst;
+        entry['alphaMean'] = sum / (b.width * b.height);
+        expect(sum / (b.width * b.height), lessThan(0.5));
+        expect(worst, lessThanOrEqualTo(24));
+      }
+      report['large $name'] = entry;
+    }
   });
 
   // ImageIO reads Android's files: the pattern's alpha, and Apple's own
