@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -10,7 +11,7 @@ import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/features/animated/data/image_sequence.dart';
 import 'package:hayn/features/animated/data/photo_animation.dart';
 import 'package:hayn/features/animated/data/photo_animation_task.dart';
-import 'package:hayn/features/animated/presentation/animation_comparison_images.dart';
+import 'package:hayn/features/animated/presentation/animation_comparison_player.dart';
 import 'package:hayn/features/animated/presentation/compress_animation_screen.dart';
 import 'package:hayn/shared/file_size.dart';
 import 'package:hayn/shared/widgets/comparison_viewer.dart';
@@ -20,72 +21,56 @@ import 'package:integration_test/integration_test.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('comparison restarts both animations in the same display frame', (
+  testWidgets('comparison plays a GIF and its AVIF on one clock (ANIM-10)', (
     tester,
   ) async {
-    final original = _wideGif();
+    final original = _colourGif();
     final sourceSize = await animationDimensions(original);
-    final task = PhotoAnimationTask.recompress(
+    final preview = await PhotoAnimationTask.recompress(
       sourceAssetId: 'fixture',
-      format: PhotoFormat.webp,
+      format: PhotoFormat.avif,
       maxEdge: null,
       quality: 75,
-    );
-    final preview = await task.preview(original, sourceSize);
-    expect(sourceSize, const Size(1200, 24));
+    ).preview(original, sourceSize);
     expect(await animationDimensions(preview), sourceSize);
-    expect(task.outputAssetIds, isEmpty);
 
-    final comparison = AnimationComparisonImages(original, preview);
-    final before = comparison.before.resolve(ImageConfiguration.empty);
-    final firstBefore = Completer<(Duration, int)>();
-    final firstAfter = Completer<(Duration, int)>();
-    ImageStreamListener listen(Completer<(Duration, int)> first) {
-      var receivedFirst = false;
-      return ImageStreamListener((info, synchronous) async {
-        try {
-          if (receivedFirst) return;
-          receivedFirst = true;
-          final timestamp = SchedulerBinding.instance.currentFrameTimeStamp;
-          final rgba = (await info.image.toByteData())!;
-          first.complete((timestamp, rgba.getUint8(0)));
-        } catch (error, trace) {
-          first.completeError(error, trace);
-        } finally {
-          info.dispose();
-        }
-      }, onError: first.completeError);
+    final player = await AnimationComparisonPlayer.prepare(original, preview);
+    addTearDown(player.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Row(
+          children: [
+            Expanded(
+              child: AnimationComparisonSide(player: player, after: false),
+            ),
+            Expanded(
+              child: AnimationComparisonSide(player: player, after: true),
+            ),
+          ],
+        ),
+      ),
+    );
+    player.play(const TestVSync());
+    final seen = <int>{};
+    // Three seconds: about seven plays of 400 ms.
+    for (var step = 0; step < 60; step++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      final before = player.before!.clone(), after = player.after!.clone();
+      final (b, a) = (await _colour(before), await _colour(after));
+      before.dispose();
+      after.dispose();
+      expect(a, b, reason: 'step $step: the same frame on both sides');
+      expect(b, player.index);
+      seen.add(b);
     }
-
-    final beforeListener = listen(firstBefore);
-    final afterListener = listen(firstAfter);
-    before.addListener(beforeListener);
-    await tester.pump(const Duration(milliseconds: 16));
-    final after = comparison.after.resolve(ImageConfiguration.empty);
-    after.addListener(afterListener);
-    try {
-      await _pumpUntil(
-        tester,
-        () => firstBefore.isCompleted && firstAfter.isCompleted,
-      );
-      final (beforeTime, beforeRed) = await firstBefore.future.timeout(
-        const Duration(seconds: 1),
-      );
-      final (afterTime, afterRed) = await firstAfter.future.timeout(
-        const Duration(seconds: 1),
-      );
-      expect(beforeTime, afterTime);
-      expect(beforeRed, greaterThan(220));
-      expect(afterRed, greaterThan(220));
-      debugPrint(
-        'First frame (µs): source=${beforeTime.inMicroseconds}, '
-        'preview=${afterTime.inMicroseconds}; source and preview: 1200×24',
-      );
-    } finally {
-      before.removeListener(beforeListener);
-      after.removeListener(afterListener);
-      comparison.evict();
-    }
+    expect(seen, {0, 1, 2, 3});
+    debugPrint(
+      'GIF and AVIF (${sourceSize.width.toInt()}×'
+      '${sourceSize.height.toInt()}): same frame in 60 of 60 steps, '
+      'frames ${player.frames.name}',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets(
@@ -244,4 +229,32 @@ Future<void> _pumpUntil(WidgetTester tester, bool Function() done) async {
     await Future<void>.delayed(const Duration(milliseconds: 25));
   }
   expect(done(), isTrue);
+}
+
+// Red, green, blue, white, 100 ms each: a frame is told by its colour.
+const _colours = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)];
+
+Uint8List _colourGif() {
+  final encoder = img.GifEncoder();
+  for (final (r, g, b) in _colours) {
+    encoder.addFrame(
+      img.Image(width: 320, height: 160)..clear(img.ColorRgb8(r, g, b)),
+      duration: 10,
+    );
+  }
+  return encoder.finish()!;
+}
+
+Future<int> _colour(ui.Image image) async {
+  final rgba = (await image.toByteData())!;
+  final at = (image.height ~/ 2 * image.width + image.width ~/ 2) * 4;
+  final (r, g, b) = (
+    rgba.getUint8(at),
+    rgba.getUint8(at + 1),
+    rgba.getUint8(at + 2),
+  );
+  return _colours.indexWhere(
+    (c) =>
+        (c.$1 - r).abs() < 40 && (c.$2 - g).abs() < 40 && (c.$3 - b).abs() < 40,
+  );
 }
