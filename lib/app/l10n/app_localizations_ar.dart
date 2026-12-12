@@ -246,7 +246,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get toolCompressVideoDesc => 'تقليل حجم الفيديو';
 
   @override
-  String get toolRemoveAudio => 'حذف الصوت';
+  String get toolRemoveAudio => 'إزالة الصوت';
 
   @override
   String get removeAudioConfirmMessage => 'سيُحفظ الفيديو بدون صوت.';
