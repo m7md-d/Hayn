@@ -388,6 +388,16 @@ class _TilesPainter extends CustomPainter {
     }
   }
 
+  // A rebuild from above makes a new painter with the same tiles: paint only
+  // when what it draws changed.
   @override
-  bool shouldRepaint(_TilesPainter old) => true;
+  bool shouldRepaint(_TilesPainter old) {
+    if (old.draws.length != draws.length) return true;
+    for (var i = 0; i < draws.length; i++) {
+      final (rect, image) = draws[i];
+      final (oldRect, oldImage) = old.draws[i];
+      if (rect != oldRect || !identical(image, oldImage)) return true;
+    }
+    return false;
+  }
 }

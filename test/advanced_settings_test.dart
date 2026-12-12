@@ -195,12 +195,108 @@ void main() {
         ),
       ),
     );
-    expect(tester.widget<Slider>(find.byType(Slider)).min, 30);
+    final steps = tester.widget<Slider>(find.byType(Slider));
+    expect(steps.min, 30);
+    expect(steps.divisions, 14, reason: 'without the option: as before');
     await state.read(advancedSettingsProvider.notifier).setLowQuality(true);
     await tester.pumpAndSettle();
     final slider = tester.widget<Slider>(find.byType(Slider));
     expect(slider.min, 1);
-    expect(slider.divisions, 99);
+    // Undivided, so Flutter draws the thumb under the finger instead of
+    // easing it 75 ms toward each of 99 values.
+    expect(slider.divisions, isNull);
+  });
+
+  testWidgets('dragging the quality track tells the screen once, where it '
+      'ends, while its number follows the finger', (tester) async {
+    final heard = <double>[];
+    final state = await pump(
+      tester,
+      Scaffold(
+        body: SingleChildScrollView(
+          child: HaynAdvancedSettingsCard(
+            format: DefaultFormat.jpeg,
+            quality: 80,
+            keepMetadata: true,
+            onFormatChanged: (_) {},
+            onQualityChanged: heard.add,
+            onKeepMetaChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    await state.read(advancedSettingsProvider.notifier).setLowQuality(true);
+    await tester.pumpAndSettle();
+    final track = tester.getRect(find.byType(Slider));
+    final drag = await tester.startGesture(
+      Offset(track.right - 30, track.center.dy),
+    );
+    final shown = <String>{};
+    var lastShown = '';
+    for (var i = 0; i < 60; i++) {
+      await drag.moveBy(Offset(-track.width / 60, 0));
+      await tester.pump(const Duration(milliseconds: 8));
+      lastShown = tester
+          .widget<HaynValueSlider>(find.byType(HaynValueSlider))
+          .valueLabel!;
+      shown.add(lastShown);
+    }
+    expect(heard, isEmpty, reason: 'nothing above rebuilds mid-drag');
+    expect(shown.length, greaterThan(40), reason: 'the number follows');
+    await drag.up();
+    await tester.pump();
+    // The last number shown is what the screen hears (RTL here: 100).
+    expect(heard, [double.parse(lastShown)]);
+    expect(heard.single, isNot(80));
+  });
+
+  testWidgets('from 1 the track gives whole values, one haptic tick each', (
+    tester,
+  ) async {
+    var haptics = 0;
+    final heard = <double>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method.startsWith('HapticFeedback')) haptics++;
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final state = await pump(
+      tester,
+      Scaffold(
+        body: SingleChildScrollView(
+          child: HaynAdvancedSettingsCard(
+            format: DefaultFormat.jpeg,
+            quality: 50,
+            keepMetadata: true,
+            onFormatChanged: (_) {},
+            onQualityChanged: heard.add,
+            onKeepMetaChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    await state.read(advancedSettingsProvider.notifier).setLowQuality(true);
+    await tester.pumpAndSettle();
+    final track = tester.getRect(find.byType(Slider));
+    final drag = await tester.startGesture(track.center);
+    final values = <double>[];
+    // Pixel by pixel: many reports per value on an undivided track.
+    for (var i = 0; i < 90; i++) {
+      await drag.moveBy(const Offset(-1, 0));
+      await tester.pump(const Duration(milliseconds: 8));
+      final v = tester.widget<Slider>(find.byType(Slider)).value;
+      if (values.isEmpty || values.last != v) values.add(v);
+    }
+    await drag.up();
+    await tester.pump();
+
+    expect(values.length, greaterThan(10));
+    expect(values.every((v) => v == v.roundToDouble()), isTrue);
+    expect(haptics, values.length - 1, reason: 'a tick per new value only');
+    expect(heard.single, heard.single.roundToDouble());
   });
 
   testWidgets('the advanced screen turns haptics off for the whole app', (

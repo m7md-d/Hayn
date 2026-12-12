@@ -890,17 +890,11 @@ abstract class AppLocalizations {
   /// **'Quality down to 1%'**
   String get advancedLowQuality;
 
-  /// No description provided for @advancedLowQualityOn.
+  /// No description provided for @advancedLowQualityHint.
   ///
   /// In en, this message translates to:
-  /// **'Quality slider from 1%'**
-  String get advancedLowQualityOn;
-
-  /// No description provided for @advancedLowQualityOff.
-  ///
-  /// In en, this message translates to:
-  /// **'Quality slider from 30%'**
-  String get advancedLowQualityOff;
+  /// **'The default minimum is 30%'**
+  String get advancedLowQualityHint;
 
   /// No description provided for @advancedSectionVideo.
   ///
