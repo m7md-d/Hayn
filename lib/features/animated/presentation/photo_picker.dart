@@ -15,9 +15,29 @@ Future<List<String>?> pickAnimationPhotos(
   ),
 );
 
+/// The same picker over the library's videos (VID-33); [existing] are shown
+/// chosen and cannot be picked again.
+Future<List<String>?> pickLibraryVideos(
+  BuildContext context, {
+  required String title,
+  Set<String> existing = const {},
+}) => Navigator.of(context).push<List<String>>(
+  MaterialPageRoute(
+    builder: (_) =>
+        _PhotoPicker(existing: existing, type: RequestType.video, title: title),
+    fullscreenDialog: true,
+  ),
+);
+
 class _PhotoPicker extends StatefulWidget {
-  const _PhotoPicker({required this.existing});
+  const _PhotoPicker({
+    required this.existing,
+    this.type = RequestType.image,
+    this.title,
+  });
   final Set<String> existing;
+  final RequestType type;
+  final String? title;
   @override
   State<_PhotoPicker> createState() => _PhotoPickerState();
 }
@@ -48,7 +68,7 @@ class _PhotoPickerState extends State<_PhotoPicker> {
         denied = !permission.hasAccess;
         if (denied) return;
         final paths = await PhotoManager.getAssetPathList(
-          type: RequestType.image,
+          type: widget.type,
           onlyAll: true,
         );
         if (paths.isEmpty) {
@@ -77,7 +97,7 @@ class _PhotoPickerState extends State<_PhotoPicker> {
     final l = AppLocalizations.of(context);
     return Scaffold(
       appBar: HaynModalAppBar(
-        title: l.photoChoose,
+        title: widget.title ?? l.photoChoose,
         doneLabel: '${l.commonDone} (${selected.length})',
         onDone: selected.isEmpty
             ? null
@@ -123,7 +143,9 @@ class _PhotoPickerState extends State<_PhotoPicker> {
                   final existing = widget.existing.contains(id);
                   final chosen = selected.contains(id);
                   return Semantics(
-                    label: l.photoNumber(index + 1),
+                    label: widget.type == RequestType.image
+                        ? l.photoNumber(index + 1)
+                        : null,
                     selected: existing || chosen,
                     button: true,
                     child: InkWell(

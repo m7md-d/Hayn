@@ -957,9 +957,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'This format can\'t be cleaned losslessly yet — use Compress (turn off \"Keep photo info\") to strip it without keeping quality artefacts.';
 
   @override
-  String get videoOneAtATime => 'Open one video at a time for this tool';
-
-  @override
   String get playbackUnavailable => 'Playback unavailable';
 
   @override
@@ -1600,6 +1597,40 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get videoQualityLow => 'Low';
+
+  @override
+  String get videoBatchTitle => 'Process videos';
+
+  @override
+  String videoBatchCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count videos',
+      one: '1 video',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get videoBatchAdd => 'Add videos';
+
+  @override
+  String get videoBatchAlreadyCompressed => 'Already compressed';
+
+  @override
+  String get videoBatchEtaUnderMinute => 'Under a minute';
+
+  @override
+  String videoBatchEtaMinutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count minutes',
+      one: '1 minute',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get videoCompressionAdvanced => 'Advanced settings';

@@ -49,8 +49,16 @@ import '../../image_ops/data/current_asset_bytes.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 
 class AssetDetailScreen extends ConsumerStatefulWidget {
-  const AssetDetailScreen({required this.assetId, super.key});
+  const AssetDetailScreen({
+    required this.assetId,
+    this.bareVideo = false,
+    super.key,
+  });
   final String assetId;
+
+  /// Just this video, without the tools or the library strip: the batch
+  /// screen's player (VID-33).
+  final bool bareVideo;
 
   @override
   ConsumerState<AssetDetailScreen> createState() => _AssetDetailScreenState();
@@ -102,8 +110,14 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   void initState() {
     super.initState();
     _entries = ref.read(libraryProvider).entries;
-    final found = _entries.indexWhere((e) => e.id == widget.assetId);
-    if (found < 0) {
+    final found = widget.bareVideo
+        ? -1
+        : _entries.indexWhere((e) => e.id == widget.assetId);
+    if (widget.bareVideo) {
+      _entries = [LibraryEntry(id: widget.assetId, type: AssetType.video)];
+      _currentIndex = 0;
+      _standalone = true;
+    } else if (found < 0) {
       // The id isn't in the current spine — e.g. opened straight from a task's
       // "View" before the index has synced the freshly-saved asset. Stand up a
       // one-item spine for exactly this asset so the viewer shows the right
@@ -620,7 +634,19 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     }
 
     final isVideo = _entries[_currentIndex].isVideo;
-    _ensureFacts(_curId);
+    if (!widget.bareVideo) _ensureFacts(_curId);
+    final playbackBar = ValueListenableBuilder<VideoControls?>(
+      valueListenable: _videoControls,
+      builder: (context, controls, _) => controls == null
+          ? const SizedBox.shrink()
+          : VideoPlaybackBar(
+              playback: controls.playback,
+              start: controls.start,
+              end: controls.end(),
+              onSeek: controls.seek,
+              onFullscreen: controls.fullscreen,
+            ),
+    );
 
     // Transparent scaffold so the rubber-band dismiss can fade the bg down to
     // fully transparent (the library tab shows through). A black Container
@@ -758,33 +784,26 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      ValueListenableBuilder<VideoControls?>(
-                        valueListenable: _videoControls,
-                        builder: (context, controls, _) => controls == null
-                            ? const SizedBox.shrink()
-                            : VideoPlaybackBar(
-                                playback: controls.playback,
-                                start: controls.start,
-                                end: controls.end(),
-                                onSeek: controls.seek,
-                                onFullscreen: controls.fullscreen,
-                              ),
-                      ),
-                      if (_entries.length > 1)
-                        AssetFilmstrip(
-                          entries: _entries,
-                          currentIndex: _currentIndex,
-                          onSelect: _jumpToIndex,
-                          onScrub: _scrubToIndex,
+                      if (widget.bareVideo)
+                        SafeArea(top: false, child: playbackBar)
+                      else ...[
+                        playbackBar,
+                        if (_entries.length > 1)
+                          AssetFilmstrip(
+                            entries: _entries,
+                            currentIndex: _currentIndex,
+                            onSelect: _jumpToIndex,
+                            onScrub: _scrubToIndex,
+                          ),
+                        // The bottom bar's "more" is for additional TOOLS
+                        // (its own topic) — distinct from the app-bar dots
+                        // which are asset actions (share/duplicate/delete).
+                        _DetailActionBar(
+                          tools: _tools(AppLocalizations.of(context)),
+                          moreOpen: _moreOpen,
+                          onMore: _toggleMore,
                         ),
-                      // The bottom bar's "more" is for additional TOOLS
-                      // (its own topic) — distinct from the app-bar dots
-                      // which are asset actions (share/duplicate/delete).
-                      _DetailActionBar(
-                        tools: _tools(AppLocalizations.of(context)),
-                        moreOpen: _moreOpen,
-                        onMore: _toggleMore,
-                      ),
+                      ],
                     ],
                   ),
                 ),

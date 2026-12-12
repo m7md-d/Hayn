@@ -17,6 +17,7 @@ import '../../features/library/presentation/providers/library_provider.dart';
 import '../../features/library/presentation/widgets/selection_toolbar.dart';
 import '../../shared/widgets/widgets.dart';
 import '../../features/video_ops/presentation/confirm_remove_audio.dart';
+import '../../features/video_ops/presentation/video_batch_screen.dart';
 import '../../features/tasks/presentation/widgets/tasks_tab_icon.dart';
 import '../../features/image_ops/data/current_asset_bytes.dart';
 
@@ -64,23 +65,31 @@ class _AppShellState extends ConsumerState<AppShell> {
     // The PageView (SwipeableTabs) animates itself to match.
   }
 
-  // Video tools are per-video for now (no batch video engine yet). Route a
-  // single selected video to its screen; for several, ask to pick one.
-  void _withSelectedVideo(BuildContext context, ValueChanged<String> action) {
+  // One selected video opens its tool; several open the batch screen on the
+  // tool's tab (VID-33).
+  void _withSelectedVideo(
+    BuildContext context,
+    VideoBatchTool tool,
+    ValueChanged<String> single,
+  ) {
     HapticFeedback.lightImpact();
     final ids = ref.read(libraryProvider).selectedIds.toList();
     if (ids.isEmpty) return;
-    if (ids.length > 1) {
-      HaynSnack.info(context, AppLocalizations.of(context).videoOneAtATime);
-      return;
-    }
-    action(ids.single);
+    if (ids.length == 1) return single(ids.single);
+    unawaited(_openBatch(context, ids, tool));
   }
 
-  void _videoRoute(BuildContext context, String base) => _withSelectedVideo(
-    context,
-    (id) => context.push('$base/${Uri.encodeComponent(id)}'),
-  );
+  Future<void> _openBatch(
+    BuildContext context,
+    List<String> ids,
+    VideoBatchTool tool,
+  ) async {
+    final started = await context.push<bool>(
+      '/video-batch',
+      extra: (ids: ids, tool: tool),
+    );
+    if (started == true) ref.read(libraryProvider.notifier).clearSelection();
+  }
 
   /// Selection "more" → animate photos, share or delete the whole selection.
   List<SelectionMoreAction> _selectionMore(
@@ -210,10 +219,30 @@ class _AppShellState extends ConsumerState<AppShell> {
                     extra: libraryState.selectedIds.toList(),
                   );
                 },
-                onVideoEdit: () => _videoRoute(context, '/video-edit'),
-                onTrim: () => _videoRoute(context, '/trim'),
+                onVideoEdit: () => _withSelectedVideo(
+                  context,
+                  VideoBatchTool.compress,
+                  (id) =>
+                      context.push('/video-edit/${Uri.encodeComponent(id)}'),
+                ),
+                onTrim: libraryState.selectedIds.length > 1
+                    ? null
+                    : () => _withSelectedVideo(
+                        context,
+                        VideoBatchTool.compress,
+                        (id) =>
+                            context.push('/trim/${Uri.encodeComponent(id)}'),
+                      ),
+                onRemoveMusic: libraryState.selectedIds.length > 1
+                    ? () => _withSelectedVideo(
+                        context,
+                        VideoBatchTool.removeMusic,
+                        (_) {},
+                      )
+                    : null,
                 onRemoveAudio: () => _withSelectedVideo(
                   context,
+                  VideoBatchTool.removeSound,
                   (id) => unawaited(confirmRemoveAudio(context, ref, id)),
                 ),
                 onStripMetadata: () async {
