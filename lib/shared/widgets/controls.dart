@@ -523,21 +523,31 @@ class HaynListSection extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadius.lg),
           ),
           clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              for (var i = 0; i < children.length; i++) ...[
-                children[i],
-                if (i < children.length - 1)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 60),
-                    child: Divider(
-                      color: hc.border,
-                      thickness: AppHairline.thickness,
-                      height: AppHairline.thickness,
+          // No touch ink on the rows: it paints on the page's Material,
+          // under this card, so only the square corners outside its radius
+          // lit up (user decision 2026-12-12: no effect).
+          child: Theme(
+            data: theme.copyWith(
+              splashFactory: NoSplash.splashFactory,
+              highlightColor: Colors.transparent,
+              splashColor: Colors.transparent,
+            ),
+            child: Column(
+              children: [
+                for (var i = 0; i < children.length; i++) ...[
+                  children[i],
+                  if (i < children.length - 1)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 60),
+                      child: Divider(
+                        color: hc.border,
+                        thickness: AppHairline.thickness,
+                        height: AppHairline.thickness,
+                      ),
                     ),
-                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
         if (footer != null)
