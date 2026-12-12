@@ -4,7 +4,10 @@ import 'package:intl/intl.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_runner.dart';
+import '../../animated/data/export_still_frame_task.dart';
 import '../../animated/data/photo_animation_task.dart';
+import '../../audio/data/music_removal_task.dart';
+import '../data/remove_audio_task.dart';
 import '../data/video_compress_task.dart';
 import '../data/video_edit_task.dart';
 import '../data/video_failure.dart';
@@ -89,11 +92,21 @@ extension VideoOutputMismatchText on VideoOutputMismatch {
 }
 
 extension MediaTaskItemCount on MediaTask {
-  String itemCountLabel(AppLocalizations l) =>
-      this is VideoTask ||
-          (this is PhotoAnimationTask && (this as PhotoAnimationTask).fromVideo)
-      ? l.taskVideoItemsCount(itemCount)
-      : l.taskItemsCount(itemCount);
+  /// The task's sources, by kind (UI-24): a video task counts videos, even
+  /// when it writes photos (frames) or works on the sound.
+  String itemCountLabel(AppLocalizations l) => switch (this) {
+    // One source, however many frames it saves: a video when the frames
+    // have video times, otherwise an animated photo.
+    ExportStillFrameTask(:final videoTimestampUs) =>
+      videoTimestampUs != null ? l.taskVideoItemsCount(1) : l.taskItemsCount(1),
+    VideoTask() || RemoveAudioTask() => l.taskVideoItemsCount(itemCount),
+    MusicRemovalTask(:final input) when input.isVideo => l.taskVideoItemsCount(
+      itemCount,
+    ),
+    PhotoAnimationTask(:final fromVideo) when fromVideo =>
+      l.taskVideoItemsCount(itemCount),
+    _ => l.taskItemsCount(itemCount),
+  };
 }
 
 String videoDimensions(VideoTaskMedia m) => '${m.width} × ${m.height}';

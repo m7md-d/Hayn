@@ -24,6 +24,7 @@ import 'tasks_screen.dart'
     show
         taskTitleFor,
         taskIconFor,
+        taskPhaseLabel,
         openTaskOutput,
         taskRelativeTime,
         taskElapsedLabel,
@@ -211,7 +212,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        progress.phase,
+                        taskPhaseLabel(progress.phase, l),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: hc.text2,
                         ),

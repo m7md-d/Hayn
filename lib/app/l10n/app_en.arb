@@ -132,6 +132,13 @@
   "taskStatusCancelled": "Cancelled",
   "taskStatusFailed": "Failed",
   "taskRemaining": "remaining",
+  "taskPhasePrepare": "Preparing",
+  "taskPhaseProcess": "Processing",
+  "taskPhaseVerify": "Checking",
+  "taskPhaseSave": "Saving",
+  "taskPhaseDone": "Done",
+  "taskPhaseItems": "{done} of {total}",
+  "@taskPhaseItems": {"placeholders": {"done": {"type": "int"}, "total": {"type": "int"}}},
   "taskProgressLabel": "{phase} — {percent}%",
   "@taskProgressLabel": {
     "placeholders": {
