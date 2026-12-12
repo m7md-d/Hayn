@@ -782,6 +782,42 @@ abstract class AppLocalizations {
   /// **'remaining'**
   String get taskRemaining;
 
+  /// No description provided for @taskPhasePrepare.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing'**
+  String get taskPhasePrepare;
+
+  /// No description provided for @taskPhaseProcess.
+  ///
+  /// In en, this message translates to:
+  /// **'Processing'**
+  String get taskPhaseProcess;
+
+  /// No description provided for @taskPhaseVerify.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking'**
+  String get taskPhaseVerify;
+
+  /// No description provided for @taskPhaseSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving'**
+  String get taskPhaseSave;
+
+  /// No description provided for @taskPhaseDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get taskPhaseDone;
+
+  /// No description provided for @taskPhaseItems.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total}'**
+  String taskPhaseItems(int done, int total);
+
   /// No description provided for @taskProgressLabel.
   ///
   /// In en, this message translates to:

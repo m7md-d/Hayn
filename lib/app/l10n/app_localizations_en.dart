@@ -393,6 +393,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get taskRemaining => 'remaining';
 
   @override
+  String get taskPhasePrepare => 'Preparing';
+
+  @override
+  String get taskPhaseProcess => 'Processing';
+
+  @override
+  String get taskPhaseVerify => 'Checking';
+
+  @override
+  String get taskPhaseSave => 'Saving';
+
+  @override
+  String get taskPhaseDone => 'Done';
+
+  @override
+  String taskPhaseItems(int done, int total) {
+    return '$done of $total';
+  }
+
+  @override
   String taskProgressLabel(String phase, int percent) {
     return '$phase — $percent%';
   }

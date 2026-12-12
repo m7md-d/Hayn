@@ -132,6 +132,12 @@
   "taskStatusCancelled": "ملغاة",
   "taskStatusFailed": "فشلت",
   "taskRemaining": "متبقّية",
+  "taskPhasePrepare": "تجهيز",
+  "taskPhaseProcess": "معالجة",
+  "taskPhaseVerify": "تحقّق",
+  "taskPhaseSave": "حفظ",
+  "taskPhaseDone": "اكتمل",
+  "taskPhaseItems": "{done} من {total}",
   "taskProgressLabel": "{phase} — {percent}٪",
   "@taskProgressLabel": {
     "placeholders": {

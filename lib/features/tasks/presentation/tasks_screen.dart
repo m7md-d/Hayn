@@ -210,6 +210,23 @@ String taskTitleFor(MediaTask task, AppLocalizations l) {
   };
 }
 
+/// The phase a task reports, in the user's language (UI-46). Tasks write
+/// short internal names; a batch writes "done/total".
+String taskPhaseLabel(String phase, AppLocalizations l) {
+  final items = RegExp(r'^(\d+)/(\d+)$').firstMatch(phase);
+  if (items != null) {
+    return l.taskPhaseItems(int.parse(items[1]!), int.parse(items[2]!));
+  }
+  return switch (phase) {
+    'prepare' => l.taskPhasePrepare,
+    'verify' => l.taskPhaseVerify,
+    'save' => l.taskPhaseSave,
+    'done' => l.taskPhaseDone,
+    // `process`, `encode`, `mux`: the work itself.
+    _ => l.taskPhaseProcess,
+  };
+}
+
 IconData taskIconFor(TaskType t) => switch (t) {
   TaskType.compress || TaskType.convert => Icons.compress_rounded,
   TaskType.crop => Icons.crop_rounded,
@@ -372,7 +389,10 @@ class _TaskCard extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.s1),
               Text(
-                l.taskProgressLabel(progress.phase, progress.percent),
+                l.taskProgressLabel(
+                  taskPhaseLabel(progress.phase, l),
+                  progress.percent,
+                ),
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: hc.text2,
                   fontFeatures: const [FontFeature.tabularFigures()],

@@ -407,6 +407,26 @@ class AppLocalizationsAr extends AppLocalizations {
   String get taskRemaining => 'متبقّية';
 
   @override
+  String get taskPhasePrepare => 'تجهيز';
+
+  @override
+  String get taskPhaseProcess => 'معالجة';
+
+  @override
+  String get taskPhaseVerify => 'تحقّق';
+
+  @override
+  String get taskPhaseSave => 'حفظ';
+
+  @override
+  String get taskPhaseDone => 'اكتمل';
+
+  @override
+  String taskPhaseItems(int done, int total) {
+    return '$done من $total';
+  }
+
+  @override
   String taskProgressLabel(String phase, int percent) {
     return '$phase — $percent٪';
   }
