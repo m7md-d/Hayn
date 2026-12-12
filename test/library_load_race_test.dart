@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -9,9 +10,12 @@ import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
+import 'package:hayn/data/index/media_index_service.dart';
+import 'package:hayn/features/library/presentation/providers/asset_entity_cache.dart';
+import 'package:hayn/features/library/presentation/providers/thumbnail_cache.dart';
 import 'package:hayn/features/library/domain/entities/media_filter.dart';
 import 'package:hayn/features/library/presentation/providers/library_provider.dart';
-import 'package:photo_manager/photo_manager.dart' show AssetType;
+import 'package:photo_manager/photo_manager.dart' show AssetEntity, AssetType;
 
 // RV-05: a grid load that ends after a newer one started publishes nothing.
 // Before, switching the filter twice let the first query, finishing last,
@@ -68,6 +72,31 @@ TaskState _state(MediaTask task, TaskStatus status) => TaskState(
       ? const []
       : List.unmodifiable(task.outputAssetIds),
 );
+
+/// The device library as a list the test changes.
+class _Device implements AssetMetadataSource {
+  _Device(this.assets);
+  List<AssetEntity> assets;
+
+  @override
+  Future<int> count() async => assets.length;
+
+  @override
+  Future<List<AssetEntity>> range(int start, int end) async =>
+      assets.sublist(start, end.clamp(0, assets.length));
+
+  @override
+  void invalidate() {}
+}
+
+AssetEntity _photo(String id, {required int modified, int height = 2532}) =>
+    AssetEntity(
+      id: id,
+      typeInt: 1,
+      width: 1170,
+      height: height,
+      modifiedDateSecond: modified,
+    );
 
 void main() {
   test('a filter load that ends last does not replace the newer one', () async {
@@ -134,5 +163,58 @@ void main() {
     expect(freshTaskOutputs([], [ready]), isEmpty);
     expect(freshTaskOutputs([ready], [saved]), ['reviewed-copy']);
     expect(freshTaskOutputs([saved], [saved]), isEmpty);
+  });
+
+  test('a photo edited outside Hayn drops its cached entity and thumbnail '
+      '(IMG-52)', () async {
+    final db = MediaIndexDatabase(NativeDatabase.memory());
+    final device = _Device([
+      _photo('edited', modified: 10),
+      _photo('kept', modified: 10),
+    ]);
+    final service = MediaIndexService(
+      db: db,
+      source: device,
+      sizeLookup: (_) async => {},
+    );
+    final container = ProviderContainer(
+      overrides: [
+        mediaIndexDatabaseProvider.overrideWithValue(db),
+        mediaIndexServiceProvider.overrideWithValue(service),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(db.close);
+    final library = container.read(libraryProvider.notifier)..markIndexReady();
+    await library.syncAfterLibraryChange();
+
+    // What the grid and viewer cached of both photos before the edit.
+    final old = Uint8List.fromList([1, 2, 3]);
+    for (final id in ['edited', 'kept']) {
+      AssetEntityCache.put(id, _photo(id, modified: 10));
+      ThumbnailCache.put(id, old);
+    }
+    addTearDown(() {
+      for (final id in ['edited', 'kept']) {
+        AssetEntityCache.evict(id);
+        ThumbnailCache.evict(id);
+      }
+    });
+    final evicted = <String>[];
+    final sub = ThumbnailCache.evicted.listen(evicted.add);
+    addTearDown(sub.cancel);
+
+    // Cropped in Photos: same id, newer modification, new dimensions.
+    device.assets = [
+      _photo('edited', modified: 20, height: 945),
+      _photo('kept', modified: 10),
+    ];
+    await library.syncAfterLibraryChange();
+
+    expect(AssetEntityCache.get('edited'), isNull);
+    expect(ThumbnailCache.get('edited'), isNull);
+    expect(evicted, ['edited']); // the tile on screen loads it again
+    expect(AssetEntityCache.get('kept'), isNotNull);
+    expect(ThumbnailCache.get('kept'), old);
   });
 }

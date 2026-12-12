@@ -678,6 +678,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
   @visibleForTesting
   void markIndexReady() => _indexReady = true;
 
+  /// The sync a device-library change runs, without its debounce.
+  @visibleForTesting
+  Future<void> syncAfterLibraryChange() => _ensureSync(refresh: true);
+
   /// Routes a fresh load to the index (whole-library, no asset.file) or, inside
   /// an album / before the index is built, the legacy photo_manager path.
   Future<void> _reload() async {
@@ -724,11 +728,18 @@ class LibraryNotifier extends Notifier<LibraryState> {
       final index = ref.read(mediaIndexServiceProvider);
       final db = ref.read(mediaIndexDatabaseProvider);
       if (refresh) index.invalidateSource();
-      final removed = await index.syncMetadata();
+      final (:removed, :edited) = await index.syncMetadata();
       // Drop deleted assets from the entity cache at once so the grid stops
       // rendering their (now-dangling) thumbnails before the spine reloads.
       for (final id in removed) {
         AssetEntityCache.evict(id);
+      }
+      // A photo edited outside Hayn (a crop in Photos) has new pixels and
+      // dimensions: the cached entity and thumbnail are the old photo, which
+      // the viewer would draw under the new one (IMG-52).
+      for (final id in edited) {
+        AssetEntityCache.evict(id);
+        ThumbnailCache.evict(id);
       }
       _indexReady = (await db.totalCount()) > 0;
       if (_dbMode) await _loadIndexSpine();

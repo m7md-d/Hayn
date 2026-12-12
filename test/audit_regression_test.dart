@@ -37,6 +37,11 @@ import 'package:hayn/src/rust/frb_generated.dart';
 import 'package:image/image.dart' as img;
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:hayn/data/index/index_providers.dart';
+import 'package:hayn/data/index/media_index_database.dart';
+import 'package:hayn/shared/file_size.dart';
 import 'support/encoded_headers.dart';
 
 class _TransplantDarkLib extends Fake implements DarkLibApi {
@@ -98,6 +103,20 @@ class _FakeThumbAsset extends Fake implements AssetEntity {
     int frame = 0,
     PMCancelToken? cancelToken,
   }) async => thumbBytes;
+}
+
+/// A photo whose readable bytes are smaller than the size the library lists,
+/// as an edited iOS photo reads its rendition (IMG-51).
+class _EditedAsset extends _FakeThumbAsset {
+  _EditedAsset(super.id, super.thumbBytes, this.current);
+
+  final Uint8List current;
+
+  @override
+  AssetType get type => AssetType.image;
+
+  @override
+  Future<Uint8List?> get originBytes async => current;
 }
 
 class _RecordingRegion extends RegionImage {
@@ -822,4 +841,70 @@ void main() {
       expect(tester.getSize(paneImages.first), viewerSize);
     },
   );
+
+  testWidgets('compress compares with the size the library lists (IMG-51)', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+
+    const listed = 7361434; // the original PNG, as the library shows it
+    final current = encodedHeader(DefaultFormat.jpeg);
+    final thumb = Uint8List.fromList(
+      img.encodePng(img.Image(width: 40, height: 30)),
+    );
+    AssetEntityCache.put('edited', _EditedAsset('edited', thumb, current));
+    final db = MediaIndexDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.upsertAll([
+      MediaAssetsCompanion.insert(
+        id: 'edited',
+        type: 1,
+        sizeBytes: const Value(listed),
+      ),
+    ]);
+
+    final prevAndroid = NativeImageEncoder.onAndroid;
+    NativeImageEncoder.onAndroid = false;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('hayn/metadata');
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'encodeImage') {
+        // Larger than [current], so its size cannot stand in for the base.
+        return Uint8List.fromList([...current, ...List.filled(4096, 0)]);
+      }
+      return null;
+    });
+    addTearDown(() {
+      NativeImageEncoder.onAndroid = prevAndroid;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [mediaIndexDatabaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          theme: AppTheme.light,
+          home: const CompressScreen(assetIds: ['edited']),
+        ),
+      ),
+    );
+    // Drift and the encode run on real async work.
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    expect(find.text(formatFileSize(listed)), findsWidgets);
+    expect(find.text(formatFileSize(current.length)), findsNothing);
+  });
 }

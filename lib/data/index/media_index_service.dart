@@ -100,12 +100,16 @@ class MediaIndexService {
 
   /// Enumerate the whole library, write new and edited assets, prune vanished
   /// rows. An edited asset's size is forgotten so the size pass reads it
-  /// again. Returns the ids that were pruned (deleted on device since the last
-  /// sync) so the caller can drop them from any in-memory caches immediately.
-  Future<Set<String>> syncMetadata({int batch = 500}) async {
+  /// again. Returns the ids pruned (deleted on device since the last sync) and
+  /// the ids edited (in Photos or elsewhere, IMG-52), so the caller can drop
+  /// both from its in-memory caches at once.
+  Future<({Set<String> removed, Set<String> edited})> syncMetadata({
+    int batch = 500,
+  }) async {
     final total = await source.count();
     final known = await db.modifiedDates();
     final seen = <String>{};
+    final editedIds = <String>{};
 
     for (var start = 0; start < total; start += batch) {
       final end = math.min(start + batch, total);
@@ -122,6 +126,7 @@ class MediaIndexService {
             if (known.containsKey(a.id)) a.id,
         ];
         if (edited.isNotEmpty) await db.clearSizes(edited);
+        editedIds.addAll(edited);
       }
       for (final a in assets) {
         seen.add(a.id);
@@ -130,7 +135,7 @@ class MediaIndexService {
 
     final removed = known.keys.toSet().difference(seen);
     if (removed.isNotEmpty) await db.deleteIds(removed);
-    return removed;
+    return (removed: removed, edited: editedIds);
   }
 
   /// Fill missing byte sizes from the platform's cheap native lookup only.
