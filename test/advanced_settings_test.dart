@@ -299,6 +299,31 @@ void main() {
     expect(heard.single, heard.single.roundToDouble());
   });
 
+  testWidgets('a settings row leaves no touch ink (it lit the card corners)', (
+    tester,
+  ) async {
+    await pump(tester, const AdvancedSettingsScreen());
+    final l = AppLocalizations.of(
+      tester.element(find.byType(AdvancedSettingsScreen)),
+    );
+    final row = find.ancestor(
+      of: find.text(l.advancedHaptics),
+      matching: find.byType(InkWell),
+    );
+    final theme = Theme.of(tester.element(row));
+    expect(theme.splashFactory, NoSplash.splashFactory);
+    expect(theme.highlightColor.a, 0);
+    expect(theme.splashColor.a, 0);
+    // Held down: nothing is drawn on the page's Material.
+    final press = await tester.startGesture(tester.getCenter(row));
+    await tester.pump(const Duration(milliseconds: 200));
+    final page = tester.renderObject(
+      find.ancestor(of: row, matching: find.byType(Material)).last,
+    );
+    expect(page, isNot(paints..circle()));
+    await press.up();
+  });
+
   testWidgets('the advanced screen turns haptics off for the whole app', (
     tester,
   ) async {
