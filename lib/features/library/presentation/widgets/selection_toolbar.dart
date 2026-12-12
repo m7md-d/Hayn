@@ -10,6 +10,7 @@ import '../../../../data/index/index_providers.dart';
 import '../../../settings/providers/preferences_providers.dart';
 import '../../../../shared/widgets/bar_tray.dart';
 import '../providers/library_provider.dart';
+import 'bar_slots.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SelectionToolbar — replaces the bottom nav while the user is selecting
@@ -19,14 +20,15 @@ import '../providers/library_provider.dart';
 //   │  ≈ 1.2 GB → 320 MB · −73%   ⓘ approximate           │
 //   └─────────────────────────────────────────────────────┘
 //   ┌─ Action row ────────────────────────────────────────┐
-//   │  [Compress] [Clean] [Surgical] [More]               │
+//   │  four cells: the tools that fit, or three + [More]   │
 //   └─────────────────────────────────────────────────────┘
 //
 // The savings chip is asynchronous (file-size lookups happen in parallel)
 // and uses the user's default format + quality as the projection target.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// A tool that "more" reveals above the toolbar.
+/// A tool beyond the selection's fixed ones; the toolbar places it on the
+/// bar or in "more" by the same rule as the viewer (UI-45).
 typedef SelectionMoreAction = ({
   IconData icon,
   String label,
@@ -62,7 +64,8 @@ class SelectionToolbar extends ConsumerStatefulWidget {
   final VoidCallback onTrim;
   final VoidCallback onRemoveAudio;
 
-  /// Built when "more" opens, so it reflects the selection at that moment.
+  /// The tools after the fixed ones, built with the toolbar so they follow
+  /// the selection.
   final List<SelectionMoreAction> Function() moreActions;
 
   @override
@@ -70,33 +73,29 @@ class SelectionToolbar extends ConsumerStatefulWidget {
 }
 
 class _SelectionToolbarState extends ConsumerState<SelectionToolbar> {
-  List<SelectionMoreAction> _more = const [];
+  /// The bar's cells, as in the viewer (UI-45).
+  static const _slots = 4;
+
+  /// The tools a row of "more" holds; it is not bound by [_slots].
+  static const _trayColumns = 5;
+
+  bool _moreOpen = false;
 
   @override
   void didUpdateWidget(SelectionToolbar old) {
     super.didUpdateWidget(old);
     // Its tools were for the previous selection.
     if (!widget.hasSelection || old.isVideo != widget.isVideo) {
-      _more = const [];
+      _moreOpen = false;
     }
   }
-
-  void _toggleMore() =>
-      setState(() => _more = _more.isEmpty ? widget.moreActions() : const []);
 
   @override
   Widget build(BuildContext context) {
     final hc = context.hc;
     final l = AppLocalizations.of(context);
     final hasSelection = widget.hasSelection;
-    final more = _ToolbarAction(
-      icon: _more.isEmpty ? Icons.more_horiz_rounded : Icons.close_rounded,
-      label: l.selectionMore,
-      enabled: hasSelection,
-      batchSupported: true,
-      onTap: _toggleMore,
-    );
-    final actions = widget.isVideo
+    final fixed = widget.isVideo
         ? [
             _ToolbarAction(
               icon: Icons.video_settings_rounded,
@@ -120,7 +119,6 @@ class _SelectionToolbarState extends ConsumerState<SelectionToolbar> {
               batchSupported: false,
               onTap: widget.onRemoveAudio,
             ),
-            more,
           ]
         : [
             _ToolbarAction(
@@ -138,28 +136,40 @@ class _SelectionToolbarState extends ConsumerState<SelectionToolbar> {
               batchSupported: true,
               onTap: widget.onStripMetadata,
             ),
-            more,
           ];
-    // The extra tools sit in the toolbar's own columns, ending above "more".
-    final extra = [
-      for (var i = _more.length; i < actions.length; i++) const Spacer(),
-      for (final action in _more)
-        Expanded(
-          child: _ToolbarAction(
-            icon: action.icon,
-            label: action.label,
-            tone: action.destructive
-                ? _ToolbarTone.danger
-                : _ToolbarTone.neutral,
-            enabled: hasSelection,
-            batchSupported: true,
-            onTap: () {
-              setState(() => _more = const []);
-              action.onTap();
-            },
-          ),
+    final tools = [
+      ...fixed,
+      for (final action in widget.moreActions())
+        _ToolbarAction(
+          icon: action.icon,
+          label: action.label,
+          tone: action.destructive ? _ToolbarTone.danger : _ToolbarTone.neutral,
+          enabled: hasSelection,
+          batchSupported: true,
+          onTap: () {
+            if (_moreOpen) setState(() => _moreOpen = false);
+            action.onTap();
+          },
         ),
     ];
+    final (:bar, :more) = splitBarTools(tools, slots: _slots);
+    final open = _moreOpen && more.isNotEmpty;
+    final cells = [
+      ...bar,
+      if (more.isNotEmpty)
+        _ToolbarAction(
+          icon: open ? Icons.close_rounded : Icons.more_horiz_rounded,
+          label: l.selectionMore,
+          enabled: hasSelection,
+          batchSupported: true,
+          onTap: () => setState(() => _moreOpen = !_moreOpen),
+        ),
+    ];
+    // A row's tools share its whole width evenly, never packed to one side.
+    Widget row(List<Widget> items) => SizedBox(
+      height: 64,
+      child: Row(children: [for (final item in items) Expanded(child: item)]),
+    );
 
     final decoration = BoxDecoration(
       color: hc.surface,
@@ -170,10 +180,16 @@ class _SelectionToolbarState extends ConsumerState<SelectionToolbar> {
     // "More" lays its tools over the grid above the toolbar, so the toolbar
     // and the grid stay where they are.
     return HaynBarTray(
-      open: _more.isNotEmpty,
+      open: open,
       tray: DecoratedBox(
         decoration: decoration,
-        child: SizedBox(height: 64, child: Row(children: extra)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final items in trayRows(more, columns: _trayColumns))
+              row(items),
+          ],
+        ),
       ),
       child: Container(
         decoration: decoration,
@@ -195,14 +211,7 @@ class _SelectionToolbarState extends ConsumerState<SelectionToolbar> {
                   child: const _SavingsChip(),
                 ),
               // ── Action row — image vs video. ─────────────────────────────
-              SizedBox(
-                height: 64,
-                child: Row(
-                  children: [
-                    for (final action in actions) Expanded(child: action),
-                  ],
-                ),
-              ),
+              row(cells),
             ],
           ),
         ),

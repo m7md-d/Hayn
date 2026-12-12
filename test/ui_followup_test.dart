@@ -488,7 +488,7 @@ void main() {
           ),
         );
         final tools = selection
-            ? [l.toolAnimateFromPhotos, l.actionShare, l.commonDelete]
+            ? [l.actionShare, l.commonDelete]
             : [
                 l.toolRemoveAudio,
                 l.stillExtract,
@@ -498,15 +498,16 @@ void main() {
         for (final tool in tools) {
           expect(find.text(tool), findsNothing);
         }
-        if (!selection) {
-          // Four cells, as for a photo: three tools and "more" (UI-45).
-          for (final tool in [
-            l.toolTrim,
-            l.toolCropVideo,
-            l.toolCompressVideo,
-          ]) {
-            expect(find.text(tool), findsOneWidget);
-          }
+        // Four cells: three tools and "more" (UI-45).
+        for (final tool
+            in selection
+                ? [
+                    l.selectionCompress,
+                    l.selectionStripMetadata,
+                    l.toolAnimateFromPhotos,
+                  ]
+                : [l.toolTrim, l.toolCropVideo, l.toolCompressVideo]) {
+          expect(find.text(tool), findsOneWidget);
         }
         final more = find.text(l.selectionMore);
         final barAt = tester.getRect(more);
@@ -542,6 +543,38 @@ void main() {
       },
     );
   }
+
+  testWidgets('one selected photo has its four tools on the bar (UI-45)', (
+    tester,
+  ) async {
+    // Animating needs two photos: with one, share and delete fill the bar's
+    // last cells and there is no "more".
+    final library = _Library(
+      const LibraryState(
+        entries: [LibraryEntry(id: 'a', type: AssetType.image)],
+      ),
+    );
+    final state = container(library, _Tasks([]));
+    addTearDown(state.dispose);
+    await prepare(tester, state);
+    library.enterSelectionMode();
+    library.toggleSelection('a', AssetType.image);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final l = AppLocalizations.of(
+      tester.element(find.byType(SelectionToolbar)),
+    );
+    for (final tool in [
+      l.selectionCompress,
+      l.selectionStripMetadata,
+      l.actionShare,
+      l.commonDelete,
+    ]) {
+      expect(find.text(tool), findsOneWidget);
+    }
+    expect(find.text(l.selectionMore), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+  });
 
   for (final (megapixels, dimmed) in [(30, true), (12, false)]) {
     testWidgets('upscale is ${dimmed ? 'grey' : 'available'} for a '
