@@ -866,6 +866,138 @@ abstract class AppLocalizations {
   /// **'Advanced settings'**
   String get settingsSectionAdvanced;
 
+  /// No description provided for @advancedToolbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Toolbar'**
+  String get advancedToolbar;
+
+  /// No description provided for @advancedToolbarHint.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, other{Tools and their order for each kind · {count} cells}}'**
+  String advancedToolbarHint(int count);
+
+  /// No description provided for @advancedSectionPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos'**
+  String get advancedSectionPhotos;
+
+  /// No description provided for @advancedLowQuality.
+  ///
+  /// In en, this message translates to:
+  /// **'Quality down to 1%'**
+  String get advancedLowQuality;
+
+  /// No description provided for @advancedLowQualityOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Quality slider from 1%'**
+  String get advancedLowQualityOn;
+
+  /// No description provided for @advancedLowQualityOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Quality slider from 30%'**
+  String get advancedLowQualityOff;
+
+  /// No description provided for @advancedSectionVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get advancedSectionVideo;
+
+  /// No description provided for @advancedSectionInterface.
+  ///
+  /// In en, this message translates to:
+  /// **'Interface'**
+  String get advancedSectionInterface;
+
+  /// No description provided for @advancedHaptics.
+  ///
+  /// In en, this message translates to:
+  /// **'Haptics'**
+  String get advancedHaptics;
+
+  /// No description provided for @toolbarKindPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo'**
+  String get toolbarKindPhoto;
+
+  /// No description provided for @toolbarKindVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get toolbarKindVideo;
+
+  /// No description provided for @toolbarKindAnimated.
+  ///
+  /// In en, this message translates to:
+  /// **'Animated'**
+  String get toolbarKindAnimated;
+
+  /// No description provided for @toolbarPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'The bar in the viewer'**
+  String get toolbarPreview;
+
+  /// No description provided for @toolbarSlots.
+  ///
+  /// In en, this message translates to:
+  /// **'Bar cells'**
+  String get toolbarSlots;
+
+  /// No description provided for @toolbarShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Shown, in order'**
+  String get toolbarShown;
+
+  /// No description provided for @toolbarHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden'**
+  String get toolbarHidden;
+
+  /// No description provided for @toolbarOnBar.
+  ///
+  /// In en, this message translates to:
+  /// **'Bar'**
+  String get toolbarOnBar;
+
+  /// No description provided for @toolbarReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Default order'**
+  String get toolbarReset;
+
+  /// No description provided for @toolbarHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide {tool}'**
+  String toolbarHide(String tool);
+
+  /// No description provided for @toolbarShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show {tool}'**
+  String toolbarShow(String tool);
+
+  /// No description provided for @toolbarEarlier.
+  ///
+  /// In en, this message translates to:
+  /// **'Move {tool} earlier'**
+  String toolbarEarlier(String tool);
+
+  /// No description provided for @toolbarLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Move {tool} later'**
+  String toolbarLater(String tool);
+
   /// No description provided for @settingsLargeVideoUpscale.
   ///
   /// In en, this message translates to:

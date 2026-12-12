@@ -15,7 +15,7 @@ import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/features/image_ops/data/gallery_saver.dart';
 import 'package:hayn/features/library/presentation/asset_detail_screen.dart';
 import 'package:hayn/features/library/presentation/providers/library_provider.dart';
-import 'package:hayn/features/settings/presentation/settings_screen.dart';
+import 'package:hayn/features/settings/presentation/advanced_settings_screen.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/features/tasks/presentation/task_detail_screen.dart';
 import 'package:hayn/features/tasks/presentation/tasks_screen.dart';
@@ -659,7 +659,7 @@ void main() {
       addTearDown(container.dispose);
       final router = GoRouter(
         routes: [
-          GoRoute(path: '/', builder: (_, _) => const SettingsScreen()),
+          GoRoute(path: '/', builder: (_, _) => const AdvancedSettingsScreen()),
           GoRoute(
             path: '/asset',
             builder: (_, _) => AssetDetailScreen(assetId: largeAsset.id),
@@ -692,7 +692,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final l = AppLocalizations.of(
-        tester.element(find.byType(SettingsScreen)),
+        tester.element(find.byType(AdvancedSettingsScreen)),
       );
 
       Future<void> openMore() async {

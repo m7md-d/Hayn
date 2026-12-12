@@ -20,6 +20,7 @@ import 'package:hayn/features/image_ops/presentation/compress_screen.dart';
 import 'package:hayn/features/library/presentation/asset_detail_screen.dart';
 import 'package:hayn/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:hayn/features/settings/presentation/settings_screen.dart';
+import 'package:hayn/features/settings/providers/advanced_preferences.dart';
 import 'package:hayn/features/library/presentation/providers/asset_entity_cache.dart';
 import 'package:hayn/features/library/presentation/providers/library_provider.dart';
 import 'package:hayn/features/library/presentation/widgets/selection_toolbar.dart';
@@ -135,10 +136,14 @@ void main() {
     _Library library,
     _Tasks tasks, {
     VideoBatchEstimator? estimator,
+    AdvancedSettings advanced = const AdvancedSettings(),
   }) => ProviderContainer(
     overrides: [
       libraryProvider.overrideWith(() => library),
       taskRunnerProvider.overrideWith(() => tasks),
+      advancedSettingsProvider.overrideWith(
+        () => AdvancedSettingsNotifier(initial: advanced),
+      ),
       videoBatchEstimatorProvider.overrideWithValue(
         estimator ?? _Estimator(compressed: {'c'}),
       ),
@@ -1073,5 +1078,72 @@ void main() {
     expect(find.textContaining('≈'), findsNothing);
     expect(find.text('100MB'), findsNWidgets(2), reason: 'each source size');
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('the viewer bar follows the toolbar settings (SET-01)', (
+    tester,
+  ) async {
+    AssetEntityCache.put(
+      'video',
+      AssetEntity(id: 'video', typeInt: 2, width: 1920, height: 1080),
+    );
+    final state = container(
+      _Library(
+        const LibraryState(
+          entries: [LibraryEntry(id: 'video', type: AssetType.video)],
+        ),
+      ),
+      _Tasks([]),
+      advanced: const AdvancedSettings(
+        barSlots: 5,
+        tools: {
+          ViewerKind.video: ViewerToolOrder(
+            order: [
+              ViewerTool.separateMusic,
+              ViewerTool.trim,
+              ViewerTool.cropVideo,
+              ViewerTool.compressVideo,
+              ViewerTool.removeAudio,
+              ViewerTool.upscaleVideo,
+              ViewerTool.still,
+              ViewerTool.animate,
+            ],
+            hidden: {ViewerTool.trim},
+          ),
+        },
+      ),
+    );
+    addTearDown(state.dispose);
+    await prepare(
+      tester,
+      state,
+      home: const AssetDetailScreen(assetId: 'video'),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    final l = AppLocalizations.of(
+      tester.element(find.byType(AssetDetailScreen)),
+    );
+    // Six tools for a 1080p video (no upscale) on five cells: four, then
+    // "more"; trim is hidden; music comes first (rightmost in Arabic).
+    final bar = [
+      l.toolSeparateMusic,
+      l.toolCropVideo,
+      l.toolCompressVideo,
+      l.toolRemoveAudio,
+      l.selectionMore,
+    ];
+    final centres = [
+      for (final label in bar) tester.getCenter(find.text(label)).dx,
+    ];
+    for (var i = 1; i < centres.length; i++) {
+      expect(centres[i], lessThan(centres[i - 1]), reason: bar[i]);
+    }
+    expect(find.text(l.toolTrim), findsNothing);
+    expect(find.text(l.stillExtract), findsNothing, reason: 'in "more"');
+    await tester.tap(find.text(l.selectionMore));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text(l.stillExtract), findsOneWidget);
+    expect(find.text(l.toolAnimateFromVideo), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
   });
 }
