@@ -386,7 +386,7 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
                   else
                     HaynPrimaryButton(
                       label: l.audioStartSeparation,
-                      icon: Icons.graphic_eq_rounded,
+                      icon: Icons.music_off_rounded,
                       onPressed: _start,
                       size: HaynButtonSize.large,
                     ),

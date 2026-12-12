@@ -68,7 +68,7 @@ IconData viewerToolIcon(ViewerTool tool) => switch (tool) {
   ViewerTool.trim => Icons.content_cut_rounded,
   ViewerTool.removeAudio => Icons.volume_off_rounded,
   ViewerTool.animate => Icons.gif_box_outlined,
-  ViewerTool.separateMusic => Icons.graphic_eq_rounded,
+  ViewerTool.separateMusic => Icons.music_off_rounded,
 };
 
 String viewerToolLabel(ViewerTool tool, AppLocalizations l) => switch (tool) {
