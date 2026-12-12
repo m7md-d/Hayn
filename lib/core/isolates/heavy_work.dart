@@ -212,6 +212,19 @@ class HeavyWork {
     return true;
   }
 
+  /// The memory something held outside the gate may take now: the
+  /// platform's figure less its reserve and the running jobs' estimates.
+  /// Null where the platform reports nothing (the iOS simulator).
+  Future<int?> room() async {
+    DeviceMemory? memory;
+    try {
+      memory = await _memory();
+    } catch (_) {
+      return null;
+    }
+    return memory == null ? null : _room(memory, except: null);
+  }
+
   /// What a job may use: the platform's figure less its reserve and less
   /// what the running jobs other than [except] are expected to take.
   int _room(DeviceMemory memory, {required _Job? except}) {

@@ -16,7 +16,7 @@ import '../../library/presentation/widgets/animated_asset_image.dart';
 import '../data/image_sequence.dart';
 import '../data/photo_animation.dart';
 import '../data/photo_animation_task.dart';
-import 'animation_comparison_images.dart';
+import 'animation_comparison_player.dart';
 
 class CompressAnimationScreen extends ConsumerStatefulWidget {
   const CompressAnimationScreen({
@@ -33,7 +33,8 @@ class CompressAnimationScreen extends ConsumerStatefulWidget {
       _CompressAnimationState();
 }
 
-class _CompressAnimationState extends ConsumerState<CompressAnimationScreen> {
+class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
+    with TickerProviderStateMixin {
   late final ImageProvider? _original = animatedAssetImage(widget.bytes);
   late PhotoFormat _format = switch (ImageProbe.sniff(widget.bytes)) {
     SniffedFormat.avif => PhotoFormat.avif,
@@ -49,7 +50,8 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen> {
   int _generation = 0;
   Timer? _debounce;
   PhotoAnimationTask? _previewTask;
-  AnimationComparisonImages? _comparison;
+  AnimationComparisonPlayer? _player;
+  int? _previewSize;
 
   @override
   void initState() {
@@ -85,12 +87,13 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen> {
     _debounce?.cancel();
     final previous = _previewTask;
     if (previous != null) unawaited(previous.cancel());
-    _comparison?.evict();
+    _retire(_player);
     setState(() {
       change?.call();
       _failed = _sourceSize == null && _failed;
       _previewReady = false;
-      _comparison = null;
+      _player = null;
+      _previewSize = null;
     });
     final size = _sourceSize;
     if (size == null) return;
@@ -98,13 +101,25 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen> {
       final task = _previewTask = _request();
       try {
         final preview = await task.preview(widget.bytes, size);
-        if (mounted && generation == _generation) {
-          // Keep the comparison widget mounted, including its zoom and divider.
-          setState(
-            () =>
-                _comparison = AnimationComparisonImages(widget.bytes, preview),
-          );
+        bool stale() => !mounted || generation != _generation;
+        if (stale()) return;
+        // Both files decoded whole, then one clock for both (ANIM-10).
+        final player = await AnimationComparisonPlayer.prepare(
+          widget.bytes,
+          preview,
+          cancelled: stale,
+        );
+        if (stale()) {
+          player.dispose();
+          return;
         }
+        // Keep the comparison widget mounted, including its zoom and divider.
+        setState(() {
+          _player = player;
+          _previewSize = preview.lengthInBytes;
+          _previewReady = true;
+        });
+        player.play(this);
       } catch (_) {
         if (mounted && generation == _generation) {
           MediaDiagnostics.record(
@@ -124,7 +139,7 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen> {
   void dispose() {
     _debounce?.cancel();
     unawaited(_previewTask?.cancel());
-    _comparison?.evict();
+    _player?.dispose();
     super.dispose();
   }
 
@@ -134,26 +149,16 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen> {
     Navigator.pop(context);
   }
 
-  void _finishPreview(
-    AnimationComparisonImages comparison, {
-    bool failed = false,
-  }) {
-    if (_previewReady || _failed) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _comparison != comparison || _previewReady || _failed) {
-        return;
-      }
-      setState(() {
-        _previewReady = !failed;
-        _failed = failed;
-      });
-    });
+  /// Disposed once the frame that still paints it has passed.
+  void _retire(AnimationComparisonPlayer? player) {
+    if (player == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => player.dispose());
   }
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final comparison = _comparison;
+    final player = _player;
     final sourceSize = _sourceSize;
     Widget image(ImageProvider provider) => Image(
       image: provider,
@@ -178,26 +183,15 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen> {
             child: HaynComparisonViewer(
               beforeLabel: l.compressOriginalLabel,
               afterLabel: l.compressPreviewLabel,
-              before: switch (comparison?.before ?? _original) {
-                final ImageProvider source => image(source),
-                _ => const SizedBox.shrink(),
-              },
-              after: comparison == null
+              before: player != null
+                  ? AnimationComparisonSide(player: player, after: false)
+                  : switch (_original) {
+                      final ImageProvider source => image(source),
+                      _ => const SizedBox.shrink(),
+                    },
+              after: player == null
                   ? const SizedBox.shrink()
-                  : Image(
-                      image: comparison.after,
-                      width: double.infinity,
-                      height: double.infinity,
-                      fit: BoxFit.contain,
-                      frameBuilder: (_, child, frame, _) {
-                        if (frame != null) _finishPreview(comparison);
-                        return child;
-                      },
-                      errorBuilder: (_, __, ___) {
-                        _finishPreview(comparison, failed: true);
-                        return const SizedBox.shrink();
-                      },
-                    ),
+                  : AnimationComparisonSide(player: player, after: true),
               statusLabel: _failed
                   ? l.compressPreviewFailed
                   : _previewReady
@@ -226,10 +220,7 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen> {
                 ),
                 const SizedBox(width: AppSpacing.s3),
                 Expanded(
-                  child: _fileSize(
-                    l.compressResultFileSize,
-                    comparison?.previewSizeBytes,
-                  ),
+                  child: _fileSize(l.compressResultFileSize, _previewSize),
                 ),
               ],
             ),
