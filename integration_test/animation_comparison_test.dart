@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
+import 'package:hayn/core/isolates/media_task.dart';
+import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/features/animated/data/image_sequence.dart';
 import 'package:hayn/features/animated/data/photo_animation.dart';
 import 'package:hayn/features/animated/data/photo_animation_task.dart';
@@ -139,6 +141,48 @@ void main() {
     },
   );
 
+  testWidgets('saving frees the comparison frames before the task is queued', (
+    tester,
+  ) async {
+    final runner = _OrderedRunner();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [taskRunnerProvider.overrideWith(() => runner)],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => CompressAnimationScreen(
+                    assetId: 'fixture',
+                    bytes: _wideGif(),
+                  ),
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await _pumpUntil(
+      tester,
+      () => find.byType(AnimationComparisonSide).evaluate().length == 2,
+    );
+    expect(AnimationComparisonPlayer.live, 1);
+    await tester.tap(find.text('Save'));
+    await _pumpUntil(tester, () => runner.queued.isNotEmpty);
+    expect(runner.queued, hasLength(1));
+    expect(runner.playersAtQueue, [0], reason: 'frames freed first');
+    debugPrint('Save: players alive when the task was queued: 0');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('animated compression shows bytes for the current preview', (
     tester,
   ) async {
@@ -257,4 +301,15 @@ Future<int> _colour(ui.Image image) async {
     (c) =>
         (c.$1 - r).abs() < 40 && (c.$2 - g).abs() < 40 && (c.$3 - b).abs() < 40,
   );
+}
+
+class _OrderedRunner extends TaskRunner {
+  final queued = <MediaTask>[];
+  final playersAtQueue = <int>[];
+
+  @override
+  Future<void> enqueue(MediaTask task) async {
+    playersAtQueue.add(AnimationComparisonPlayer.live);
+    queued.add(task);
+  }
 }

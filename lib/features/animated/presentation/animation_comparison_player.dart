@@ -32,7 +32,14 @@ class AnimationComparisonPlayer extends ChangeNotifier {
     this._png,
     this._durations,
     this._repetitions,
-  ) : _ends = _cumulative(_durations);
+  ) : _ends = _cumulative(_durations) {
+    _live++;
+  }
+
+  /// Players not yet disposed: their frames are still in memory.
+  @visibleForTesting
+  static int get live => _live;
+  static int _live = 0;
 
   /// Decodes both files whole before playing. Ready images when their size
   /// fits [room] (the memory the device allows now, from [HeavyWork]; none
@@ -229,6 +236,7 @@ class AnimationComparisonPlayer extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _live--;
     _ticker?.dispose();
     for (final (a, b) in _ready) {
       a.dispose();
