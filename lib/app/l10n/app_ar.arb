@@ -88,7 +88,7 @@
   "toolCropVideoDesc": "اقطع حواف الإطار",
   "toolCompressVideo": "ضغط",
   "toolCompressVideoDesc": "تقليل حجم الفيديو",
-  "toolRemoveAudio": "حذف الصوت",
+  "toolRemoveAudio": "إزالة الصوت",
   "removeAudioConfirmMessage": "سيُحفظ الفيديو بدون صوت.",
   "removeAudioConfirmAction": "حفظ بدون صوت",
   "videoMute": "كتم الصوت",
