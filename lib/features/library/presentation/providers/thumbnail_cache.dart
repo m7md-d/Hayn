@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
 import '../../../../core/async/concurrency_limiter.dart';
@@ -31,8 +33,17 @@ abstract final class ThumbnailCache {
 
   static Uint8List? get(String id) => _store[id];
 
-  /// Forget [id]'s thumbnail: its pixels changed (an in-place edit, EDIT-10).
-  static void evict(String id) => _store.remove(id);
+  static final _evicted = StreamController<String>.broadcast(sync: true);
+
+  /// Ids whose thumbnail was forgotten, so a tile on screen loads it again.
+  static Stream<String> get evicted => _evicted.stream;
+
+  /// Forget [id]'s thumbnail: its pixels changed (an in-place edit, EDIT-10,
+  /// or an edit outside Hayn, IMG-52).
+  static void evict(String id) {
+    _store.remove(id);
+    _evicted.add(id);
+  }
 
   static void put(String id, Uint8List bytes) {
     _store.remove(id); // bump to most-recent

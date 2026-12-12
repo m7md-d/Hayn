@@ -104,6 +104,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   String? _originId; // the image [_originBytes] belongs to
   Uint8List? _originShown; // what the "before" pane draws (IMG-13 on Android)
   int _beforeSize = 0;
+  // The active photo's size as the library lists it (IMG-51), the base the
+  // result is compared with; null when the index has none.
+  int? _listedBytes;
   SourceFacts? _facts; // alpha + HDR of the active source
   bool? get _hasAlpha => _facts?.alpha;
   NativeImageInfo? _info; // real bit depth / alpha / HDR of the source
@@ -177,6 +180,30 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     _scheduleEstimate(); // instant metadata prior; refines after the encode
   }
 
+  /// An edited iOS photo reads its smaller rendition, but the library lists
+  /// the original's size: the result is compared with what the user saw
+  /// (IMG-51). Runs beside the load; until it answers, or when the index has
+  /// no size, the bytes read stand in.
+  Future<void> _loadListedBytes(String id, int gen) async {
+    List<({int sizeBytes, int width, int height})> facts;
+    try {
+      facts = await ref.read(mediaIndexDatabaseProvider).factsFor([id]);
+    } catch (_) {
+      MediaDiagnostics.record(
+        MediaBackend.gallery,
+        MediaOperation.read,
+        MediaDiagnosticCode.exception,
+      );
+      return;
+    }
+    if (!mounted || gen != _loadGen || facts.isEmpty) return;
+    final listed = facts.first.sizeBytes;
+    setState(() {
+      _listedBytes = listed;
+      if (_originId == id) _beforeSize = listed;
+    });
+  }
+
   /// Load the ACTIVE image (single, or the one selected in the batch switcher):
   /// origin + thumbnail + alpha/HDR probe, then run any pre-pass (Crop/Upscale)
   /// and kick a real encode for the preview.
@@ -191,6 +218,8 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       entity = null;
     }
     if (!mounted || gen != _loadGen) return;
+    _listedBytes = null;
+    unawaited(_loadListedBytes(id, gen));
     if (entity == null) {
       setState(() {
         _assetMissing = true;
@@ -278,7 +307,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _originShown = shown;
       _beforeRegion?.close();
       _beforeRegion = region;
-      _beforeSize = origin?.length ?? 0;
+      _beforeSize = _listedBytes ?? origin?.length ?? 0;
       _facts = facts;
       _info = info;
       _encodeFailed = origin == null;
@@ -360,7 +389,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _originShown = shown;
       _beforeRegion?.close();
       _beforeRegion = region;
-      _beforeSize = origin?.length ?? 0;
+      _beforeSize = _listedBytes ?? origin?.length ?? 0;
       _facts = facts;
       _info = info;
       _encodeFailed = origin == null;
@@ -394,7 +423,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _originShown = shown;
       _beforeRegion?.close();
       _beforeRegion = region;
-      _beforeSize = origin?.length ?? 0;
+      _beforeSize = _listedBytes ?? origin?.length ?? 0;
       _upscaledBytes = null;
       _upscaleLivePhoto = entity.isLivePhoto;
       if (_upscaleLivePhoto) _replaceOriginal = false;

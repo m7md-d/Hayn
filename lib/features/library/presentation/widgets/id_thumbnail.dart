@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -35,11 +37,22 @@ class IdThumbnail extends StatefulWidget {
 
 class _IdThumbnailState extends State<IdThumbnail> {
   Uint8List? _bytes;
+  StreamSubscription<String>? _evictions;
 
   @override
   void initState() {
     super.initState();
+    // The photo changed: load it again, keeping the old one until then.
+    _evictions = ThumbnailCache.evicted.listen((id) {
+      if (id == widget.id) _resolve();
+    });
     _resolve();
+  }
+
+  @override
+  void dispose() {
+    _evictions?.cancel();
+    super.dispose();
   }
 
   @override

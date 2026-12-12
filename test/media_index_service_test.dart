@@ -59,10 +59,11 @@ void main() {
     await svc.syncMetadata();
 
     source.assets = [_a('a'), _a('c')]; // 'b' deleted on device
-    final removed = await svc.syncMetadata();
+    final sync = await svc.syncMetadata();
 
     expect((await db.modifiedDates()).keys.toSet(), {'a', 'c'});
-    expect(removed, {'b'}); // surfaced so callers can evict caches at once
+    expect(sync.removed, {'b'}); // surfaced so callers can evict caches at once
+    expect(sync.edited, isEmpty);
   });
 
   test('invalidateSource forwards to the asset source', () async {
@@ -103,7 +104,10 @@ void main() {
 
     // 'a' is edited in Photos: same id, newer modification time.
     source.assets = [_a('a', modified: 20), _a('b', modified: 10)];
-    await svc.syncMetadata();
+    final sync = await svc.syncMetadata();
+    // Surfaced so the caller drops the old photo's caches (IMG-52); a new
+    // asset is not an edit.
+    expect(sync.edited, {'a'});
     final rows = {for (final r in await db.page(limit: 10, offset: 0)) r.id: r};
     expect(rows['a']!.modifiedDate, 20);
     expect(rows['a']!.sizeBytes, isNull);
