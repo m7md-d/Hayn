@@ -139,12 +139,21 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
   void dispose() {
     _debounce?.cancel();
     unawaited(_previewTask?.cancel());
+    // The sides unmounted first and let go of their handles: this frees the
+    // frames, and only then does the save reach the memory gate.
     _player?.dispose();
+    if (_pendingSave case (final runner, final task)) {
+      unawaited(runner.enqueue(task));
+    }
     super.dispose();
   }
 
+  /// Saved when the screen goes ([dispose]), after the comparison frames
+  /// are freed: the task's memory check would otherwise count them (ANIM-10).
+  (TaskRunner, PhotoAnimationTask)? _pendingSave;
+
   void _save() {
-    unawaited(ref.read(taskRunnerProvider.notifier).enqueue(_request()));
+    _pendingSave = (ref.read(taskRunnerProvider.notifier), _request());
     HaynSnack.success(context, AppLocalizations.of(context).compressQueued(1));
     Navigator.pop(context);
   }
