@@ -475,10 +475,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get advancedLowQuality => 'جودة الضغط حتى 1٪';
 
   @override
-  String get advancedLowQualityOn => 'منزلق الجودة من 1٪';
-
-  @override
-  String get advancedLowQualityOff => 'منزلق الجودة من 30٪';
+  String get advancedLowQualityHint => 'الحد الأدنى الافتراضي 30٪';
 
   @override
   String get advancedSectionVideo => 'الفيديو';

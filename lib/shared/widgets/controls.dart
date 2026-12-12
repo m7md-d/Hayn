@@ -150,6 +150,8 @@ class HaynValueSlider extends StatelessWidget {
     required this.max,
     required this.onChanged,
     required this.label,
+    this.onChangeEnd,
+    this.step,
     this.valueLabel,
     this.helper,
     this.divisions,
@@ -161,6 +163,21 @@ class HaynValueSlider extends StatelessWidget {
   final double min;
   final double max;
   final ValueChanged<double> onChanged;
+
+  /// The value where a drag or tap ended.
+  final ValueChanged<double>? onChangeEnd;
+
+  /// Values come rounded to this step on an undivided track. A divided track
+  /// eases its thumb 75 ms toward every new value, and with many steps that
+  /// restarts each frame and leaves the thumb behind the finger; undivided,
+  /// the thumb is drawn under it. Replaces [divisions] when set.
+  final double? step;
+
+  double _snap(double v) {
+    final s = step;
+    return s == null ? v : ((v / s).round() * s).clamp(min, max);
+  }
+
   final String label;
   final String? valueLabel;
   final String? helper;
@@ -213,10 +230,16 @@ class HaynValueSlider extends StatelessWidget {
             value: value.clamp(min, max),
             min: min,
             max: max,
-            divisions: divisions,
+            divisions: step == null ? divisions : null,
+            onChangeEnd: onChangeEnd == null
+                ? null
+                : (v) => onChangeEnd!(_snap(v)),
             onChanged: (v) {
+              final snapped = _snap(v);
+              // Undivided, a drag reports every pixel: tick on a new value.
+              if (snapped == value.clamp(min, max)) return;
               HapticFeedback.selectionClick();
-              onChanged(v);
+              onChanged(snapped);
             },
           ),
         ),

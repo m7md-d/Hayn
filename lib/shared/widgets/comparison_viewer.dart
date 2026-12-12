@@ -175,231 +175,236 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
         final viewportWidth = c.maxWidth;
         final splitX = viewportWidth * _fraction;
 
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          child: Listener(
-            behavior: HitTestBehavior.translucent,
-            onPointerDown: _onPointerDown,
-            onPointerUp: _onPointerUp,
-            onPointerCancel: _onPointerUp,
-            child: Stack(
-              children: [
-                // ── Before layer: full InteractiveViewer for gestures.
-                Positioned.fill(
-                  child: GestureDetector(
-                    onDoubleTapDown: _onDoubleTap,
-                    // Empty onDoubleTap registers the recognizer (Flutter
-                    // only fires onDoubleTapDown when an onDoubleTap is
-                    // also wired).
-                    onDoubleTap: () {},
-                    child: InteractiveViewer(
-                      transformationController: _ctrl,
-                      minScale: 1.0,
-                      maxScale: widget.maxScale,
-                      boundaryMargin: EdgeInsets.zero,
-                      clipBehavior: Clip.none,
-                      child: Center(child: widget.before),
-                    ),
-                  ),
-                ),
-
-                // ── After layer: mirrors the same transform; clipped to
-                // the right of the split. IgnorePointer so all gestures
-                // land on the InteractiveViewer below.
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: ClipPath(
-                      clipper: _RightClipper(fraction: _fraction),
-                      child: AnimatedBuilder(
-                        animation: _ctrl,
-                        builder: (ctx, _) {
-                          return Transform(
-                            transform: _ctrl.value,
-                            child: Center(child: widget.after),
-                          );
-                        },
+        // Its own layer: a change elsewhere on the screen (a settings
+        // control) does not repaint the two images.
+        return RepaintBoundary(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: _onPointerDown,
+              onPointerUp: _onPointerUp,
+              onPointerCancel: _onPointerUp,
+              child: Stack(
+                children: [
+                  // ── Before layer: full InteractiveViewer for gestures.
+                  Positioned.fill(
+                    child: GestureDetector(
+                      onDoubleTapDown: _onDoubleTap,
+                      // Empty onDoubleTap registers the recognizer (Flutter
+                      // only fires onDoubleTapDown when an onDoubleTap is
+                      // also wired).
+                      onDoubleTap: () {},
+                      child: InteractiveViewer(
+                        transformationController: _ctrl,
+                        minScale: 1.0,
+                        maxScale: widget.maxScale,
+                        boundaryMargin: EdgeInsets.zero,
+                        clipBehavior: Clip.none,
+                        child: Center(child: widget.before),
                       ),
                     ),
                   ),
-                ),
 
-                // ── Labels pinned to the VISUAL sides (absolute, not
-                // directional): the clipper always shows "before" on the left
-                // and "after" on the right, so the tags must too — otherwise
-                // RTL flips them onto the wrong halves.
-                Positioned(
-                  top: AppSpacing.s2,
-                  left: AppSpacing.s2,
-                  child: _Tag(label: widget.beforeLabel, tone: _TagTone.dark),
-                ),
-                Positioned(
-                  top: AppSpacing.s2,
-                  right: AppSpacing.s2,
-                  child: _Tag(label: widget.afterLabel, tone: _TagTone.accent),
-                ),
-
-                // ── Zoom-reset chip in bottom-end, only when zoomed.
-                PositionedDirectional(
-                  bottom: AppSpacing.s2,
-                  end: AppSpacing.s2,
-                  child: AnimatedBuilder(
-                    animation: _ctrl,
-                    builder: (ctx, _) {
-                      final scale = _ctrl.value.getMaxScaleOnAxis();
-                      final zoomed = scale > 1.02;
-                      return IgnorePointer(
-                        ignoring: !zoomed,
-                        child: AnimatedOpacity(
-                          duration: AppDuration.fast,
-                          opacity: zoomed ? 1.0 : 0.0,
-                          child: _ZoomChip(onTap: _resetZoom),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-
-                // ── Split line.
-                Positioned(
-                  top: 0,
-                  bottom: 0,
-                  left: splitX - 1,
-                  child: IgnorePointer(
-                    child: Container(width: 2, color: hc.accent),
-                  ),
-                ),
-
-                // ── Drag strip in viewport space — a full-height, narrow
-                // (44 px) grab zone centred on the split line, ALWAYS active
-                // (even while zoomed). The user explicitly wants to slide the
-                // split at any zoom level to compare the same detail before vs
-                // after. Because the strip is narrow and sits over the
-                // InteractiveViewer (which still receives every touch outside
-                // it), panning the zoomed image works everywhere else; only a
-                // touch that starts on the divider itself moves the split.
-                Positioned(
-                  top: 0,
-                  bottom: 0,
-                  left: splitX - 22,
-                  width: 44,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onHorizontalDragStart: (_) =>
-                        HapticFeedback.selectionClick(),
-                    onHorizontalDragUpdate: (details) {
-                      setState(() {
-                        _fraction =
-                            ((splitX + details.delta.dx) / viewportWidth).clamp(
-                              0.05,
-                              0.95,
-                            );
-                      });
-                    },
-                    child: Center(
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white,
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x55000000),
-                              blurRadius: 10,
-                              offset: Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Icon(
-                          Icons.swap_horiz_rounded,
-                          size: 20,
-                          color: hc.accent,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                if (widget.statusLabel case final String label)
+                  // ── After layer: mirrors the same transform; clipped to
+                  // the right of the split. IgnorePointer so all gestures
+                  // land on the InteractiveViewer below.
                   Positioned.fill(
                     child: IgnorePointer(
-                      child: Align(
-                        alignment: const Alignment(0, .58),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.s2,
+                      child: ClipPath(
+                        clipper: _RightClipper(fraction: _fraction),
+                        child: AnimatedBuilder(
+                          animation: _ctrl,
+                          builder: (ctx, _) {
+                            return Transform(
+                              transform: _ctrl.value,
+                              child: Center(child: widget.after),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // ── Labels pinned to the VISUAL sides (absolute, not
+                  // directional): the clipper always shows "before" on the left
+                  // and "after" on the right, so the tags must too — otherwise
+                  // RTL flips them onto the wrong halves.
+                  Positioned(
+                    top: AppSpacing.s2,
+                    left: AppSpacing.s2,
+                    child: _Tag(label: widget.beforeLabel, tone: _TagTone.dark),
+                  ),
+                  Positioned(
+                    top: AppSpacing.s2,
+                    right: AppSpacing.s2,
+                    child: _Tag(
+                      label: widget.afterLabel,
+                      tone: _TagTone.accent,
+                    ),
+                  ),
+
+                  // ── Zoom-reset chip in bottom-end, only when zoomed.
+                  PositionedDirectional(
+                    bottom: AppSpacing.s2,
+                    end: AppSpacing.s2,
+                    child: AnimatedBuilder(
+                      animation: _ctrl,
+                      builder: (ctx, _) {
+                        final scale = _ctrl.value.getMaxScaleOnAxis();
+                        final zoomed = scale > 1.02;
+                        return IgnorePointer(
+                          ignoring: !zoomed,
+                          child: AnimatedOpacity(
+                            duration: AppDuration.fast,
+                            opacity: zoomed ? 1.0 : 0.0,
+                            child: _ZoomChip(onTap: _resetZoom),
                           ),
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.s3,
-                                vertical: AppSpacing.s2,
+                        );
+                      },
+                    ),
+                  ),
+
+                  // ── Split line.
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    left: splitX - 1,
+                    child: IgnorePointer(
+                      child: Container(width: 2, color: hc.accent),
+                    ),
+                  ),
+
+                  // ── Drag strip in viewport space — a full-height, narrow
+                  // (44 px) grab zone centred on the split line, ALWAYS active
+                  // (even while zoomed). The user explicitly wants to slide the
+                  // split at any zoom level to compare the same detail before vs
+                  // after. Because the strip is narrow and sits over the
+                  // InteractiveViewer (which still receives every touch outside
+                  // it), panning the zoomed image works everywhere else; only a
+                  // touch that starts on the divider itself moves the split.
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    left: splitX - 22,
+                    width: 44,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onHorizontalDragStart: (_) =>
+                          HapticFeedback.selectionClick(),
+                      onHorizontalDragUpdate: (details) {
+                        setState(() {
+                          _fraction =
+                              ((splitX + details.delta.dx) / viewportWidth)
+                                  .clamp(0.05, 0.95);
+                        });
+                      },
+                      child: Center(
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white,
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x55000000),
+                                blurRadius: 10,
+                                offset: Offset(0, 2),
                               ),
-                              decoration: BoxDecoration(
-                                color: hc.surface2,
-                                border: Border.all(color: hc.border),
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.md,
+                            ],
+                          ),
+                          child: Icon(
+                            Icons.swap_horiz_rounded,
+                            size: 20,
+                            color: hc.accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (widget.statusLabel case final String label)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Align(
+                          alignment: const Alignment(0, .58),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.s2,
+                            ),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.s3,
+                                  vertical: AppSpacing.s2,
                                 ),
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (widget.statusLoading) ...[
-                                        SizedBox.square(
-                                          dimension: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2.4,
-                                            color: hc.accent,
+                                decoration: BoxDecoration(
+                                  color: hc.surface2,
+                                  border: Border.all(color: hc.border),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.md,
+                                  ),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (widget.statusLoading) ...[
+                                          SizedBox.square(
+                                            dimension: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2.4,
+                                              color: hc.accent,
+                                            ),
+                                          ),
+                                          const SizedBox(width: AppSpacing.s2),
+                                        ],
+                                        Flexible(
+                                          child: Text(
+                                            label,
+                                            textAlign: TextAlign.center,
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.labelLarge,
                                           ),
                                         ),
-                                        const SizedBox(width: AppSpacing.s2),
                                       ],
-                                      Flexible(
-                                        child: Text(
-                                          label,
-                                          textAlign: TextAlign.center,
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.labelLarge,
+                                    ),
+                                    if (widget.statusProgress
+                                        case final double progress) ...[
+                                      const SizedBox(height: AppSpacing.s2),
+                                      SizedBox(
+                                        width: 160,
+                                        child: TweenAnimationBuilder<double>(
+                                          tween: Tween(end: progress),
+                                          duration: const Duration(
+                                            milliseconds: 200,
+                                          ),
+                                          builder: (context, value, _) =>
+                                              LinearProgressIndicator(
+                                                value: value,
+                                                minHeight: 4,
+                                                color: hc.accent,
+                                                backgroundColor: hc.border,
+                                                borderRadius:
+                                                    BorderRadius.circular(2),
+                                              ),
                                         ),
                                       ),
                                     ],
-                                  ),
-                                  if (widget.statusProgress
-                                      case final double progress) ...[
-                                    const SizedBox(height: AppSpacing.s2),
-                                    SizedBox(
-                                      width: 160,
-                                      child: TweenAnimationBuilder<double>(
-                                        tween: Tween(end: progress),
-                                        duration: const Duration(
-                                          milliseconds: 200,
-                                        ),
-                                        builder: (context, value, _) =>
-                                            LinearProgressIndicator(
-                                              value: value,
-                                              minHeight: 4,
-                                              color: hc.accent,
-                                              backgroundColor: hc.border,
-                                              borderRadius:
-                                                  BorderRadius.circular(2),
-                                            ),
-                                      ),
-                                    ),
                                   ],
-                                ],
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         );

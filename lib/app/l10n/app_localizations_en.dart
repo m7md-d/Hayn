@@ -460,10 +460,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get advancedLowQuality => 'Quality down to 1%';
 
   @override
-  String get advancedLowQualityOn => 'Quality slider from 1%';
-
-  @override
-  String get advancedLowQualityOff => 'Quality slider from 30%';
+  String get advancedLowQualityHint => 'The default minimum is 30%';
 
   @override
   String get advancedSectionVideo => 'Video';

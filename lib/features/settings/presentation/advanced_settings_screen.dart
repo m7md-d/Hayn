@@ -54,9 +54,7 @@ class AdvancedSettingsScreen extends ConsumerWidget {
             children: [
               HaynToggleRow(
                 label: l.advancedLowQuality,
-                description: settings.lowQuality
-                    ? l.advancedLowQualityOn
-                    : l.advancedLowQualityOff,
+                description: l.advancedLowQualityHint,
                 value: settings.lowQuality,
                 onChanged: notifier.setLowQuality,
               ),

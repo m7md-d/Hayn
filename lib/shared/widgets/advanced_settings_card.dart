@@ -272,20 +272,14 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
           const Divider(height: AppSpacing.lg),
 
           // ── Quality slider ──────────────────────────────────────────────
-          HaynValueSlider(
-            label: l.compressQuality,
-            valueLabel: '${quality.round()}',
-            value: quality.clamp(minQuality, 100),
+          _QualitySlider(
+            quality: quality,
             min: minQuality,
-            max: 100,
-            // Steps of 5 from 30; every value from 1.
-            divisions: lowQuality ? 99 : 14,
+            // Steps of 5 from 30. From 1 every value, on an undivided track
+            // (see HaynValueSlider.step).
+            divisions: lowQuality ? null : 14,
+            step: lowQuality ? 1 : null,
             onChanged: onQualityChanged,
-            helper: quality < 60
-                ? l.compressLowQ
-                : quality > 90
-                ? l.compressHighQ
-                : l.compressMidQ,
           ),
 
           // ── Bit depth (HEIC/AVIF only — where deep colour / HDR applies) ──
@@ -424,6 +418,58 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// The quality track. While a finger is on it only the track and its number
+/// follow; the screen hears the value where the drag ends, so a 99-step track
+/// does not rebuild the whole screen (and its comparison) on every step.
+class _QualitySlider extends StatefulWidget {
+  const _QualitySlider({
+    required this.quality,
+    required this.min,
+    required this.divisions,
+    required this.step,
+    required this.onChanged,
+  });
+
+  final double quality;
+  final double min;
+  final int? divisions;
+  final double? step;
+  final ValueChanged<double> onChanged;
+
+  @override
+  State<_QualitySlider> createState() => _QualitySliderState();
+}
+
+class _QualitySliderState extends State<_QualitySlider> {
+  /// The value under the finger; null when no drag is on.
+  double? _dragging;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final quality = _dragging ?? widget.quality;
+    return HaynValueSlider(
+      label: l.compressQuality,
+      valueLabel: '${quality.round()}',
+      value: quality.clamp(widget.min, 100),
+      min: widget.min,
+      max: 100,
+      divisions: widget.divisions,
+      step: widget.step,
+      onChanged: (v) => setState(() => _dragging = v),
+      onChangeEnd: (v) {
+        setState(() => _dragging = null);
+        widget.onChanged(v);
+      },
+      helper: quality < 60
+          ? l.compressLowQ
+          : quality > 90
+          ? l.compressHighQ
+          : l.compressMidQ,
     );
   }
 }
