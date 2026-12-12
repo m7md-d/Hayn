@@ -35,6 +35,7 @@ import 'full_res_image.dart';
 import 'widgets/animated_asset_image.dart';
 import 'widgets/asset_filmstrip.dart';
 import 'widgets/asset_metadata_sheet.dart';
+import 'widgets/bar_slots.dart';
 import 'widgets/media_thumbnail.dart' show assetHeroShuttle;
 import 'widgets/asset_video_player.dart';
 import '../../image_ops/data/current_asset_bytes.dart';
@@ -151,7 +152,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   void _toggleUi() {
     setState(() {
       _uiVisible = !_uiVisible;
-      _more = const [];
+      _moreOpen = false;
     });
   }
 
@@ -172,7 +173,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       // A fresh asset starts with no info-sheet pull-in, and "more" closed:
       // its tools were for the previous one.
       _infoProgress = 0;
-      _more = const [];
+      _moreOpen = false;
     });
     // Report the focused index so closing the viewer returns the grid here.
     ref.read(detailFocusIndexProvider.notifier).state = i;
@@ -341,106 +342,162 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   /// whatever the video's shape.
   final _videoControls = VideoControlsSlot();
 
-  /// The extra tools "more" shows for the current asset; empty when closed.
-  List<_BarAction> _more = const [];
+  /// What the bar's tools are built from (UI-45). It stays on the asset
+  /// last read until the current one's are, so the bar changes once, never
+  /// with facts still unknown.
+  _ToolFacts? _shown;
+  String? _factsLoading;
+
+  /// How long the current asset may take to read before the bar's taps,
+  /// ignored meanwhile, count as a fault.
+  static const _factsDeadline = Duration(milliseconds: 500);
+
+  /// Whether the bar's "more" shows the tools that do not fit on it.
+  bool _moreOpen = false;
 
   void _closeMore() {
-    if (_more.isNotEmpty) setState(() => _more = const []);
+    if (_moreOpen) setState(() => _moreOpen = false);
   }
 
-  Future<void> _moreTools() async {
-    if (_more.isNotEmpty) {
+  void _toggleMore() {
+    if (_moreOpen) {
       HapticFeedback.selectionClick();
-      _closeMore();
-      return;
-    }
-    HapticFeedback.lightImpact();
-    final id = _curId;
-    final path = Uri.encodeComponent(id);
-    final video = _entries[_currentIndex].isVideo;
-    var animated = false;
-    var tooLarge = false;
-    var canShowVideoUpscale = false;
-    if (video) {
-      try {
-        final asset = await AssetEntityCache.load(id);
-        if (!mounted || _curId != id) return;
-        final allowLarge = await ref.read(largeVideoUpscaleProvider.future);
-        canShowVideoUpscale = showVideoUpscale(
-          asset?.width ?? 0,
-          asset?.height ?? 0,
-          allowLarge: allowLarge,
-        );
-      } catch (_) {
-        MediaDiagnostics.record(
-          MediaBackend.gallery,
-          MediaOperation.display,
-          MediaDiagnosticCode.exception,
-        );
-      }
     } else {
-      try {
-        final asset = await AssetEntityCache.load(id);
-        tooLarge =
-            asset != null && asset.width * asset.height > upscaleMaxPixels;
-        animated = asset != null && await loadAnimatedAsset(asset) != null;
-      } catch (_) {
+      HapticFeedback.lightImpact();
+    }
+    setState(() => _moreOpen = !_moreOpen);
+  }
+
+  /// Reads the current asset's facts once, outside the build that asks.
+  void _ensureFacts(String id) {
+    if (_shown?.id == id || _factsLoading == id) return;
+    _factsLoading = id;
+    unawaited(_loadFacts(id));
+    Timer(_factsDeadline, () {
+      if (mounted && _factsLoading == id && _curId == id) {
         MediaDiagnostics.record(
           MediaBackend.gallery,
           MediaOperation.display,
-          MediaDiagnosticCode.exception,
+          MediaDiagnosticCode.toolsLate,
         );
       }
+    });
+  }
+
+  Future<void> _loadFacts(String id) async {
+    final video = _entries[_currentIndex].isVideo;
+    var facts = (id: id, video: video, width: 0, height: 0, moves: false);
+    try {
+      final asset = await AssetEntityCache.load(id);
+      if (asset != null) {
+        // The size stands even if the motion check below fails.
+        facts = (
+          id: id,
+          video: video,
+          width: asset.width,
+          height: asset.height,
+          moves: false,
+        );
+        facts = (
+          id: id,
+          video: video,
+          width: asset.width,
+          height: asset.height,
+          moves: !video && await loadAnimatedAsset(asset) != null,
+        );
+      }
+    } catch (_) {
+      MediaDiagnostics.record(
+        MediaBackend.gallery,
+        MediaOperation.display,
+        MediaDiagnosticCode.exception,
+      );
     }
+    if (_factsLoading == id) _factsLoading = null;
     if (!mounted || _curId != id) return;
-    final l = AppLocalizations.of(context);
+    setState(() => _shown = facts);
+  }
+
+  /// Every tool of the asset [_shown] is for, in the bar's order. A photo's
+  /// last one is upscale for a still and a frame for a moving one. Until
+  /// the current asset is read they are the previous one's, and a tap on
+  /// them does nothing.
+  List<_BarAction> _tools(AppLocalizations l) {
+    final facts = _shown;
+    if (facts == null) return const [];
+    final (:id, :video, :width, :height, :moves) = facts;
+    final path = Uri.encodeComponent(id);
     void open(String route) {
       HapticFeedback.lightImpact();
-      _closeMore();
       context.push(route);
     }
 
-    setState(
-      () => _more = [
-        if (!video && !animated)
-          (
-            Icons.high_quality_outlined,
-            l.toolUpscale,
-            tooLarge
-                ? () => HaynSnack.info(context, l.upscaleLimit)
-                : () => open('/upscale/$path'),
-            dimmed: tooLarge,
-          ),
-        if (video && canShowVideoUpscale)
-          (
+    _BarAction tool(
+      IconData icon,
+      String label,
+      VoidCallback onTap, {
+      bool dimmed = false,
+    }) => (
+      icon,
+      label,
+      () {
+        // Still the previous asset's tools: not for this one.
+        if (_shown?.id != _curId) return;
+        _closeMore();
+        onTap();
+      },
+      dimmed: dimmed,
+    );
+
+    final still = tool(
+      Icons.photo_outlined,
+      l.stillExtract,
+      () => open('/still-frame/$path'),
+    );
+    if (video) {
+      final allowLarge =
+          ref.watch(largeVideoUpscaleProvider).valueOrNull ?? false;
+      return [
+        tool(Icons.content_cut_rounded, l.toolTrim, _trim),
+        tool(Icons.crop_rounded, l.toolCropVideo, _cropVideo),
+        tool(Icons.compress_rounded, l.toolCompressVideo, _compressVideo),
+        tool(Icons.volume_off_rounded, l.toolRemoveAudio, _removeAudio),
+        if (showVideoUpscale(width, height, allowLarge: allowLarge))
+          tool(
             Icons.high_quality_outlined,
             l.toolUpscaleVideo,
             () => open('/upscale-video/$path'),
-            dimmed: false,
           ),
-        if (video || animated)
-          (
-            Icons.photo_outlined,
-            l.stillExtract,
-            () => open('/still-frame/$path'),
-            dimmed: false,
-          ),
-        if (video)
-          (
-            Icons.gif_box_outlined,
-            l.toolAnimateFromVideo,
-            () => open('/animate/video/$path'),
-            dimmed: false,
-          ),
-        if (video)
-          (
-            Icons.graphic_eq_rounded,
-            l.toolSeparateMusic,
-            () => open('/audio-separate/$path'),
-            dimmed: false,
-          ),
-      ],
-    );
+        still,
+        tool(
+          Icons.gif_box_outlined,
+          l.toolAnimateFromVideo,
+          () => open('/animate/video/$path'),
+        ),
+        tool(
+          Icons.graphic_eq_rounded,
+          l.toolSeparateMusic,
+          () => open('/audio-separate/$path'),
+        ),
+      ];
+    }
+    final tooLarge = width * height > upscaleMaxPixels;
+    return [
+      tool(Icons.compress_rounded, l.toolCompress, _compress),
+      tool(Icons.crop_rounded, l.toolCrop, _crop),
+      tool(Icons.auto_fix_high_rounded, l.toolStripMetadata, _stripMetadata),
+      if (moves)
+        still
+      else
+        tool(
+          Icons.high_quality_outlined,
+          l.toolUpscale,
+          tooLarge
+              ? () => HaynSnack.info(context, l.upscaleLimit)
+              : () => open('/upscale/$path'),
+          dimmed: tooLarge,
+        ),
+    ];
   }
 
   void _crop() {
@@ -563,6 +620,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     }
 
     final isVideo = _entries[_currentIndex].isVideo;
+    _ensureFacts(_curId);
 
     // Transparent scaffold so the rubber-band dismiss can fade the bg down to
     // fully transparent (the library tab shows through). A black Container
@@ -642,7 +700,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                         if (_infoProgress == p) return;
                         setState(() {
                           _infoProgress = p;
-                          if (p > 0) _more = const [];
+                          if (p > 0) _moreOpen = false;
                         });
                       }
                     : null,
@@ -719,24 +777,13 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                           onSelect: _jumpToIndex,
                           onScrub: _scrubToIndex,
                         ),
+                      // The bottom bar's "more" is for additional TOOLS
+                      // (its own topic) — distinct from the app-bar dots
+                      // which are asset actions (share/duplicate/delete).
                       _DetailActionBar(
-                        isVideo: isVideo,
-                        onCompress: _compress,
-                        onCrop: _crop,
-                        onStrip: _stripMetadata,
-                        // The bottom bar's "more" is for additional TOOLS
-                        // (its own topic) — distinct from the app-bar dots
-                        // which are asset actions (share/duplicate/delete).
-                        onMore: _moreTools,
-                        more: _more,
-                        // Dedicated video routes: each operation has its
-                        // own screen. The unified editor (/video-edit/{id})
-                        // has no entry until its modes have engines
-                        // (PROD-01).
-                        onTrim: _trim,
-                        onCropVideo: _cropVideo,
-                        onRemoveAudio: _removeAudio,
-                        onCompressVideo: _compressVideo,
+                        tools: _tools(AppLocalizations.of(context)),
+                        moreOpen: _moreOpen,
+                        onMore: _toggleMore,
                       ),
                     ],
                   ),
@@ -1860,6 +1907,15 @@ class _DetailAppBar extends StatelessWidget {
 
 /// A bar button. A dimmed one still answers its tap (to say why it does
 /// not apply).
+/// What an asset's tools depend on beyond its spine entry.
+typedef _ToolFacts = ({
+  String id,
+  bool video,
+  int width,
+  int height,
+  bool moves,
+});
+
 typedef _BarAction = (
   IconData icon,
   String label,
@@ -1869,87 +1925,41 @@ typedef _BarAction = (
 
 class _DetailActionBar extends StatelessWidget {
   const _DetailActionBar({
-    required this.isVideo,
-    required this.onCompress,
-    required this.onCrop,
-    required this.onStrip,
+    required this.tools,
+    required this.moreOpen,
     required this.onMore,
-    this.more = const [],
-    this.onTrim,
-    this.onCropVideo,
-    this.onRemoveAudio,
-    this.onCompressVideo,
   });
 
-  final bool isVideo;
+  /// The bar's cells, the same for photos and videos (UI-45).
+  static const slots = 4;
 
-  /// The tools "more" reveals, as a second row of the same buttons above
-  /// the bar. Empty while it is closed.
-  final List<_BarAction> more;
-  // Image-mode callbacks. Used as fallbacks when the corresponding video
-  // callback isn't supplied.
-  final VoidCallback onCompress;
-  final VoidCallback onCrop;
-  final VoidCallback onStrip;
+  /// The columns of the row "more" opens; it is not bound by [slots].
+  static const trayColumns = 5;
+
+  /// Every tool the asset offers, in order; [splitBarTools] decides which
+  /// sit on the bar and which "more" holds.
+  final List<_BarAction> tools;
+  final bool moreOpen;
   final VoidCallback onMore;
-  // Video-mode callbacks — each maps to a dedicated screen.
-  final VoidCallback? onTrim;
-  final VoidCallback? onCropVideo;
-  final VoidCallback? onRemoveAudio;
-  final VoidCallback? onCompressVideo;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final moreButton = (
-      more.isEmpty ? Icons.more_horiz_rounded : Icons.close_rounded,
-      l.selectionMore,
-      onMore,
-      dimmed: false,
-    );
-    final List<_BarAction> actions = isVideo
-        ? [
-            (
-              Icons.content_cut_rounded,
-              l.toolTrim,
-              onTrim ?? onCompress,
-              dimmed: false,
-            ),
-            (
-              Icons.crop_rounded,
-              l.toolCropVideo,
-              onCropVideo ?? onCrop,
-              dimmed: false,
-            ),
-            (
-              Icons.compress_rounded,
-              l.toolCompressVideo,
-              onCompressVideo ?? onCompress,
-              dimmed: false,
-            ),
-            (
-              Icons.volume_off_rounded,
-              l.toolRemoveAudio,
-              onRemoveAudio ?? onStrip,
-              dimmed: false,
-            ),
-            moreButton,
-          ]
-        : [
-            (Icons.compress_rounded, l.toolCompress, onCompress, dimmed: false),
-            (Icons.crop_rounded, l.toolCrop, onCrop, dimmed: false),
-            (
-              Icons.auto_fix_high_rounded,
-              l.toolStripMetadata,
-              onStrip,
-              dimmed: false,
-            ),
-            moreButton,
-          ];
-    // The extra tools sit in the bar's own columns, ending above "more".
+    final (:bar, :more) = splitBarTools(tools, slots: slots);
+    final open = moreOpen && more.isNotEmpty;
+    final List<_BarAction> cells = [
+      ...bar,
+      if (more.isNotEmpty)
+        (
+          open ? Icons.close_rounded : Icons.more_horiz_rounded,
+          l.selectionMore,
+          onMore,
+          dimmed: false,
+        ),
+    ];
+    // A row's tools share its whole width evenly, never packed to one side.
     Widget row(List<_BarAction> items) => Row(
       children: [
-        for (var i = items.length; i < actions.length; i++) const Spacer(),
         for (final (icon, label, cb, :dimmed) in items)
           Expanded(
             child: _DetailActionButton(
@@ -1966,10 +1976,16 @@ class _DetailActionBar extends StatelessWidget {
     // only the buttons sit above the inset. "More" lays its tools over what
     // is above the bar (the filmstrip), so nothing moves.
     return HaynBarTray(
-      open: more.isNotEmpty,
+      open: open,
       tray: ColoredBox(
         color: Colors.black.withValues(alpha: 0.88),
-        child: row(more),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final items in trayRows(more, columns: trayColumns))
+              row(items),
+          ],
+        ),
       ),
       child: Container(
         decoration: BoxDecoration(
@@ -1983,7 +1999,7 @@ class _DetailActionBar extends StatelessWidget {
           top: AppSpacing.md,
           bottom: AppSpacing.s2 + MediaQuery.paddingOf(context).bottom,
         ),
-        child: row(actions),
+        child: row(cells),
       ),
     );
   }

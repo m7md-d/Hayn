@@ -88,9 +88,7 @@ void main() {
       tester.element(find.byType(AssetDetailScreen)),
     );
 
-    // Upscale: grey; a tap says why and stays here.
-    await tester.tap(find.text(l.selectionMore));
-    await settle(5);
+    // Upscale: grey, on the bar itself; a tap says why and stays here.
     final upscale = find.text(l.toolUpscale);
     expect(tester.widget<Text>(upscale).style!.color, Colors.white38);
     await tester.tap(upscale);
@@ -98,7 +96,6 @@ void main() {
     expect(find.text(l.upscaleLimit), findsOneWidget);
     expect(find.byType(AssetDetailScreen), findsOneWidget);
     await shot('upscale-grey-ar');
-    await tester.tap(find.text(l.selectionMore));
     await settle(30);
 
     // Go to the first video, then hold a swipe halfway to the second.
