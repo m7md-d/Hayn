@@ -419,6 +419,20 @@ fn heif_attach_alpha(source, base, grey) -> Result<Vec<u8>, String>
 fn alpha_kept(source, output) -> AlphaKept   // async; see engine::verify above
 ```
 
+### `api::avif_sequence`
+```rust
+fn encode_avif_sequence(frames: Vec<String>, width, height, delays_ms: Vec<u32>,
+    speed, threads, min_quantizer, max_quantizer, color_ivf, alpha_ivf,
+    sink: StreamSink<AvifSequenceProgress>) -> Result<(), String>
+```
+Raw straight-RGBA frame files (`width * height * 4` bytes each), read one at a
+time, encoded with rav1e as libavif 0.11.1 did (8-bit 4:4:4 full range,
+BT.601 coefficients signalled unspecified, quantizers 0..=63 rescaled, alpha
+always as a lossless 4:0:0 stream). Writes two IVF files, time base 1/1000;
+IVF has no last-frame duration, so the muxer supplies it. Sends
+`{done, total, finished}` after each frame and once at the end; a closed
+listener cancels the encode.
+
 ---
 
 ## Current limitations

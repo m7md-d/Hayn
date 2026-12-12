@@ -111,7 +111,7 @@ T-17 (هاتف Android آخر) حُذف بقرار المستخدم (2026-10-09)
 
 - **البند:** ANIM-10.
 - **لماذا أُجل:** القياس على محاكي iOS بنسخة debug، والتثبيت على الهاتف يحتاج إذن المستخدم.
-- **الخطوات:** على iPhone 13 Pro وGalaxy S25 Edge شغّل `flutter test integration_test/animation_playback_bench_test.dart --profile -d <الجهاز>` واحفظ أسطر `BENCH`.
+- **الخطوات:** على iPhone 13 Pro وGalaxy S25 Edge شغّل `flutter drive --profile --driver=test_driver/integration_test.dart --target=integration_test/animation_playback_bench_test.dart -d <الجهاز>` واحفظ أسطر `BENCH` (`flutter test` لا يقبل `--profile`).
 - **وتجربة الإصلاح:** اضغط GIF طويلًا إلى AVIF وشاهد المقارنة أكثر من دقيقة. ثم شغّل `integration_test/animation_comparison_test.dart` على الهاتفين.
 - **معيار النجاح:** أرقام الحالات الثلاث على كل هاتف (فك الإطار، وتجهيز الكل، وPNG وحجمه وفكّه) منقولة إلى ANIM-10. والجانبان متزامنان طول المشاهدة بالسرعة الحقيقية، ويُسجَّل الوضع الذي اختاره المشغّل (إطارات جاهزة أو PNG).
 

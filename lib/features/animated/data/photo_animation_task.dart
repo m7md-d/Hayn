@@ -15,6 +15,7 @@ import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
 import '../../../src/rust/api/animation.dart';
+import '../../../src/rust/api/avif_sequence.dart';
 import '../../image_ops/data/current_asset_bytes.dart';
 import '../../image_ops/data/avif_codec.dart';
 import 'photo_frame_render.dart';
@@ -502,24 +503,39 @@ class PhotoAnimationTask extends MediaTask {
           loopCount: timeline.totalPlays,
         );
       case PhotoFormat.avif:
-        final intermediate = File('${dir.path}/sequence.avif');
         final useQuality = _recompress || fromVideo;
-        await Isolate.run(
-          () => _encodeAvif(frames, timeline, intermediate, useQuality),
-        );
-        final tracks = await FfmpegRunner.animationTracks(
-          intermediate.path,
-          frames.length,
-        );
-        if (tracks.isEmpty || tracks.length > 2) {
-          throw const PhotoExportFailure(PhotoExportStage.encode);
+        final List<String> inputs;
+        switch (avifSequenceEncoder) {
+          case AvifSequenceEncoder.flutterAvif:
+            final intermediate = File('${dir.path}/sequence.avif');
+            await Isolate.run(
+              () => _encodeAvif(frames, timeline, intermediate, useQuality),
+            );
+            final tracks = await FfmpegRunner.animationTracks(
+              intermediate.path,
+              frames.length,
+            );
+            if (tracks.isEmpty || tracks.length > 2) {
+              throw const PhotoExportFailure(PhotoExportStage.encode);
+            }
+            // The primary still and its alpha are also exposed as streams.
+            // Mux only the sequence tracks.
+            inputs = [
+              '-i',
+              intermediate.path,
+              for (final index in tracks) ...['-map', '0:$index'],
+            ];
+          case AvifSequenceEncoder.darklib:
+            inputs = await _encodeAvifDarkLib(
+              frames,
+              timeline,
+              dir,
+              useQuality,
+            );
         }
-        // The primary still and its alpha are also exposed as streams. Mux
-        // only the sequence tracks and write an explicit repetition count.
+        // An explicit repetition count.
         await _ffmpeg([
-          '-i',
-          intermediate.path,
-          for (final index in tracks) ...['-map', '0:$index'],
+          ...inputs,
           '-c',
           'copy',
           '-loop',
@@ -542,6 +558,69 @@ class PhotoAnimationTask extends MediaTask {
       throw const PhotoExportFailure(PhotoExportStage.verify);
     }
     return bytes;
+  }
+
+  /// Receives the share of AVIF frames encoded, 0 to 1, from DarkLib
+  /// (ANIM-10). flutter_avif reports nothing.
+  void Function(double done)? onEncodeProgress;
+
+  /// DarkLib's encode into IVF files, and FFmpeg's inputs for them.
+  Future<List<String>> _encodeAvifDarkLib(
+    List<File> frames,
+    PhotoAnimation timeline,
+    Directory dir,
+    bool useQuality,
+  ) async {
+    if (!await DarkLibCore.ensureReady()) {
+      throw const PhotoExportFailure(PhotoExportStage.encode);
+    }
+    final (minQ, maxQ) = _avifQuantizers(timeline, useQuality);
+    final color = '${dir.path}/color.ivf';
+    final alpha = '${dir.path}/alpha.ivf';
+    var finished = false;
+    try {
+      await for (final p in encodeAvifSequence(
+        frames: [for (final f in frames) f.path],
+        width: timeline.width,
+        height: timeline.height,
+        delaysMs: timeline.delays,
+        speed: 8,
+        threads: avifDarkLibThreads,
+        minQuantizer: minQ,
+        maxQuantizer: maxQ,
+        colorIvf: color,
+        alphaIvf: alpha,
+      )) {
+        // Leaving the loop closes the stream, which stops the encoder.
+        if (_cancelled) throw HeavyWorkWithdrawn();
+        onEncodeProgress?.call(p.total == 0 ? 0 : p.done / p.total);
+        if (p.finished) finished = true;
+      }
+    } on HeavyWorkWithdrawn {
+      rethrow;
+    } catch (_) {
+      throw const PhotoExportFailure(PhotoExportStage.encode);
+    }
+    if (!finished) throw const PhotoExportFailure(PhotoExportStage.encode);
+    // At least two frames: animationDimensions refuses one.
+    final n = timeline.delays.length;
+    return [
+      '-i',
+      color,
+      '-i',
+      alpha,
+      '-map',
+      '0:0',
+      '-map',
+      '1:0',
+      // IVF keeps start times only: the muxer gives each frame the time to
+      // the next, and the last one its duration from here, scaled from the
+      // one before it (the output time base is the muxer's).
+      '-bsf:v',
+      "setts=duration='if(eq(N\\,${n - 1})\\,"
+          "(PTS-PREV_INPTS)*${timeline.delays[n - 1]}/${timeline.delays[n - 2]}"
+          "\\,DURATION)'",
+    ];
   }
 
   Future<void> _ffmpeg(List<String> args) async {
@@ -574,6 +653,22 @@ String _frameExtension(PhotoFormat format) => switch (format) {
   PhotoFormat.avif => 'rgba',
 };
 
+/// Transitional (ANIM-10): which encoder writes animated AVIF while the two
+/// are compared for output, speed and memory. One stays when the user
+/// decides; this switch goes with it.
+enum AvifSequenceEncoder { flutterAvif, darklib }
+
+@visibleForTesting
+AvifSequenceEncoder avifSequenceEncoder = AvifSequenceEncoder.flutterAvif;
+
+/// DarkLib's encoder threads; 2 as flutter_avif had, so they compare.
+@visibleForTesting
+int avifDarkLibThreads = 2;
+
+/// libavif's 0..=63 quantizers, the same for both encoders.
+(int, int) _avifQuantizers(PhotoAnimation plan, bool useQuality) =>
+    useQuality ? (0, ((100 - plan.quality) * 0.63).round()) : (20, 28);
+
 Future<void> _encodeAvif(
   List<File> files,
   PhotoAnimation plan,
@@ -589,14 +684,15 @@ Future<void> _encodeAvif(
       ),
     );
   }
+  final (minQ, maxQ) = _avifQuantizers(plan, useQuality);
   final bytes = await animationAvifCodec.encodeAvif(
     width: plan.width,
     height: plan.height,
     speed: 8,
     maxThreads: 2,
     timescale: 1000,
-    maxQuantizer: useQuality ? ((100 - plan.quality) * 0.63).round() : 28,
-    minQuantizer: useQuality ? 0 : 20,
+    maxQuantizer: maxQ,
+    minQuantizer: minQ,
     maxQuantizerAlpha: 0,
     minQuantizerAlpha: 0,
     imageSequence: frames,

@@ -30,6 +30,12 @@ libwebp-sys = "0.9.6"
 # asm off keeps the cross-compile trivial; enable later (nasm) for speed. The
 # faster SVT-AV1 + dav1d decode (C) path can slot in behind the same interface.
 ravif = { version = "0.11", default-features = false }
+# Animated AVIF (ANIM-10, user decision 2026-12-12): rav1e driven frame by
+# frame, so the encode reports progress and reads one frame at a time. The
+# version ravif already uses; threads here, its arm64 assembly below (built by
+# `cc`, no nasm; x86 hosts and the emulator go without, as for rav1d). Shared
+# with ravif, so still AVIF encodes get both too.
+rav1e = { version = "0.6.6", default-features = false, features = ["threading"] }
 rgb = "0.8"
 # Stage 4b: zlib (de)compression for PNG iCCP profiles. Pure Rust, already in the
 # tree (image/png pulls it) — keeps Canonical.icc the uniform raw ICC profile.
@@ -60,6 +66,7 @@ mozjpeg-sys = { version = "2.2.3", default-features = false, features = [
 # the CPU reports them (rav1d detects at run time). Off on x86: nasm's objects
 # do not link into a shared library, and x86 is only the emulator and hosts.
 [target.'cfg(target_arch = "aarch64")'.dependencies]
+rav1e = { version = "0.6.6", default-features = false, features = ["asm"] }
 rav1d = { version = "1.1.0", default-features = false, features = [
     "asm",
     "asm_arm64_dotprod",

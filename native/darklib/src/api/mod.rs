@@ -1,4 +1,5 @@
 pub mod animation;
+pub mod avif_sequence;
 pub mod codec;
 pub mod inspect;
 pub mod metadata;

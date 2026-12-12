@@ -40,7 +40,9 @@ them. Two consequences:
   against exported symbols (`R_AARCH64_ADR_PREL_PG_HI21`).
 
 x86 builds stay without assembly (nasm's objects do not link into the shared
-library, and x86 is only hosts). `rav1e` (AVIF encode) is built without it.
+library, and x86 is only hosts). `rav1e` (AVIF encode) gets its arm64
+assembly the same way (`asm` on aarch64, built by `cc`, no nasm) and none on
+x86.
 
 **libjpeg-turbo's code.** `mozjpeg-sys` (streaming JPEG, Hayn RUN-01 step 6)
 compiles its vendored C with `cc`, and on `aarch64` its NEON routines (C

@@ -7,6 +7,7 @@
 // ignore_for_file: argument_type_not_assignable
 
 import 'api/animation.dart';
+import 'api/avif_sequence.dart';
 import 'api/codec.dart';
 import 'api/inspect.dart';
 import 'api/metadata.dart';
@@ -42,6 +43,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_RegionReaderPtr => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader;
+
+  @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
   ImageUpscaleJob
@@ -80,6 +84,10 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  RustStreamSink<AvifSequenceProgress>
+  dco_decode_StreamSink_avif_sequence_progress_Sse(dynamic raw);
+
+  @protected
   String dco_decode_String(dynamic raw);
 
   @protected
@@ -87,6 +95,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   AlphaStream dco_decode_alpha_stream(dynamic raw);
+
+  @protected
+  AvifSequenceProgress dco_decode_avif_sequence_progress(dynamic raw);
 
   @protected
   bool dco_decode_bool(dynamic raw);
@@ -143,6 +154,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   ImageUpscalePlan dco_decode_image_upscale_plan(dynamic raw);
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw);
 
   @protected
   List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
@@ -270,6 +284,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   VideoQuality dco_decode_video_quality(dynamic raw);
 
   @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
   ImageUpscaleJob
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     SseDeserializer deserializer,
@@ -306,6 +323,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  RustStreamSink<AvifSequenceProgress>
+  sse_decode_StreamSink_avif_sequence_progress_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
@@ -313,6 +336,11 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   AlphaStream sse_decode_alpha_stream(SseDeserializer deserializer);
+
+  @protected
+  AvifSequenceProgress sse_decode_avif_sequence_progress(
+    SseDeserializer deserializer,
+  );
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
@@ -375,6 +403,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   ImageUpscalePlan sse_decode_image_upscale_plan(SseDeserializer deserializer);
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
   List<Uint8List> sse_decode_list_list_prim_u_8_strict(
@@ -518,6 +549,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   VideoQuality sse_decode_video_quality(SseDeserializer deserializer);
 
   @protected
+  void sse_encode_AnyhowException(
+    AnyhowException self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     ImageUpscaleJob self,
@@ -560,6 +597,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_avif_sequence_progress_Sse(
+    RustStreamSink<AvifSequenceProgress> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
@@ -567,6 +610,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   void sse_encode_alpha_stream(AlphaStream self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_avif_sequence_progress(
+    AvifSequenceProgress self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
@@ -639,6 +688,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
     ImageUpscalePlan self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_list_prim_u_8_strict(

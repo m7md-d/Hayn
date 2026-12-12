@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 194300347;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 38709608;
 
 // Section: executor
 
@@ -628,6 +628,64 @@ fn wire__crate__api__metadata__detect_format_impl(
                     Result::<_, ()>::Ok(crate::api::metadata::detect_format(api_bytes))?;
                 Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__avif_sequence__encode_avif_sequence_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "encode_avif_sequence",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_frames = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_width = <u32>::sse_decode(&mut deserializer);
+            let api_height = <u32>::sse_decode(&mut deserializer);
+            let api_delays_ms = <Vec<u32>>::sse_decode(&mut deserializer);
+            let api_speed = <u8>::sse_decode(&mut deserializer);
+            let api_threads = <u32>::sse_decode(&mut deserializer);
+            let api_min_quantizer = <u8>::sse_decode(&mut deserializer);
+            let api_max_quantizer = <u8>::sse_decode(&mut deserializer);
+            let api_color_ivf = <String>::sse_decode(&mut deserializer);
+            let api_alpha_ivf = <String>::sse_decode(&mut deserializer);
+            let api_sink = <StreamSink<
+                crate::api::avif_sequence::AvifSequenceProgress,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::avif_sequence::encode_avif_sequence(
+                        api_frames,
+                        api_width,
+                        api_height,
+                        api_delays_ms,
+                        api_speed,
+                        api_threads,
+                        api_min_quantizer,
+                        api_max_quantizer,
+                        api_color_ivf,
+                        api_alpha_ivf,
+                        api_sink,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -1778,6 +1836,14 @@ flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
 
 // Section: dart2rust
 
+impl SseDecode for flutter_rust_bridge::for_generated::anyhow::Error {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return flutter_rust_bridge::for_generated::anyhow::anyhow!("{}", inner);
+    }
+}
+
 impl SseDecode for ImageUpscaleJob {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1818,6 +1884,19 @@ impl SseDecode
     }
 }
 
+impl SseDecode
+    for StreamSink<
+        crate::api::avif_sequence::AvifSequenceProgress,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
+    }
+}
+
 impl SseDecode for String {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1852,6 +1931,20 @@ impl SseDecode for crate::engine::codec::heif_alpha::AlphaStream {
             frames: var_frames,
             width: var_width,
             height: var_height,
+        };
+    }
+}
+
+impl SseDecode for crate::api::avif_sequence::AvifSequenceProgress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_done = <u32>::sse_decode(deserializer);
+        let mut var_total = <u32>::sse_decode(deserializer);
+        let mut var_finished = <bool>::sse_decode(deserializer);
+        return crate::api::avif_sequence::AvifSequenceProgress {
+            done: var_done,
+            total: var_total,
+            finished: var_finished,
         };
     }
 }
@@ -2006,6 +2099,18 @@ impl SseDecode for crate::api::upscale::ImageUpscalePlan {
             platform_decode: var_platformDecode,
             working_bytes: var_workingBytes,
         };
+    }
+}
+
+impl SseDecode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<String>::sse_decode(deserializer));
+        }
+        return ans_;
     }
 }
 
@@ -2557,54 +2662,60 @@ fn pde_ffi_dispatcher_primary_impl(
         11 => {
             wire__crate__api__metadata__carry_capture_date_impl(port, ptr, rust_vec_len, data_len)
         }
-        15 => wire__crate__api__codec__flatten_on_white_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__metadata__has_motion_video_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__codec__heif_alpha_stream_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__codec__heif_assemble_sdr_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__codec__heif_attach_alpha_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__metadata__heif_exif_little_endian_impl(
+        15 => wire__crate__api__avif_sequence__encode_avif_sequence_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        22 => wire__crate__api__metadata__heif_exif_offset_zero_impl(
+        16 => wire__crate__api__codec__flatten_on_white_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__metadata__has_motion_video_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__codec__heif_alpha_stream_impl(port, ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__codec__heif_assemble_sdr_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__codec__heif_attach_alpha_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__metadata__heif_exif_little_endian_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__codec__heif_hlg_stream_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__codec__heif_join_alpha_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__inspect__inspect_image_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__codec__jpeg_reencode_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__animation__mux_photo_webp_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__upscale__open_image_upscale_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__upscale__plan_image_upscale_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__inspect__profile_space_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__metadata__strip_dates_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__metadata__strip_metadata_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__codec__tone_map_pq_avif_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__codec__transcode_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__metadata__transplant_descriptive_metadata_impl(
+        23 => wire__crate__api__metadata__heif_exif_offset_zero_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        39 => {
+        24 => wire__crate__api__codec__heif_hlg_stream_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__codec__heif_join_alpha_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__inspect__inspect_image_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__codec__jpeg_reencode_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__animation__mux_photo_webp_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__upscale__open_image_upscale_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__upscale__plan_image_upscale_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__inspect__profile_space_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__metadata__strip_dates_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__metadata__strip_metadata_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__codec__tone_map_pq_avif_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__codec__transcode_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__metadata__transplant_descriptive_metadata_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        40 => {
             wire__crate__api__metadata__transplant_metadata_impl(port, ptr, rust_vec_len, data_len)
         }
-        40 => {
+        41 => {
             wire__crate__api__video__video_compress_options_impl(port, ptr, rust_vec_len, data_len)
         }
-        41 => wire__crate__api__video__video_compress_plan_impl(port, ptr, rust_vec_len, data_len),
-        42 => {
+        42 => wire__crate__api__video__video_compress_plan_impl(port, ptr, rust_vec_len, data_len),
+        43 => {
             wire__crate__api__video__video_crop_encode_plan_impl(port, ptr, rust_vec_len, data_len)
         }
-        43 => wire__crate__api__video__video_edit_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__video__video_facts_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__video__video_edit_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__video__video_facts_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2626,11 +2737,11 @@ fn pde_ffi_dispatcher_sync_impl(
         12 => wire__crate__api__simple__darklib_version_impl(ptr, rust_vec_len, data_len),
         13 => wire__crate__api__metadata__describe_format_impl(ptr, rust_vec_len, data_len),
         14 => wire__crate__api__metadata__detect_format_impl(ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__upscale__image_upscale_tile_side_impl(ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__metadata__read_metadata_summary_impl(ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__video__video_edit_cancel_impl(ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__video__video_edit_progress_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__upscale__image_upscale_tile_side_impl(ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__metadata__read_metadata_summary_impl(ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__video__video_edit_cancel_impl(ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__video__video_edit_progress_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2710,6 +2821,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::engine::codec::heif_alpha::AlphaSt
     for crate::engine::codec::heif_alpha::AlphaStream
 {
     fn into_into_dart(self) -> crate::engine::codec::heif_alpha::AlphaStream {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::avif_sequence::AvifSequenceProgress {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.done.into_into_dart().into_dart(),
+            self.total.into_into_dart().into_dart(),
+            self.finished.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::avif_sequence::AvifSequenceProgress
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::avif_sequence::AvifSequenceProgress>
+    for crate::api::avif_sequence::AvifSequenceProgress
+{
+    fn into_into_dart(self) -> crate::api::avif_sequence::AvifSequenceProgress {
         self
     }
 }
@@ -3304,6 +3437,13 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::video::VideoQuality>
     }
 }
 
+impl SseEncode for flutter_rust_bridge::for_generated::anyhow::Error {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(format!("{:?}", self), serializer);
+    }
+}
+
 impl SseEncode for ImageUpscaleJob {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3340,6 +3480,18 @@ impl SseEncode
     }
 }
 
+impl SseEncode
+    for StreamSink<
+        crate::api::avif_sequence::AvifSequenceProgress,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
 impl SseEncode for String {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3372,6 +3524,15 @@ impl SseEncode for crate::engine::codec::heif_alpha::AlphaStream {
         <u32>::sse_encode(self.frames, serializer);
         <u32>::sse_encode(self.width, serializer);
         <u32>::sse_encode(self.height, serializer);
+    }
+}
+
+impl SseEncode for crate::api::avif_sequence::AvifSequenceProgress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.done, serializer);
+        <u32>::sse_encode(self.total, serializer);
+        <bool>::sse_encode(self.finished, serializer);
     }
 }
 
@@ -3510,6 +3671,16 @@ impl SseEncode for crate::api::upscale::ImageUpscalePlan {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.platform_decode, serializer);
         <u32>::sse_encode(self.working_bytes, serializer);
+    }
+}
+
+impl SseEncode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <String>::sse_encode(item, serializer);
+        }
     }
 }
 

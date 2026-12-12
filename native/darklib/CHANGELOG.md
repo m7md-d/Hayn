@@ -8,6 +8,12 @@ the engine API may change between minor versions.
 ## [Unreleased]
 
 ### Added
+- `avif_sequence::encode_avif_sequence` (Hayn ANIM-11): animated AVIF frames
+  through rav1e one at a time from raw straight-RGBA files, with progress on a
+  stream, into two IVF files (colour, alpha) for FFmpeg to mux. Byte for byte
+  what flutter_avif (libavif 0.11.1 + rav1e) wrote, fused multiply-adds in the
+  YUV conversion included. `rav1e` is now a direct dependency, with
+  `threading`, and `asm` on aarch64 (also used by `ravif`).
 - `heif_alpha::join_alpha` / `heif_join_alpha` (Hayn IMG-19): joins two HEIF
   grids of the same tiling, colour and alpha-as-luma, into one HEIF in
   Apple's layout (hidden alpha grid with `auxC` and `auxl`). Grids that
