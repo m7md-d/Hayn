@@ -67,6 +67,10 @@ enum MediaDiagnosticCode {
   /// white by the user's choice (2026-09-29); the user is not warned.
   alphaFlattened,
 
+  /// The viewer's tools waited past their deadline for the asset's facts;
+  /// the bar ignored taps all that time (UI-45).
+  toolsLate,
+
   /// HDR policy outcomes (user decision 2026-09-28): the saved file is a
   /// correct SDR rendition; the user is not warned.
   hdrToSdr,

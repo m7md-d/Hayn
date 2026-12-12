@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/router/app_router.dart';
 import 'package:hayn/app/theme/app_theme.dart';
+import 'package:hayn/core/diagnostics/media_diagnostics.dart';
 import 'package:hayn/core/isolates/media_task.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/features/about/presentation/about_screen.dart';
@@ -110,6 +111,7 @@ void main() {
     Widget? home,
     Locale locale = const Locale('ar'),
     double textScale = 1,
+    bool firstFrameOnly = false,
   }) async {
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -137,6 +139,7 @@ void main() {
               ),
       ),
     );
+    if (firstFrameOnly) return;
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
   }
@@ -415,6 +418,16 @@ void main() {
           ),
         );
         final remove = find.text(l.toolRemoveAudio);
+        Future<void> openMore() async {
+          // The viewer's bar keeps three video tools; the sound is in "more".
+          if (selection) return;
+          if (remove.evaluate().isNotEmpty) return;
+          await tester.tap(find.text(l.selectionMore));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+
+        await openMore();
         await tester.tap(remove);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
@@ -429,6 +442,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         expect(runner.enqueued, isEmpty);
 
+        await openMore();
         await tester.tap(remove);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
@@ -475,9 +489,24 @@ void main() {
         );
         final tools = selection
             ? [l.toolAnimateFromPhotos, l.actionShare, l.commonDelete]
-            : [l.stillExtract, l.toolAnimateFromVideo, l.toolSeparateMusic];
+            : [
+                l.toolRemoveAudio,
+                l.stillExtract,
+                l.toolAnimateFromVideo,
+                l.toolSeparateMusic,
+              ];
         for (final tool in tools) {
           expect(find.text(tool), findsNothing);
+        }
+        if (!selection) {
+          // Four cells, as for a photo: three tools and "more" (UI-45).
+          for (final tool in [
+            l.toolTrim,
+            l.toolCropVideo,
+            l.toolCompressVideo,
+          ]) {
+            expect(find.text(tool), findsOneWidget);
+          }
         }
         final more = find.text(l.selectionMore);
         final barAt = tester.getRect(more);
@@ -488,6 +517,13 @@ void main() {
           expect(find.text(tool), findsOneWidget);
           // Laid over what is above the bar.
           expect(tester.getRect(find.text(tool)).bottom, lessThan(barAt.top));
+        }
+        if (!selection) {
+          // Spread over the whole width, not packed to one side (UI-45).
+          final width = tester.getSize(find.byType(AssetDetailScreen)).width;
+          final xs = [for (final t in tools) tester.getCenter(find.text(t)).dx];
+          expect(xs.reduce((a, b) => a < b ? a : b), lessThan(width * .2));
+          expect(xs.reduce((a, b) => a > b ? a : b), greaterThan(width * .8));
         }
         // The bar stays where it was, and no sheet of buttons opens.
         expect(tester.getRect(more), barAt);
@@ -530,9 +566,17 @@ void main() {
       final l = AppLocalizations.of(
         tester.element(find.byType(AssetDetailScreen)),
       );
-      await tester.tap(find.text(l.selectionMore));
-      await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      // A photo's four tools fit the bar's four cells: no "more" (UI-45).
+      expect(find.text(l.selectionMore), findsNothing);
+      for (final tool in [
+        l.toolCompress,
+        l.toolCrop,
+        l.toolStripMetadata,
+        l.toolUpscale,
+      ]) {
+        expect(find.text(tool), findsOneWidget);
+      }
       final upscale = find.text(l.toolUpscale);
       expect(
         tester.widget<Text>(upscale).style!.color,
@@ -548,6 +592,79 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
     });
   }
+
+  testWidgets('the bar keeps the last tools until the next photo is read '
+      '(UI-45)', (tester) async {
+    // The bar never shows a photo's tools half known: it stays on the video
+    // it came from, ignores taps, and changes once the photo is read.
+    AssetEntityCache.put(
+      'video',
+      AssetEntity(id: 'video', typeInt: 2, width: 1920, height: 1080),
+    );
+    final read = Completer<void>();
+    const photoManager = MethodChannel('com.fluttercandies/photo_manager');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(photoManager, (_) async {
+      await read.future;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(photoManager, null));
+    int late() => MediaDiagnostics.recent
+        .where((e) => e.code == MediaDiagnosticCode.toolsLate)
+        .length;
+    final lateBefore = late();
+    final library = _Library(
+      const LibraryState(
+        entries: [
+          LibraryEntry(id: 'video', type: AssetType.video),
+          LibraryEntry(id: 'photo', type: AssetType.image),
+        ],
+      ),
+    );
+    final state = container(library, _Tasks([]));
+    addTearDown(state.dispose);
+    await prepare(
+      tester,
+      state,
+      home: const AssetDetailScreen(assetId: 'video'),
+    );
+    final l = AppLocalizations.of(
+      tester.element(find.byType(AssetDetailScreen)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text(l.toolCropVideo), findsOneWidget);
+
+    tester.widget<PageView>(find.byType(PageView)).controller!.jumpToPage(1);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    // Still the video's bar, and its tools do nothing for the photo.
+    expect(find.text(l.toolCropVideo), findsOneWidget);
+    expect(find.text(l.toolStripMetadata), findsNothing);
+    await tester.tap(find.text(l.toolCropVideo));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(AssetDetailScreen), findsOneWidget);
+    expect(late(), lateBefore);
+
+    // Past the deadline the wait is a fault, recorded internally.
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(late(), lateBefore + 1);
+
+    read.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    // One change, straight to the photo's four tools.
+    expect(find.text(l.toolCropVideo), findsNothing);
+    for (final tool in [
+      l.toolCompress,
+      l.toolCrop,
+      l.toolStripMetadata,
+      l.toolUpscale,
+    ]) {
+      expect(find.text(tool), findsOneWidget);
+    }
+    await tester.pump(const Duration(seconds: 4));
+  });
 
   testWidgets('pulling past the top of the library refreshes it', (
     tester,

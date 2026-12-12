@@ -980,7 +980,12 @@ double _actionBarBottom(WidgetTester tester) {
         of: find
             .descendant(
               of: find.byType(AssetDetailScreen),
-              matching: find.text(l.selectionMore),
+              // A cell every photo and video has.
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is Text &&
+                    (w.data == l.toolCrop || w.data == l.toolCropVideo),
+              ),
             )
             .first,
         matching: find.byWidgetPredicate(
