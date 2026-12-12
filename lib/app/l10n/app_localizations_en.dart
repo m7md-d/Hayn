@@ -441,6 +441,87 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSectionAdvanced => 'Advanced settings';
 
   @override
+  String get advancedToolbar => 'Toolbar';
+
+  @override
+  String advancedToolbarHint(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Tools and their order for each kind · $count cells',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get advancedSectionPhotos => 'Photos';
+
+  @override
+  String get advancedLowQuality => 'Quality down to 1%';
+
+  @override
+  String get advancedLowQualityOn => 'Quality slider from 1%';
+
+  @override
+  String get advancedLowQualityOff => 'Quality slider from 30%';
+
+  @override
+  String get advancedSectionVideo => 'Video';
+
+  @override
+  String get advancedSectionInterface => 'Interface';
+
+  @override
+  String get advancedHaptics => 'Haptics';
+
+  @override
+  String get toolbarKindPhoto => 'Photo';
+
+  @override
+  String get toolbarKindVideo => 'Video';
+
+  @override
+  String get toolbarKindAnimated => 'Animated';
+
+  @override
+  String get toolbarPreview => 'The bar in the viewer';
+
+  @override
+  String get toolbarSlots => 'Bar cells';
+
+  @override
+  String get toolbarShown => 'Shown, in order';
+
+  @override
+  String get toolbarHidden => 'Hidden';
+
+  @override
+  String get toolbarOnBar => 'Bar';
+
+  @override
+  String get toolbarReset => 'Default order';
+
+  @override
+  String toolbarHide(String tool) {
+    return 'Hide $tool';
+  }
+
+  @override
+  String toolbarShow(String tool) {
+    return 'Show $tool';
+  }
+
+  @override
+  String toolbarEarlier(String tool) {
+    return 'Move $tool earlier';
+  }
+
+  @override
+  String toolbarLater(String tool) {
+    return 'Move $tool later';
+  }
+
+  @override
   String get settingsLargeVideoUpscale => 'Upscale large videos';
 
   @override

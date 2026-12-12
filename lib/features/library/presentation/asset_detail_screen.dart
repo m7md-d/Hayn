@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 import 'package:photo_manager/photo_manager.dart';
 import '../../video_ops/presentation/confirm_remove_audio.dart';
 import '../../video_ops/data/video_selection.dart';
+import '../../settings/providers/advanced_preferences.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
@@ -432,8 +433,8 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     setState(() => _shown = facts);
   }
 
-  /// Every tool of the asset [_shown] is for, in the bar's order. A photo's
-  /// last one is upscale for a still and a frame for a moving one. Until
+  /// The tools of the asset [_shown] is for, in the user's order (SET-01).
+  /// A photo's upscale is for a still and a frame for a moving one. Until
   /// the current asset is read they are the previous one's, and a tap on
   /// them does nothing.
   List<_BarAction> _tools(AppLocalizations l) {
@@ -447,13 +448,12 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     }
 
     _BarAction tool(
-      IconData icon,
-      String label,
+      ViewerTool tool,
       VoidCallback onTap, {
       bool dimmed = false,
     }) => (
-      icon,
-      label,
+      viewerToolIcon(tool),
+      viewerToolLabel(tool, l),
       () {
         // Still the previous asset's tools: not for this one.
         if (_shown?.id != _curId) return;
@@ -463,54 +463,40 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       dimmed: dimmed,
     );
 
-    final still = tool(
-      Icons.photo_outlined,
-      l.stillExtract,
-      () => open('/still-frame/$path'),
-    );
-    if (video) {
-      final allowLarge =
-          ref.watch(largeVideoUpscaleProvider).valueOrNull ?? false;
-      return [
-        tool(Icons.content_cut_rounded, l.toolTrim, _trim),
-        tool(Icons.crop_rounded, l.toolCropVideo, _cropVideo),
-        tool(Icons.compress_rounded, l.toolCompressVideo, _compressVideo),
-        tool(Icons.volume_off_rounded, l.toolRemoveAudio, _removeAudio),
-        if (showVideoUpscale(width, height, allowLarge: allowLarge))
-          tool(
-            Icons.high_quality_outlined,
-            l.toolUpscaleVideo,
-            () => open('/upscale-video/$path'),
-          ),
-        still,
-        tool(
-          Icons.gif_box_outlined,
-          l.toolAnimateFromVideo,
-          () => open('/animate/video/$path'),
-        ),
-        tool(
-          Icons.graphic_eq_rounded,
-          l.toolSeparateMusic,
-          () => open('/audio-separate/$path'),
-        ),
-      ];
-    }
+    final allowLarge =
+        video && (ref.watch(largeVideoUpscaleProvider).valueOrNull ?? false);
     final tooLarge = width * height > upscaleMaxPixels;
+    _BarAction? action(ViewerTool t) => switch (t) {
+      ViewerTool.compress => tool(t, _compress),
+      ViewerTool.crop => tool(t, _crop),
+      ViewerTool.strip => tool(t, _stripMetadata),
+      ViewerTool.upscale => tool(
+        t,
+        tooLarge
+            ? () => HaynSnack.info(context, l.upscaleLimit)
+            : () => open('/upscale/$path'),
+        dimmed: tooLarge,
+      ),
+      ViewerTool.still => tool(t, () => open('/still-frame/$path')),
+      ViewerTool.trim => tool(t, _trim),
+      ViewerTool.cropVideo => tool(t, _cropVideo),
+      ViewerTool.compressVideo => tool(t, _compressVideo),
+      ViewerTool.removeAudio => tool(t, _removeAudio),
+      ViewerTool.upscaleVideo =>
+        showVideoUpscale(width, height, allowLarge: allowLarge)
+            ? tool(t, () => open('/upscale-video/$path'))
+            : null,
+      ViewerTool.animate => tool(t, () => open('/animate/video/$path')),
+      ViewerTool.separateMusic => tool(t, () => open('/audio-separate/$path')),
+    };
+    final kind = video
+        ? ViewerKind.video
+        : moves
+        ? ViewerKind.animated
+        : ViewerKind.photo;
     return [
-      tool(Icons.compress_rounded, l.toolCompress, _compress),
-      tool(Icons.crop_rounded, l.toolCrop, _crop),
-      tool(Icons.auto_fix_high_rounded, l.toolStripMetadata, _stripMetadata),
-      if (moves)
-        still
-      else
-        tool(
-          Icons.high_quality_outlined,
-          l.toolUpscale,
-          tooLarge
-              ? () => HaynSnack.info(context, l.upscaleLimit)
-              : () => open('/upscale/$path'),
-          dimmed: tooLarge,
-        ),
+      for (final t in ref.watch(advancedSettingsProvider).toolsFor(kind).shown)
+        ?action(t),
     ];
   }
 
@@ -800,6 +786,9 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                         // which are asset actions (share/duplicate/delete).
                         _DetailActionBar(
                           tools: _tools(AppLocalizations.of(context)),
+                          slots: ref.watch(
+                            advancedSettingsProvider.select((s) => s.barSlots),
+                          ),
                           moreOpen: _moreOpen,
                           onMore: _toggleMore,
                         ),
@@ -1945,12 +1934,14 @@ typedef _BarAction = (
 class _DetailActionBar extends StatelessWidget {
   const _DetailActionBar({
     required this.tools,
+    required this.slots,
     required this.moreOpen,
     required this.onMore,
   });
 
-  /// The bar's cells, the same for photos and videos (UI-45).
-  static const slots = 4;
+  /// The bar's cells, the same for photos and videos (UI-45): 4 or 5, as
+  /// the user set (SET-01).
+  final int slots;
 
   /// The columns of the row "more" opens; it is not bound by [slots].
   static const trayColumns = 5;

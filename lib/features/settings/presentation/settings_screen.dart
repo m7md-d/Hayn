@@ -32,10 +32,6 @@ class SettingsScreen extends ConsumerWidget {
     final defaultQuality = ref.watch(defaultQualityProvider);
     final trashRetention = ref.watch(trashRetentionProvider);
     final caps = ref.watch(formatCapabilitiesProvider);
-    final largeVideoUpscale = ref.watch(largeVideoUpscaleProvider).valueOrNull;
-
-    void setLargeVideoUpscale(bool allowed) =>
-        ref.read(largeVideoUpscaleProvider.notifier).setAllowed(allowed);
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -142,21 +138,14 @@ class SettingsScreen extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.lg),
 
                 HaynListSection(
-                  title: l.settingsSectionAdvanced,
                   children: [
                     HaynListCell(
-                      label: l.settingsLargeVideoUpscale,
-                      description: l.settingsLargeVideoUpscaleHint,
-                      showChevron: false,
-                      onTap: largeVideoUpscale == null
-                          ? null
-                          : () => setLargeVideoUpscale(!largeVideoUpscale),
-                      trailing: Switch.adaptive(
-                        value: largeVideoUpscale ?? false,
-                        onChanged: largeVideoUpscale == null
-                            ? null
-                            : setLargeVideoUpscale,
-                      ),
+                      leadingIcon: Icons.settings_applications_outlined,
+                      label: l.settingsSectionAdvanced,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        context.push('/advanced');
+                      },
                     ),
                   ],
                 ),

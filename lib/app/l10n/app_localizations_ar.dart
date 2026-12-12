@@ -452,7 +452,89 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsSectionSafety => 'الأمان';
 
   @override
-  String get settingsSectionAdvanced => 'إعدادات متقدمة';
+  String get settingsSectionAdvanced => 'الإعدادات المتقدمة';
+
+  @override
+  String get advancedToolbar => 'شريط الأدوات';
+
+  @override
+  String advancedToolbarHint(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'الأدوات وترتيبها لكل نوع · $count خانة',
+      few: 'الأدوات وترتيبها لكل نوع · $count خانات',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get advancedSectionPhotos => 'الصور';
+
+  @override
+  String get advancedLowQuality => 'جودة الضغط حتى 1٪';
+
+  @override
+  String get advancedLowQualityOn => 'منزلق الجودة من 1٪';
+
+  @override
+  String get advancedLowQualityOff => 'منزلق الجودة من 30٪';
+
+  @override
+  String get advancedSectionVideo => 'الفيديو';
+
+  @override
+  String get advancedSectionInterface => 'الواجهة';
+
+  @override
+  String get advancedHaptics => 'الاهتزاز';
+
+  @override
+  String get toolbarKindPhoto => 'صورة';
+
+  @override
+  String get toolbarKindVideo => 'فيديو';
+
+  @override
+  String get toolbarKindAnimated => 'متحرّكة';
+
+  @override
+  String get toolbarPreview => 'شكل الشريط في العارض';
+
+  @override
+  String get toolbarSlots => 'خانات الشريط';
+
+  @override
+  String get toolbarShown => 'الظاهرة بالترتيب';
+
+  @override
+  String get toolbarHidden => 'المخفية';
+
+  @override
+  String get toolbarOnBar => 'الشريط';
+
+  @override
+  String get toolbarReset => 'الترتيب الافتراضي';
+
+  @override
+  String toolbarHide(String tool) {
+    return 'إخفاء $tool';
+  }
+
+  @override
+  String toolbarShow(String tool) {
+    return 'إظهار $tool';
+  }
+
+  @override
+  String toolbarEarlier(String tool) {
+    return 'تقديم $tool';
+  }
+
+  @override
+  String toolbarLater(String tool) {
+    return 'تأخير $tool';
+  }
 
   @override
   String get settingsLargeVideoUpscale => 'رفع الدقة للفيديوهات الكبيرة';

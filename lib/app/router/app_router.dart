@@ -19,6 +19,8 @@ import '../../features/video_ops/presentation/video_editor_screen.dart';
 import '../../features/library/presentation/library_screen.dart';
 import '../../features/onboarding/presentation/onboarding_screen.dart';
 import '../../features/onboarding/providers/onboarding_provider.dart';
+import '../../features/settings/presentation/advanced_settings_screen.dart';
+import '../../features/settings/presentation/toolbar_settings_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/tasks/presentation/task_detail_screen.dart';
 import '../../features/tasks/presentation/tasks_screen.dart';
@@ -57,6 +59,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (_, __) => const OnboardingScreen(),
       ),
       GoRoute(path: '/about', builder: (_, __) => const AboutScreen()),
+      GoRoute(
+        path: '/advanced',
+        builder: (_, __) => const AdvancedSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/advanced/toolbar',
+        builder: (_, __) => const ToolbarSettingsScreen(),
+      ),
       GoRoute(
         path: '/asset/:id',
         // Transparent overlay route so the library shows through whenever the

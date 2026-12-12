@@ -6,6 +6,7 @@ import '../../app/theme/design_tokens.dart';
 import '../../core/capabilities/format_capabilities.dart';
 import '../../features/image_ops/data/native_avif_encoder.dart';
 import '../../features/image_ops/domain/image_format_policy.dart';
+import '../../features/settings/providers/advanced_preferences.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 import 'controls.dart';
 import 'sheets.dart';
@@ -184,6 +185,11 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context);
     final caps = ref.watch(formatCapabilitiesProvider);
+    // Down to 1 when the user allowed it in the advanced settings (SET-01).
+    final lowQuality = ref.watch(
+      advancedSettingsProvider.select((s) => s.lowQuality),
+    );
+    final minQuality = lowQuality ? 1.0 : 30.0;
     final formatDisplay = format == DefaultFormat.auto
         ? l.formatAutoResolved(
             DefaultFormat.labelFor(
@@ -269,10 +275,11 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
           HaynValueSlider(
             label: l.compressQuality,
             valueLabel: '${quality.round()}',
-            value: quality,
-            min: 30,
+            value: quality.clamp(minQuality, 100),
+            min: minQuality,
             max: 100,
-            divisions: 14,
+            // Steps of 5 from 30; every value from 1.
+            divisions: lowQuality ? 99 : 14,
             onChanged: onQualityChanged,
             helper: quality < 60
                 ? l.compressLowQ

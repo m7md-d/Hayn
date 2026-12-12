@@ -3,14 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/app.dart';
+import 'app/haptics_gate.dart';
 import 'app/rust_licenses.dart';
 import 'app/app_orientation.dart';
 import 'core/capabilities/format_capabilities.dart';
 import 'features/image_ops/data/native_image_encoder.dart';
 import 'features/onboarding/providers/onboarding_provider.dart';
+import 'features/settings/providers/advanced_preferences.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  HaynBinding.ensureInitialized();
   await lockAppToPortrait();
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const [
@@ -37,6 +39,9 @@ Future<void> main() async {
       ? NativeImageEncoder.heicTenBit()
       : null;
   final onboardingDone = await loadOnboardingCompleted();
+  // Read before the first frame: the viewer's bar is built from it (SET-01).
+  final advanced = await AdvancedSettings.load();
+  HapticsGate.enabled = advanced.haptics;
   if (tenBit != null) FormatCapabilities.androidHeicTenBit = await tenBit;
 
   runApp(
@@ -44,6 +49,9 @@ Future<void> main() async {
       overrides: [
         onboardingCompletedProvider.overrideWith(
           () => OnboardingNotifier(initial: onboardingDone),
+        ),
+        advancedSettingsProvider.overrideWith(
+          () => AdvancedSettingsNotifier(initial: advanced),
         ),
       ],
       child: const HaynApp(),
