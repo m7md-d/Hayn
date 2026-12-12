@@ -984,9 +984,6 @@ class AppLocalizationsAr extends AppLocalizations {
       'هذه الصيغة لا يمكن تنظيفها دون إعادة ترميز حتى الآن — استخدم الضغط (مع إطفاء «الاحتفاظ بمعلومات الصورة») لإزالتها دون أثر على الجودة.';
 
   @override
-  String get videoOneAtATime => 'افتح فيديو واحدًا لهذه الأداة حاليًا';
-
-  @override
   String get playbackUnavailable => 'تعذّر التشغيل';
 
   @override
@@ -1636,6 +1633,44 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get videoQualityLow => 'منخفضة';
+
+  @override
+  String get videoBatchTitle => 'معالجة الفيديوهات';
+
+  @override
+  String videoBatchCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count فيديو',
+      few: '$count فيديوهات',
+      two: 'فيديوهان',
+      one: 'فيديو واحد',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get videoBatchAdd => 'إضافة فيديوهات';
+
+  @override
+  String get videoBatchAlreadyCompressed => 'مضغوط مسبقًا';
+
+  @override
+  String get videoBatchEtaUnderMinute => 'أقل من دقيقة';
+
+  @override
+  String videoBatchEtaMinutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count دقيقة',
+      few: '$count دقائق',
+      two: 'دقيقتان',
+      one: 'دقيقة',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get videoCompressionAdvanced => 'إعدادات متقدمة';

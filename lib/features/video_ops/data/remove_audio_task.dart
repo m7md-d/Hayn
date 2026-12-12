@@ -21,10 +21,17 @@ import 'ffmpeg_runner.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 
 class RemoveAudioTask extends MediaTask {
-  RemoveAudioTask({required this.assetId})
+  RemoveAudioTask({required this.assetId, this.saveToGallery = true})
     : id = 'rmaudio-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
 
   final String assetId;
+
+  /// False keeps the muted file for the next step of a video's job
+  /// ([outputFile]) instead of saving it; [cleanup] deletes it.
+  final bool saveToGallery;
+
+  /// The muted copy once the task has succeeded.
+  File? get outputFile => _outPath == null ? null : File(_outPath!);
 
   @override
   final String id;
@@ -101,6 +108,11 @@ class RemoveAudioTask extends MediaTask {
       throw StateError('Video input or output unavailable');
     }
 
+    if (!saveToGallery) {
+      yield const TaskProgress(progress: 1, phase: 'done');
+      yield const TaskSucceeded();
+      return;
+    }
     yield const TaskProgress(progress: 0.9, phase: 'save');
     final saved = await GallerySaver.saveVideo(
       file,

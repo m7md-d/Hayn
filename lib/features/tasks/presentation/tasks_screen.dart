@@ -204,6 +204,7 @@ String taskTitleFor(MediaTask task, AppLocalizations l) {
     TaskType.upscale => l.toolUpscale,
     TaskType.stripMetadata => l.toolStripMetadata,
     TaskType.stripAudio => l.toolRemoveAudio,
+    TaskType.audioSeparate => l.toolSeparateMusic,
     TaskType.extractFrames => l.stillExtract,
     _ => l.tasksTitle,
   };
@@ -215,6 +216,7 @@ IconData taskIconFor(TaskType t) => switch (t) {
   TaskType.upscale => Icons.high_quality_outlined,
   TaskType.stripMetadata => Icons.cleaning_services_rounded,
   TaskType.stripAudio => Icons.volume_off_rounded,
+  TaskType.audioSeparate => Icons.music_off_rounded,
   TaskType.extractFrames => Icons.burst_mode_rounded,
   _ => Icons.auto_fix_high_rounded,
 };

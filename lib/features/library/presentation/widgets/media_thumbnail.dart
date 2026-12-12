@@ -55,16 +55,6 @@ class MediaThumbnail extends StatelessWidget {
   /// (selections are single-type). Dimmed + non-interactive.
   final bool disabled;
 
-  String _formatBytes(int bytes) {
-    if (bytes < 1024) return '${bytes}B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).round()}KB';
-    if (bytes < 1024 * 1024 * 1024) {
-      final mb = bytes / (1024 * 1024);
-      return mb < 10 ? '${mb.toStringAsFixed(1)}MB' : '${mb.round()}MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)}GB';
-  }
-
   @override
   Widget build(BuildContext context) {
     final hc = context.hc;
@@ -188,7 +178,7 @@ class MediaThumbnail extends StatelessWidget {
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
-                          _formatBytes(sizeBytes!),
+                          libraryBytesLabel(sizeBytes!),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 10,
@@ -233,3 +223,14 @@ HeroFlightShuttleBuilder assetHeroShuttle(String id) =>
         filterQuality: FilterQuality.medium,
       );
     };
+
+/// A file size as the library's badges show it ("2.7MB").
+String libraryBytesLabel(int bytes) {
+  if (bytes < 1024) return '${bytes}B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).round()}KB';
+  if (bytes < 1024 * 1024 * 1024) {
+    final mb = bytes / (1024 * 1024);
+    return mb < 10 ? '${mb.toStringAsFixed(1)}MB' : '${mb.round()}MB';
+  }
+  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)}GB';
+}

@@ -26,7 +26,12 @@ import 'package:hayn/features/library/presentation/widgets/selection_toolbar.dar
 import 'package:hayn/features/onboarding/providers/onboarding_provider.dart';
 import 'package:hayn/features/tasks/presentation/tasks_screen.dart';
 import 'package:hayn/features/trash/providers/trash_provider.dart';
+import 'package:hayn/features/library/presentation/widgets/asset_filmstrip.dart';
 import 'package:hayn/features/video_ops/data/remove_audio_task.dart';
+import 'package:hayn/features/video_ops/data/video_batch.dart';
+import 'package:hayn/features/video_ops/data/video_compress_task.dart';
+import 'package:hayn/features/video_ops/presentation/video_batch_screen.dart';
+import 'package:hayn/src/rust/api/video.dart' as rust;
 import 'package:hayn/shared/widgets/app_bars.dart';
 import 'package:hayn/shared/widgets/buttons.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -64,6 +69,39 @@ class _Trash extends TrashNotifier {
   List<TrashItem> build() => [];
 }
 
+/// Each video's facts as DarkVid would read them; [compressed] are already
+/// at or under the medium bit rate.
+class _Estimator implements VideoBatchEstimator {
+  _Estimator({this.compressed = const {}, this.encoders = true});
+  final Set<String> compressed;
+
+  /// False: no hardware encoder (the simulator), so DarkVid plans nothing.
+  final bool encoders;
+  static const _sizes = {'a': (1920, 1080), 'b': (1280, 720), 'c': (640, 480)};
+
+  @override
+  Future<VideoBatchEstimate?> estimate(String assetId) async {
+    final (w, h) = _sizes[assetId] ?? (100, 100);
+    return (
+      width: w,
+      height: h,
+      duration: const Duration(seconds: 30),
+      fps: 30.0,
+      bytes: 100 << 20,
+      outcomes: {
+        if (encoders)
+          rust.VideoCodec.hevc: [
+            for (final mb in [60, 40, 20])
+              (
+                bytes: mb << 20,
+                alreadyCompressed: compressed.contains(assetId) && mb <= 40,
+              ),
+          ],
+      },
+    );
+  }
+}
+
 class _Tasks extends TaskRunner {
   _Tasks(this.initial);
   final List<TaskState> initial;
@@ -93,17 +131,23 @@ void main() {
     AssetEntityCache.clear();
   });
 
-  ProviderContainer container(_Library library, _Tasks tasks) =>
-      ProviderContainer(
-        overrides: [
-          libraryProvider.overrideWith(() => library),
-          taskRunnerProvider.overrideWith(() => tasks),
-          trashProvider.overrideWith(_Trash.new),
-          onboardingCompletedProvider.overrideWith(
-            () => OnboardingNotifier(initial: true),
-          ),
-        ],
-      );
+  ProviderContainer container(
+    _Library library,
+    _Tasks tasks, {
+    VideoBatchEstimator? estimator,
+  }) => ProviderContainer(
+    overrides: [
+      libraryProvider.overrideWith(() => library),
+      taskRunnerProvider.overrideWith(() => tasks),
+      videoBatchEstimatorProvider.overrideWithValue(
+        estimator ?? _Estimator(compressed: {'c'}),
+      ),
+      trashProvider.overrideWith(_Trash.new),
+      onboardingCompletedProvider.overrideWith(
+        () => OnboardingNotifier(initial: true),
+      ),
+    ],
+  );
 
   Future<void> prepare(
     WidgetTester tester,
@@ -819,4 +863,215 @@ void main() {
       await tester.pump();
     },
   );
+
+  testWidgets(
+    'several videos open the batch screen from the selection bar (VID-33)',
+    (tester) async {
+      final library = _Library(
+        const LibraryState(
+          entries: [
+            LibraryEntry(id: 'a', type: AssetType.video),
+            LibraryEntry(id: 'b', type: AssetType.video),
+          ],
+        ),
+      );
+      final state = container(library, _Tasks([]));
+      addTearDown(state.dispose);
+      await prepare(tester, state);
+      library.enterSelectionMode();
+      library.toggleSelection('a', AssetType.video);
+      await tester.pump();
+      final l = AppLocalizations.of(
+        tester.element(find.byType(SelectionToolbar)),
+      );
+      expect(find.text(l.toolTrim), findsOneWidget, reason: 'one video');
+      expect(find.text(l.toolSeparateMusic), findsNothing);
+
+      library.toggleSelection('b', AssetType.video);
+      await tester.pump();
+      expect(find.text(l.toolTrim), findsNothing, reason: 'trim is per video');
+      for (final tool in [
+        l.selectionCompress,
+        l.toolSeparateMusic,
+        l.toolRemoveAudio,
+      ]) {
+        expect(find.text(tool), findsOneWidget);
+      }
+      await tester.tap(find.text(l.toolSeparateMusic));
+      await tester.pumpAndSettle();
+      final screen = tester.widget<VideoBatchScreen>(
+        find.byType(VideoBatchScreen),
+      );
+      expect(screen.assetIds, ['a', 'b']);
+      expect(screen.initialTool, VideoBatchTool.removeMusic);
+      expect(find.byIcon(Icons.music_off_rounded), findsNWidgets(2));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'the batch screen keeps a music choice under a removed sound and runs one task per video (VID-33)',
+    (tester) async {
+      final library = _Library(const LibraryState());
+      final tasks = _Tasks([]);
+      final state = container(library, tasks);
+      addTearDown(state.dispose);
+      await prepare(tester, state);
+      unawaited(
+        state
+            .read(appRouterProvider)
+            .push(
+              '/video-batch',
+              extra: (ids: ['a', 'b', 'c'], tool: VideoBatchTool.compress),
+            ),
+      );
+      await tester.pumpAndSettle();
+      final l = AppLocalizations.of(
+        tester.element(find.byType(VideoBatchScreen)),
+      );
+      final compress = find.byIcon(Icons.compress_rounded);
+      final music = find.byIcon(Icons.music_off_rounded);
+      final mute = find.byIcon(Icons.volume_off_rounded);
+      expect(
+        compress,
+        findsNWidgets(3),
+        reason: 'opened on compress, all chosen',
+      );
+      // c spends no more than «medium» already: told, and left as it is.
+      expect(find.text(l.videoBatchAlreadyCompressed), findsOneWidget);
+      expect(
+        find.text('≈ 40.0MB'),
+        findsNothing,
+        reason: 'sizes use MB rounding',
+      );
+      expect(
+        find.text('≈ 40MB'),
+        findsNWidgets(2),
+        reason: 'a and b at medium',
+      );
+
+      Future<void> tab(String label) async {
+        await tester.tap(
+          find.descendant(
+            of: find.byWidgetPredicate(
+              (w) => w.runtimeType.toString() == '_Tabs',
+            ),
+            matching: find.text(label),
+          ),
+        );
+        await tester.pump();
+      }
+
+      await tab(l.toolSeparateMusic);
+      await tester.tap(find.text('1920×1080'));
+      await tester.pump();
+      expect(music, findsOneWidget);
+
+      await tab(l.toolRemoveAudio);
+      await tester.tap(find.text('1920×1080'));
+      await tester.pump();
+      expect(mute, findsOneWidget);
+      expect(music, findsNothing, reason: 'covered by the removed sound');
+
+      await tester.tap(find.text('1920×1080'));
+      await tester.pump();
+      expect(mute, findsNothing);
+      expect(music, findsOneWidget, reason: 'the music choice came back');
+
+      await tester.tap(find.text(l.commonStart));
+      await tester.pumpAndSettle();
+      expect(find.byType(VideoBatchScreen), findsNothing);
+      expect(tasks.enqueued, hasLength(2), reason: 'c has nothing to do');
+      final job = tasks.enqueued[0] as VideoJobTask;
+      expect(job.assetId, 'a');
+      expect(job.sound, VideoSoundEdit.removeMusic);
+      expect(job.compress.codec, rust.VideoCodec.hevc);
+      expect(job.compress.quality, rust.VideoQuality.medium);
+      final plain = tasks.enqueued[1] as VideoCompressTask;
+      expect(plain.assetId, 'b');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  test('batch choices become one task per video (VID-33)', () {
+    final request = videoBatchRequest(
+      rust.VideoCodec.avc,
+      rust.VideoQuality.low,
+    );
+    final tasks = videoBatchTasks([
+      (assetId: 'keep', compress: null, sound: VideoSoundEdit.keep),
+      (assetId: 'mute', compress: null, sound: VideoSoundEdit.remove),
+      (assetId: 'music', compress: null, sound: VideoSoundEdit.removeMusic),
+      (assetId: 'small', compress: request, sound: VideoSoundEdit.keep),
+      (assetId: 'both', compress: request, sound: VideoSoundEdit.remove),
+    ]);
+    expect(tasks.map((t) => t.sourceAssetId), [
+      'mute',
+      'music',
+      'small',
+      'both',
+    ]);
+    expect(tasks[0], isA<RemoveAudioTask>());
+    expect(tasks[1], isA<MusicRemovalTask>());
+    expect(tasks[2], isA<VideoCompressTask>());
+    expect((tasks[3] as VideoJobTask).sound, VideoSoundEdit.remove);
+  });
+
+  testWidgets(
+    'the batch screen player is the viewer without its two bars (VID-33)',
+    (tester) async {
+      final library = _Library(
+        const LibraryState(
+          entries: [
+            LibraryEntry(id: 'a', type: AssetType.video),
+            LibraryEntry(id: 'b', type: AssetType.video),
+          ],
+        ),
+      );
+      final state = container(library, _Tasks([]));
+      addTearDown(state.dispose);
+      await prepare(tester, state);
+      unawaited(state.read(appRouterProvider).push('/asset/a?bare=video'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final l = AppLocalizations.of(
+        tester.element(find.byType(AssetDetailScreen)),
+      );
+      expect(find.byType(AssetFilmstrip), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == '_DetailActionBar',
+        ),
+        findsNothing,
+      );
+      expect(find.text(l.toolTrim), findsNothing);
+      expect(find.text(l.toolCompressVideo), findsNothing);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('no size is shown when no video could be planned (VID-33)', (
+    tester,
+  ) async {
+    final state = container(
+      _Library(const LibraryState()),
+      _Tasks([]),
+      estimator: _Estimator(encoders: false),
+    );
+    addTearDown(state.dispose);
+    await prepare(tester, state);
+    unawaited(
+      state
+          .read(appRouterProvider)
+          .push(
+            '/video-batch',
+            extra: (ids: ['a', 'b'], tool: VideoBatchTool.compress),
+          ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('≈'), findsNothing);
+    expect(find.text('100MB'), findsNWidgets(2), reason: 'each source size');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

@@ -45,6 +45,7 @@ class SelectionToolbar extends ConsumerStatefulWidget {
     required this.onVideoEdit,
     required this.onTrim,
     required this.onRemoveAudio,
+    this.onRemoveMusic,
     required this.moreActions,
     super.key,
   });
@@ -61,8 +62,14 @@ class SelectionToolbar extends ConsumerStatefulWidget {
   final VoidCallback onCompress;
   final VoidCallback onStripMetadata;
   final VoidCallback onVideoEdit;
-  final VoidCallback onTrim;
+
+  /// Null hides trimming: several videos are processed together (VID-33),
+  /// and a trim is chosen per video.
+  final VoidCallback? onTrim;
   final VoidCallback onRemoveAudio;
+
+  /// Shown for several videos, which open the batch screen on its tab.
+  final VoidCallback? onRemoveMusic;
 
   /// The tools after the fixed ones, built with the toolbar so they follow
   /// the selection.
@@ -102,21 +109,26 @@ class _SelectionToolbarState extends ConsumerState<SelectionToolbar> {
               label: l.selectionCompress,
               tone: _ToolbarTone.primary,
               enabled: hasSelection,
-              batchSupported: false,
               onTap: widget.onVideoEdit,
             ),
+            if (widget.onTrim case final onTrim?)
+              _ToolbarAction(
+                icon: Icons.content_cut_rounded,
+                label: l.toolTrim,
+                enabled: hasSelection,
+                onTap: onTrim,
+              ),
+            if (widget.onRemoveMusic case final onRemoveMusic?)
+              _ToolbarAction(
+                icon: Icons.music_off_rounded,
+                label: l.toolSeparateMusic,
+                enabled: hasSelection,
+                onTap: onRemoveMusic,
+              ),
             _ToolbarAction(
-              icon: Icons.content_cut_rounded,
-              label: l.toolTrim,
-              enabled: hasSelection,
-              batchSupported: false,
-              onTap: widget.onTrim,
-            ),
-            _ToolbarAction(
-              icon: Icons.music_off_rounded,
+              icon: Icons.volume_off_rounded,
               label: l.toolRemoveAudio,
               enabled: hasSelection,
-              batchSupported: false,
               onTap: widget.onRemoveAudio,
             ),
           ]
@@ -126,14 +138,12 @@ class _SelectionToolbarState extends ConsumerState<SelectionToolbar> {
               label: l.selectionCompress,
               tone: _ToolbarTone.primary,
               enabled: hasSelection,
-              batchSupported: true,
               onTap: widget.onCompress,
             ),
             _ToolbarAction(
               icon: Icons.auto_fix_high_rounded,
               label: l.selectionStripMetadata,
               enabled: hasSelection,
-              batchSupported: true,
               onTap: widget.onStripMetadata,
             ),
           ];
@@ -145,7 +155,6 @@ class _SelectionToolbarState extends ConsumerState<SelectionToolbar> {
           label: action.label,
           tone: action.destructive ? _ToolbarTone.danger : _ToolbarTone.neutral,
           enabled: hasSelection,
-          batchSupported: true,
           onTap: () {
             if (_moreOpen) setState(() => _moreOpen = false);
             action.onTap();
@@ -161,7 +170,6 @@ class _SelectionToolbarState extends ConsumerState<SelectionToolbar> {
           icon: open ? Icons.close_rounded : Icons.more_horiz_rounded,
           label: l.selectionMore,
           enabled: hasSelection,
-          batchSupported: true,
           onTap: () => setState(() => _moreOpen = !_moreOpen),
         ),
     ];
@@ -402,7 +410,6 @@ class _ToolbarAction extends StatefulWidget {
     required this.label,
     required this.enabled,
     required this.onTap,
-    required this.batchSupported,
     this.tone = _ToolbarTone.neutral,
   });
 
@@ -411,7 +418,6 @@ class _ToolbarAction extends StatefulWidget {
   final bool enabled;
   final VoidCallback onTap;
   final _ToolbarTone tone;
-  final bool batchSupported;
 
   @override
   State<_ToolbarAction> createState() => _ToolbarActionState();
@@ -460,26 +466,7 @@ class _ToolbarActionState extends State<_ToolbarAction> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Icon(widget.icon, size: 22, color: color),
-                    if (!widget.batchSupported)
-                      Positioned(
-                        right: -4,
-                        top: -2,
-                        child: Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: hc.warningColor,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: hc.surface, width: 1.5),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+                Icon(widget.icon, size: 22, color: color),
                 const SizedBox(height: 4),
                 Text(
                   widget.label,

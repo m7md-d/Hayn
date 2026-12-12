@@ -1778,12 +1778,6 @@ abstract class AppLocalizations {
   /// **'This format can\'t be cleaned losslessly yet — use Compress (turn off \"Keep photo info\") to strip it without keeping quality artefacts.'**
   String get stripHeicUnsupported;
 
-  /// No description provided for @videoOneAtATime.
-  ///
-  /// In en, this message translates to:
-  /// **'Open one video at a time for this tool'**
-  String get videoOneAtATime;
-
   /// No description provided for @playbackUnavailable.
   ///
   /// In en, this message translates to:
@@ -2827,6 +2821,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Low'**
   String get videoQualityLow;
+
+  /// No description provided for @videoBatchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Process videos'**
+  String get videoBatchTitle;
+
+  /// No description provided for @videoBatchCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 video} other{{count} videos}}'**
+  String videoBatchCount(int count);
+
+  /// No description provided for @videoBatchAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add videos'**
+  String get videoBatchAdd;
+
+  /// No description provided for @videoBatchAlreadyCompressed.
+  ///
+  /// In en, this message translates to:
+  /// **'Already compressed'**
+  String get videoBatchAlreadyCompressed;
+
+  /// No description provided for @videoBatchEtaUnderMinute.
+  ///
+  /// In en, this message translates to:
+  /// **'Under a minute'**
+  String get videoBatchEtaUnderMinute;
+
+  /// No description provided for @videoBatchEtaMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 minute} other{{count} minutes}}'**
+  String videoBatchEtaMinutes(int count);
 
   /// No description provided for @videoCompressionAdvanced.
   ///

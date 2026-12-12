@@ -14,6 +14,7 @@ import '../../features/image_ops/domain/compress_edit_spec.dart';
 import '../../features/image_ops/presentation/compress_screen.dart';
 import '../../features/image_ops/presentation/crop_screen.dart';
 import '../../features/library/presentation/asset_detail_screen.dart';
+import '../../features/video_ops/presentation/video_batch_screen.dart';
 import '../../features/video_ops/presentation/video_editor_screen.dart';
 import '../../features/library/presentation/library_screen.dart';
 import '../../features/onboarding/presentation/onboarding_screen.dart';
@@ -67,7 +68,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           barrierColor: Colors.transparent,
           transitionDuration: const Duration(milliseconds: 220),
           reverseTransitionDuration: const Duration(milliseconds: 180),
-          child: AssetDetailScreen(assetId: state.pathParameters['id']!),
+          child: AssetDetailScreen(
+            assetId: state.pathParameters['id']!,
+            bareVideo: state.uri.queryParameters['bare'] == 'video',
+          ),
           transitionsBuilder: (context, anim, sec, child) =>
               FadeTransition(opacity: anim, child: child),
         ),
@@ -172,6 +176,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             animation: true,
           ),
         ),
+      ),
+      GoRoute(
+        path: '/video-batch',
+        pageBuilder: (ctx, state) {
+          final (:ids, :tool) =
+              state.extra as ({List<String> ids, VideoBatchTool tool});
+          return MaterialPage(
+            fullscreenDialog: true,
+            child: VideoBatchScreen(assetIds: ids, initialTool: tool),
+          );
+        },
       ),
       GoRoute(
         path: '/animate/photos',
