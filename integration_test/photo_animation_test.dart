@@ -405,9 +405,10 @@ void main() {
           } finally {
             codec.dispose();
           }
-          // Cleanup releases the staged copy of the video.
           await task.cleanup();
-          expect(await staged.exists(), isFalse);
+          // iOS stages a copy of the video, which cleanup releases. Android
+          // reads the library's own file: cleanup must leave it (TEST-03).
+          expect(await staged.exists(), Platform.isIOS ? isFalse : isTrue);
         } finally {
           await task.cleanup();
         }
