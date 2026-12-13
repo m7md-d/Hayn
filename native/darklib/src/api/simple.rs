@@ -20,8 +20,21 @@ pub fn darklib_version() -> String {
 
 #[flutter_rust_bridge::frb(init)]
 pub fn init_app() {
-    // Default utilities - feel free to customize
-    flutter_rust_bridge::setup_default_user_utils();
+    // FRB's defaults, but the console logger only at warnings outside debug
+    // builds: its default, Trace, sent every dependency's debug lines (rav1e
+    // writes one per frame) to logcat and os_log in release too.
+    flutter_rust_bridge::setup_log_to_console(log_level());
+    flutter_rust_bridge::setup_backtrace();
+}
+
+/// What [init_app] logs: everything in debug builds, warnings and errors
+/// otherwise (release and profile, which build Rust in release).
+fn log_level() -> log::LevelFilter {
+    if cfg!(debug_assertions) {
+        log::LevelFilter::Trace
+    } else {
+        log::LevelFilter::Warn
+    }
 }
 
 #[cfg(test)]

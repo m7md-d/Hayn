@@ -1113,7 +1113,12 @@
     - [photo_animation_test.dart](../test/photo_animation_test.dart) ‏(4): النسب من نقطة البداية حتى 0.95، والبدء من 0.7 بعد الصور، وفشل المرمّز يُنهيها فشلًا بلا نتيجة، وبلا تقارير تعود النتيجة. نجحت مجموعة Flutter ‏(454).
     - [integration_test/photo_animation_test.dart](../integration_test/photo_animation_test.dart) على محاكي iOS: مهمة الحفظ الحقيقية عبر الألبوم. AVIF من الصور من 0.74 إلى 0.95، والضغط من 0.16 إلى 0.95، ومن الفيديو من 0.05 إلى 0.95 تصاعديًا، وWebP وGIF بلا مرحلة `encode`. نجحت الاختبارات الاثني عشر. لم يُشغَّل على الهاتفين.
 - **ما لا تغيره الخيوط:** rav1e بلا tiles لا يوزع الإطار على الخيوط، فـ12 خيطًا بزمن خيطين. التسريع يحتاج tiles، وهذا يغيّر الناتج فلا يطابق القديم؛ قرار للمستخدم.
-- **السجل على Android:** `init_app` يستدعي `setup_default_user_utils` من FRB، وهو يضبط مستوى السجل على `Trace` حتى في release. فتظهر رسائل rav1e (`D/rav1e::scenechange`) في logcat بكل إطار: 220 سطرًا في تشغيل المقارنة. لم يُعدَّل بانتظار قرار المستخدم.
+- **السجل على Android وiOS (أُصلح 2026-12-13 بموافقة المستخدم):** `init_app` كان يستدعي `setup_default_user_utils` من FRB، وهو يضبط مستوى السجل على `Trace` حتى في release، فتُطبع رسائل rav1e (`D/rav1e::scenechange`) لكل إطار في logcat وفي os_log على iOS.
+  - **الإصلاح:** [simple.rs](../native/darklib/src/api/simple.rs) يضبط المستوى صراحة: `Warn` حيث يُبنى Rust بلا `debug_assertions` (release وprofile)، و`Trace` في debug، ويُبقي `setup_backtrace`. وأُضيف `log = "0.4"` مباشرة؛ كان في القفل عبر FRB وrav1e، فلم يتغير فيه إلا اسمه في قائمة DarkLib.
+  - **التحقق على Galaxy S25 Edge:** حالة 480×480 بنسخة profile: 30 سطر rav1e بالكود القديم و0 بالجديد، والاختبار الكامل نجح بالجديد (البصمة مطابقة، 0 سطر). وبنسخة debug ظهرت الأسطر الثلاثون، فالمستوى يتبدل ولا يُسكت كل شيء. وDarkLib لا تكتب تحذيرات من عندها، فلم يُختبر ظهور `Warn` بمثال فعلي. نجحت اختبارات Rust ‏(240) وclippy وfmt.
+  - **التحقق على iPhone 13 Pro:** سجل الهاتف في تطبيق «السجل» على الماك (`log collect` من الطرفية يطلب صلاحية root)، بمرشح `rav1e` ومع رسائل التصحيح والمعلومات. نسخة profile: 0 سطر، ونسخة debug: 30 سطرًا من عملية Runner، فالطريقة ترى الرسائل حين توجد.
+  - بعد التعديل نجحت على الهاتفين اختبارات [animation_comparison_test.dart](../integration_test/animation_comparison_test.dart) الستة و[avif_sequence_encode_test.dart](../integration_test/avif_sequence_encode_test.dart) الأربعة، والبصمة مطابقة في الحالات الثلاث.
+  - **فشل التشغيل الأول:** «Service has disappeared» ثلاث مرات، ومنها مرة بالكود القديم. السبب أن شاشة Galaxy قُفلت (`Dozing` و`isKeyguardShowing=true`) فأوقف النظام التطبيق، لا التعديل؛ ونجح بعد فتحها.
 
 ### PROD-02 · P3 · نص تحذير الشفافية لا يطابق السلوك
 

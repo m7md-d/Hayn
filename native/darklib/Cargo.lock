@@ -340,6 +340,7 @@ dependencies = [
  "flutter_rust_bridge",
  "image",
  "libwebp-sys",
+ "log",
  "miniz_oxide 0.8.9",
  "mozjpeg-sys",
  "quick-xml",

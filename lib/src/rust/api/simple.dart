@@ -6,6 +6,8 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These functions are ignored because they are not marked as `pub`: `log_level`
+
 /// Round-trips a string across the FFI boundary. Used by the smoke test.
 String greet({required String name}) =>
     DarkLib.instance.api.crateApiSimpleGreet(name: name);

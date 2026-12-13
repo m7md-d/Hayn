@@ -21,6 +21,9 @@ the engine API may change between minor versions.
   than the grid, are refused. `isobmff::items` lists a file's items.
 
 ### Fixed
+- `init_app` logs at `Warn` outside debug builds (Hayn ANIM-11). FRB's
+  default, `Trace`, sent every dependency's debug lines to logcat and os_log
+  in release too (rav1e: one per frame). `log` is now a direct dependency.
 - PQ AVIF whose AV1 sequence header carries no colour description (CICP
   2/2/2, as libavif 1.3.0 writes) was refused as "container and stream colour
   differ"; it now follows the container's `colr`, decoding with the
