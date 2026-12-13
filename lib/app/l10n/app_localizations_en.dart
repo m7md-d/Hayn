@@ -78,7 +78,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get librarySelectionClearAll => 'Clear all';
 
   @override
-  String get libraryPermissionTitle => 'No photo access';
+  String get libraryPermissionTitle => 'Photo access not granted';
 
   @override
   String get libraryPermissionMessage =>
@@ -91,7 +91,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryEmptyTitle => 'No media found';
 
   @override
-  String get libraryEmptyMessage => 'Your library appears to be empty.';
+  String get libraryEmptyMessage =>
+      'There are no photos or videos in your library.';
 
   @override
   String librarySelectedCount(int count) {
@@ -617,13 +618,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get formatAvifDesc => 'Smallest, modern, royalty-free';
+  String get formatAvifDesc => 'Smallest, modern format';
 
   @override
   String get formatAvifSoftwareWarning => 'A bit heavier on this device';
 
   @override
-  String get formatHeicDesc => 'Same quality, half the size';
+  String get formatHeicDesc => 'Similar quality, smaller size';
 
   @override
   String get formatWebpDesc => 'Smaller than JPEG, broadly supported';
@@ -638,13 +639,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutTitle => 'About Hayn';
 
   @override
-  String get aboutTagline => 'Photo and video editing.';
+  String get aboutTagline =>
+      'Photo and video tools are basics of any device. They shouldn\'t sit behind a subscription or an ad. Hayn is completely free: every feature, for everyone, with no ads, subscriptions or limits. It runs on your device without internet, so its work never depends on someone else\'s server.';
 
   @override
   String get aboutSourceCode => 'Source code';
 
   @override
-  String get aboutSourceCodeDesc => 'Read, fork, and self-build';
+  String get aboutSourceCodeDesc => 'Open to read, modify, and build';
 
   @override
   String get aboutLicenseLine => 'Licensed under GPL-3.0';
@@ -657,21 +659,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingWelcomeMessage =>
-      'A media studio that runs entirely on your device.';
+      'An app to compress and edit photos and videos.';
 
   @override
-  String get onboardingPrivacyTitle => 'No internet needed';
+  String get onboardingPrivacyTitle => 'Works offline';
 
   @override
   String get onboardingPrivacyMessage =>
-      'No network, no tracking. Everything happens on your phone.';
+      'All processing happens on your device.';
 
   @override
-  String get onboardingPermissionTitle => 'Access your photos';
+  String get onboardingPermissionTitle => 'Access to your photos';
 
   @override
   String get onboardingPermissionMessage =>
-      'We need access so you can browse and edit your media. Nothing is uploaded.';
+      'Browse and edit your photos and videos.';
 
   @override
   String get onboardingContinue => 'Continue';
@@ -793,7 +795,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get duplicateDone => 'Duplicated';
 
   @override
-  String get actionFailed => 'Something went wrong';
+  String get actionFailed => 'The action couldn\'t be completed';
 
   @override
   String get shareLimitTitle => 'Share fewer at once';
@@ -831,11 +833,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compressReplaceAndroidHint =>
-      'Frees the space — a backup is kept in Trash';
+      'Frees the space — the original moves to Trash';
 
   @override
   String get compressReplaceIosHint =>
-      'Frees the space — the original goes to Recently Deleted';
+      'Frees the space — the original moves to Recently Deleted';
 
   @override
   String get compressFormat => 'Format';
@@ -860,7 +862,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compressKeepTimeDesc =>
-      'Off: the copy is dated now and sorts to the top';
+      'Off: the copy takes the current time and appears at the top of the library';
 
   @override
   String get compressBitDepth => 'Bit depth';
@@ -873,7 +875,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String compressBitDepthHigher(int n) {
-    return 'Higher than the original ($n-bit) — no quality gain';
+    return 'Higher than the original ($n-bit)';
   }
 
   @override
@@ -887,7 +889,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String compressAutoChose(String format) {
-    return 'Auto picked $format — best balance for your device.';
+    return '$format was picked automatically as the best fit for your device.';
   }
 
   @override
@@ -1052,7 +1054,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get stripHeicUnsupported =>
-      'This format can\'t be cleaned losslessly yet — use Compress (turn off \"Keep photo info\") to strip it without keeping quality artefacts.';
+      'This format can\'t be cleaned without re-encoding.';
 
   @override
   String get playbackUnavailable => 'Playback unavailable';
@@ -1084,10 +1086,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cropRotateCcw => 'Rotate left';
 
   @override
-  String get cropFlipH => 'Flip';
+  String get cropFlipH => 'Flip horizontal';
 
   @override
-  String get cropFlipV => 'Flip up';
+  String get cropFlipV => 'Flip vertical';
 
   @override
   String get cropReset => 'Reset';
@@ -1207,7 +1209,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get audioNewBadge => 'NEW';
 
   @override
-  String get audioDiscardRedo => 'Discard & redo';
+  String get audioDiscardRedo => 'Discard and start over';
 
   @override
   String get audioPickFile => 'Choose audio file';
@@ -1778,8 +1780,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get videoUpscaleSdr => ' · Converted to SDR';
 
   @override
-  String get videoUpscaleLimit =>
-      'Select an area no larger than 2.07 megapixels and 1920 pixels per side.';
+  String get videoUpscaleLimit => 'Maximum 1920 pixels and 2.07 megapixels.';
 
   @override
   String get videoUpscaleFailed =>

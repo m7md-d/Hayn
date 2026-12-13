@@ -239,7 +239,7 @@ abstract class AppLocalizations {
   /// No description provided for @libraryPermissionTitle.
   ///
   /// In en, this message translates to:
-  /// **'No photo access'**
+  /// **'Photo access not granted'**
   String get libraryPermissionTitle;
 
   /// No description provided for @libraryPermissionMessage.
@@ -263,7 +263,7 @@ abstract class AppLocalizations {
   /// No description provided for @libraryEmptyMessage.
   ///
   /// In en, this message translates to:
-  /// **'Your library appears to be empty.'**
+  /// **'There are no photos or videos in your library.'**
   String get libraryEmptyMessage;
 
   /// No description provided for @librarySelectedCount.
@@ -1169,7 +1169,7 @@ abstract class AppLocalizations {
   /// No description provided for @formatAvifDesc.
   ///
   /// In en, this message translates to:
-  /// **'Smallest, modern, royalty-free'**
+  /// **'Smallest, modern format'**
   String get formatAvifDesc;
 
   /// No description provided for @formatAvifSoftwareWarning.
@@ -1181,7 +1181,7 @@ abstract class AppLocalizations {
   /// No description provided for @formatHeicDesc.
   ///
   /// In en, this message translates to:
-  /// **'Same quality, half the size'**
+  /// **'Similar quality, smaller size'**
   String get formatHeicDesc;
 
   /// No description provided for @formatWebpDesc.
@@ -1211,7 +1211,7 @@ abstract class AppLocalizations {
   /// No description provided for @aboutTagline.
   ///
   /// In en, this message translates to:
-  /// **'Photo and video editing.'**
+  /// **'Photo and video tools are basics of any device. They shouldn\'t sit behind a subscription or an ad. Hayn is completely free: every feature, for everyone, with no ads, subscriptions or limits. It runs on your device without internet, so its work never depends on someone else\'s server.'**
   String get aboutTagline;
 
   /// No description provided for @aboutSourceCode.
@@ -1223,7 +1223,7 @@ abstract class AppLocalizations {
   /// No description provided for @aboutSourceCodeDesc.
   ///
   /// In en, this message translates to:
-  /// **'Read, fork, and self-build'**
+  /// **'Open to read, modify, and build'**
   String get aboutSourceCodeDesc;
 
   /// No description provided for @aboutLicenseLine.
@@ -1247,31 +1247,31 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingWelcomeMessage.
   ///
   /// In en, this message translates to:
-  /// **'A media studio that runs entirely on your device.'**
+  /// **'An app to compress and edit photos and videos.'**
   String get onboardingWelcomeMessage;
 
   /// No description provided for @onboardingPrivacyTitle.
   ///
   /// In en, this message translates to:
-  /// **'No internet needed'**
+  /// **'Works offline'**
   String get onboardingPrivacyTitle;
 
   /// No description provided for @onboardingPrivacyMessage.
   ///
   /// In en, this message translates to:
-  /// **'No network, no tracking. Everything happens on your phone.'**
+  /// **'All processing happens on your device.'**
   String get onboardingPrivacyMessage;
 
   /// No description provided for @onboardingPermissionTitle.
   ///
   /// In en, this message translates to:
-  /// **'Access your photos'**
+  /// **'Access to your photos'**
   String get onboardingPermissionTitle;
 
   /// No description provided for @onboardingPermissionMessage.
   ///
   /// In en, this message translates to:
-  /// **'We need access so you can browse and edit your media. Nothing is uploaded.'**
+  /// **'Browse and edit your photos and videos.'**
   String get onboardingPermissionMessage;
 
   /// No description provided for @onboardingContinue.
@@ -1505,7 +1505,7 @@ abstract class AppLocalizations {
   /// No description provided for @actionFailed.
   ///
   /// In en, this message translates to:
-  /// **'Something went wrong'**
+  /// **'The action couldn\'t be completed'**
   String get actionFailed;
 
   /// No description provided for @shareLimitTitle.
@@ -1571,13 +1571,13 @@ abstract class AppLocalizations {
   /// No description provided for @compressReplaceAndroidHint.
   ///
   /// In en, this message translates to:
-  /// **'Frees the space — a backup is kept in Trash'**
+  /// **'Frees the space — the original moves to Trash'**
   String get compressReplaceAndroidHint;
 
   /// No description provided for @compressReplaceIosHint.
   ///
   /// In en, this message translates to:
-  /// **'Frees the space — the original goes to Recently Deleted'**
+  /// **'Frees the space — the original moves to Recently Deleted'**
   String get compressReplaceIosHint;
 
   /// No description provided for @compressFormat.
@@ -1625,7 +1625,7 @@ abstract class AppLocalizations {
   /// No description provided for @compressKeepTimeDesc.
   ///
   /// In en, this message translates to:
-  /// **'Off: the copy is dated now and sorts to the top'**
+  /// **'Off: the copy takes the current time and appears at the top of the library'**
   String get compressKeepTimeDesc;
 
   /// No description provided for @compressBitDepth.
@@ -1649,7 +1649,7 @@ abstract class AppLocalizations {
   /// No description provided for @compressBitDepthHigher.
   ///
   /// In en, this message translates to:
-  /// **'Higher than the original ({n}-bit) — no quality gain'**
+  /// **'Higher than the original ({n}-bit)'**
   String compressBitDepthHigher(int n);
 
   /// No description provided for @compressLowQ.
@@ -1673,7 +1673,7 @@ abstract class AppLocalizations {
   /// No description provided for @compressAutoChose.
   ///
   /// In en, this message translates to:
-  /// **'Auto picked {format} — best balance for your device.'**
+  /// **'{format} was picked automatically as the best fit for your device.'**
   String compressAutoChose(String format);
 
   /// No description provided for @compressQueued.
@@ -1937,7 +1937,7 @@ abstract class AppLocalizations {
   /// No description provided for @stripHeicUnsupported.
   ///
   /// In en, this message translates to:
-  /// **'This format can\'t be cleaned losslessly yet — use Compress (turn off \"Keep photo info\") to strip it without keeping quality artefacts.'**
+  /// **'This format can\'t be cleaned without re-encoding.'**
   String get stripHeicUnsupported;
 
   /// No description provided for @playbackUnavailable.
@@ -1997,13 +1997,13 @@ abstract class AppLocalizations {
   /// No description provided for @cropFlipH.
   ///
   /// In en, this message translates to:
-  /// **'Flip'**
+  /// **'Flip horizontal'**
   String get cropFlipH;
 
   /// No description provided for @cropFlipV.
   ///
   /// In en, this message translates to:
-  /// **'Flip up'**
+  /// **'Flip vertical'**
   String get cropFlipV;
 
   /// No description provided for @cropReset.
@@ -2177,7 +2177,7 @@ abstract class AppLocalizations {
   /// No description provided for @audioDiscardRedo.
   ///
   /// In en, this message translates to:
-  /// **'Discard & redo'**
+  /// **'Discard and start over'**
   String get audioDiscardRedo;
 
   /// No description provided for @audioPickFile.
@@ -3107,7 +3107,7 @@ abstract class AppLocalizations {
   /// No description provided for @videoUpscaleLimit.
   ///
   /// In en, this message translates to:
-  /// **'Select an area no larger than 2.07 megapixels and 1920 pixels per side.'**
+  /// **'Maximum 1920 pixels and 2.07 megapixels.'**
   String get videoUpscaleLimit;
 
   /// No description provided for @videoUpscaleFailed.

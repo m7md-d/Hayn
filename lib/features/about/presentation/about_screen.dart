@@ -70,6 +70,7 @@ class AboutScreen extends StatelessWidget {
                 style: theme.textTheme.labelMedium?.copyWith(color: hc.text2),
               ),
               const SizedBox(height: AppSpacing.md),
+              // One centred paragraph (user decision).
               Text(
                 l.aboutTagline,
                 textAlign: TextAlign.center,

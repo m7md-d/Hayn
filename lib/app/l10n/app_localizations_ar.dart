@@ -78,7 +78,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get librarySelectionClearAll => 'إلغاء التحديد';
 
   @override
-  String get libraryPermissionTitle => 'لا يوجد وصول للصور';
+  String get libraryPermissionTitle => 'لم يُمنح إذن الوصول إلى الصور';
 
   @override
   String get libraryPermissionMessage =>
@@ -91,7 +91,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get libraryEmptyTitle => 'لا توجد وسائط';
 
   @override
-  String get libraryEmptyMessage => 'يبدو أن مكتبتك فارغة.';
+  String get libraryEmptyMessage => 'لا توجد صور أو فيديوهات في مكتبتك.';
 
   @override
   String librarySelectedCount(int count) {
@@ -132,13 +132,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get libraryFilterAnySize => 'أي حجم';
 
   @override
-  String get libraryFilterSmall => 'أقل من 1 ميجابايت';
+  String get libraryFilterSmall => 'أقل من 1 ميغابايت';
 
   @override
-  String get libraryFilterMedium => 'بين 1 و 10 ميجابايت';
+  String get libraryFilterMedium => 'بين 1 و 10 ميغابايت';
 
   @override
-  String get libraryFilterLarge => 'أكبر من 10 ميجابايت';
+  String get libraryFilterLarge => 'أكبر من 10 ميغابايت';
 
   @override
   String get libraryFilterByFormat => 'الصيغة';
@@ -192,13 +192,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get toolsAudioGroup => 'الصوت';
 
   @override
-  String get toolsAnimatedGroup => 'المتحرّكة والفريمات';
+  String get toolsAnimatedGroup => 'المتحرّكة والإطارات';
 
   @override
   String get toolsPrivacyGroup => 'خصوصية وتنظيف';
 
   @override
-  String get toolCompressMedia => 'ضغط الميديا';
+  String get toolCompressMedia => 'ضغط الوسائط';
 
   @override
   String get toolCompressMediaDesc => 'صورة، فيديو، صوت — أي صيغة';
@@ -635,13 +635,13 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get formatAvifDesc => 'الأصغر، حديث، خالٍ من الإتاوات';
+  String get formatAvifDesc => 'الأصغر حجمًا، صيغة حديثة';
 
   @override
   String get formatAvifSoftwareWarning => 'أثقل قليلًا على هذا الجهاز';
 
   @override
-  String get formatHeicDesc => 'نفس الجودة، نصف الحجم';
+  String get formatHeicDesc => 'جودة قريبة بحجم أصغر';
 
   @override
   String get formatWebpDesc => 'أصغر من JPEG، مدعوم في كثير من البرامج';
@@ -656,13 +656,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get aboutTitle => 'عن هين';
 
   @override
-  String get aboutTagline => 'تحرير الصور والفيديو.';
+  String get aboutTagline =>
+      'أدوات الصور والفيديو من أساسيات أي جهاز، ولا ينبغي أن تُحجب خلف اشتراك أو إعلان. هين مجاني بالكامل: كل مزاياه متاحة للجميع، بلا إعلانات ولا اشتراكات ولا قيود. ويعمل على جهازك دون إنترنت، فلا يتوقف عمله على خادم أحد.';
 
   @override
   String get aboutSourceCode => 'الشيفرة المصدرية';
 
   @override
-  String get aboutSourceCodeDesc => 'اقرأها، انسخها، أو ابنِها بنفسك';
+  String get aboutSourceCodeDesc => 'متاحة للقراءة والتعديل والبناء';
 
   @override
   String get aboutLicenseLine => 'مرخَّص تحت GPL-3.0';
@@ -675,21 +676,20 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get onboardingWelcomeMessage =>
-      'استوديو ميديا يعمل بالكامل على جهازك.';
+      'تطبيق لضغط الصور والفيديوهات وتعديلها.';
 
   @override
-  String get onboardingPrivacyTitle => 'لا حاجة لإنترنت';
+  String get onboardingPrivacyTitle => 'يعمل دون إنترنت';
 
   @override
-  String get onboardingPrivacyMessage =>
-      'لا اتصال بالشبكة ولا تتبّع. كل شيء يحدث على هاتفك.';
+  String get onboardingPrivacyMessage => 'المعالجة كلها على جهازك.';
 
   @override
   String get onboardingPermissionTitle => 'الوصول إلى صورك';
 
   @override
   String get onboardingPermissionMessage =>
-      'نحتاج الإذن لتتصفّح وسائطك وتعدّلها. لا شيء يُرفع إلى الإنترنت.';
+      'لاستعراض صورك وفيديوهاتك وتعديلها.';
 
   @override
   String get onboardingContinue => 'متابعة';
@@ -811,14 +811,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get duplicateDone => 'تم الاستنساخ';
 
   @override
-  String get actionFailed => 'حدث خطأ ما';
+  String get actionFailed => 'تعذّر تنفيذ العملية';
 
   @override
   String get shareLimitTitle => 'شارك عددًا أقل دفعة واحدة';
 
   @override
   String shareLimitMessage(int count, int cap) {
-    return 'حدّدت $count عنصرًا، لكن يمكن مشاركة $cap فقط في المرة. أشارك أول $cap؟';
+    return 'حدّدت $count عنصرًا، لكن يمكن مشاركة $cap فقط في المرة. مشاركة أول $cap فقط؟';
   }
 
   @override
@@ -849,11 +849,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get compressReplaceAndroidHint =>
-      'يوفّر المساحة، ونسخة احتياطية في سلة المهملات';
+      'يوفّر المساحة، ويُنقل الأصل إلى سلة المهملات';
 
   @override
   String get compressReplaceIosHint =>
-      'يوفّر المساحة، والأصل في «المحذوفة مؤخرًا»';
+      'يوفّر المساحة، ويُنقل الأصل إلى «المحذوفة مؤخرًا»';
 
   @override
   String get compressFormat => 'الصيغة';
@@ -878,7 +878,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get compressKeepTimeDesc =>
-      'عند الإطفاء تُؤرَّخ النسخة بالوقت الحالي فتظهر بالأعلى';
+      'عند إيقافه تأخذ النسخة الوقت الحالي، فتظهر في أعلى المكتبة';
 
   @override
   String get compressBitDepth => 'عمق البت';
@@ -891,7 +891,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String compressBitDepthHigher(int n) {
-    return 'أعلى من الأصل ($n-بت) — بلا فائدة للجودة';
+    return 'أعلى من الأصل ($n-بت)';
   }
 
   @override
@@ -901,11 +901,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get compressMidQ => 'متوازن';
 
   @override
-  String get compressHighQ => 'قرب الأصل — حجم أكبر';
+  String get compressHighQ => 'أقرب إلى الأصل — حجم أكبر';
 
   @override
   String compressAutoChose(String format) {
-    return 'اختار التلقائي $format — أفضل توازن لجهازك.';
+    return 'اختير $format تلقائيًا لأنه الأنسب لجهازك.';
   }
 
   @override
@@ -1065,11 +1065,11 @@ class AppLocalizationsAr extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'أُدرجت إزالة البيانات الوصفية لـ $count صورة',
-      many: 'أُدرجت إزالة البيانات الوصفية لـ $count صورة',
-      few: 'أُدرجت إزالة البيانات الوصفية لـ $count صور',
-      two: 'أُدرجت إزالة البيانات الوصفية لصورتين',
-      one: 'أُدرجت إزالة البيانات الوصفية',
+      other: 'أُضيفت مهمة إزالة البيانات الوصفية لـ $count صورة',
+      many: 'أُضيفت مهمة إزالة البيانات الوصفية لـ $count صورة',
+      few: 'أُضيفت مهمة إزالة البيانات الوصفية لـ $count صور',
+      two: 'أُضيفت مهمة إزالة البيانات الوصفية لصورتين',
+      one: 'أُضيفت مهمة إزالة البيانات الوصفية',
     );
     return '$_temp0';
   }
@@ -1080,13 +1080,13 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get stripHeicUnsupported =>
-      'هذه الصيغة لا يمكن تنظيفها دون إعادة ترميز حتى الآن — استخدم الضغط (مع إطفاء «الاحتفاظ بمعلومات الصورة») لإزالتها دون أثر على الجودة.';
+      'لا يمكن تنظيف هذه الصيغة دون إعادة ترميز.';
 
   @override
   String get playbackUnavailable => 'تعذّر التشغيل';
 
   @override
-  String get cropApplied => 'جاري حفظ القص';
+  String get cropApplied => 'جارٍ حفظ القص';
 
   @override
   String get cropExportTitle => 'خيارات الحفظ';
@@ -1106,13 +1106,13 @@ class AppLocalizationsAr extends AppLocalizations {
       'يحدّث الأصل في مكانه مع حفظ نسخة احتياطية في سلة المهملات';
 
   @override
-  String get cropRotateCw => 'تدوير يمين';
+  String get cropRotateCw => 'تدوير لليمين';
 
   @override
-  String get cropRotateCcw => 'تدوير يسار';
+  String get cropRotateCcw => 'تدوير لليسار';
 
   @override
-  String get cropFlipH => 'قلب';
+  String get cropFlipH => 'قلب أفقي';
 
   @override
   String get cropFlipV => 'قلب رأسي';
@@ -1127,16 +1127,16 @@ class AppLocalizationsAr extends AppLocalizations {
   String get cropRatioOriginal => 'الأصل';
 
   @override
-  String get removeAudioQueued => 'جاري الحفظ بدون صوت';
+  String get removeAudioQueued => 'جارٍ الحفظ بدون صوت';
 
   @override
   String get trimActionLabel => 'احفظ المقطع المقصوص';
 
   @override
-  String get trimQueued => 'جاري حفظ المقطع المقصوص';
+  String get trimQueued => 'جارٍ حفظ المقطع المقصوص';
 
   @override
-  String get cropVideoQueued => 'جاري حفظ الفيديو المقصوص';
+  String get cropVideoQueued => 'جارٍ حفظ الفيديو المقصوص';
 
   @override
   String get trashTitle => 'سلة المهملات';
@@ -1186,7 +1186,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get trashConfirmEmptyMsg =>
-      'سيحذف هذا كل العناصر في السلة بشكل نهائي. لن تتأثّر المكتبة الحالية.';
+      'ستُحذف كل عناصر السلة نهائيًا، ولن تتأثر المكتبة.';
 
   @override
   String get trashConfirmEmptyAll => 'إفراغ الكل';
@@ -1201,7 +1201,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String trashRestored(String filename) {
-    return 'تم استعادة $filename';
+    return 'تمت استعادة $filename';
   }
 
   @override
@@ -1213,7 +1213,7 @@ class AppLocalizationsAr extends AppLocalizations {
       many: '$days يومًا متبقّيًا',
       few: '$days أيام متبقّية',
       two: 'يومان متبقّيان',
-      one: 'يوم واحد متبقّي',
+      one: 'يوم واحد متبقٍّ',
       zero: 'ينتهي اليوم',
     );
     return '$_temp0';
@@ -1247,7 +1247,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get audioNewBadge => 'جديد';
 
   @override
-  String get audioDiscardRedo => 'تجاهل وإعادة';
+  String get audioDiscardRedo => 'تجاهل النتيجة والبدء من جديد';
 
   @override
   String get audioPickFile => 'اختيار ملف صوتي';
@@ -1274,10 +1274,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get animatedFormat => 'الصيغة';
 
   @override
-  String get animatedFrameRate => 'معدّل الفريمات';
+  String get animatedFrameRate => 'معدّل الإطارات';
 
   @override
-  String get animatedFpsUnit => 'فريم/ث';
+  String get animatedFpsUnit => 'إطار/ث';
 
   @override
   String get animatedSize => 'الحجم';
@@ -1394,11 +1394,11 @@ class AppLocalizationsAr extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count فريمًا',
-      many: '$count فريمًا',
-      few: '$count فريمات',
-      two: 'فريمان',
-      one: 'فريم واحد',
+      other: '$count إطار',
+      many: '$count إطارًا',
+      few: '$count إطارات',
+      two: 'إطاران',
+      one: 'إطار واحد',
     );
     return '$_temp0';
   }
@@ -1490,10 +1490,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get videoSourceAccess =>
-      'هين ما عنده وصول لهذا الفيديو. تأكد من إذن الصور في الإعدادات.';
+      'لا يملك هين إذن الوصول إلى هذا الفيديو. تحقّق من إذن الصور في الإعدادات.';
 
   @override
-  String get videoSourceCloud => 'الفيديو في iCloud ويحتاج تنزيل قبل التعديل.';
+  String get videoSourceCloud =>
+      'الفيديو محفوظ في iCloud، ويلزم تنزيله قبل التعديل.';
 
   @override
   String get videoSourceDownloadFailed =>
@@ -1501,11 +1502,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get videoSourcePhotosUnavailable =>
-      'تطبيق الصور ما قدر يسلّم النسخة الحالية من الفيديو.';
+      'تعذّر على تطبيق الصور توفير النسخة الحالية من الفيديو.';
 
   @override
   String get videoSourceComposition =>
-      'تطبيق الصور سلّم تعديلًا يحتاج تصدير قبل ما يقدر هين يفتحه كملف.';
+      'في الفيديو تعديل من تطبيق الصور، ويلزم تصديره قبل فتحه في هين.';
 
   @override
   String get videoSourceReadFailed => 'تعذّرت قراءة ملف الفيديو.';
@@ -1515,8 +1516,7 @@ class AppLocalizationsAr extends AppLocalizations {
       'تغيّر الفيديو في المكتبة. افتحه من جديد للتعديل على النسخة الحالية.';
 
   @override
-  String get videoSourceUnsupported =>
-      'هين ما يقدر يقرأ بنية هذا الفيديو للتعديل.';
+  String get videoSourceUnsupported => 'تعذّرت قراءة بنية هذا الفيديو لتعديله.';
 
   @override
   String get videoEditorEngineUnavailable => 'تعذّر تجهيز محرر الفيديو.';
@@ -1528,7 +1528,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoReviewAction => 'مقارنة الفيديو';
 
   @override
-  String get videoReviewPreparing => 'جاري تجهيز معاينة الفيديو';
+  String get videoReviewPreparing => 'جارٍ تجهيز معاينة الفيديو';
 
   @override
   String get videoReviewElapsed => 'الوقت المنقضي';
@@ -1558,7 +1558,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoReviewEditSettings => 'تعديل الإعدادات';
 
   @override
-  String get videoReviewMismatchSave => 'حفظ نسخة يتطلب نتيجة تطابق الإعدادات.';
+  String get videoReviewMismatchSave =>
+      'لا يُحفظ الناتج إلا إذا طابق الإعدادات.';
 
   @override
   String get videoReviewRetry => 'إعادة التجهيز';
@@ -1568,7 +1569,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get videoCompressionNoEncoder =>
-      'الجهاز ما وفّر مرمّز فيديو عتاديًا للضغط.';
+      'لا يتوفر في الجهاز مرمّز فيديو عتادي للضغط.';
 
   @override
   String get videoCompressionSettingsFailed =>
@@ -1594,7 +1595,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get videoPlaybackDecodeFailed =>
-      'مشغّل الجهاز ما قدر يفتح ملف الفيديو.';
+      'تعذّر على مشغّل الجهاز فتح ملف الفيديو.';
 
   @override
   String get videoTrimOrCropFailed =>
@@ -1602,7 +1603,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get videoEncodingFailed =>
-      'مرمّز الجهاز ما قدر ينتج الفيديو بإعدادات الضغط المختارة.';
+      'تعذّر على مرمّز الجهاز إنتاج الفيديو بإعدادات الضغط المختارة.';
 
   @override
   String taskVideoItemsCount(int count) {
@@ -1798,7 +1799,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoFrameRate => 'الإطارات';
 
   @override
-  String get videoCompressUnavailable => 'ما يمكن ضغط هذا الفيديو هنا';
+  String get videoCompressUnavailable => 'لا يمكن ضغط هذا الفيديو';
 
   @override
   String get videoCompressUnavailableDesc =>
@@ -1819,8 +1820,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoUpscaleSdr => ' · يُحوّل إلى SDR';
 
   @override
-  String get videoUpscaleLimit =>
-      'حدد مساحة لا تتجاوز 2.07 ميغابكسل و1920 بكسل لأي ضلع.';
+  String get videoUpscaleLimit => 'الحد الأقصى 1920 بكسل و2.07 ميغابكسل.';
 
   @override
   String get videoUpscaleFailed => 'تعذّر على الجهاز رفع دقة الفيديو وتصديره.';
@@ -1854,7 +1854,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get upscaleEngineFailed => 'تعذّرت معالجة الصورة بمحرك رفع الدقة.';
 
   @override
-  String get upscaleComputing => 'جاري رفع الدقة…';
+  String get upscaleComputing => 'جارٍ رفع الدقة…';
 
   @override
   String get upscaleAfterLabel => 'بعد رفع الدقة';

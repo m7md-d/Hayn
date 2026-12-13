@@ -423,11 +423,16 @@ void main() {
         r'\b(offline|no network|no internet|without internet)\b|إنترنت|لا اتصال',
         caseSensitive: false,
       );
-      for (final screen in [const SettingsScreen(), const AboutScreen()]) {
-        await prepare(tester, state, home: screen, locale: locale);
-        await tester.pump(const Duration(seconds: 1));
-        expect(find.textContaining(offline), findsNothing);
-      }
+      // About carries the user's own statement (2026-12-13), offline
+      // included; Settings stays free of connection copy.
+      await prepare(
+        tester,
+        state,
+        home: const SettingsScreen(),
+        locale: locale,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.textContaining(offline), findsNothing);
       await prepare(
         tester,
         state,
