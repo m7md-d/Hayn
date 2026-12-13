@@ -53,6 +53,13 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
   AnimationComparisonPlayer? _player;
   int? _previewSize;
 
+  /// AVIF frames encoded, 0–1, and the time left at the rate since the
+  /// first one (ANIM-11). Null until DarkLib reports.
+  double? _encoded;
+  Duration? _remaining;
+  (Duration, double)? _firstEncoded;
+  final Stopwatch _clock = Stopwatch()..start();
+
   @override
   void initState() {
     super.initState();
@@ -94,11 +101,15 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
       _previewReady = false;
       _player = null;
       _previewSize = null;
+      _encoded = null;
+      _remaining = null;
+      _firstEncoded = null;
     });
     final size = _sourceSize;
     if (size == null) return;
     _debounce = Timer(const Duration(milliseconds: 250), () async {
-      final task = _previewTask = _request();
+      final task = _previewTask = _request()
+        ..onEncodeProgress = (done) => _onEncoded(generation, done);
       try {
         final preview = await task.preview(widget.bytes, size);
         bool stale() => !mounted || generation != _generation;
@@ -132,6 +143,21 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
       } finally {
         if (identical(_previewTask, task)) _previewTask = null;
       }
+    });
+  }
+
+  void _onEncoded(int generation, double done) {
+    if (!mounted || generation != _generation) return;
+    final now = _clock.elapsed;
+    final first = _firstEncoded ??= (now, done);
+    final (since, from) = first;
+    setState(() {
+      _encoded = done;
+      // The first frame's time includes the encoder starting up; measure
+      // the rate from it on.
+      _remaining = done > from && done < 1
+          ? (now - since) * ((1 - done) / (done - from))
+          : null;
     });
   }
 
@@ -177,6 +203,7 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
       gaplessPlayback: true,
       errorBuilder: (_, __, ___) => Text(l.compressPreviewFailed),
     );
+    final remaining = _remaining;
     return HaynScaffold(
       appBar: HaynModalAppBar(
         title: l.compressTitle,
@@ -205,8 +232,13 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
                   ? l.compressPreviewFailed
                   : _previewReady
                   ? null
+                  : remaining != null
+                  ? l.audioRemainingSeconds(
+                      (remaining.inMilliseconds / 1000).ceil(),
+                    )
                   : l.compressComputing,
               statusLoading: !_failed && !_previewReady,
+              statusProgress: _failed || _previewReady ? null : _encoded,
               onZoomStateChanged: (locked) =>
                   setState(() => _zoomLocked = locked),
             ),

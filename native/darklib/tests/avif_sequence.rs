@@ -159,13 +159,13 @@ fn opaque_frames_still_get_an_alpha_stream_as_libavif_gave() {
     let alpha = read_ivf(&d.join("alpha.ivf"));
     assert_eq!(alpha.frames, 4);
     assert_eq!(alpha.pts.iter().copied().collect::<BTreeSet<_>>(), pts);
-    let last = *events.last().unwrap();
-    assert_eq!(last, (4, 4, true));
-    assert!(
-        events.windows(2).all(|w| w[0].0 <= w[1].0),
-        "progress never goes back"
-    );
-    assert_eq!(events.iter().filter(|e| e.2).count(), 1);
+    // One event per coded frame of the two streams, counting up by one,
+    // then the end.
+    let expected: Vec<Event> = (1..=8)
+        .map(|done| (done, 8, false))
+        .chain([(8, 8, true)])
+        .collect();
+    assert_eq!(events, expected);
 }
 
 #[test]
@@ -181,7 +181,8 @@ fn transparent_frames_give_an_alpha_stream() {
         BTreeSet::from([0, 50, 100])
     );
     assert_eq!(read_ivf(&d.join("color.ivf")).frames, 3);
-    assert_eq!(*events.last().unwrap(), (3, 3, true));
+    assert_eq!(*events.last().unwrap(), (6, 6, true));
+    assert_eq!(events.len(), 7);
 }
 
 #[test]

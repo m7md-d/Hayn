@@ -4,8 +4,6 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_avif_platform_interface/flutter_avif_platform_interface.dart'
-    as avif;
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -17,7 +15,6 @@ import '../../../core/isolates/task_progress.dart';
 import '../../../src/rust/api/animation.dart';
 import '../../../src/rust/api/avif_sequence.dart';
 import '../../image_ops/data/current_asset_bytes.dart';
-import '../../image_ops/data/avif_codec.dart';
 import 'photo_frame_render.dart';
 import '../../image_ops/data/gallery_saver.dart';
 import '../../image_ops/data/native_image_encoder.dart';
@@ -504,35 +501,12 @@ class PhotoAnimationTask extends MediaTask {
         );
       case PhotoFormat.avif:
         final useQuality = _recompress || fromVideo;
-        final List<String> inputs;
-        switch (avifSequenceEncoder) {
-          case AvifSequenceEncoder.flutterAvif:
-            final intermediate = File('${dir.path}/sequence.avif');
-            await Isolate.run(
-              () => _encodeAvif(frames, timeline, intermediate, useQuality),
-            );
-            final tracks = await FfmpegRunner.animationTracks(
-              intermediate.path,
-              frames.length,
-            );
-            if (tracks.isEmpty || tracks.length > 2) {
-              throw const PhotoExportFailure(PhotoExportStage.encode);
-            }
-            // The primary still and its alpha are also exposed as streams.
-            // Mux only the sequence tracks.
-            inputs = [
-              '-i',
-              intermediate.path,
-              for (final index in tracks) ...['-map', '0:$index'],
-            ];
-          case AvifSequenceEncoder.darklib:
-            inputs = await _encodeAvifDarkLib(
-              frames,
-              timeline,
-              dir,
-              useQuality,
-            );
-        }
+        final inputs = await _encodeAvifDarkLib(
+          frames,
+          timeline,
+          dir,
+          useQuality,
+        );
         // An explicit repetition count.
         await _ffmpeg([
           ...inputs,
@@ -560,8 +534,7 @@ class PhotoAnimationTask extends MediaTask {
     return bytes;
   }
 
-  /// Receives the share of AVIF frames encoded, 0 to 1, from DarkLib
-  /// (ANIM-10). flutter_avif reports nothing.
+  /// Receives the share of AVIF frames encoded, 0 to 1 (ANIM-11).
   void Function(double done)? onEncodeProgress;
 
   /// DarkLib's encode into IVF files, and FFmpeg's inputs for them.
@@ -585,7 +558,8 @@ class PhotoAnimationTask extends MediaTask {
         height: timeline.height,
         delaysMs: timeline.delays,
         speed: 8,
-        threads: avifDarkLibThreads,
+        // More threads gain nothing without tiles, which change the output.
+        threads: 2,
         minQuantizer: minQ,
         maxQuantizer: maxQ,
         colorIvf: color,
@@ -653,53 +627,9 @@ String _frameExtension(PhotoFormat format) => switch (format) {
   PhotoFormat.avif => 'rgba',
 };
 
-/// Transitional (ANIM-10): which encoder writes animated AVIF while the two
-/// are compared for output, speed and memory. One stays when the user
-/// decides; this switch goes with it.
-enum AvifSequenceEncoder { flutterAvif, darklib }
-
-@visibleForTesting
-AvifSequenceEncoder avifSequenceEncoder = AvifSequenceEncoder.flutterAvif;
-
-/// DarkLib's encoder threads; 2 as flutter_avif had, so they compare.
-@visibleForTesting
-int avifDarkLibThreads = 2;
-
-/// libavif's 0..=63 quantizers, the same for both encoders.
+/// Quantizers on libavif's 0..=63 scale, as flutter_avif took them (ANIM-11).
 (int, int) _avifQuantizers(PhotoAnimation plan, bool useQuality) =>
     useQuality ? (0, ((100 - plan.quality) * 0.63).round()) : (20, 28);
-
-Future<void> _encodeAvif(
-  List<File> files,
-  PhotoAnimation plan,
-  File out,
-  bool useQuality,
-) async {
-  final frames = <avif.EncodeFrame>[];
-  for (var i = 0; i < files.length; i++) {
-    frames.add(
-      avif.EncodeFrame(
-        data: await files[i].readAsBytes(),
-        durationInTimescale: plan.delays[i],
-      ),
-    );
-  }
-  final (minQ, maxQ) = _avifQuantizers(plan, useQuality);
-  final bytes = await animationAvifCodec.encodeAvif(
-    width: plan.width,
-    height: plan.height,
-    speed: 8,
-    maxThreads: 2,
-    timescale: 1000,
-    maxQuantizer: maxQ,
-    minQuantizer: minQ,
-    maxQuantizerAlpha: 0,
-    minQuantizerAlpha: 0,
-    imageSequence: frames,
-    exifData: Uint8List(0),
-  );
-  await out.writeAsBytes(bytes);
-}
 
 bool _verifyFrames(Uint8List bytes, PhotoAnimation plan) {
   if (plan.format == PhotoFormat.webp) {

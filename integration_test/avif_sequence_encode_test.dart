@@ -1,0 +1,229 @@
+// ANIM-11: animated AVIF from DarkLib (rav1e frame by frame, FFmpeg mux).
+// The coded samples must stay byte for byte what flutter_avif (libavif 0.11.1
+// + rav1e 0.6.6) wrote for the same frames and settings, measured before it
+// was replaced: the same on the iOS simulator, iPhone 13 Pro and Galaxy S25
+// Edge. Also checks structure and progress, and prints time and peak memory.
+// Rust optimised in a debug build:
+//   CARGO_PROFILE_DEV_OPT_LEVEL=3 flutter test integration_test/avif_sequence_encode_test.dart -d <device>
+// On a phone, profile:
+//   flutter drive --profile --driver=test_driver/integration_test.dart --target=integration_test/avif_sequence_encode_test.dart -d <device>
+// Peak memory of one case in a fresh process (a shared one reuses freed
+// pages, which RSS does not show): add --dart-define=AVIF_SOLO=<case>.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/features/animated/data/image_sequence.dart';
+import 'package:hayn/features/animated/data/photo_animation.dart';
+import 'package:hayn/features/animated/data/photo_animation_task.dart';
+import 'package:hayn/features/video_ops/data/ffmpeg_runner.dart';
+import 'package:image/image.dart' as img;
+import 'package:integration_test/integration_test.dart';
+import 'package:path_provider/path_provider.dart';
+
+// samples: flutter_avif's MD5 per track (colour, alpha) over its coded AV1
+// samples, from FFmpeg's md5 muxer.
+const _cases = [
+  (
+    name: 'wide',
+    width: 900,
+    height: 450,
+    frames: 30,
+    alpha: false,
+    samples:
+        '8bb699b1083d7381a1e203edd503aa01 3c8adc9a2ff452edaf8c5a30626ce5f9',
+  ),
+  (
+    name: 'sticker',
+    width: 480,
+    height: 480,
+    frames: 20,
+    alpha: true,
+    samples:
+        'ff45e1ffff450ed4b51d7b0ce951a3b9 14bb75c93c1444636f7779694fef2c46',
+  ),
+  (
+    name: 'hd',
+    width: 1280,
+    height: 720,
+    frames: 20,
+    alpha: false,
+    samples:
+        'c13e4b040b3742e85660ce072d2536ac 42e42ebccc35f8e0b85ffef56f104bec',
+  ),
+];
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  const solo = String.fromEnvironment('AVIF_SOLO');
+
+  for (final c in _cases) {
+    if (solo.isNotEmpty && solo != c.name) continue;
+    testWidgets('animated AVIF is what flutter_avif wrote (${c.name})', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        final gif = _gif(c.width, c.height, c.frames, alpha: c.alpha);
+        final run = await _encode(
+          gif,
+          ui.Size(c.width.toDouble(), c.height.toDouble()),
+        );
+        final facts = await _facts(run.bytes);
+        final source = await openImageSequence(gif);
+        final repetitions = source.repetitionCount;
+        source.dispose();
+        // ignore: avoid_print
+        print(
+          'AVIFSEQ ${jsonEncode({'case': c.name, 'size': '${c.width}x${c.height}', 'frames': c.frames, 'ms': run.ms, 'peakMB': run.peakMb, 'kB': run.bytes.lengthInBytes ~/ 1024, 'progressEvents': run.progress.length})}',
+        );
+
+        expect(await _samples(run.bytes, c.frames), c.samples);
+        expect(facts.size, ui.Size(c.width.toDouble(), c.height.toDouble()));
+        expect(facts.frames, c.frames);
+        expect(facts.delays, [
+          for (var f = 0; f < c.frames; f++) 40 + f % 3 * 10,
+        ]);
+        expect(facts.repetitions, repetitions);
+        expect(facts.tracks, 2, reason: 'colour and alpha, as libavif wrote');
+
+        // Progress: per frame, never back, ending at 1.
+        expect(run.progress.length, greaterThanOrEqualTo(c.frames));
+        expect(run.progress.last, 1);
+        for (var i = 1; i < run.progress.length; i++) {
+          expect(run.progress[i], greaterThanOrEqualTo(run.progress[i - 1]));
+        }
+      });
+    }, timeout: const Timeout(Duration(minutes: 20)));
+  }
+}
+
+class _Run {
+  _Run(this.bytes, this.ms, this.peakMb, this.progress);
+  final Uint8List bytes;
+  final int ms;
+  final int peakMb;
+  final List<double> progress;
+}
+
+/// One preview encode, timed, with the process's peak resident memory above
+/// where it started (sampled every 10 ms).
+Future<_Run> _encode(Uint8List gif, ui.Size size) async {
+  // Let the previous run's memory go first.
+  await Future<void>.delayed(const Duration(seconds: 1));
+  final base = ProcessInfo.currentRss;
+  var peak = base;
+  final sampler = Timer.periodic(const Duration(milliseconds: 10), (_) {
+    peak = math.max(peak, ProcessInfo.currentRss);
+  });
+  final progress = <double>[];
+  final task = PhotoAnimationTask.recompress(
+    sourceAssetId: 'compare',
+    format: PhotoFormat.avif,
+    maxEdge: null,
+    quality: 75,
+  )..onEncodeProgress = progress.add;
+  final clock = Stopwatch()..start();
+  final bytes = await task.preview(gif, size);
+  clock.stop();
+  sampler.cancel();
+  peak = math.max(peak, ProcessInfo.currentRss);
+  return _Run(bytes, clock.elapsedMilliseconds, (peak - base) >> 20, progress);
+}
+
+typedef _Facts = ({
+  ui.Size size,
+  int frames,
+  List<int> delays,
+  int repetitions,
+  int tracks,
+});
+
+Future<_Facts> _facts(Uint8List bytes) async {
+  final dir = await getTemporaryDirectory();
+  final file = File('${dir.path}/compare-${bytes.hashCode}.avif');
+  await file.writeAsBytes(bytes);
+  try {
+    final codec = await openImageSequence(bytes);
+    final frames = codec.frameCount;
+    final repetitions = codec.repetitionCount;
+    codec.dispose();
+    final timing = (await FfmpegRunner.animationTiming(file.path, frames))!;
+    final tracks = await FfmpegRunner.animationTracks(file.path, frames);
+    return (
+      size: await animationDimensions(bytes),
+      frames: frames,
+      delays: timing.delays,
+      repetitions: repetitions,
+      tracks: tracks.length,
+    );
+  } finally {
+    await file.delete();
+  }
+}
+
+/// One MD5 over the coded samples of each sequence track, in order.
+Future<String> _samples(Uint8List bytes, int frames) async {
+  final dir = await getTemporaryDirectory();
+  final file = File('${dir.path}/samples-${bytes.hashCode}.avif');
+  await file.writeAsBytes(bytes);
+  try {
+    final tracks = await FfmpegRunner.animationTracks(file.path, frames);
+    expect(tracks, hasLength(2));
+    final out = StringBuffer();
+    for (final track in tracks) {
+      final md5 = File('${file.path}.$track.md5');
+      await FFmpegKit.executeWithArguments([
+        '-v',
+        'error',
+        '-y',
+        '-i',
+        file.path,
+        '-map',
+        '0:$track',
+        '-c',
+        'copy',
+        '-f',
+        'md5',
+        md5.path,
+      ]);
+      final hash = (await md5.readAsString()).trim();
+      await md5.delete();
+      expect(hash, startsWith('MD5='));
+      out.write('${out.isEmpty ? '' : ' '}${hash.substring(4)}');
+    }
+    return out.toString();
+  } finally {
+    await file.delete();
+  }
+}
+
+/// Moving gradients with fine detail; [alpha] cuts a soft transparent hole.
+Uint8List _gif(int width, int height, int frames, {required bool alpha}) {
+  final encoder = img.GifEncoder(samplingFactor: 30);
+  final noise = math.Random(11);
+  for (var f = 0; f < frames; f++) {
+    final frame = img.Image(width: width, height: height, numChannels: 4);
+    final cx = width * (0.2 + 0.6 * f / frames);
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        final d = math.sqrt(math.pow(x - cx, 2) + math.pow(y - height / 2, 2));
+        final ring = d < height / 4 ? 180 : 0;
+        frame.setPixelRgba(
+          x,
+          y,
+          (x * 255 ~/ width + ring) % 256,
+          (y * 255 ~/ height + f * 5) % 256,
+          (ring + noise.nextInt(50)) % 256,
+          alpha && d < height / 6 ? 0 : 255,
+        );
+      }
+    }
+    encoder.addFrame(frame, duration: 4 + f % 3);
+  }
+  return encoder.finish()!;
+}

@@ -141,6 +141,47 @@ void main() {
     },
   );
 
+  testWidgets('AVIF compression shows its progress and time left (ANIM-11)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_screen(_busyGif()));
+    final avifChip = find.widgetWithText(ChoiceChip, 'AVIF');
+    await _pumpUntil(tester, () => avifChip.evaluate().isNotEmpty);
+    await tester.ensureVisible(avifChip);
+    await tester.tap(avifChip);
+    await tester.pump();
+
+    HaynComparisonViewer viewer() =>
+        tester.widget(find.byType(HaynComparisonViewer));
+    final progress = <double>[];
+    final labels = <String>{};
+    final deadline = Stopwatch()..start();
+    while (find.byType(AnimationComparisonSide).evaluate().length < 2 &&
+        deadline.elapsed < const Duration(minutes: 3)) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (viewer().statusProgress case final p?) progress.add(p);
+      if (viewer().statusLabel case final label?) labels.add(label);
+    }
+    expect(find.byType(AnimationComparisonSide), findsNWidgets(2));
+    debugPrint('AVIF progress seen: ${progress.toSet()}; labels: $labels');
+    expect(progress, isNotEmpty);
+    expect(progress.first, greaterThan(0));
+    expect(progress.last, 1);
+    for (var i = 1; i < progress.length; i++) {
+      expect(progress[i], greaterThanOrEqualTo(progress[i - 1]));
+    }
+    expect(labels, contains('Compressing…'));
+    expect(
+      labels.where(RegExp(r'^About \d+ s remaining$').hasMatch),
+      isNotEmpty,
+    );
+    // Ready: no status, no bar.
+    expect(viewer().statusLabel, isNull);
+    expect(viewer().statusProgress, isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('saving frees the comparison frames before the task is queued', (
     tester,
   ) async {
@@ -262,6 +303,27 @@ Uint8List _wideGif() {
     final frame = img.Image(width: 1200, height: 24);
     frame.clear(img.ColorRgb8(red ? 255 : 0, red ? 0 : 255, 0));
     encoder.addFrame(frame, duration: 70);
+  }
+  return encoder.finish()!;
+}
+
+/// 16 detailed 480×480 frames: AVIF takes seconds, frame by frame.
+Uint8List _busyGif() {
+  final encoder = img.GifEncoder(samplingFactor: 30);
+  for (var f = 0; f < 16; f++) {
+    final frame = img.Image(width: 480, height: 480);
+    for (var y = 0; y < 480; y++) {
+      for (var x = 0; x < 480; x++) {
+        frame.setPixelRgb(
+          x,
+          y,
+          (x + f * 15) % 256,
+          (y * 3) % 256,
+          (x ^ y) % 256,
+        );
+      }
+    }
+    encoder.addFrame(frame, duration: 5);
   }
   return encoder.finish()!;
 }

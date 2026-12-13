@@ -6,8 +6,8 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `drain`, `finish`, `new`, `read_frame`, `send`, `unorm`, `write_ivf_header`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Settings`, `Stream`
+// These functions are ignored because they are not marked as `pub`: `close`, `drain`, `new`, `read_frame`, `send`, `step`, `unorm`, `write_ivf_header`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Settings`, `Step`, `Stream`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `encode`, `rgb_to_yuv444`
 
 /// Encodes the straight-RGBA frames in [frames] (one raw file each,
@@ -40,7 +40,10 @@ Stream<AvifSequenceProgress> encodeAvifSequence({
   alphaIvf: alphaIvf,
 );
 
-/// Progress of [encode_avif_sequence]: packets out of the encoders so far.
+/// Progress of [encode_avif_sequence]: coded frames out of the two encoders
+/// (colour and alpha) so far, of twice the frame count. rav1e holds a window
+/// of frames before it codes any, so these come during the reading and the
+/// final flush alike; one event per coded frame.
 class AvifSequenceProgress {
   final int done;
   final int total;

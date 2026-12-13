@@ -9,8 +9,8 @@ the engine API may change between minor versions.
 
 ### Added
 - `avif_sequence::encode_avif_sequence` (Hayn ANIM-11): animated AVIF frames
-  through rav1e one at a time from raw straight-RGBA files, with progress on a
-  stream, into two IVF files (colour, alpha) for FFmpeg to mux. Byte for byte
+  through rav1e one at a time from raw straight-RGBA files, with an event per
+  coded frame on a stream, into two IVF files (colour, alpha) for FFmpeg to mux. Byte for byte
   what flutter_avif (libavif 0.11.1 + rav1e) wrote, fused multiply-adds in the
   YUV conversion included. `rav1e` is now a direct dependency, with
   `threading`, and `asm` on aarch64 (also used by `ravif`).

@@ -16,7 +16,10 @@ use rav1e::prelude::*;
 
 use crate::frb_generated::StreamSink;
 
-/// Progress of [encode_avif_sequence]: packets out of the encoders so far.
+/// Progress of [encode_avif_sequence]: coded frames out of the two encoders
+/// (colour and alpha) so far, of twice the frame count. rav1e holds a window
+/// of frames before it codes any, so these come during the reading and the
+/// final flush alike; one event per coded frame.
 pub struct AvifSequenceProgress {
     pub done: u32,
     pub total: u32,
@@ -117,6 +120,14 @@ pub fn encode(
 
     let mut color = Stream::new(settings, false, color_ivf)?;
     let mut alpha = Stream::new(settings, true, alpha_ivf)?;
+    let coded = total * 2;
+    let mut report = |done: u32| {
+        progress(AvifSequenceProgress {
+            done,
+            total: coded,
+            finished: false,
+        })
+    };
 
     let mut rgba = vec![0u8; frame_bytes];
     let (mut y, mut u, mut v) = (vec![0u8; pixels], vec![0u8; pixels], vec![0u8; pixels]);
@@ -124,27 +135,53 @@ pub fn encode(
     for path in frames {
         read_frame(path, &mut rgba)?;
         rgb_to_yuv444(&rgba, &mut y, &mut u, &mut v);
-        color.send(&[&y, &u, &v], w as usize, &starts)?;
+        color.send(&[&y, &u, &v], w as usize)?;
         for (out, p) in a.iter_mut().zip(rgba.chunks_exact(4)) {
             *out = p[3];
         }
-        alpha.send(&[&a], w as usize, &starts)?;
-        progress(AvifSequenceProgress {
-            done: (color.packets + alpha.packets) / 2,
-            total,
-            finished: false,
-        })?;
+        alpha.send(&[&a], w as usize)?;
+        drain(&mut color, &mut alpha, &starts, false, &mut report)?;
     }
-    color.finish(&starts)?;
-    alpha.finish(&starts)?;
+    color.context.flush();
+    alpha.context.flush();
+    drain(&mut color, &mut alpha, &starts, true, &mut report)?;
+    color.close()?;
+    alpha.close()?;
     if color.packets != total || alpha.packets != total {
         return Err("encoder returned a different frame count".into());
     }
     progress(AvifSequenceProgress {
-        done: total,
-        total,
+        done: coded,
+        total: coded,
         finished: true,
     })
+}
+
+/// Takes what both encoders have ready, one step of each in turn so they
+/// advance together, reporting every coded frame. When [flushing], until
+/// both are done.
+fn drain(
+    color: &mut Stream,
+    alpha: &mut Stream,
+    starts: &[u64],
+    flushing: bool,
+    report: &mut dyn FnMut(u32) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut idle = [false, false];
+    while !(idle[0] && idle[1]) {
+        for (index, done) in idle.iter_mut().enumerate() {
+            if *done {
+                continue;
+            }
+            let stream = if index == 0 { &mut *color } else { &mut *alpha };
+            match stream.step(starts, flushing)? {
+                Step::Coded => report(color.packets + alpha.packets)?,
+                Step::Working => {}
+                Step::Idle => *done = true,
+            }
+        }
+    }
+    Ok(())
 }
 
 fn read_frame(path: &str, into: &mut [u8]) -> Result<(), String> {
@@ -247,21 +284,18 @@ impl Stream {
         })
     }
 
-    fn send(&mut self, planes: &[&Vec<u8>], width: usize, starts: &[u64]) -> Result<(), String> {
+    fn send(&mut self, planes: &[&Vec<u8>], width: usize) -> Result<(), String> {
         let mut frame = self.context.new_frame();
         for (plane, data) in frame.planes.iter_mut().zip(planes).take(self.planes) {
             plane.copy_from_raw_u8(data, width, 1);
         }
         self.context
             .send_frame(frame)
-            .map_err(|e| format!("rav1e send: {e:?}"))?;
-        self.drain(starts, false)
+            .map_err(|e| format!("rav1e send: {e:?}"))
     }
 
-    fn finish(&mut self, starts: &[u64]) -> Result<(), String> {
-        self.context.flush();
-        self.drain(starts, true)?;
-        // The frame count in the header, now known.
+    /// Writes the frame count, now known, into the header.
+    fn close(&mut self) -> Result<(), String> {
         self.out.flush().map_err(|e| format!("ivf write: {e}"))?;
         let file = self.out.get_mut();
         file.seek(SeekFrom::Start(24))
@@ -270,28 +304,35 @@ impl Stream {
             .map_err(|e| format!("ivf write: {e}"))
     }
 
-    fn drain(&mut self, starts: &[u64], flushing: bool) -> Result<(), String> {
-        loop {
-            match self.context.receive_packet() {
-                Ok(packet) => {
-                    let pts = *starts
-                        .get(packet.input_frameno as usize)
-                        .ok_or("packet for an unknown frame")?;
-                    let len = u32::try_from(packet.data.len()).map_err(|_| "packet too large")?;
-                    self.out
-                        .write_all(&len.to_le_bytes())
-                        .and_then(|_| self.out.write_all(&pts.to_le_bytes()))
-                        .and_then(|_| self.out.write_all(&packet.data))
-                        .map_err(|e| format!("ivf write: {e}"))?;
-                    self.packets += 1;
-                }
-                Err(EncoderStatus::Encoded) => continue,
-                Err(EncoderStatus::NeedMoreData) if !flushing => return Ok(()),
-                Err(EncoderStatus::LimitReached) if flushing => return Ok(()),
-                Err(e) => return Err(format!("rav1e receive: {e:?}")),
+    /// One call into rav1e: a coded frame written out, work without one
+    /// (a frame coded but not yet output), or nothing more for now.
+    fn step(&mut self, starts: &[u64], flushing: bool) -> Result<Step, String> {
+        match self.context.receive_packet() {
+            Ok(packet) => {
+                let pts = *starts
+                    .get(packet.input_frameno as usize)
+                    .ok_or("packet for an unknown frame")?;
+                let len = u32::try_from(packet.data.len()).map_err(|_| "packet too large")?;
+                self.out
+                    .write_all(&len.to_le_bytes())
+                    .and_then(|_| self.out.write_all(&pts.to_le_bytes()))
+                    .and_then(|_| self.out.write_all(&packet.data))
+                    .map_err(|e| format!("ivf write: {e}"))?;
+                self.packets += 1;
+                Ok(Step::Coded)
             }
+            Err(EncoderStatus::Encoded) => Ok(Step::Working),
+            Err(EncoderStatus::NeedMoreData) if !flushing => Ok(Step::Idle),
+            Err(EncoderStatus::LimitReached) if flushing => Ok(Step::Idle),
+            Err(e) => Err(format!("rav1e receive: {e:?}")),
         }
     }
+}
+
+enum Step {
+    Coded,
+    Working,
+    Idle,
 }
 
 /// The 32-byte IVF header: AV01, time base 1/1000.
