@@ -96,34 +96,44 @@ class HaynSegmentedPill<T> extends StatelessWidget {
                           onChanged(item.value);
                         }
                       },
-                      child: Center(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (item.icon != null) ...[
-                              Icon(
-                                item.icon,
-                                size: 14,
-                                color: selected
-                                    ? theme.colorScheme.onSurface
-                                    : hc.text2,
-                              ),
-                              const SizedBox(width: AppSpacing.s1),
-                            ],
-                            AnimatedDefaultTextStyle(
-                              duration: AppDuration.fast,
-                              curve: AppCurves.standard,
-                              style: theme.textTheme.labelLarge!.copyWith(
-                                fontWeight: selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                                color: selected
-                                    ? theme.colorScheme.onSurface
-                                    : hc.text2,
-                              ),
-                              child: Text(item.label),
+                      // Large text that does not fit its segment shrinks
+                      // to fit, as iOS's own segmented control does (UI-48).
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.s1,
+                        ),
+                        child: Center(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (item.icon != null) ...[
+                                  Icon(
+                                    item.icon,
+                                    size: 14,
+                                    color: selected
+                                        ? theme.colorScheme.onSurface
+                                        : hc.text2,
+                                  ),
+                                  const SizedBox(width: AppSpacing.s1),
+                                ],
+                                AnimatedDefaultTextStyle(
+                                  duration: AppDuration.fast,
+                                  curve: AppCurves.standard,
+                                  style: theme.textTheme.labelLarge!.copyWith(
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: selected
+                                        ? theme.colorScheme.onSurface
+                                        : hc.text2,
+                                  ),
+                                  child: Text(item.label, maxLines: 1),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),

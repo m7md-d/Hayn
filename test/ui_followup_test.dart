@@ -324,8 +324,13 @@ void main() {
         running('untimed', null),
       ]),
     );
+    // A 320-point screen at 200% text: the line and the filter fit (UI-48).
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(state.dispose);
-    await prepare(tester, state);
+    await prepare(tester, state, textScale: 2);
     await tester.tap(find.byIcon(Icons.task_alt_outlined));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
