@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:async';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:hayn/features/library/presentation/widgets/animated_asset_image.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,7 +63,9 @@ void main() {
           ),
         );
         try {
-          expect((await task.run().toList()).last, isA<TaskSucceeded>());
+          final events = await task.run().toList();
+          expect(events.last, isA<TaskSucceeded>());
+          _expectEncodeProgress(events, format, from: .7);
           expect(task.outputAssetIds, hasLength(1));
           final asset = (await AssetEntity.fromId(task.outputAssetIds.single))!;
           final bytes = await asset.originBytes;
@@ -134,7 +137,9 @@ void main() {
             quality: 65,
           );
           try {
-            expect((await task.run().toList()).last, isA<TaskSucceeded>());
+            final events = await task.run().toList();
+            expect(events.last, isA<TaskSucceeded>());
+            _expectEncodeProgress(events, format, from: 0);
             final asset = (await AssetEntity.fromId(
               task.outputAssetIds.single,
             ))!;
@@ -289,7 +294,9 @@ void main() {
           quality: 90,
         );
         try {
-          expect((await task.run().toList()).last, isA<TaskSucceeded>());
+          final events = await task.run().toList();
+          expect(events.last, isA<TaskSucceeded>());
+          _expectEncodeProgress(events, format, from: 0);
           final result = (await AssetEntity.fromId(
             task.outputAssetIds.single,
           ))!;
@@ -380,4 +387,32 @@ void _expectGreen(List<int> bytes, int width, int height) {
   expect(pixel.g, greaterThan(225));
   expect(pixel.r, lessThan(35));
   expect(pixel.b, lessThan(35));
+}
+
+/// AVIF saves report the encode between [from] and .95, rising (ANIM-11);
+/// the other formats report none.
+void _expectEncodeProgress(
+  List<TaskEvent> events,
+  PhotoFormat format, {
+  required double from,
+}) {
+  final progress = events.whereType<TaskProgress>().toList();
+  for (var i = 1; i < progress.length; i++) {
+    expect(
+      progress[i].progress,
+      greaterThanOrEqualTo(progress[i - 1].progress),
+    );
+  }
+  final encode = [
+    for (final p in progress)
+      if (p.phase == 'encode') p.progress,
+  ];
+  if (format != PhotoFormat.avif) {
+    expect(encode, isEmpty);
+    return;
+  }
+  debugPrint('AVIF save progress from $from: $encode');
+  expect(encode.length, greaterThan(2));
+  expect(encode.first, greaterThanOrEqualTo(from));
+  expect(encode.last, closeTo(.95, 1e-9));
 }

@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/features/animated/data/image_sequence.dart';
 import 'package:hayn/features/animated/data/photo_animation.dart';
+import 'package:hayn/features/animated/data/photo_animation_task.dart';
 
 void main() {
   test('animated resize preserves original size and never enlarges', () {
@@ -65,4 +66,75 @@ void main() {
       }
     },
   );
+
+  group('saving shows the AVIF encode as it goes (ANIM-11)', () {
+    test('from where the bar is to .95, then the result', () async {
+      int? result;
+      final events = await trackEncode<int>(
+        (report) async {
+          for (final done in [.25, .5, 1.0]) {
+            await Future<void>.delayed(Duration.zero);
+            report(done);
+          }
+          return 7;
+        },
+        from: 0,
+        onDone: (r) => result = r,
+      ).toList();
+      expect(events.map((e) => e.progress), [
+        closeTo(.2375, 1e-9),
+        closeTo(.475, 1e-9),
+        closeTo(.95, 1e-9),
+      ]);
+      expect(events.map((e) => e.phase).toSet(), {'encode'});
+      expect(result, 7);
+    });
+
+    test('after preparing photos, the encode starts at .7', () async {
+      final events = await trackEncode<int>(
+        (report) async {
+          report(0);
+          report(.5);
+          return 0;
+        },
+        from: .7,
+        onDone: (_) {},
+      ).toList();
+      expect(events.map((e) => e.progress), [
+        closeTo(.7, 1e-9),
+        closeTo(.825, 1e-9),
+      ]);
+    });
+
+    test('an encoder failure ends it as a failure', () async {
+      var done = false;
+      final stream = trackEncode<int>(
+        (report) async {
+          report(.5);
+          await Future<void>.delayed(Duration.zero);
+          throw StateError('encode');
+        },
+        from: 0,
+        onDone: (_) => done = true,
+      );
+      final seen = <double>[];
+      await expectLater(
+        stream.forEach((e) => seen.add(e.progress)),
+        throwsStateError,
+      );
+      expect(seen, [closeTo(.475, 1e-9)]);
+      expect(done, isFalse);
+    });
+
+    test('no reports: no progress, still the result', () async {
+      int? result;
+      final events = await trackEncode<int>(
+        (_) async => 3,
+        from: 0,
+        onDone: (r) => result = r,
+      ).toList();
+      expect(events, isEmpty);
+      expect(result, 3);
+    });
+  });
 }

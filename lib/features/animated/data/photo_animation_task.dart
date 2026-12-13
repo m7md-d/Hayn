@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
@@ -159,7 +160,26 @@ class PhotoAnimationTask extends MediaTask {
       if (_cancelled) return;
       final filename = '$id.${plan.format.name}';
       final output = File('${dir.path}/$filename');
-      final result = await _encodeFrames(frames, dir, output);
+      // AVIF reports its frames as they are coded: the bar goes on from
+      // where it is (0 when the frames were read from a file or video, .7
+      // after preparing photos) to .95, rather than waiting (ANIM-11).
+      late final Uint8List result;
+      yield* trackEncode(
+        (report) async {
+          final previous = onEncodeProgress;
+          onEncodeProgress = (done) {
+            previous?.call(done);
+            report(done);
+          };
+          try {
+            return await _encodeFrames(frames, dir, output);
+          } finally {
+            onEncodeProgress = previous;
+          }
+        },
+        from: _recompress || fromVideo ? 0 : .7,
+        onDone: (bytes) => result = bytes,
+      );
       if (_cancelled) return;
       yield const TaskProgress(progress: .95, phase: 'save');
       if (_cancelled) return;
@@ -626,6 +646,26 @@ String _frameExtension(PhotoFormat format) => switch (format) {
   PhotoFormat.gif => 'png',
   PhotoFormat.avif => 'rgba',
 };
+
+/// Runs [encode] and yields a [TaskProgress] for each share of its work it
+/// reports (0–1), placed between [from] and .95, then hands its result to
+/// [onDone]. An encoder failure is rethrown after the last progress.
+@visibleForTesting
+Stream<TaskProgress> trackEncode<T>(
+  Future<T> Function(void Function(double done) report) encode, {
+  required double from,
+  required void Function(T result) onDone,
+}) async* {
+  final shares = StreamController<double>();
+  final encoding = encode(shares.add);
+  // Close the shares when the encode ends either way; its error is awaited
+  // below.
+  unawaited(encoding.then((_) {}, onError: (_) {}).whenComplete(shares.close));
+  await for (final done in shares.stream) {
+    yield TaskProgress(progress: from + (.95 - from) * done, phase: 'encode');
+  }
+  onDone(await encoding);
+}
 
 /// Quantizers on libavif's 0..=63 scale, as flutter_avif took them (ANIM-11).
 (int, int) _avifQuantizers(PhotoAnimation plan, bool useQuality) =>
