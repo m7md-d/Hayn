@@ -300,6 +300,10 @@ class _TaskCard extends StatelessWidget {
     final l = AppLocalizations.of(context);
     final progress = taskState.progress;
     final status = taskState.status;
+    final progressStyle = theme.textTheme.labelSmall?.copyWith(
+      color: hc.text2,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
     final task = taskState.task;
 
     final (statusLabel, statusKind) = switch (status) {
@@ -388,15 +392,25 @@ class _TaskCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: AppSpacing.s1),
-              Text(
-                l.taskProgressLabel(
-                  taskPhaseLabel(progress.phase, l),
-                  progress.percent,
-                ),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: hc.text2,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: AppSpacing.s2,
+                children: [
+                  Text(
+                    l.taskProgressLabel(
+                      taskPhaseLabel(progress.phase, l),
+                      progress.percent,
+                    ),
+                    style: progressStyle,
+                  ),
+                  if (progress.estimatedRemaining case final remaining?)
+                    Text(
+                      l.audioRemainingSeconds(
+                        (remaining.inMilliseconds / 1000).ceil(),
+                      ),
+                      style: progressStyle,
+                    ),
+                ],
               ),
             ],
             if (_hasAction(status)) ...[

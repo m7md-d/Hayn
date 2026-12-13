@@ -9,6 +9,7 @@ import 'package:hayn/app/router/app_router.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/core/diagnostics/media_diagnostics.dart';
 import 'package:hayn/core/isolates/media_task.dart';
+import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/features/about/presentation/about_screen.dart';
 import 'package:hayn/features/audio/data/music_removal_task.dart';
@@ -302,6 +303,38 @@ void main() {
       },
     );
   }
+
+  testWidgets('a running task shows its time left only when it has one', (
+    tester,
+  ) async {
+    TaskState running(String id, Duration? remaining) => TaskState(
+      task: RemoveAudioTask(assetId: id),
+      status: TaskStatus.running,
+      enqueuedAt: DateTime(2026),
+      progress: TaskProgress(
+        progress: .4,
+        phase: 'encode',
+        estimatedRemaining: remaining,
+      ),
+    );
+    final state = container(
+      _Library(const LibraryState()),
+      _Tasks([
+        running('timed', const Duration(milliseconds: 12300)),
+        running('untimed', null),
+      ]),
+    );
+    addTearDown(state.dispose);
+    await prepare(tester, state);
+    await tester.tap(find.byIcon(Icons.task_alt_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
+    expect(find.text('الوقت المتبقي نحو 13 ث'), findsOneWidget);
+    expect(find.textContaining('الوقت المتبقي'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('middle tab clears finished history and leaves ongoing tasks', (
     tester,
