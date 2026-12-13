@@ -91,3 +91,5 @@ app.*.map.json
 *.mov
 *.avi
 *.mkv
+# Widget Preview related
+.widget_preview/
