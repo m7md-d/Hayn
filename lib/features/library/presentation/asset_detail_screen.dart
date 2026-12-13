@@ -1972,7 +1972,7 @@ class _DetailActionBar extends StatelessWidget {
       children: [
         for (final (icon, label, cb, :dimmed) in items)
           Expanded(
-            child: _DetailActionButton(
+            child: DetailActionButton(
               icon: icon,
               label: label,
               onTap: cb,
@@ -2015,8 +2015,9 @@ class _DetailActionBar extends StatelessWidget {
   }
 }
 
-class _DetailActionButton extends StatefulWidget {
-  const _DetailActionButton({
+@visibleForTesting
+class DetailActionButton extends StatefulWidget {
+  const DetailActionButton({
     required this.icon,
     required this.label,
     required this.onTap,
@@ -2029,10 +2030,10 @@ class _DetailActionButton extends StatefulWidget {
   final bool dimmed;
 
   @override
-  State<_DetailActionButton> createState() => _DetailActionButtonState();
+  State<DetailActionButton> createState() => _DetailActionButtonState();
 }
 
-class _DetailActionButtonState extends State<_DetailActionButton> {
+class _DetailActionButtonState extends State<DetailActionButton> {
   bool _pressed = false;
   @override
   Widget build(BuildContext context) {
@@ -2053,15 +2054,23 @@ class _DetailActionButtonState extends State<_DetailActionButton> {
             children: [
               Icon(widget.icon, color: color, size: 24),
               const SizedBox(height: 4),
-              Text(
-                widget.label,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
+              // The cell's width is the bar's share: a label too long for
+              // it, at large text, shrinks instead of being cut (UI-51).
+              Padding(
+                // Labels shrunk to their cells' width would touch.
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    widget.label,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 1,
+                  ),
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),

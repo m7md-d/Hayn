@@ -1212,7 +1212,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                 AppSpacing.md,
                 AppSpacing.s3,
               ),
-              child: _RealResultCard(
+              child: CompressResultCard(
                 encoding: _upscaling || _encoding,
                 failed: _encodeFailed || sourceError != null,
                 beforeBytes: _beforeSize,
@@ -1409,14 +1409,15 @@ class _AssetSwitcherTile extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _RealResultCard — the TRUTH for a single image: actual original → actual
+// CompressResultCard — the TRUTH for a single image: actual original → actual
 // encoded bytes + percent, plus the format actually produced (which may differ
 // from the request if a fallback kicked in). No heuristic. Shows a warning tone
 // if the chosen format grew the file (e.g. PNG of a photo or 2x upscale).
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _RealResultCard extends StatelessWidget {
-  const _RealResultCard({
+@visibleForTesting
+class CompressResultCard extends StatelessWidget {
+  const CompressResultCard({
     required this.encoding,
     required this.failed,
     required this.beforeBytes,
@@ -1497,82 +1498,82 @@ class _RealResultCard extends StatelessWidget {
                     ),
                   ],
                 )
-              : Row(
+              // Sizes at the start, format and change at the end; when large
+              // text leaves no room the chips go to a line of their own
+              // instead of squeezing the sizes away (UI-51).
+              : Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.s2,
+                  runSpacing: AppSpacing.s2,
                   children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              formatFileSize(beforeBytes),
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                color: hc.text3,
-                                decoration: TextDecoration.lineThrough,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.s2),
-                          Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 16,
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: AppSpacing.s2,
+                      children: [
+                        Text(
+                          formatFileSize(beforeBytes),
+                          style: theme.textTheme.titleMedium?.copyWith(
                             color: hc.text3,
+                            decoration: TextDecoration.lineThrough,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
-                          const SizedBox(width: AppSpacing.s2),
-                          Flexible(
-                            child: Text(
-                              formatFileSize(after),
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                color: grew ? hc.warningColor : hc.successColor,
-                                fontWeight: FontWeight.w800,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
+                        ),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 16,
+                          color: hc.text3,
+                        ),
+                        Text(
+                          formatFileSize(after),
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: grew ? hc.warningColor : hc.successColor,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: AppSpacing.s2,
+                      runSpacing: AppSpacing.s2,
+                      children: [
+                        // Actual format produced (surfaces any fallback).
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.s2,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: hc.surface2,
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                          ),
+                          child: Text(
+                            encoded!.format.techName,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: hc.text2,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.s2),
-                    // Actual format produced (surfaces any fallback).
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.s2,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: hc.surface2,
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
-                      ),
-                      child: Text(
-                        encoded!.format.techName,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: hc.text2,
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.s2),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.s2,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: grew ? hc.warningColor : hc.successColor,
-                        borderRadius: BorderRadius.circular(AppRadius.full),
-                      ),
-                      child: Text(
-                        grew ? '+$pct%' : '−$pct%',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.s2,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: grew ? hc.warningColor : hc.successColor,
+                            borderRadius: BorderRadius.circular(AppRadius.full),
+                          ),
+                          child: Text(
+                            grew ? '+$pct%' : '−$pct%',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ],
                 ),

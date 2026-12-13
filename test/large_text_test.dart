@@ -4,7 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
+import 'dart:typed_data';
+
+import 'package:hayn/features/image_ops/data/image_encoder.dart';
+import 'package:hayn/features/image_ops/presentation/compress_screen.dart';
+import 'package:hayn/features/library/presentation/asset_detail_screen.dart';
 import 'package:hayn/features/library/presentation/widgets/album_strip.dart';
+import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/features/library/presentation/widgets/media_thumbnail.dart';
 import 'package:hayn/shared/widgets/app_bars.dart';
 import 'package:hayn/shared/widgets/buttons.dart';
@@ -159,5 +165,82 @@ void main() {
     expect(tester.takeException(), isNull);
     expectInside(tester, find.text('تم'), find.byType(AppBar));
     expectInside(tester, find.text('ضغط'), find.byType(AppBar));
+  });
+
+  testWidgets('the compress result keeps both sizes in view (UI-51)', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: CompressResultCard(
+          encoding: false,
+          failed: false,
+          beforeBytes: 184,
+          encoded: EncodedImage(Uint8List(779), DefaultFormat.heic),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    final card = find.byType(CompressResultCard);
+    for (final size in ['184 B', '779 B']) {
+      final text = find.descendant(of: card, matching: find.text(size));
+      expect(text, findsOneWidget, reason: size);
+      final paragraph = tester.renderObject<RenderParagraph>(text);
+      expect(
+        paragraph.didExceedMaxLines,
+        isFalse,
+        reason: '$size is cut short',
+      );
+      expect(
+        paragraph.size.width,
+        greaterThanOrEqualTo(paragraph.textSize.width - .5),
+        reason: '$size is cut short: ${paragraph.size}',
+      );
+    }
+  });
+
+  testWidgets('a viewer tool shows its whole label (UI-51)', (tester) async {
+    await show(
+      tester,
+      Row(
+        children: [
+          for (final label in [
+            'ضغط',
+            'قص',
+            'تنظيف بيانات الصورة',
+            'رفع دقة الصورة',
+          ])
+            Expanded(
+              child: DetailActionButton(
+                icon: Icons.compress,
+                label: label,
+                onTap: () {},
+              ),
+            ),
+        ],
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    for (final label in ['تنظيف بيانات الصورة', 'رفع دقة الصورة']) {
+      final paragraph = tester.renderObject<RenderParagraph>(find.text(label));
+      expect(paragraph.didExceedMaxLines, isFalse, reason: '$label is cut');
+      final cell = tester.getRect(
+        find.ancestor(of: find.text(label), matching: find.byType(Expanded)),
+      );
+      expect(
+        tester.getRect(find.text(label)).width,
+        lessThanOrEqualTo(cell.width + .5),
+        reason: label,
+      );
+    }
+    final clean = tester.getRect(find.text('تنظيف بيانات الصورة'));
+    final upscale = tester.getRect(find.text('رفع دقة الصورة'));
+    expect(
+      clean.inflate(1).overlaps(upscale),
+      isFalse,
+      reason: 'neighbouring labels touch: $clean $upscale',
+    );
   });
 }
