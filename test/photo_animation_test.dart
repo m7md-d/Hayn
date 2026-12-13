@@ -67,6 +67,49 @@ void main() {
     },
   );
 
+  test('the AVIF memory estimate covers the peaks measured on the phones, '
+      'whatever the frame count (ANIM-12)', () {
+    const mb = 1 << 20;
+    // Highest encoder-alone peak per size on iPhone 13 Pro and Galaxy S25
+    // Edge (profile, 2026-12-13), real video and generated frames.
+    const peaks = [
+      (w: 360, h: 640, peak: 196 * mb),
+      (w: 480, h: 480, peak: 180 * mb),
+      (w: 900, h: 450, peak: 345 * mb),
+      (w: 576, h: 1024, peak: 485 * mb),
+      (w: 1280, h: 720, peak: 668 * mb),
+      (w: 720, h: 1280, peak: 655 * mb),
+      (w: 1920, h: 1080, peak: 964 * mb),
+    ];
+    for (final c in peaks) {
+      final frame = c.w * c.h * 4;
+      final short = animationEncodeEstimate(
+        PhotoFormat.avif,
+        c.w,
+        c.h,
+        frame * 20,
+      );
+      final long = animationEncodeEstimate(
+        PhotoFormat.avif,
+        c.w,
+        c.h,
+        frame * 150,
+      );
+      expect(short, long, reason: '${c.w}x${c.h}: frame count');
+      expect(
+        short,
+        greaterThanOrEqualTo(c.peak * 105 ~/ 100),
+        reason: '${c.w}x${c.h}: at least 5% over the peak',
+      );
+      expect(short, lessThan(c.peak * 2), reason: '${c.w}x${c.h}: not double');
+    }
+    // GIF and WebP still hold every frame.
+    expect(
+      animationEncodeEstimate(PhotoFormat.gif, 100, 100, 1000),
+      4000 + 240000,
+    );
+  });
+
   group('saving shows the AVIF encode as it goes (ANIM-11)', () {
     test('from where the bar is to .95, then the result', () async {
       int? result;

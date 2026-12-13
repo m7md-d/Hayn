@@ -60,16 +60,119 @@ const _cases = [
   ),
 ];
 
+// For the encoder-alone peak only (ANIM-12): a larger frame, and the same
+// frame with three times the frames. No flutter_avif fingerprint.
+const _peakOnly = [
+  (
+    name: 'fhd',
+    width: 1920,
+    height: 1080,
+    frames: 20,
+    alpha: false,
+    samples: '',
+  ),
+  (
+    name: 'hd60',
+    width: 1280,
+    height: 720,
+    frames: 60,
+    alpha: false,
+    samples: '',
+  ),
+];
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   const solo = String.fromEnvironment('AVIF_SOLO');
+
+  // The encoder's peak on real video frames (ANIM-12). The video is copied
+  // beforehand into the app's documents (iOS) or external files (Android)
+  // folder; FFmpeg takes frames at 15 fps, as RGBA, one file each.
+  //   --dart-define=AVIF_REAL=<video file> --dart-define=AVIF_REAL_FRAMES=<n>
+  //   --dart-define=AVIF_REAL_EDGE=<long edge, 0 = native>
+  const real = String.fromEnvironment('AVIF_REAL');
+  if (real.isNotEmpty) {
+    const count = int.fromEnvironment('AVIF_REAL_FRAMES', defaultValue: 20);
+    const edge = int.fromEnvironment('AVIF_REAL_EDGE');
+    testWidgets('DarkLib encoder alone on $real ($count frames)', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        expect(await DarkLibCore.ensureReady(), isTrue);
+        final home = Platform.isAndroid
+            ? (await getExternalStorageDirectory())!
+            : await getApplicationDocumentsDirectory();
+        final video = File('${home.path}/$real');
+        // Copied in once the app is installed (drive removes it after).
+        for (var i = 0; i < 120 && !await video.exists(); i++) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+        expect(await video.exists(), isTrue, reason: video.path);
+        final dir = await (await getTemporaryDirectory()).createTemp('real-');
+        try {
+          const scale = edge == 0
+              ? ''
+              : ",scale='if(gt(iw,ih),$edge,-2)':'if(gt(iw,ih),-2,$edge)'";
+          final session = await FFmpegKit.executeWithArguments([
+            '-v', 'error', '-y', '-i', video.path, //
+            '-vf', 'fps=15$scale', '-frames:v', '$count', //
+            '-pix_fmt', 'rgba', '-f', 'image2', '-c:v', 'rawvideo', //
+            '${dir.path}/%d.rgba',
+          ]);
+          expect((await session.getReturnCode())?.isValueSuccess(), isTrue);
+          final probe = await FFmpegKit.executeWithArguments([
+            '-v', 'error', '-i', video.path, '-vf', 'fps=15$scale', //
+            '-frames:v', '1', '-f', 'image2', '-c:v', 'ppm', //
+            '${dir.path}/probe.ppm',
+          ]);
+          expect((await probe.getReturnCode())?.isValueSuccess(), isTrue);
+          final header = String.fromCharCodes(
+            (await File('${dir.path}/probe.ppm').readAsBytes()).take(20),
+          ).split(RegExp(r'\s+'));
+          final (width, height) = (int.parse(header[1]), int.parse(header[2]));
+          final frames = [
+            for (var f = 1; File('${dir.path}/$f.rgba').existsSync(); f++)
+              '${dir.path}/$f.rgba',
+          ];
+          await Future<void>.delayed(const Duration(seconds: 1));
+          final base = ProcessInfo.currentRss;
+          var peak = base;
+          final sampler = Timer.periodic(const Duration(milliseconds: 10), (_) {
+            peak = math.max(peak, ProcessInfo.currentRss);
+          });
+          final clock = Stopwatch()..start();
+          await encodeAvifSequence(
+            frames: frames,
+            width: width,
+            height: height,
+            delaysMs: [for (final _ in frames) 67],
+            speed: 8,
+            threads: 2,
+            minQuantizer: 0,
+            maxQuantizer: 16,
+            colorIvf: '${dir.path}/c.ivf',
+            alphaIvf: '${dir.path}/a.ivf',
+          ).drain<void>();
+          sampler.cancel();
+          peak = math.max(peak, ProcessInfo.currentRss);
+          // ignore: avoid_print
+          print(
+            'REALPEAK ${jsonEncode({'video': real, 'size': '${width}x$height', 'frames': frames.length, 'ms': clock.elapsedMilliseconds, 'peakMB': (peak - base) >> 20})}',
+          );
+        } finally {
+          await dir.delete(recursive: true);
+        }
+      });
+    }, timeout: const Timeout(Duration(minutes: 30)));
+    return;
+  }
 
   // The encoder's own share of the peak: DarkLib alone on raw frames written
   // beforehand, in a fresh process. With the preview's peak for the same
   // case, the rest is frame preparation, the mux and the checks.
   //   --dart-define=AVIF_SOLO=<case> --dart-define=AVIF_ENCODER_ONLY=true
   if (const bool.fromEnvironment('AVIF_ENCODER_ONLY')) {
-    final c = _cases.singleWhere((c) => c.name == solo);
+    final c = [..._cases, ..._peakOnly].singleWhere((c) => c.name == solo);
     testWidgets('DarkLib encoder alone (${c.name})', (tester) async {
       await tester.runAsync(() async {
         expect(await DarkLibCore.ensureReady(), isTrue);

@@ -90,6 +90,10 @@ enum MediaDiagnosticCode {
   /// before any pixel buffer (RUN-01).
   tooLarge,
   insufficientMemory,
+
+  /// An engine whose peak depends on content took more than its estimate;
+  /// the gate raised it while it ran (ANIM-12).
+  estimateExceeded,
   depthReduced,
 
   /// An output whose depth is not the 8 or 10 the user chose (IMG-23): not

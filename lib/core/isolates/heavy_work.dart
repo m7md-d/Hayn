@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -90,6 +91,31 @@ class InsufficientMemory implements Exception {
   @override
   String toString() =>
       'Needs about ${estimate >> 20} MB, ${available >> 20} MB available';
+}
+
+/// A running job followed by [HeavyWork.watch]; [stop] it when the job ends.
+class HeavyWorkWatch {
+  HeavyWorkWatch._();
+
+  Timer? _timer;
+  bool _stopped = false;
+  final _exhausted = Completer<InsufficientMemory>();
+
+  /// Completes when memory runs out under the job; it should stop now.
+  Future<InsufficientMemory> get exhausted => _exhausted.future;
+
+  /// The job outgrew its estimate and the gate raised it.
+  bool grew = false;
+
+  void _exhaust(InsufficientMemory reason) {
+    if (!_exhausted.isCompleted) _exhausted.complete(reason);
+    stop();
+  }
+
+  void stop() {
+    _stopped = true;
+    _timer?.cancel();
+  }
 }
 
 class _Job {
@@ -210,6 +236,51 @@ class HeavyWork {
     }
     job.estimate = estimateBytes;
     return true;
+  }
+
+  /// Follows a running job against its estimate, for engines whose peak
+  /// depends on content and cannot be known before they run (ANIM-12): every
+  /// [every], [used] gives what the job holds now. Past 80% of its estimate
+  /// the job asks to [grow] by a quarter beyond what it holds, so the gate
+  /// admits no one into memory it has taken. When the platform reports less
+  /// available than its reserve, [HeavyWorkWatch.exhausted] completes: the
+  /// caller stops the engine and fails with [InsufficientMemory] instead of
+  /// the system killing the app midway. Where nothing is reported (the iOS
+  /// simulator), only the estimate grows.
+  HeavyWorkWatch watch(
+    HeavyWorkTicket ticket, {
+    required int Function() used,
+    Duration every = const Duration(milliseconds: 250),
+  }) {
+    final watch = HeavyWorkWatch._();
+    var checking = false;
+    watch._timer = Timer.periodic(every, (_) async {
+      if (checking || watch._stopped) return;
+      checking = true;
+      try {
+        final job = _running
+            .where((j) => identical(j.ticket, ticket))
+            .firstOrNull;
+        if (job == null) return;
+        final holds = used();
+        if (holds * 5 > job.estimate * 4 &&
+            await grow(ticket, math.max(holds, job.estimate) * 5 ~/ 4)) {
+          watch.grew = true;
+        }
+        DeviceMemory? memory;
+        try {
+          memory = await _memory();
+        } catch (_) {
+          memory = null;
+        }
+        if (memory != null && memory.available < memory.reserve) {
+          watch._exhaust(InsufficientMemory(holds, memory.available));
+        }
+      } finally {
+        checking = false;
+      }
+    });
+    return watch;
   }
 
   /// The memory something held outside the gate may take now: the

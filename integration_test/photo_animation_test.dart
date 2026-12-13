@@ -10,6 +10,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:image/image.dart' as img;
+import 'package:hayn/core/darklib/darklib.dart';
+import 'package:hayn/core/isolates/heavy_work.dart';
 import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/features/animated/data/photo_animation.dart';
 import 'package:hayn/features/animated/data/photo_animation_task.dart';
@@ -182,6 +184,84 @@ void main() {
       }
     },
   );
+
+  testWidgets('memory running out mid AVIF encode stops it cleanly, and the '
+      'next encode runs (ANIM-12)', (_) async {
+    expect(await DarkLibCore.ensureReady(), isTrue);
+    final dir = await (await getTemporaryDirectory()).createTemp('oom-');
+    final normal = HeavyWork.instance;
+    try {
+      // Four seconds of detailed picture at 10 fps: long enough to encode
+      // for the watch to see it.
+      final video = File('${dir.path}/busy.mov');
+      final made = await FfmpegRunner.run([
+        '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=10:d=4', //
+        '-c:v', 'mjpeg', '-q:v', '3', video.path,
+      ]);
+      expect(await made.success, isTrue);
+      final asset = await GallerySaver.saveVideo(video, filename: 'busy.mov');
+      expect(asset, isNotNull);
+      Future<PhotoAnimationTask> task() async => PhotoAnimationTask.fromVideo(
+        sourceAssetId: asset!.id,
+        stagedInput: await VideoSource.current(asset),
+        selection: const VideoSelection(),
+        fps: 10,
+        format: PhotoFormat.avif,
+        maxEdge: null,
+        quality: 75,
+      );
+      Future<List<String>> leftovers() async => [
+        for (final e in (await getTemporaryDirectory()).listSync())
+          if (e.path.contains('photo-animation-')) e.path,
+      ];
+      final before = await leftovers();
+
+      final gate = HeavyWork.instance = _RunsOutWhileEncoding();
+      final starved = await task();
+      final clock = Stopwatch()..start();
+      Object? failure;
+      final events = <TaskEvent>[];
+      try {
+        await for (final e in starved.run()) {
+          events.add(e);
+        }
+      } catch (e) {
+        failure = e;
+      } finally {
+        await starved.cleanup();
+      }
+      final stoppedAfter = clock.elapsed;
+      expect(
+        gate.watched,
+        isTrue,
+        reason: 'the encode was followed: $failure $events',
+      );
+      expect(failure, isA<InsufficientMemory>(), reason: '$events');
+      expect(events.whereType<TaskSucceeded>(), isEmpty);
+      expect(starved.outputAssetIds, isEmpty, reason: 'nothing saved');
+      expect(await leftovers(), before, reason: 'temporary files removed');
+
+      HeavyWork.instance = normal;
+      final next = await task();
+      clock.reset();
+      try {
+        final run = await next.run().toList();
+        expect(run.last, isA<TaskSucceeded>());
+      } finally {
+        await next.cleanup();
+      }
+      final whole = clock.elapsed;
+      // ignore: avoid_print
+      print(
+        'ANIM12 stopped after ${stoppedAfter.inMilliseconds} ms, '
+        'whole encode ${whole.inMilliseconds} ms',
+      );
+      expect(stoppedAfter, lessThan(whole), reason: 'stopped, not finished');
+    } finally {
+      HeavyWork.instance = normal;
+      await dir.delete(recursive: true);
+    }
+  });
 
   testWidgets('VFR video exports the selected presentation frame', (_) async {
     final dir = await (await getTemporaryDirectory()).createTemp(
@@ -415,4 +495,27 @@ void _expectEncodeProgress(
   expect(encode.length, greaterThan(2));
   expect(encode.first, greaterThanOrEqualTo(from));
   expect(encode.last, closeTo(.95, 1e-9));
+}
+
+/// Plenty of memory until an encode is followed, then less than the
+/// platform's reserve: what the system reports just before it kills the app.
+class _RunsOutWhileEncoding extends HeavyWork {
+  _RunsOutWhileEncoding() : super(memory: () => _report());
+
+  static var _low = false;
+  bool get watched => _low;
+
+  static Future<DeviceMemory> _report() async => _low
+      ? const DeviceMemory(available: 50 << 20, reserve: 100 << 20)
+      : const DeviceMemory(available: 8 << 30, reserve: 100 << 20);
+
+  @override
+  HeavyWorkWatch watch(
+    HeavyWorkTicket ticket, {
+    required int Function() used,
+    Duration every = const Duration(milliseconds: 250),
+  }) {
+    _low = true;
+    return super.watch(ticket, used: used, every: every);
+  }
 }

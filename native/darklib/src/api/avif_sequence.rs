@@ -31,8 +31,9 @@ pub struct AvifSequenceProgress {
 /// `width * height * 4` bytes) into [color_ivf], and their alpha into
 /// [alpha_ivf]. [delays_ms] are the frame
 /// durations; the IVF time base is milliseconds. Quantizers are libavif's
-/// 0..=63. Fails on a frame of the wrong size, bad settings, or when the
-/// listener on [sink] has gone (cancelled).
+/// 0..=63. Fails on a frame of the wrong size or bad settings. When the
+/// listener on [sink] has gone (cancelled), stops and returns without an
+/// error: nobody is waiting for it, and the bridge would raise it unhandled.
 #[allow(clippy::too_many_arguments)]
 pub fn encode_avif_sequence(
     frames: Vec<String>,
@@ -55,17 +56,25 @@ pub fn encode_avif_sequence(
         min_quantizer,
         max_quantizer,
     };
-    encode(
+    left_unheard(encode(
         &frames,
         &delays_ms,
         &settings,
         &color_ivf,
         &alpha_ivf,
-        &mut |p| {
-            sink.add(p)
-                .map_err(|_| "cancelled: progress listener closed".to_string())
-        },
-    )
+        &mut |p| sink.add(p).map_err(|_| CANCELLED.to_string()),
+    ))
+}
+
+const CANCELLED: &str = "cancelled: progress listener closed";
+
+/// The encode stopped because its listener went away: not a failure anyone
+/// can receive, so the bridge gets none (its future is not awaited).
+fn left_unheard(result: Result<(), String>) -> Result<(), String> {
+    match result {
+        Err(e) if e == CANCELLED => Ok(()),
+        other => other,
+    }
 }
 
 #[flutter_rust_bridge::frb(ignore)]
@@ -355,4 +364,17 @@ fn write_ivf_header(
     header.extend_from_slice(&0u32.to_le_bytes());
     out.write_all(&header)
         .map_err(|e| format!("ivf write: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gone_listener_is_not_an_error_but_failures_stay() {
+        assert_eq!(left_unheard(Err(CANCELLED.into())), Ok(()));
+        assert_eq!(left_unheard(Ok(())), Ok(()));
+        let bad = Err("frame 2: wrong size".to_string());
+        assert_eq!(left_unheard(bad.clone()), bad);
+    }
 }

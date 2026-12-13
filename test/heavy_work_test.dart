@@ -202,4 +202,102 @@ void main() {
     expect(await a, 'a');
     expect(await c, 'c');
   });
+
+  group('a job followed while it runs (ANIM-12)', () {
+    const tick = Duration(milliseconds: 5);
+    Future<void> ticks([int n = 4]) =>
+        Future<void>.delayed(tick * n + const Duration(milliseconds: 5));
+
+    test('one past 80% of its estimate grows a quarter past what it holds, '
+        'so a second job waits', () async {
+      final ticket = HeavyWorkTicket();
+      final (a, releaseA) = job('a', 400, ticket: ticket);
+      await pumpEventQueue();
+      var holds = 300 * _mb;
+      final watch = gate.watch(ticket, used: () => holds, every: tick);
+      await ticks();
+      expect(watch.grew, isFalse, reason: '300 of 400 is under 80%');
+      holds = 480 * _mb; // past its estimate: the engine took more
+      await ticks();
+      expect(watch.grew, isTrue);
+      // a now counts 600 (480 + a quarter): 900 - 600 leaves 300.
+      final started = <String>[];
+      final (b, releaseB) = job('b', 400, started: started);
+      await pumpEventQueue();
+      expect(started, isEmpty, reason: 'b would fit beside the old 400');
+      watch.stop();
+      releaseA.complete();
+      await pumpEventQueue();
+      expect(started, ['b']);
+      releaseB.complete();
+      expect(await a, 'a');
+      expect(await b, 'b');
+    });
+
+    test(
+      'memory running out under it stops it with InsufficientMemory',
+      () async {
+        final ticket = HeavyWorkTicket();
+        final (a, releaseA) = job('a', 400, ticket: ticket);
+        await pumpEventQueue();
+        final watch = gate.watch(ticket, used: () => 200 * _mb, every: tick);
+        var stopped = false;
+        unawaited(watch.exhausted.then((_) => stopped = true));
+        await ticks();
+        expect(stopped, isFalse, reason: '1000 available, 100 reserve');
+        available = 90 * _mb; // below the platform's reserve
+        await ticks();
+        expect(stopped, isTrue);
+        final reason = await watch.exhausted;
+        expect(reason.available, 90 * _mb);
+        expect(reason.estimate, 200 * _mb);
+        releaseA.complete();
+        expect(await a, 'a');
+      },
+    );
+
+    test('where the platform reports nothing, it only grows', () async {
+      final blind = HeavyWork(memory: () async => null);
+      final ticket = HeavyWorkTicket();
+      final release = Completer<void>();
+      final a = blind.run(
+        estimateBytes: 100 * _mb,
+        ticket: ticket,
+        body: () => release.future,
+      );
+      await pumpEventQueue();
+      final watch = blind.watch(ticket, used: () => 500 * _mb, every: tick);
+      var stopped = false;
+      unawaited(watch.exhausted.then((_) => stopped = true));
+      await ticks();
+      expect(watch.grew, isTrue);
+      expect(stopped, isFalse);
+      watch.stop();
+      release.complete();
+      await a;
+    });
+
+    test('a stopped watch checks no more', () async {
+      final ticket = HeavyWorkTicket();
+      final (a, releaseA) = job('a', 400, ticket: ticket);
+      await pumpEventQueue();
+      var reads = 0;
+      final watch = gate.watch(
+        ticket,
+        used: () {
+          reads++;
+          return 0;
+        },
+        every: tick,
+      );
+      await ticks();
+      watch.stop();
+      final seen = reads;
+      await ticks();
+      expect(seen, greaterThan(0));
+      expect(reads, seen);
+      releaseA.complete();
+      await a;
+    });
+  });
 }

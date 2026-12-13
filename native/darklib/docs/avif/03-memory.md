@@ -46,21 +46,55 @@ serialized message, Rust `Vec`s and libavif images, all at once.
 
 ## Bounding it further
 
-- **The gate's estimate is stale (open):** Hayn runs the encode under
-  `HeavyWork` with `frameBytes × 6 + width × height × 24`
-  (`_encodeFrames` in `photo_animation_task.dart`), sized for flutter_avif's
-  copies of every frame.
-  - DarkLib's peak follows frame area, not frame count: about 590–840 bytes
-    per pixel of one frame on the Galaxy (539 MB at 720p, 339 MB at 900×450,
-    169 MB at 480×480 with alpha).
-  - So the estimate is low for few frames (≈ 464 MB for 20 frames at 720p
-    against 539 MB) and far too high for many (≈ 1.35 GB for 60 frames
-    against ≈ 540 MB). A long animation can wait or be refused for memory it
-    does not need.
-  - Proposed: for AVIF, about 900 bytes × width × height, independent of
-    frame count, checked against the encoder-alone measurement on both
-    phones.
+- **Hayn's memory gate (ANIM-12, fixed 2026-12-13):** the estimate was
+  `frameBytes × 6 + width × height × 24`, sized for flutter_avif's copies of
+  every frame: about 3.3 GB for 148 frames at 720×1280, five times the
+  measured peak. It is now **160 MB + 640 bytes a pixel**, independent of
+  frame count (`animationEncodeEstimate`), 7–53% over the highest peaks below.
+  Content past it is caught while the encode runs: see
+  [Past the estimate](#past-the-estimate).
 - 4:2:0 would roughly halve the chroma planes (a product decision; see
   [02-speed.md](02-speed.md)).
-- Very long or very large animations: the peak does not grow with frame count
-  past the lookahead window, only with frame area.
+
+## Real video, both phones
+
+The encoder alone on frames from three real videos (`tool/screenshots/photos`,
+15 fps; `--dart-define=AVIF_REAL=…` in
+`integration_test/avif_sequence_encode_test.dart`), MiB:
+
+| Size | Frames | iPhone 13 Pro | Galaxy S25 Edge |
+|---|---|---|---|
+| 720×1280 | 148 | 655 | 648 |
+| 720×1280 | 20 | 525 | 525 |
+| 576×1024 | 150 | 477 | 485 |
+| 360×640 | 148 | 182 | 196 |
+
+Generated frames on the iPhone: 668 MiB at 1280×720 with 60 frames, 964 MiB
+at 1920×1080 with 20.
+
+- **Length raises the peak, then levels off:** +25% from 20 to 148 frames of
+  the same video. On the host most of it came between 20 and 60 frames.
+- **Content moves it as much:** the generated test frames build their motion
+  from the frame count, so on the host they peaked at 403, 536, 601 and
+  451 MiB for 20, 40, 60 and 120 frames (colour only). It is not a leak:
+  rav1e frees each frame once its packet is out (`garbage_collect`).
+- The two phones agree within 8%.
+
+## Past the estimate
+
+No formula bounds every content, so Hayn follows the encode
+(`HeavyWork.watch`):
+
+- Every 250 ms it reads what the process gained since the encode began.
+- Past 80% of the estimate the job asks the gate to `grow` to what it holds
+  plus a quarter, so no other job is admitted into memory it has taken.
+- When the platform reports less available than its reserve (Android's
+  low-memory threshold, 100 MB on iOS), Hayn closes the progress stream. The
+  encoder stops at its next packet (`encode_avif_sequence` returns without an
+  error when its listener has gone), the task fails with
+  `InsufficientMemory`, and the temporary files are removed, instead of the
+  system killing the app.
+- Both events are logged in Hayn's diagnostics, in release builds too.
+- Forced with a gate that runs out as the encode starts (profile), the
+  encode stopped after 0.8 s of 13.8 on the iPhone and 1.0 s of 11.7 on the
+  Galaxy, saved nothing, left no temporary files, and the next one ran.

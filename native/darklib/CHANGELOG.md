@@ -21,6 +21,10 @@ the engine API may change between minor versions.
   than the grid, are refused. `isobmff::items` lists a file's items.
 
 ### Fixed
+- `encode_avif_sequence` returns without an error when its progress listener
+  has gone (Hayn ANIM-12). The bridge does not await the function's result,
+  so the cancel error surfaced as an unhandled error on every cancel. The
+  encode still stops at once; other failures are still errors.
 - `init_app` logs at `Warn` outside debug builds (Hayn ANIM-11). FRB's
   default, `Trace`, sent every dependency's debug lines to logcat and os_log
   in release too (rav1e: one per frame). `log` is now a direct dependency.

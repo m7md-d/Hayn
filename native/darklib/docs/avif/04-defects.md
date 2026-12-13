@@ -62,6 +62,16 @@ What went wrong while building and measuring the animated AVIF encoder
   (photos) for the whole encode, then jumped to 95%.
 - **Fix:** `trackEncode` forwards the encoder's progress, with time left.
 
+### A cancel surfaced as an unhandled error
+
+- **Cause:** when the listener went away, `encode_avif_sequence` returned
+  "cancelled: progress listener closed" as an error. The generated bridge
+  does not await the function's result (`unawaited(handler.executeNormal…)`),
+  so every cancel raised an unhandled error. Seen when the memory watch first
+  stopped an encode in a device test (ANIM-12).
+- **Fix:** that one error returns `Ok(())` at the bridge (`left_unheard`);
+  the encode still stops at the packet where the listener was found gone.
+
 ### Debug logs in release builds
 
 - **Cause:** `init_app` used FRB's `setup_default_user_utils`, which logs at

@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/darklib/darklib.dart';
+import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
@@ -238,14 +239,16 @@ class PhotoAnimationTask extends MediaTask {
     for (final f in frames) {
       frameBytes += await f.length();
     }
-    // AVIF's existing plugin serializes RGBA frames as one protobuf; budget
-    // the request, FFI copy and encoder alongside the frames before loading.
+    final ticket = _ticket.child();
     return HeavyWork.instance.run(
-      ticket: _ticket.child(),
-      estimateBytes:
-          frameBytes * (plan.format == PhotoFormat.avif ? 6 : 4) +
-          plan.width * plan.height * 24,
-      body: () => _assemble(frames, dir, output),
+      ticket: ticket,
+      estimateBytes: animationEncodeEstimate(
+        plan.format,
+        plan.width,
+        plan.height,
+        frameBytes,
+      ),
+      body: () => _assemble(frames, dir, output, ticket),
     );
   }
 
@@ -472,6 +475,7 @@ class PhotoAnimationTask extends MediaTask {
     List<File> frames,
     Directory dir,
     File out,
+    HeavyWorkTicket ticket,
   ) async {
     final timeline = plan;
     Uint8List bytes;
@@ -526,6 +530,7 @@ class PhotoAnimationTask extends MediaTask {
           timeline,
           dir,
           useQuality,
+          ticket,
         );
         // An explicit repetition count.
         await _ffmpeg([
@@ -563,6 +568,7 @@ class PhotoAnimationTask extends MediaTask {
     PhotoAnimation timeline,
     Directory dir,
     bool useQuality,
+    HeavyWorkTicket ticket,
   ) async {
     if (!await DarkLibCore.ensureReady()) {
       throw const PhotoExportFailure(PhotoExportStage.encode);
@@ -571,29 +577,67 @@ class PhotoAnimationTask extends MediaTask {
     final color = '${dir.path}/color.ivf';
     final alpha = '${dir.path}/alpha.ivf';
     var finished = false;
+    // rav1e's peak follows the content, so the estimate can fall short: the
+    // gate follows what the process holds from here, raises the estimate,
+    // and stops the encode before the system would kill the app.
+    final base = ProcessInfo.currentRss;
+    final watch = HeavyWork.instance.watch(
+      ticket,
+      used: () => ProcessInfo.currentRss - base,
+    );
+    final done = Completer<void>();
+    void fail(Object error) {
+      if (!done.isCompleted) done.completeError(error);
+    }
+
+    final encoding =
+        encodeAvifSequence(
+          frames: [for (final f in frames) f.path],
+          width: timeline.width,
+          height: timeline.height,
+          delaysMs: timeline.delays,
+          speed: 8,
+          // More threads gain nothing without tiles, which change the output.
+          threads: 2,
+          minQuantizer: minQ,
+          maxQuantizer: maxQ,
+          colorIvf: color,
+          alphaIvf: alpha,
+        ).listen(
+          (p) {
+            if (_cancelled) return fail(HeavyWorkWithdrawn());
+            onEncodeProgress?.call(p.total == 0 ? 0 : p.done / p.total);
+            if (p.finished) finished = true;
+          },
+          onError: (Object _) =>
+              fail(const PhotoExportFailure(PhotoExportStage.encode)),
+          onDone: () {
+            if (!done.isCompleted) done.complete();
+          },
+        );
+    unawaited(
+      watch.exhausted.then((reason) {
+        MediaDiagnostics.record(
+          MediaBackend.darklib,
+          MediaOperation.encode,
+          MediaDiagnosticCode.insufficientMemory,
+        );
+        fail(reason);
+      }),
+    );
     try {
-      await for (final p in encodeAvifSequence(
-        frames: [for (final f in frames) f.path],
-        width: timeline.width,
-        height: timeline.height,
-        delaysMs: timeline.delays,
-        speed: 8,
-        // More threads gain nothing without tiles, which change the output.
-        threads: 2,
-        minQuantizer: minQ,
-        maxQuantizer: maxQ,
-        colorIvf: color,
-        alphaIvf: alpha,
-      )) {
-        // Leaving the loop closes the stream, which stops the encoder.
-        if (_cancelled) throw HeavyWorkWithdrawn();
-        onEncodeProgress?.call(p.total == 0 ? 0 : p.done / p.total);
-        if (p.finished) finished = true;
+      await done.future;
+    } finally {
+      watch.stop();
+      // Closing the stream stops the encoder at its next frame.
+      await encoding.cancel();
+      if (watch.grew) {
+        MediaDiagnostics.record(
+          MediaBackend.darklib,
+          MediaOperation.encode,
+          MediaDiagnosticCode.estimateExceeded,
+        );
       }
-    } on HeavyWorkWithdrawn {
-      rethrow;
-    } catch (_) {
-      throw const PhotoExportFailure(PhotoExportStage.encode);
     }
     if (!finished) throw const PhotoExportFailure(PhotoExportStage.encode);
     // At least two frames: animationDimensions refuses one.
@@ -651,6 +695,22 @@ String _frameExtension(PhotoFormat format) => switch (format) {
 /// [from] done, now at [done]. The first frame's time includes the encoder
 /// starting up, so the rate is measured from it on. Null until a second
 /// report, and at the end.
+/// Memory to admit an animation's assembly for. AVIF: DarkLib reads one
+/// frame at a time and rav1e's peak follows frame area and content, not frame
+/// count; 160 MB + 640 bytes a pixel covers the highest peaks measured on
+/// both phones with real video and generated frames, 7% to 53% over
+/// (ANIM-12). [HeavyWork.watch] covers content past it. GIF and WebP hold
+/// every frame.
+@visibleForTesting
+int animationEncodeEstimate(
+  PhotoFormat format,
+  int width,
+  int height,
+  int frameBytes,
+) => format == PhotoFormat.avif
+    ? (160 << 20) + width * height * 640
+    : frameBytes * 4 + width * height * 24;
+
 Duration? encodeRemaining(Duration elapsed, double from, double done) =>
     done > from && done < 1 ? elapsed * ((1 - done) / (done - from)) : null;
 
