@@ -12,6 +12,8 @@ royalties:
 
 - **AV1 / AVIF** — decode `rav1d`, encode `rav1e` (both pure Rust, BSD-2). AV1 is
   royalty-free by design.
+  How the AVIF encoders work, their speed, memory and known defects:
+  [avif/](avif/README.md).
 - **WebP** (VP8/VP8L) — `libwebp` (BSD).
 - **JPEG, PNG** — via the `image` crate (+ `miniz_oxide` for PNG `iCCP`).
 

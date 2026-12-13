@@ -24,7 +24,10 @@ const _cases = [
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  // One case only: --dart-define=BENCH_CASE=<name>.
+  const only = String.fromEnvironment('BENCH_CASE');
   for (final c in _cases) {
+    if (only.isNotEmpty && only != c.name) continue;
     testWidgets('playback bench ${c.name}', (tester) async {
       await tester.runAsync(() async {
         final gif = _gif(c.width, c.height, c.frames, c.delayMs);

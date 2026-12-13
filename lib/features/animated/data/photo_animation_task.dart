@@ -647,22 +647,39 @@ String _frameExtension(PhotoFormat format) => switch (format) {
   PhotoFormat.avif => 'rgba',
 };
 
+/// Time left at the rate since the first report: [elapsed] since a report of
+/// [from] done, now at [done]. The first frame's time includes the encoder
+/// starting up, so the rate is measured from it on. Null until a second
+/// report, and at the end.
+Duration? encodeRemaining(Duration elapsed, double from, double done) =>
+    done > from && done < 1 ? elapsed * ((1 - done) / (done - from)) : null;
+
 /// Runs [encode] and yields a [TaskProgress] for each share of its work it
-/// reports (0–1), placed between [from] and .95, then hands its result to
-/// [onDone]. An encoder failure is rethrown after the last progress.
+/// reports (0–1), placed between [from] and .95, with the time left
+/// ([encodeRemaining]), then hands its result to [onDone]. An encoder failure
+/// is rethrown after the last progress. [clock] is for tests.
 @visibleForTesting
 Stream<TaskProgress> trackEncode<T>(
   Future<T> Function(void Function(double done) report) encode, {
   required double from,
   required void Function(T result) onDone,
+  Duration Function()? clock,
 }) async* {
-  final shares = StreamController<double>();
-  final encoding = encode(shares.add);
+  final watch = Stopwatch()..start();
+  final now = clock ?? () => watch.elapsed;
+  final shares = StreamController<(double, Duration)>();
+  final encoding = encode((done) => shares.add((done, now())));
   // Close the shares when the encode ends either way; its error is awaited
   // below.
   unawaited(encoding.then((_) {}, onError: (_) {}).whenComplete(shares.close));
-  await for (final done in shares.stream) {
-    yield TaskProgress(progress: from + (.95 - from) * done, phase: 'encode');
+  (double, Duration)? first;
+  await for (final (done, at) in shares.stream) {
+    final (firstDone, firstAt) = first ??= (done, at);
+    yield TaskProgress(
+      progress: from + (.95 - from) * done,
+      phase: 'encode',
+      estimatedRemaining: encodeRemaining(at - firstAt, firstDone, done),
+    );
   }
   onDone(await encoding);
 }

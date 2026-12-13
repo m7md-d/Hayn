@@ -153,11 +153,7 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
     final (since, from) = first;
     setState(() {
       _encoded = done;
-      // The first frame's time includes the encoder starting up; measure
-      // the rate from it on.
-      _remaining = done > from && done < 1
-          ? (now - since) * ((1 - done) / (done - from))
-          : null;
+      _remaining = encodeRemaining(now - since, from, done);
     });
   }
 

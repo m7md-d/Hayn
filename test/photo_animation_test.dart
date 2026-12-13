@@ -126,6 +126,33 @@ void main() {
       expect(done, isFalse);
     });
 
+    test('the time left follows the rate since the first frame', () async {
+      var now = Duration.zero;
+      final events = await trackEncode<int>(
+        (report) async {
+          // The first frame takes 5 s (start-up), then 1 s for each tenth.
+          now = const Duration(seconds: 5);
+          report(.1);
+          now = const Duration(seconds: 6);
+          report(.2);
+          now = const Duration(seconds: 8);
+          report(.4);
+          now = const Duration(seconds: 14);
+          report(1);
+          return 0;
+        },
+        from: 0,
+        onDone: (_) {},
+        clock: () => now,
+      ).toList();
+      expect(events.map((e) => e.estimatedRemaining), [
+        null,
+        const Duration(seconds: 8),
+        const Duration(seconds: 6),
+        null,
+      ]);
+    });
+
     test('no reports: no progress, still the result', () async {
       int? result;
       final events = await trackEncode<int>(

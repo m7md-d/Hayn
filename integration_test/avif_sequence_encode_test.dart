@@ -18,6 +18,7 @@ import 'dart:ui' as ui;
 
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/features/animated/data/image_sequence.dart';
 import 'package:hayn/features/animated/data/photo_animation.dart';
 import 'package:hayn/features/animated/data/photo_animation_task.dart';
@@ -25,6 +26,7 @@ import 'package:hayn/features/video_ops/data/ffmpeg_runner.dart';
 import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:hayn/src/rust/api/avif_sequence.dart';
 
 // samples: flutter_avif's MD5 per track (colour, alpha) over its coded AV1
 // samples, from FFmpeg's md5 muxer.
@@ -61,6 +63,59 @@ const _cases = [
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   const solo = String.fromEnvironment('AVIF_SOLO');
+
+  // The encoder's own share of the peak: DarkLib alone on raw frames written
+  // beforehand, in a fresh process. With the preview's peak for the same
+  // case, the rest is frame preparation, the mux and the checks.
+  //   --dart-define=AVIF_SOLO=<case> --dart-define=AVIF_ENCODER_ONLY=true
+  if (const bool.fromEnvironment('AVIF_ENCODER_ONLY')) {
+    final c = _cases.singleWhere((c) => c.name == solo);
+    testWidgets('DarkLib encoder alone (${c.name})', (tester) async {
+      await tester.runAsync(() async {
+        expect(await DarkLibCore.ensureReady(), isTrue);
+        final dir = await (await getTemporaryDirectory()).createTemp('enc-');
+        try {
+          final frames = <String>[];
+          for (var f = 0; f < c.frames; f++) {
+            final path = '${dir.path}/$f.rgba';
+            await File(path).writeAsBytes(
+              _rawFrame(c.width, c.height, f, c.frames, alpha: c.alpha),
+            );
+            frames.add(path);
+          }
+          await Future<void>.delayed(const Duration(seconds: 1));
+          final base = ProcessInfo.currentRss;
+          var peak = base;
+          final sampler = Timer.periodic(const Duration(milliseconds: 10), (_) {
+            peak = math.max(peak, ProcessInfo.currentRss);
+          });
+          final clock = Stopwatch()..start();
+          // As the preview at quality 75: libavif quantizers 0 and 16.
+          await encodeAvifSequence(
+            frames: frames,
+            width: c.width,
+            height: c.height,
+            delaysMs: [for (var f = 0; f < c.frames; f++) 40 + f % 3 * 10],
+            speed: 8,
+            threads: 2,
+            minQuantizer: 0,
+            maxQuantizer: 16,
+            colorIvf: '${dir.path}/c.ivf',
+            alphaIvf: '${dir.path}/a.ivf',
+          ).drain<void>();
+          sampler.cancel();
+          peak = math.max(peak, ProcessInfo.currentRss);
+          // ignore: avoid_print
+          print(
+            'ENCODERONLY ${jsonEncode({'case': c.name, 'ms': clock.elapsedMilliseconds, 'peakMB': (peak - base) >> 20})}',
+          );
+        } finally {
+          await dir.delete(recursive: true);
+        }
+      });
+    }, timeout: const Timeout(Duration(minutes: 20)));
+    return;
+  }
 
   for (final c in _cases) {
     if (solo.isNotEmpty && solo != c.name) continue;
@@ -200,6 +255,31 @@ Future<String> _samples(Uint8List bytes, int frames) async {
   } finally {
     await file.delete();
   }
+}
+
+/// One frame of [_gif]'s picture as raw straight RGBA, without the GIF.
+Uint8List _rawFrame(
+  int width,
+  int height,
+  int f,
+  int frames, {
+  required bool alpha,
+}) {
+  final noise = math.Random(11 + f);
+  final out = Uint8List(width * height * 4);
+  final cx = width * (0.2 + 0.6 * f / frames);
+  var i = 0;
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      final d = math.sqrt(math.pow(x - cx, 2) + math.pow(y - height / 2, 2));
+      final ring = d < height / 4 ? 180 : 0;
+      out[i++] = (x * 255 ~/ width + ring) % 256;
+      out[i++] = (y * 255 ~/ height + f * 5) % 256;
+      out[i++] = (ring + noise.nextInt(50)) % 256;
+      out[i++] = alpha && d < height / 6 ? 0 : 255;
+    }
+  }
+  return out;
 }
 
 /// Moving gradients with fine detail; [alpha] cuts a soft transparent hole.
