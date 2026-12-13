@@ -161,40 +161,70 @@ class MediaThumbnail extends StatelessWidget {
                     ),
                   ),
 
-                  // 6) File size badge (bottom-start) — stays visible during
-                  // selection too (the checkmark sits top-start, so no clash);
-                  // users want to see sizes while picking what to process.
-                  if (showSize && sizeBytes != null)
+                  // 6) File size (bottom-start) and 7) video duration
+                  // (bottom-end), each in its half of the bottom edge: large
+                  // text shrinks them to fit the tile instead of overlapping
+                  // (UI-49). The size stays visible during selection too (the
+                  // checkmark sits top-start); users want sizes while picking.
+                  if ((showSize && sizeBytes != null) ||
+                      type == AssetType.video)
                     PositionedDirectional(
                       bottom: 5,
                       start: 5,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          libraryBytesLabel(sizeBytes!),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ),
-
-                  // 7) Video duration badge (bottom-end)
-                  if (type == AssetType.video)
-                    PositionedDirectional(
-                      bottom: 5,
                       end: 5,
-                      child: HaynVideoDurationBadge(duration: durationSeconds),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: showSize && sizeBytes != null
+                                  ? FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.55,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          libraryBytesLabel(sizeBytes!),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: type == AssetType.video
+                                  ? FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: HaynVideoDurationBadge(
+                                        duration: durationSeconds,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                 ],
               ),

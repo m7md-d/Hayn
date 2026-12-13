@@ -183,6 +183,12 @@ void main() {
             : MaterialApp.router(
                 theme: AppTheme.light,
                 locale: const Locale('ar'),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(textScale)),
+                  child: child!,
+                ),
                 supportedLocales: AppLocalizations.supportedLocales,
                 localizationsDelegates: AppLocalizations.localizationsDelegates,
                 routerConfig: state.read(appRouterProvider),
@@ -324,9 +330,10 @@ void main() {
         running('untimed', null),
       ]),
     );
-    // A 320-point screen at 200% text: the line and the filter fit (UI-48).
+    // 320 points wide at 200% text: the line, the filter and the tab bar fit
+    // (UI-48, UI-49); tall enough to build both cards.
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 568);
+    tester.view.physicalSize = const Size(320, 1100);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(state.dispose);
@@ -334,9 +341,16 @@ void main() {
     await tester.tap(find.byIcon(Icons.task_alt_outlined));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
+    // At 200% the cards are tall: count the one below the fold too.
+    expect(
+      find.byType(LinearProgressIndicator, skipOffstage: false),
+      findsNWidgets(2),
+    );
     expect(find.text('الوقت المتبقي نحو 13 ث'), findsOneWidget);
-    expect(find.textContaining('الوقت المتبقي'), findsOneWidget);
+    expect(
+      find.textContaining('الوقت المتبقي', skipOffstage: false),
+      findsOneWidget,
+    );
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpWidget(const SizedBox.shrink());
   });

@@ -256,9 +256,14 @@ class _BaseButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // At least the size's height; taller when the label's text is (UI-49).
+    final height = BoxConstraints(minHeight: size.height);
     return expanded
-        ? SizedBox(width: double.infinity, height: size.height, child: child)
-        : SizedBox(height: size.height, child: child);
+        ? ConstrainedBox(
+            constraints: height.copyWith(minWidth: double.infinity),
+            child: child,
+          )
+        : ConstrainedBox(constraints: height, child: child);
   }
 }
 

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -48,8 +50,20 @@ class AlbumStrip extends StatelessWidget {
         ? (albums.length - 1) - inlineLimit
         : 0;
 
+    // 36 at the usual sizes; taller when the text is (UI-49): the chips
+    // scroll sideways, so only their height has to make room.
+    final line = TextPainter(
+      text: TextSpan(
+        text: 'Ag',
+        style: Theme.of(context).textTheme.labelMedium,
+      ),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final height = math.max(36.0, line.height + AppSpacing.s2 * 2 + 2);
+    line.dispose();
     return SizedBox(
-      height: 36,
+      height: height,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsetsDirectional.fromSTEB(

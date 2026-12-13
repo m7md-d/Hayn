@@ -106,7 +106,12 @@ abstract final class AppTheme {
           backgroundColor: ext.accent,
           foregroundColor: ext.onAccent,
           minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          // Vertical room only shows once large text grows the button past
+          // its 48 (UI-49).
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.s2,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.md),
           ),
@@ -137,7 +142,12 @@ abstract final class AppTheme {
           foregroundColor: textColor,
           minimumSize: const Size(0, 48),
           side: BorderSide(color: ext.border),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          // Vertical room only shows once large text grows the button past
+          // its 48 (UI-49).
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.s2,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.md),
           ),
