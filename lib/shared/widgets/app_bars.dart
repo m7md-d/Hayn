@@ -202,7 +202,8 @@ class HaynModalAppBar extends StatelessWidget implements PreferredSizeWidget {
         color: hc.text2,
       ),
       centerTitle: true,
-      title: Text(title),
+      // The bar's height is fixed: large text shrinks to fit it (UI-50).
+      title: FittedBox(fit: BoxFit.scaleDown, child: Text(title, maxLines: 1)),
       actions: [
         if (onDone != null)
           Padding(
@@ -212,11 +213,15 @@ class HaynModalAppBar extends StatelessWidget implements PreferredSizeWidget {
                 HapticFeedback.lightImpact();
                 onDone!();
               },
-              child: Text(
-                doneLabel ?? MaterialLocalizations.of(context).okButtonLabel,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: hc.accent,
-                  fontWeight: FontWeight.w600,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  doneLabel ?? MaterialLocalizations.of(context).okButtonLabel,
+                  maxLines: 1,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: hc.accent,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),

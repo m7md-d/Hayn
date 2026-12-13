@@ -6,6 +6,7 @@ import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/features/library/presentation/widgets/album_strip.dart';
 import 'package:hayn/features/library/presentation/widgets/media_thumbnail.dart';
+import 'package:hayn/shared/widgets/app_bars.dart';
 import 'package:hayn/shared/widgets/buttons.dart';
 import 'package:photo_manager/photo_manager.dart';
 
@@ -128,5 +129,35 @@ void main() {
         reason: '$badge outside $tile',
       );
     }
+  });
+
+  testWidgets('a modal header keeps its done button inside it (UI-50)', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(402, 874);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        locale: const Locale('ar'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(_largest)),
+          child: child!,
+        ),
+        home: Scaffold(
+          appBar: HaynModalAppBar(title: 'ضغط', onDone: () {}, doneLabel: 'تم'),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expectInside(tester, find.text('تم'), find.byType(AppBar));
+    expectInside(tester, find.text('ضغط'), find.byType(AppBar));
   });
 }
