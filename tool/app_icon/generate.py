@@ -14,6 +14,10 @@ Outputs, overwritten in place:
       legacy PNG mipmaps for API 24-25 (minSdk 24)
   docs/brand/hayn-icon.png
       the README header mark, clipped to iOS's icon shape
+  assets/brand/app_icon_light.png, app_icon_dark.png
+      the About screen's mark on iOS, in iOS's icon shape: the light icon,
+      and the dark glyph on the app's dark card colour (iOS gives no API for
+      the icon as its home screen draws it)
 
 Needs Google Chrome (renders the SVGs) and Xcode's swift (png_tool.swift).
 Usage: python3 tool/app_icon/generate.py
@@ -50,6 +54,8 @@ GLYPH_RADIUS = (512 - 248) * math.sqrt(2) + HANDLE_WIDTH / 2
 # ── Colours ────────────────────────────────────────────────────────────────
 PLATE = ("#5B8DF8", "#1D4ED8")      # accentDark-ish top → accentLight bottom
 DARK_GLYPH = ("#9DBBFC", "#4F86F7")  # on iOS's own dark plate
+APP_DARK_PLATE = ("#1C1C1E", "#1C1C1E")  # AppColors.surfaceDark
+APP_MARK_SIZE = 1024  # the app icon's own size; Flutter scales it down
 FRAME_OPACITY = 0.38
 
 # ── Android ────────────────────────────────────────────────────────────────
@@ -236,6 +242,20 @@ def generate_readme_mark(work):
     png_tool(raw, ROOT / "docs/brand/hayn-icon.png", 276, "ios-mask")
 
 
+def generate_app_marks(work):
+    # The About screen's icon, in the app's light and dark themes.
+    out = ROOT / "assets/brand"
+    out.mkdir(parents=True, exist_ok=True)
+    marks = {
+        "app_icon_light.png": icon_svg(plate=PLATE, fg="#FFFFFF", frame_color="#FFFFFF"),
+        "app_icon_dark.png": icon_svg(plate=APP_DARK_PLATE, fg=DARK_GLYPH, frame_color=DARK_GLYPH[1]),
+    }
+    for name, svg in marks.items():
+        raw = work / f"mark-{name}"
+        render(svg, raw, work)
+        png_tool(raw, out / name, APP_MARK_SIZE, "ios-mask")
+
+
 def main():
     if not Path(CHROME).exists():
         raise SystemExit(f"Google Chrome not found at {CHROME}")
@@ -244,6 +264,7 @@ def main():
         generate_ios(work)
         generate_android(work)
         generate_readme_mark(work)
+        generate_app_marks(work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("App icon generated for iOS and Android.")

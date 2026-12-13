@@ -5,6 +5,7 @@ import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../shared/widgets/widgets.dart';
+import 'app_icon_mark.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AboutScreen — brief identity, philosophy, source code link, license info,
@@ -47,20 +48,7 @@ class AboutScreen extends StatelessWidget {
           // ── Identity ──────────────────────────────────────────────────
           Column(
             children: [
-              Container(
-                width: 96,
-                height: 96,
-                decoration: BoxDecoration(
-                  color: hc.accentSoft,
-                  borderRadius: BorderRadius.circular(AppRadius.xl),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 48,
-                  color: hc.accent,
-                ),
-              ),
+              const AppIconMark(),
               const SizedBox(height: AppSpacing.md),
               Text(l.appName, style: theme.textTheme.displaySmall),
               const SizedBox(height: AppSpacing.s1),

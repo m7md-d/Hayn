@@ -230,6 +230,21 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        // The launcher icon as this device draws it: the adaptive layers
+        // under the system's own mask shape (About screen).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_ICON_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "appIcon" -> {
+                        val size = call.argument<Int>("size") ?: 288
+                        runCatching { appIconPng(size) }
+                            .onSuccess { result.success(it) }
+                            .onFailure { result.error("app_icon", it.message, null) }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SIZE_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -679,8 +694,24 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** The app's icon drawn [size] px square, as PNG bytes. */
+    private fun appIconPng(size: Int): ByteArray {
+        val icon = packageManager.getApplicationIcon(applicationInfo)
+        val bitmap = android.graphics.Bitmap.createBitmap(
+            size, size, android.graphics.Bitmap.Config.ARGB_8888,
+        )
+        icon.setBounds(0, 0, size, size)
+        icon.draw(android.graphics.Canvas(bitmap))
+        return java.io.ByteArrayOutputStream().use { out ->
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            bitmap.recycle()
+            out.toByteArray()
+        }
+    }
+
     private companion object {
         const val SIZE_CHANNEL = "hayn/media_size"
+        const val APP_ICON_CHANNEL = "hayn/app_icon"
         const val AVIF_CHANNEL = "hayn/avif"
         const val IMAGE_CHANNEL = "hayn/metadata"
         const val REGION_CHANNEL = "hayn/region"

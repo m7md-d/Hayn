@@ -75,6 +75,9 @@ flutter:
     - tool/upscale/QUICKSRNET-NOTICE.txt
     - tool/music_removal/NOTICE.txt
     - tool/licenses/RUST-NOTICES.txt
+    # About screen's app icon on iOS (tool/app_icon/generate.py).
+    - assets/brand/app_icon_light.png
+    - assets/brand/app_icon_dark.png
 
   # Fonts are BUNDLED (IBM Plex Sans Arabic, OFL) — the app is offline-only
   # (CLAUDE.md §2), so it must never fetch fonts at runtime. See assets/fonts/.
