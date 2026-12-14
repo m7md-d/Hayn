@@ -43,16 +43,16 @@ class SettingsScreen extends ConsumerWidget {
           parent: AlwaysScrollableScrollPhysics(),
         ),
         slivers: [
-          SliverAppBar.large(
+          SliverAppBar(
             pinned: true,
-            stretch: true,
+            centerTitle: false,
+            titleSpacing: AppSpacing.md,
             backgroundColor: theme.scaffoldBackgroundColor,
             surfaceTintColor: Colors.transparent,
             shadowColor: hc.border,
             scrolledUnderElevation: 0.5,
             automaticallyImplyLeading: false,
             title: Text(l.settingsTitle),
-            expandedHeight: 112,
             systemOverlayStyle: theme.brightness == Brightness.dark
                 ? SystemUiOverlayStyle.light
                 : SystemUiOverlayStyle.dark,

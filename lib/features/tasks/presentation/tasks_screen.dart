@@ -61,9 +61,10 @@ class TasksScreen extends ConsumerWidget {
           parent: AlwaysScrollableScrollPhysics(),
         ),
         slivers: [
-          SliverAppBar.large(
+          SliverAppBar(
             pinned: true,
-            stretch: true,
+            centerTitle: false,
+            titleSpacing: AppSpacing.md,
             backgroundColor: theme.scaffoldBackgroundColor,
             surfaceTintColor: Colors.transparent,
             shadowColor: hc.border,
@@ -90,7 +91,6 @@ class TasksScreen extends ConsumerWidget {
                 },
               ),
             ],
-            expandedHeight: 112,
             systemOverlayStyle: theme.brightness == Brightness.dark
                 ? SystemUiOverlayStyle.light
                 : SystemUiOverlayStyle.dark,

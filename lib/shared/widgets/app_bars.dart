@@ -6,8 +6,6 @@ import '../../app/theme/design_tokens.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // Scaffolds & app bars — composed once so every screen uses the same shell.
 //
-//   HaynLargeTitleScaffold → tab-level screens (Library, Tools, Tasks, Settings).
-//                            Apple-style large title that shrinks on scroll.
 //   HaynDetailAppBar       → compact AppBar with back, title, actions.
 //   HaynModalAppBar        → fullscreen-modal AppBar (X close + Done trailing).
 //   HaynScaffold           → generic Scaffold wrapper (only sets background).
@@ -41,77 +39,6 @@ class HaynScaffold extends StatelessWidget {
       floatingActionButton: floatingActionButton,
       floatingActionButtonLocation: floatingActionButtonLocation,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
-    );
-  }
-}
-
-/// Apple-style large-title screen. Composes Scaffold + CustomScrollView +
-/// SliverAppBar.large. Callers provide slivers for the body.
-class HaynLargeTitleScaffold extends StatelessWidget {
-  const HaynLargeTitleScaffold({
-    required this.title,
-    required this.slivers,
-    this.actions,
-    this.leading,
-    this.scrollController,
-    this.bottomNavigationBar,
-    this.floatingActionButton,
-    super.key,
-  });
-
-  final String title;
-  final List<Widget> slivers;
-  final List<Widget>? actions;
-  final Widget? leading;
-  final ScrollController? scrollController;
-  final Widget? bottomNavigationBar;
-  final Widget? floatingActionButton;
-
-  @override
-  Widget build(BuildContext context) {
-    final hc = context.hc;
-    final theme = Theme.of(context);
-
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      bottomNavigationBar: bottomNavigationBar,
-      floatingActionButton: floatingActionButton,
-      body: CustomScrollView(
-        controller: scrollController,
-        physics: const BouncingScrollPhysics(
-          parent: AlwaysScrollableScrollPhysics(),
-        ),
-        slivers: [
-          SliverAppBar.large(
-            pinned: true,
-            stretch: true,
-            backgroundColor: theme.scaffoldBackgroundColor,
-            surfaceTintColor: Colors.transparent,
-            shadowColor: hc.border,
-            scrolledUnderElevation: 0.5,
-            leading: leading,
-            automaticallyImplyLeading: leading != null,
-            title: Text(title),
-            actions: actions,
-            systemOverlayStyle: theme.brightness == Brightness.dark
-                ? SystemUiOverlayStyle.light
-                : SystemUiOverlayStyle.dark,
-            expandedHeight: 112,
-            titleTextStyle: theme.textTheme.titleLarge,
-            // The large/expanded title style:
-            flexibleSpace: FlexibleSpaceBar(
-              titlePadding: const EdgeInsetsDirectional.only(
-                start: AppSpacing.md,
-                bottom: AppSpacing.s3,
-              ),
-              expandedTitleScale: 1.65,
-              title: Text(title, style: theme.textTheme.titleLarge),
-            ),
-          ),
-          ...slivers,
-          const SliverPadding(padding: EdgeInsets.only(bottom: AppSpacing.md)),
-        ],
-      ),
     );
   }
 }
