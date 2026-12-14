@@ -263,7 +263,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(fileCalls, 0);
-      expect(find.textContaining('10.00 MB'), findsOneWidget);
+      expect(find.textContaining('10.0 MB'), findsOneWidget);
     },
   );
 

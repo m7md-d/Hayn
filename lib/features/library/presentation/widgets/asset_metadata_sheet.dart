@@ -11,6 +11,7 @@ import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
 import '../../../../data/index/media_size_channel.dart';
 import '../../../../features/image_ops/data/native_image_info.dart';
+import '../../../../shared/file_size.dart';
 import '../../../../shared/widgets/widgets.dart';
 import '../../data/native_video_probe.dart';
 import '../../../image_ops/data/current_asset_bytes.dart';
@@ -35,60 +36,87 @@ class AssetMetadataSheet extends StatefulWidget {
 }
 
 class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
-  late Future<_FileFacts> _facts;
+  // Basics (name, size) arrive fast and show at once; the slow facts (the
+  // photo's bytes for EXIF and the ImageIO probe, or the video probe) fill in
+  // later and never hold the basics back (UI-61). A failing step is logged
+  // and leaves the rest of the sheet as it is (UI-63).
+  String? _title;
+  bool _titleDone = false;
+  int? _size;
+  _Exif? _exif;
+  NativeImageInfo? _imageInfo;
+  VideoProbeInfo? _video;
+  bool _detailsDone = false;
 
   @override
   void initState() {
     super.initState();
-    _facts = _loadFacts();
+    _title = widget.asset.title;
+    _loadTitle();
+    _loadSize();
+    _loadDetails();
   }
 
-  Future<_FileFacts> _loadFacts() async {
-    final asset = widget.asset;
-    final title = await asset.titleAsync;
-    int? size;
+  void _update(VoidCallback change) {
+    if (mounted) setState(change);
+  }
 
-    // EXIF + the native bit-depth/alpha/HDR probe (stills only). Crucially we
-    // probe the ORIGINAL bytes, not asset.file — the latter can be a derivative
-    // that has lost the HDR gain map / true bit depth (which is why a real HDR
-    // photo was being reported as SDR 8-bit). Defensive: any failure just keeps
-    // the Technical section minimal.
-    _Exif? exifFacts;
-    NativeImageInfo? imageInfo;
-    VideoProbeInfo? video;
-    if (asset.type == AssetType.image) {
-      try {
+  static void _logFailure(String step, Object error) =>
+      debugPrint('AssetMetadataSheet: $step failed (${error.runtimeType})');
+
+  Future<void> _loadTitle() async {
+    try {
+      final title = await widget.asset.titleAsync;
+      if (title.isNotEmpty) _update(() => _title = title);
+    } catch (e) {
+      _logFailure('title', e);
+    }
+    _update(() => _titleDone = true);
+  }
+
+  // The size the library lists: the original's, also for a photo edited in
+  // Photos (IMG-51), so the sheet and the grid agree (UI-62).
+  Future<void> _loadSize() async {
+    final asset = widget.asset;
+    int? size;
+    try {
+      size = (await MediaSizeChannel.getSizes([asset.id]))[asset.id];
+      if (size == null && asset.type != AssetType.image) {
+        final file = await asset.file;
+        if (file != null && await file.exists()) size = await file.length();
+      }
+    } catch (e) {
+      _logFailure('size', e);
+    }
+    if (size != null) _update(() => _size = size);
+  }
+
+  Future<void> _loadDetails() async {
+    final asset = widget.asset;
+    try {
+      if (asset.type == AssetType.image) {
+        // The photo as shown now (edits included): its bit depth, HDR and
+        // alpha are what the viewer displays.
         final bytes = await CurrentAssetBytes.read(asset);
         if (bytes != null) {
-          size = bytes.length;
-          exifFacts = await _readExifBytes(bytes);
-          imageInfo = await NativeImageProbe.probe(bytes);
+          // No library size (a platform without the index channel): the
+          // bytes are the file.
+          if (_size == null) _update(() => _size = bytes.length);
+          final exif = await _readExifBytes(bytes);
+          final info = await NativeImageProbe.probe(bytes);
+          _update(() {
+            _exif = exif;
+            _imageInfo = info;
+          });
         }
-      } catch (_) {
-        // leave facts minimal
+      } else if (asset.type == AssetType.video) {
+        final video = await NativeVideoProbe.probe(asset.id);
+        _update(() => _video = video);
       }
-    } else {
-      final sizes = await MediaSizeChannel.getSizes([asset.id]);
-      size = sizes[asset.id];
-      if (size == null) {
-        final file = await asset.file;
-        if (file != null && await file.exists()) {
-          size = await file.length();
-        }
-      }
-      if (asset.type == AssetType.video) {
-        video = await NativeVideoProbe.probe(asset.id);
-      }
+    } catch (e) {
+      _logFailure('details', e);
     }
-
-    return _FileFacts(
-      filename: title,
-      sizeBytes: size,
-      format: _formatLabel(title, asset.title),
-      exif: exifFacts,
-      imageInfo: imageInfo,
-      video: video,
-    );
+    _update(() => _detailsDone = true);
   }
 
   Future<_Exif?> _readExifBytes(Uint8List bytes) async {
@@ -153,227 +181,211 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
     final isVideo = asset.type == AssetType.video;
     final mp = (asset.width * asset.height) / 1e6;
 
-    // Hosted at the bottom of the screen (modal or the viewer's pull-up
-    // sheet), so only the bottom inset applies; the top one would open a
-    // status-bar-high gap above the header.
-    return SafeArea(
-      top: false,
-      child: FutureBuilder<_FileFacts>(
-        future: _facts,
-        builder: (ctx, snap) {
-          final facts = snap.data;
-          final exif = facts?.exif;
-          final lat = asset.latitude;
-          final lng = asset.longitude;
-          final hasLocation =
-              lat != null && lng != null && !(lat == 0 && lng == 0);
+    final exif = _exif;
+    final lat = asset.latitude;
+    final lng = asset.longitude;
+    final hasLocation = lat != null && lng != null && !(lat == 0 && lng == 0);
+    final video = _video;
+    final imageInfo = _imageInfo;
 
-          // Bit rate (video) — derived from size + duration; a real technical
-          // fact without needing to probe codecs.
-          final durSecs = asset.videoDuration.inSeconds;
-          String? bitrate;
-          if (isVideo && durSecs > 0 && (facts?.sizeBytes ?? 0) > 0) {
-            final mbps = (facts!.sizeBytes! * 8) / durSecs / 1e6;
-            bitrate = '${mbps.toStringAsFixed(mbps >= 10 ? 0 : 1)} Mbps';
-          }
+    // Bit rate (video) from size and the probed duration (frames / fps).
+    // photo_manager's duration is whole seconds, which overstated it
+    // (UI-59); without the probe no rate is shown rather than a wrong one.
+    String? bitrate;
+    final size = _size;
+    if (video != null && video.fps > 0 && video.frames > 0 && size != null) {
+      final seconds = video.frames / video.fps;
+      final mbps = (size * 8) / seconds / 1e6;
+      bitrate = '${mbps.toStringAsFixed(mbps >= 10 ? 0 : 1)} Mbps';
+    }
 
-          final video = facts?.video;
-          final imageInfo = facts?.imageInfo;
+    // Technical section: resolution + EXIF (stills) or codec/fps/bitrate
+    // (video).
+    final technical = <Widget>[
+      if (!isVideo && mp >= 0.1)
+        _MetaRow(
+          icon: Icons.high_quality_outlined,
+          label: l.metaMegapixels,
+          value: _ltr('${_trim(mp)} MP'),
+        ),
+      if (imageInfo != null && imageInfo.bitDepth > 0)
+        _MetaRow(
+          icon: Icons.tonality_rounded,
+          label: l.metaBitDepth,
+          value: l.bitDepthBits(imageInfo.bitDepth),
+        ),
+      if (imageInfo != null)
+        _MetaRow(
+          icon: Icons.hdr_on_rounded,
+          label: l.metaDynamicRange,
+          value: imageInfo.isHdr ? 'HDR' : 'SDR',
+        ),
+      if (imageInfo != null)
+        _MetaRow(
+          icon: Icons.texture_rounded,
+          label: l.metaTransparency,
+          value: imageInfo.hasAlpha ? l.commonYes : l.commonNo,
+        ),
+      if (video != null && video.codec.isNotEmpty)
+        _MetaRow(
+          icon: Icons.memory_rounded,
+          label: l.metaCodec,
+          value: video.codec,
+        ),
+      if (video != null && video.fps > 0)
+        _MetaRow(
+          icon: Icons.speed_rounded,
+          label: l.metaFrameRate,
+          value: _ltr('${_trim(video.fps)} fps'),
+        ),
+      if (video != null && video.frames > 0)
+        _MetaRow(
+          icon: Icons.filter_none_rounded,
+          label: l.metaFrames,
+          value: '${video.frames}',
+        ),
+      if (bitrate != null)
+        _MetaRow(
+          icon: Icons.data_usage_rounded,
+          label: l.metaBitrate,
+          value: _ltr(bitrate),
+        ),
+      if (exif?.camera != null)
+        _MetaRow(
+          icon: Icons.photo_camera_outlined,
+          label: l.metaCamera,
+          value: exif!.camera!,
+        ),
+      if (exif?.lens != null && exif!.lens!.isNotEmpty)
+        _MetaRow(
+          icon: Icons.center_focus_weak_outlined,
+          label: l.metaLens,
+          value: exif.lens!,
+        ),
+      if (exif?.exposure != null)
+        _MetaRow(
+          icon: Icons.shutter_speed_outlined,
+          label: l.metaExposure,
+          value: _ltr(exif!.exposure!),
+        ),
+      if (exif?.iso != null && exif!.iso!.isNotEmpty)
+        _MetaRow(icon: Icons.iso_outlined, label: l.metaIso, value: exif.iso!),
+    ];
 
-          // Technical section: resolution + EXIF (stills) or codec/fps/bitrate
-          // (video).
-          final technical = <Widget>[
-            if (mp >= 0.1)
-              _MetaRow(
-                icon: Icons.high_quality_outlined,
-                label: l.metaMegapixels,
-                value: '\u2066${_trim(mp)} MP\u2069',
-              ),
-            if (imageInfo != null && imageInfo.bitDepth > 0)
-              _MetaRow(
-                icon: Icons.tonality_rounded,
-                label: l.metaBitDepth,
-                value: l.bitDepthBits(imageInfo.bitDepth),
-              ),
-            if (imageInfo != null)
-              _MetaRow(
-                icon: Icons.hdr_on_rounded,
-                label: l.metaDynamicRange,
-                value: imageInfo.isHdr ? 'HDR' : 'SDR',
-              ),
-            if (imageInfo != null)
-              _MetaRow(
-                icon: Icons.texture_rounded,
-                label: l.metaTransparency,
-                value: imageInfo.hasAlpha ? l.commonYes : l.commonNo,
-              ),
-            if (video != null && video.codec.isNotEmpty)
-              _MetaRow(
-                icon: Icons.memory_rounded,
-                label: l.metaCodec,
-                value: video.codec,
-              ),
-            if (video != null && video.fps > 0)
-              _MetaRow(
-                icon: Icons.speed_rounded,
-                label: l.metaFrameRate,
-                value: '${_trim(video.fps)} fps',
-              ),
-            if (video != null && video.frames > 0)
-              _MetaRow(
-                icon: Icons.filter_none_rounded,
-                label: l.metaFrames,
-                value: '${video.frames}',
-              ),
-            if (bitrate != null)
-              _MetaRow(
-                icon: Icons.data_usage_rounded,
-                label: l.metaBitrate,
-                value: bitrate,
-              ),
-            if (exif?.camera != null)
-              _MetaRow(
-                icon: Icons.photo_camera_outlined,
-                label: l.metaCamera,
-                value: exif!.camera!,
-              ),
-            if (exif?.lens != null && exif!.lens!.isNotEmpty)
-              _MetaRow(
-                icon: Icons.center_focus_weak_outlined,
-                label: l.metaLens,
-                value: exif.lens!,
-              ),
-            if (exif?.exposure != null)
-              _MetaRow(
-                icon: Icons.shutter_speed_outlined,
-                label: l.metaExposure,
-                value: exif!.exposure!,
-              ),
-            if (exif?.iso != null && exif!.iso!.isNotEmpty)
-              _MetaRow(
-                icon: Icons.iso_outlined,
-                label: l.metaIso,
-                value: exif.iso!,
-              ),
-          ];
+    // The list runs to the sheet's bottom edge; the home-bar inset is
+    // padding inside it, so nothing scrolls under a dead strip (UI-57).
+    return SingleChildScrollView(
+      padding: EdgeInsets.only(
+        bottom: AppSpacing.md + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          HaynSheetHeader(
+            alignLeft: true,
+            // Android reports a missing name as '', not null.
+            // Android reports a missing name as '', not null; the
+            // id stands in only once the lookup has ended.
+            title: (_title ?? '').isEmpty
+                ? (_titleDone ? asset.id : '')
+                : _title!,
+            subtitle: _formatDate(
+              asset.createDateTime,
+              Localizations.localeOf(context).languageCode,
+            ),
+          ),
 
-          return SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.md),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  HaynSheetHeader(
-                    alignLeft: true,
-                    // Android reports a missing name as '', not null.
-                    title: (facts?.filename ?? '').isEmpty
-                        ? asset.id
-                        : facts!.filename!,
-                    subtitle: _formatDate(
-                      asset.createDateTime,
-                      Localizations.localeOf(context).languageCode,
-                    ),
+          // ── Basics ───────────────────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: HaynListSection(
+              children: [
+                if (_formatLabel(_title) case final format?)
+                  _MetaRow(
+                    icon: Icons.image_outlined,
+                    label: l.metaFormat,
+                    value: format,
                   ),
-
-                  // ── Basics ───────────────────────────────────────────────
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                    ),
-                    child: HaynListSection(
-                      children: [
-                        if (facts?.format != null)
-                          _MetaRow(
-                            icon: Icons.image_outlined,
-                            label: l.metaFormat,
-                            value: facts!.format!,
-                          ),
-                        _MetaRow(
-                          icon: Icons.aspect_ratio_rounded,
-                          label: l.metaDimensions,
-                          value:
-                              '${asset.orientatedWidth} × ${asset.orientatedHeight}',
-                        ),
-                        if (facts?.sizeBytes != null)
-                          _MetaRow(
-                            icon: Icons.sd_storage_outlined,
-                            label: l.metaSize,
-                            value: _formatBytes(facts!.sizeBytes!),
-                          ),
-                        if (isVideo)
-                          _MetaRow(
-                            icon: Icons.schedule_rounded,
-                            label: l.metaDuration,
-                            value: _formatDuration(asset.videoDuration),
-                          ),
-                        if (hasLocation)
-                          _MetaRow(
-                            icon: Icons.location_on_outlined,
-                            label: l.metaLocation,
-                            value:
-                                '${asset.latitude!.toStringAsFixed(4)}, ${asset.longitude!.toStringAsFixed(4)}',
-                            onTap: () =>
-                                _openMaps(asset.latitude!, asset.longitude!),
-                          ),
-                      ],
-                    ),
+                _MetaRow(
+                  icon: Icons.aspect_ratio_rounded,
+                  label: l.metaDimensions,
+                  value: _ltr(
+                    '${asset.orientatedWidth} × ${asset.orientatedHeight}',
                   ),
+                ),
+                if (size != null)
+                  _MetaRow(
+                    icon: Icons.sd_storage_outlined,
+                    label: l.metaSize,
+                    value: formatFileSize(size),
+                  ),
+                if (isVideo)
+                  _MetaRow(
+                    icon: Icons.schedule_rounded,
+                    label: l.metaDuration,
+                    value: _ltr(_formatDuration(asset.videoDuration)),
+                  ),
+                if (hasLocation)
+                  _MetaRow(
+                    icon: Icons.location_on_outlined,
+                    label: l.metaLocation,
+                    value: _ltr(
+                      '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}',
+                    ),
+                    onTap: () => _openMaps(lat, lng),
+                  ),
+              ],
+            ),
+          ),
 
-                  // ── Technical (nerdy bits, scrolled to) ──────────────────
-                  if (technical.isNotEmpty) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.md,
-                        AppSpacing.md,
-                        AppSpacing.md,
-                        AppSpacing.s2,
-                      ),
-                      child: Text(
-                        l.metaTechnical,
-                        style: Theme.of(
-                          context,
-                        ).textTheme.labelMedium?.copyWith(color: hc.text3),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md,
-                      ),
-                      child: HaynListSection(children: technical),
-                    ),
-                  ],
-
-                  if (snap.connectionState == ConnectionState.waiting)
-                    Padding(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      child: Center(
-                        child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: hc.accent,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+          // ── Technical (nerdy bits, scrolled to) ──────────────────
+          if (technical.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.md,
+                AppSpacing.md,
+                AppSpacing.s2,
+              ),
+              child: Text(
+                l.metaTechnical,
+                style: Theme.of(
+                  context,
+                ).textTheme.labelMedium?.copyWith(color: hc.text3),
               ),
             ),
-          );
-        },
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              child: HaynListSection(children: technical),
+            ),
+          ],
+
+          if (!_detailsDone)
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Center(
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: hc.accent,
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
 
   // ── Formatters ──────────────────────────────────────────────────────────
 
-  /// Uppercased file extension (HEIC, JPG, MOV…), falling back to nothing.
-  static String? _formatLabel(String? titleAsync, String? title) {
-    final name = (titleAsync?.isNotEmpty ?? false)
-        ? titleAsync!
-        : (title ?? '');
+  /// Uppercased extension of the original's name (HEIC, JPG, MOV…): the
+  /// file the library lists, like the size beside it (UI-62).
+  static String? _formatLabel(String? title) {
+    final name = title ?? '';
     final dot = name.lastIndexOf('.');
     if (dot >= 0 && dot < name.length - 1) {
       return name.substring(dot + 1).toUpperCase();
@@ -397,37 +409,9 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
     return '$m:$s';
   }
 
-  // Left-to-right isolate keeps number before unit in RTL (UI-54).
-  static String _formatBytes(int bytes) =>
-      '\u2066${_formatBytesRaw(bytes)}\u2069';
-
-  static String _formatBytesRaw(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    }
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
-  }
-}
-
-class _FileFacts {
-  const _FileFacts({
-    this.filename,
-    this.sizeBytes,
-    this.format,
-    this.exif,
-    this.imageInfo,
-    this.video,
-  });
-  final String? filename;
-  final int? sizeBytes;
-  final String? format;
-  final _Exif? exif;
-  final NativeImageInfo? imageInfo;
-  final VideoProbeInfo? video;
+  /// A Latin value (numbers, units, "720 × 1280") kept left to right inside
+  /// an RTL row, so Arabic does not reorder it (UI-54, UI-58).
+  static String _ltr(String v) => '\u2066$v\u2069';
 }
 
 class _Exif {
