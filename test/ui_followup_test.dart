@@ -927,6 +927,47 @@ void main() {
   );
 
   testWidgets(
+    'UI-56: the result scrubber runs left to right in Arabic, like the viewer',
+    (tester) async {
+      final state = container(_Library(const LibraryState()), _Tasks([]));
+      addTearDown(state.dispose);
+      await prepare(
+        tester,
+        state,
+        home: const SeparateAudioResultScreen(
+          result: MusicRemovalResult(
+            isVideo: true,
+            originalPath: '/missing/orig.mp4',
+            cleanAudioPath: '/missing/clean.m4a',
+            outputPath: '/missing/out.mp4',
+            displayName: 'missing.mp4',
+            strength: 1.0,
+            elapsedMs: 100,
+            accelerator: 'test',
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      final screen = tester.element(find.byType(SeparateAudioResultScreen));
+      expect(Directionality.of(screen), TextDirection.rtl);
+      final slider = find.byType(Slider);
+      expect(
+        Directionality.of(tester.element(slider)),
+        TextDirection.ltr,
+        reason: 'time runs left to right, as in the viewer',
+      );
+      // Elapsed time on the left of the bar, total on the right.
+      final times = find.text('0:00');
+      expect(times, findsNWidgets(2));
+      final bar = tester.getRect(slider);
+      expect(tester.getRect(times.first).right, lessThanOrEqualTo(bar.left));
+      expect(tester.getRect(times.last).left, greaterThanOrEqualTo(bar.right));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
     'several videos open the batch screen from the selection bar (VID-33)',
     (tester) async {
       final library = _Library(

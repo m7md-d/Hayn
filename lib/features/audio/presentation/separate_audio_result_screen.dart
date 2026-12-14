@@ -551,38 +551,42 @@ class _SeparateAudioResultScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Playback bar
-                  Row(
-                    children: [
-                      IconButton(
-                        icon: Icon(
-                          _playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
+                  // Playback bar. Time runs left to right in every language,
+                  // as in the viewer's bar (UI-56).
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Row(
+                      children: [
+                        IconButton(
+                          icon: Icon(
+                            _playing
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                          ),
+                          onPressed: _previewFailed ? null : _togglePlay,
                         ),
-                        onPressed: _previewFailed ? null : _togglePlay,
-                      ),
-                      Text(
-                        _fmt(_position),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: hc.text2,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                        Text(
+                          _fmt(_position),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: hc.text2,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                      Expanded(
-                        child: Slider(
-                          value: _positionFrac.clamp(0.0, 1.0),
-                          onChanged: _previewFailed ? null : _seekToFraction,
+                        Expanded(
+                          child: Slider(
+                            value: _positionFrac.clamp(0.0, 1.0),
+                            onChanged: _previewFailed ? null : _seekToFraction,
+                          ),
                         ),
-                      ),
-                      Text(
-                        _fmt(_duration),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: hc.text2,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                        Text(
+                          _fmt(_duration),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: hc.text2,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
 
                   const SizedBox(height: AppSpacing.s2),
