@@ -307,8 +307,6 @@
   "compressLowQ": "جودة أقل — حجم أصغر",
   "compressMidQ": "متوازن",
   "compressHighQ": "أقرب إلى الأصل — حجم أكبر",
-  "compressAutoChose": "اختير {format} تلقائيًا لأنه الأنسب لجهازك.",
-  "@compressAutoChose": { "placeholders": { "format": { "type": "String" } } },
   "compressQueued": "{count,plural, =1{أُضيفت مهمة ضغط} =2{أُضيفت مهمتا ضغط} few{أُضيفت {count} مهام ضغط} many{أُضيفت {count} مهمة ضغط} other{أُضيفت {count} مهمة ضغط}}",
   "@compressQueued": { "placeholders": { "count": { "type": "int" } } },
 

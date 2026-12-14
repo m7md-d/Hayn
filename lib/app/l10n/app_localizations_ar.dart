@@ -904,11 +904,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get compressHighQ => 'أقرب إلى الأصل — حجم أكبر';
 
   @override
-  String compressAutoChose(String format) {
-    return 'اختير $format تلقائيًا لأنه الأنسب لجهازك.';
-  }
-
-  @override
   String compressQueued(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

@@ -1059,9 +1059,6 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
             giant: true,
           ).format
         : DefaultFormat.resolveAuto(caps);
-    final autoFormat = shownFormat == DefaultFormat.auto
-        ? autoResolved
-        : shownFormat;
     final upscaleError = _upscaleErrorMessage(l);
     final sourceError =
         upscaleError ?? (_assetMissing ? l.upscaleReadFailed : null);
@@ -1248,18 +1245,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                   switchInCurve: AppCurves.decelerate,
                   transitionBuilder: fadeScaleTransition,
                   child: _mode == _Mode.auto
-                      ? HaynInlineBanner(
-                          key: const ValueKey('auto'),
-                          tone: HaynBannerTone.info,
-                          icon: Icons.auto_awesome_rounded,
-                          message: l.compressAutoChose(
-                            DefaultFormat.labelFor(
-                              autoFormat,
-                              supportsHeic: caps.supportsHeic,
-                              supportsHeif: caps.supportsHeif,
-                            ),
-                          ),
-                        )
+                      ? const SizedBox.shrink(key: ValueKey('auto'))
                       : HaynAdvancedSettingsCard(
                           key: const ValueKey('advanced'),
                           format: shownFormat,

@@ -1670,12 +1670,6 @@ abstract class AppLocalizations {
   /// **'Near-original — larger file'**
   String get compressHighQ;
 
-  /// No description provided for @compressAutoChose.
-  ///
-  /// In en, this message translates to:
-  /// **'{format} was picked automatically as the best fit for your device.'**
-  String compressAutoChose(String format);
-
   /// No description provided for @compressQueued.
   ///
   /// In en, this message translates to:

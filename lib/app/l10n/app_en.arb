@@ -313,8 +313,6 @@
   "compressLowQ": "Lower quality — smaller file",
   "compressMidQ": "Balanced",
   "compressHighQ": "Near-original — larger file",
-  "compressAutoChose": "{format} was picked automatically as the best fit for your device.",
-  "@compressAutoChose": { "placeholders": { "format": { "type": "String" } } },
   "compressQueued": "{count,plural, =1{Compression task queued} other{{count} compression tasks queued}}",
   "@compressQueued": { "placeholders": { "count": { "type": "int" } } },
 

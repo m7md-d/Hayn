@@ -888,11 +888,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressHighQ => 'Near-original — larger file';
 
   @override
-  String compressAutoChose(String format) {
-    return '$format was picked automatically as the best fit for your device.';
-  }
-
-  @override
   String compressQueued(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
