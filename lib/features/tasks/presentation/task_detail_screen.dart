@@ -425,7 +425,11 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     ];
   }
 
-  String _formatBytes(int bytes, NumberFormat number) {
+  // Left-to-right isolate keeps number before unit in RTL (UI-54).
+  String _formatBytes(int bytes, NumberFormat number) =>
+      '\u2066${_formatBytesRaw(bytes, number)}\u2069';
+
+  String _formatBytesRaw(int bytes, NumberFormat number) {
     if (bytes < 1024) return '${number.format(bytes)} B';
     if (bytes < 1024 * 1024) return '${number.format(bytes / 1024)} KB';
     if (bytes < 1024 * 1024 * 1024) {

@@ -2374,17 +2374,20 @@
 
 ### UI-54 · P3 · الوحدة قبل الرقم في الأحجام بالعربية
 
-- **الحالة (2026-12-14):** مفتوح. رُصد في لقطات المتجر، ولم يُبحث سببه.
-- **العرض:** بطاقة الحجم في [شاشة الضغط](../lib/features/image_ops/presentation/compress_screen.dart) (`CompressResultCard`) وشاشة رفع الدقة تعرض «KB 506.4 ← MB 6.6»: الوحدة على يمين الرقم. وكذلك «MB 6.62» في معلومات الصورة في [العارض](../lib/features/library/presentation/asset_detail_screen.dart). الدليل: `build/store_shots/1-compress.png` و`4-info.png` (iPhone 18 Pro Max، iOS 27.2، لغة النظام عربية).
-- **السبب المرجّح:** نص لاتيني (رقم ووحدة) داخل سياق RTL بلا عزل اتجاه.
-- **معيار الإغلاق:** الرقم ثم الوحدة بترتيب القراءة الصحيح في العربية والإنجليزية، باختبار يرسم البطاقة في RTL، ولقطة من المحاكي.
+- **الحالة (2026-12-14):** مُصلح ومختبر محليًا وعلى محاكي iOS، ولم يُتحقق منه على الآيفون أو أندرويد.
+- **العرض:** بطاقة الحجم في [شاشة الضغط](../lib/features/image_ops/presentation/compress_screen.dart) (`CompressResultCard`) وشاشة رفع الدقة تعرض «KB 506.4 ← MB 6.6»: الوحدة على يمين الرقم. وكذلك «MB 6.62» و«MP 4.2» في معلومات الصورة في [العارض](../lib/features/library/presentation/asset_detail_screen.dart). الدليل: `build/store_shots/1-compress.png` و`4-info.png` (iPhone 18 Pro Max، iOS 27.2، لغة النظام عربية).
+- **السبب:** الرقم والوحدة نص لاتيني داخل فقرة RTL بلا عزل اتجاه، فتضع خوارزمية الاتجاه (bidi) الوحدة على الطرف الآخر.
+- **الإصلاح:** كل قيمة حجم تُلف بعزل يسار-يمين (U+2066…U+2069)، كما تفعل شاشات الفيديو مع الأبعاد: [formatFileSize](../lib/shared/file_size.dart) المشتركة، و`_formatBytes` في [ورقة المعلومات](../lib/features/library/presentation/widgets/asset_metadata_sheet.dart) (والدقة بالميقابكسل فيها)، وفي [شريط التحديد](../lib/features/library/presentation/widgets/selection_toolbar.dart)، وفي [تفاصيل المهمة](../lib/features/tasks/presentation/task_detail_screen.dart). الدقة العشرية لكل منها لم تتغير.
+- **الاختبار:** [rtl_number_order_test.dart](../test/rtl_number_order_test.dart) يرسم النص في RTL ويقارن موضع الحروف: `a size reads number then unit in RTL (UI-54)` و`the result card keeps number before unit and sign before percent in RTL`. فشلا قبل الإصلاح (الوحدة عند x=0 والرقم عند 45) ونجحا بعده. وعُدّل اختبار UI-51 في `large_text_test.dart` ليبحث بـ`formatFileSize` بدل نص ثابت. لقطات المحاكي: «6.6 MB ← 506.4 KB» في الضغط، و«≈ 6.6 MB ← 1.5 MB» في شريط التحديد، و«6.62 MB» و«4.2 MP» في ورقة المعلومات.
+- **غير مغطى باختبار:** ورقة المعلومات وتفاصيل المهمة لهما منسّق خاص بلا اختبار رسم في RTL؛ تحقق الورقة باللقطة فقط.
 
 ### UI-55 · P3 · نسبة التغيير تظهر «93%-» بالعربية
 
-- **الحالة (2026-12-14):** مفتوح. رُصد في لقطات المتجر، ولم يُبحث سببه.
+- **الحالة (2026-12-14):** مُصلح ومختبر محليًا وعلى محاكي iOS، ولم يُتحقق منه على الآيفون أو أندرويد.
 - **العرض:** شارة النسبة في بطاقة الحجم تعرض «93%-» في الضغط و«53%+» في رفع الدقة: الإشارة في آخر النص. الدليل: `build/store_shots/1-compress.png` و`2-upscale.png`.
-- **السبب المرجّح:** كالسابق (UI-54)، علامة الإشارة محايدة الاتجاه فتنتقل إلى الطرف الآخر في سياق RTL.
-- **معيار الإغلاق:** الإشارة ملاصقة للرقم في موضعها الصحيح، باختبار في RTL ولقطة.
+- **السبب:** كالسابق (UI-54): الإشارة محايدة الاتجاه فتنتقل إلى الطرف الآخر في فقرة RTL.
+- **الإصلاح:** عزل يسار-يمين حول النسبة في `CompressResultCard` وفي شارة التوفير في شريط التحديد.
+- **الاختبار:** `the result card keeps number before unit and sign before percent in RTL` في [rtl_number_order_test.dart](../test/rtl_number_order_test.dart): الإشارة يسار الرقم والرقم يسار «%». ولقطة المحاكي تعرض «−93%» و«−77%».
 
 ### UI-56 · P3 · شريط الوقت في مقارنة نتيجة الفيديو مقلوب بالعربية
 

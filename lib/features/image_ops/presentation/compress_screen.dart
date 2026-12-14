@@ -1552,7 +1552,7 @@ class CompressResultCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(AppRadius.full),
                           ),
                           child: Text(
-                            grew ? '+$pct%' : '−$pct%',
+                            grew ? '\u2066+$pct%\u2069' : '\u2066−$pct%\u2069',
                             style: theme.textTheme.labelMedium?.copyWith(
                               color: Colors.white,
                               fontWeight: FontWeight.w800,

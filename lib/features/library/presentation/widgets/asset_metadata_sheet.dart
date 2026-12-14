@@ -187,7 +187,7 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
               _MetaRow(
                 icon: Icons.high_quality_outlined,
                 label: l.metaMegapixels,
-                value: '${_trim(mp)} MP',
+                value: '\u2066${_trim(mp)} MP\u2069',
               ),
             if (imageInfo != null && imageInfo.bitDepth > 0)
               _MetaRow(
@@ -397,7 +397,11 @@ class _AssetMetadataSheetState extends State<AssetMetadataSheet> {
     return '$m:$s';
   }
 
-  static String _formatBytes(int bytes) {
+  // Left-to-right isolate keeps number before unit in RTL (UI-54).
+  static String _formatBytes(int bytes) =>
+      '\u2066${_formatBytesRaw(bytes)}\u2069';
+
+  static String _formatBytesRaw(int bytes) {
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) {
       return '${(bytes / 1024).toStringAsFixed(1)} KB';

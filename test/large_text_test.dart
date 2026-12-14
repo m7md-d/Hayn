@@ -12,6 +12,7 @@ import 'package:hayn/features/library/presentation/asset_detail_screen.dart';
 import 'package:hayn/features/library/presentation/widgets/album_strip.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/features/library/presentation/widgets/media_thumbnail.dart';
+import 'package:hayn/shared/file_size.dart';
 import 'package:hayn/shared/widgets/app_bars.dart';
 import 'package:hayn/shared/widgets/buttons.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -184,7 +185,7 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     final card = find.byType(CompressResultCard);
-    for (final size in ['184 B', '779 B']) {
+    for (final size in [formatFileSize(184), formatFileSize(779)]) {
       final text = find.descendant(of: card, matching: find.text(size));
       expect(text, findsOneWidget, reason: size);
       final paragraph = tester.renderObject<RenderParagraph>(text);

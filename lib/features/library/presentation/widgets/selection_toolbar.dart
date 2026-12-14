@@ -348,7 +348,7 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
                   borderRadius: BorderRadius.circular(AppRadius.full),
                 ),
                 child: Text(
-                  '−${est.savedPercent}%',
+                  '\u2066−${est.savedPercent}%\u2069',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: hc.successColor,
                     fontWeight: FontWeight.w700,
@@ -362,7 +362,10 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
     );
   }
 
-  static String _formatBytes(int b) {
+  // Left-to-right isolate keeps number before unit in RTL (UI-54).
+  static String _formatBytes(int b) => '\u2066${_formatBytesRaw(b)}\u2069';
+
+  static String _formatBytesRaw(int b) {
     if (b < 1024) return '$b B';
     if (b < 1024 * 1024) return '${(b / 1024).toStringAsFixed(1)} KB';
     if (b < 1024 * 1024 * 1024) {
