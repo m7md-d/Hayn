@@ -18,8 +18,16 @@ import 'package:hayn/app/router/app_router.dart';
 import 'package:hayn/features/library/presentation/providers/library_provider.dart';
 import 'package:hayn/features/library/presentation/providers/thumbnail_cache.dart';
 import 'package:hayn/features/onboarding/providers/onboarding_provider.dart';
+import 'package:hayn/features/video_ops/presentation/widgets/video_timeline.dart';
+import 'package:hayn/shared/widgets/comparison_viewer.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:photo_manager/photo_manager.dart' show AssetType;
+import 'package:photo_manager/photo_manager.dart' show AssetEntity, AssetType;
+import 'package:video_player/video_player.dart';
+
+/// The photo and video shown on their own, by pixel width: Cat.png and the
+/// lecture-hall clip. Photos doesn't keep the file names.
+const _comparedPhotoWidth = 2048;
+const _editedVideoWidth = 576;
 
 /// Grid cells visible on the first screen — the thumbnails a shot must have.
 const _visibleCells = 18;
@@ -36,6 +44,17 @@ Future<void> main() async {
   final documents = await getApplicationDocumentsDirectory();
   final handoff = Directory('${documents.path}/screenshots')
     ..createSync(recursive: true);
+  // Tell the script at once, instead of leaving it to time out.
+  try {
+    await _takeShots(container, handoff);
+    File('${handoff.path}/finished').writeAsStringSync('');
+  } catch (error) {
+    File('${handoff.path}/failed').writeAsStringSync('$error');
+    rethrow;
+  }
+}
+
+Future<void> _takeShots(ProviderContainer container, Directory handoff) async {
   final library = container.read(libraryProvider.notifier);
 
   await _libraryLoaded(container);
@@ -48,10 +67,30 @@ Future<void> main() async {
   await _shot(handoff, 'selection');
   library.clearSelection();
 
-  container.read(appRouterProvider).go('/settings');
-  await _shot(handoff, 'settings');
+  final router = container.read(appRouterProvider);
+  final photo = await _assetOfWidth(container, _comparedPhotoWidth);
+  unawaited(router.push('/compress', extra: [photo]));
+  await _previewEncoded();
+  await _shot(handoff, 'compress');
+  router.pop();
 
-  File('${handoff.path}/finished').writeAsStringSync('');
+  final video = await _assetOfWidth(container, _editedVideoWidth);
+  unawaited(router.push('/video-edit/${Uri.encodeComponent(video)}'));
+  // The simulator draws no frame until the player has moved.
+  await _shown<VideoPlayer>((player) {
+    if (!player.controller.value.isInitialized) return false;
+    unawaited(player.controller.seekTo(const Duration(seconds: 3)));
+    return true;
+  });
+  await _shown<VideoPlayer>(
+    (player) => player.controller.value.position.inSeconds == 3,
+  );
+  await _timelineFilled();
+  await _shot(handoff, 'video');
+  router.pop();
+
+  router.go('/settings');
+  await _shot(handoff, 'settings');
 }
 
 class _EnglishLocale extends LocaleNotifier {
@@ -79,6 +118,58 @@ Future<void> _libraryLoaded(ProviderContainer container) async {
     await Future<void>.delayed(const Duration(milliseconds: 250));
   }
   throw StateError('The library did not settle in the simulator.');
+}
+
+Future<String> _assetOfWidth(ProviderContainer container, int width) async {
+  for (final entry in container.read(libraryProvider).entries) {
+    final asset = await AssetEntity.fromId(entry.id);
+    if (asset?.width == width) return entry.id;
+  }
+  throw StateError('No item $width px wide in tool/screenshots/photos/.');
+}
+
+/// The comparison has its encoded side: no progress and no failure label.
+Future<void> _previewEncoded() => _shown<HaynComparisonViewer>(
+  (viewer) => !viewer.statusLoading && viewer.statusLabel == null,
+);
+
+/// Every cell of the trim timeline has its frame; they decode one by one.
+Future<void> _timelineFilled() async {
+  final deadline = DateTime.now().add(const Duration(minutes: 2));
+  while (DateTime.now().isBefore(deadline)) {
+    var cells = 0;
+    var drawn = 0;
+    void visit(Element element, bool inside) {
+      final widget = element.widget;
+      final within = inside || widget is VideoTimeline;
+      if (within && widget is FutureBuilder<Uint8List?>) cells++;
+      if (within && widget is RawImage && widget.image != null) drawn++;
+      element.visitChildren((child) => visit(child, within));
+    }
+
+    WidgetsBinding.instance.rootElement?.visitChildren((e) => visit(e, false));
+    if (cells > 0 && drawn >= cells) return;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+  throw StateError('The video timeline did not fill in the simulator.');
+}
+
+/// Waits until a [T] that satisfies [ready] is in the tree.
+Future<void> _shown<T extends Widget>(bool Function(T) ready) async {
+  final deadline = DateTime.now().add(const Duration(minutes: 2));
+  while (DateTime.now().isBefore(deadline)) {
+    var found = false;
+    void visit(Element element) {
+      final widget = element.widget;
+      if (widget is T && ready(widget)) found = true;
+      if (!found) element.visitChildren(visit);
+    }
+
+    WidgetsBinding.instance.rootElement?.visitChildren(visit);
+    if (found) return;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+  throw StateError('No $T was ready in the simulator.');
 }
 
 /// Hands the screen over in light, then dark. The script flips the

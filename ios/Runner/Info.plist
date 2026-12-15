@@ -33,6 +33,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Hayn does not use the camera.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Browse and edit your media.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

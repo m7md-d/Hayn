@@ -13,7 +13,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PHOTOS="$ROOT/tool/screenshots/photos"
 OUT="$ROOT/docs/screenshots"
 BUNDLE_ID="app.naqaa.hayn"
-DEVICE_TYPE="com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
+DEVICE_TYPE="com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro"
 WIDTH=804 # 2x the device's 402pt width: sharp on retina, light in git
 
 shopt -s nullglob nocaseglob
@@ -24,7 +24,9 @@ if ((${#media[@]} == 0)); then
   exit 1
 fi
 
-RUNTIME=$(xcrun simctl list runtimes available | awk '/^iOS/ { id = $NF } END { print id }')
+# Only the general runtimes: a device-specific one (iOS-27-2-iPhone19-4) can't
+# run DEVICE_TYPE.
+RUNTIME=$(xcrun simctl list runtimes available | awk '/^iOS/ && $NF ~ /iOS(-[0-9]+)+$/ { id = $NF } END { print id }')
 if [ -z "$RUNTIME" ]; then
   echo "No iOS simulator runtime installed (Xcode → Settings → Components)." >&2
   exit 1
@@ -72,15 +74,30 @@ xcrun simctl status_bar "$UDID" override --time "9:41" \
   --cellularMode active --cellularBars 4 \
   --batteryState charged --batteryLevel 100
 xcrun simctl ui "$UDID" appearance light
-xcrun simctl launch "$UDID" "$BUNDLE_ID" >/dev/null
+# A simulator that has just booted can refuse the first launch.
+APP_PID=""
+for _ in 1 2 3 4 5 6; do
+  if launched=$(xcrun simctl launch "$UDID" "$BUNDLE_ID" 2>/dev/null); then
+    APP_PID=${launched##* }
+    break
+  fi
+  sleep 5
+done
+if [ -z "$APP_PID" ]; then
+  echo "The simulator would not open the app." >&2
+  exit 1
+fi
 
 HANDOFF="$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)/Documents/screenshots"
-mkdir -p "$OUT"
+# Kept apart until every shot is taken, so a failed run changes nothing.
+SHOTS="$ROOT/build/screenshots"
+rm -rf "$SHOTS"
+mkdir -p "$SHOTS" "$OUT"
 
 capture() { # <shot>-<light|dark>
   sleep 0.5 # iOS animates the status bar's colour after the app's theme
-  xcrun simctl io "$UDID" screenshot --type=png --mask=alpha "$OUT/$1.png" >/dev/null 2>&1
-  sips --resampleWidth "$WIDTH" "$OUT/$1.png" >/dev/null
+  xcrun simctl io "$UDID" screenshot --type=png --mask=alpha "$SHOTS/$1.png" >/dev/null 2>&1
+  sips --resampleWidth "$WIDTH" "$SHOTS/$1.png" >/dev/null
 }
 
 echo "Capturing…"
@@ -98,12 +115,24 @@ until [ -f "$HANDOFF/finished" ]; do
     touch "$HANDOFF/$tag.done"
     echo "  $tag"
   done
-  if ((SECONDS > deadline)); then
+  # A simulator's processes are the Mac's own, so a dead app shows at once.
+  if ! kill -0 "$APP_PID" 2>/dev/null; then
+    reason="it quit (crash reports: ~/Library/Logs/DiagnosticReports)"
+  elif [ -f "$HANDOFF/failed" ]; then
+    reason=$(cat "$HANDOFF/failed")
+  elif ((SECONDS > deadline)); then
+    reason="timed out"
+  else
+    reason=""
+  fi
+  if [ -n "$reason" ]; then
     xcrun simctl io "$UDID" screenshot "$ROOT/build/screenshots-failure.png" >/dev/null 2>&1 || true
-    echo "Timed out waiting for the app. The simulator's screen at that moment:" >&2
+    echo "The app stopped: $reason" >&2
+    echo "The simulator's screen at that moment:" >&2
     echo "  build/screenshots-failure.png" >&2
     exit 1
   fi
   sleep 0.3
 done
+cp "$SHOTS"/*.png "$OUT/"
 echo "Screenshots written to docs/screenshots/."

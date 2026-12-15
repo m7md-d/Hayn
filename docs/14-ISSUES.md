@@ -1767,7 +1767,7 @@
 
 ### STORE-01 · P1 · لا ملف خصوصية للتطبيق
 
-- **الحالة:** أُصلح، ومختبر في البناء. لم يُرفع إلى App Store Connect بعد.
+- **الحالة (2026-12-15):** مُغلق. رفع `1.0.0 (2)` قُبل في App Store Connect بلا رسالة ITMS-91053.
 - **السبب:** [AppDelegate.swift](../ios/Runner/AppDelegate.swift) يستدعي `ProcessInfo.systemUptime` (فئة System boot time). وDarkLib وFFmpeg بلا ملف خصوصية، ويستدعيان في الغالب `stat`/`fstat`. App Store Connect يرفض الرفع بـITMS-91053 إذا لم يعلن التطبيق سبب هذه الاستدعاءات.
 - **الإصلاح:** [PrivacyInfo.xcprivacy](../ios/Runner/PrivacyInfo.xcprivacy) يعلن `SystemBootTime` (`35F9.1`) و`FileTimestamp` (`C617.1`)، بلا تتبّع ولا بيانات مجموعة، ومضاف إلى Resources في هدف Runner. وُجد الملف في `Runner.app` بعد البناء.
 - **معيار الإغلاق:** أول رفع إلى TestFlight يمر بلا رسالة ITMS-91053. أي API تذكره الرسالة يُضاف بسببه.
@@ -1802,7 +1802,7 @@
   - الملفان صارا مجموعة `InfoPlist.strings` في هدف Runner، و`ar` أضيفت إلى `knownRegions`.
 - **التحقق:**
   - بناء release بلا توقيع فيه `ar.lproj` و`en.lproj`، وقرأ `plutil` المفتاحين بالنص المعتمد في كل منهما.
-  - الاختبار: `both permission texts are localised and in the Runner target` في [ios_store_config_test.dart](../test/ios_store_config_test.dart).
+  - الاختبار: `every permission text is localised and in the Runner target` في [ios_store_config_test.dart](../test/ios_store_config_test.dart).
 - **معيار الإغلاق:** يظهر `ar.lproj/InfoPlist.strings` داخل `Runner.app`، ويعرض الآيفون بالعربية نص الإذن العربي.
 
 ### STORE-07 · P1 · رخص مكتبات Rust غائبة عن التطبيق
@@ -1831,10 +1831,21 @@
 - **الربط:** قسم «Contributing» في [README](../README.md)، و[CONTRIBUTING.md](../native/darklib/CONTRIBUTING.md) في DarkLib.
 - **الملاحظة:** كل commits المستودع حتى الآن من المالك نفسه، فلا مساهمة سابقة تحتاج موافقة.
 
+### STORE-09 · P1 · رفض الرفع لغياب نص إذن الكاميرا (90683)
+
+- **الحالة (2026-12-15):** مُغلق. رفع `1.0.0 (2)` انتهت معالجته («Complete») وظهر في TestFlight بحالة «Ready to Submit».
+- **الإصلاح:** `NSCameraUsageDescription` في `Info.plist` وملفي اللغتين بالنص المعتمد: «هين لا يستخدم الكاميرا.» و"Hayn does not use the camera."، ورقم البناء صار 2. قُرئت القيم من `Runner.app` داخل الأرشيف.
+- **الاختبار:** `every permission text is localised and in the Runner target` في [ios_store_config_test.dart](../test/ios_store_config_test.dart): فشل قبل الإصلاح ونجح بعده. مجموعة Flutter كاملة: 483 نجحت.
+- **الدليل:** أول رفع لـ`1.0.0 (1)` وصل إلى App Store Connect ثم صار «Failed». الخطأ الوحيد: `90683: Missing purpose string`، والمفتاح الناقص `NSCameraUsageDescription`.
+- **السبب:** هين لا يستخدم الكاميرا. `libavdevice.framework` من `ffmpeg_kit_flutter_new_min` 3.6.2 يشير إلى أصناف `AVCapture*`، و`ffmpegkit` مربوط به مباشرة، فلا يُحذف دون إعادة بناء FFmpeg. أبل تطلب النص لمجرد وجود الإشارة.
+- **لم يُذكر في الرفض:** ITMS-91053 (STORE-01)، والميكروفون.
+- **تحذيرات غير مانعة:** لا dSYM لمكتبات FFmpeg الثماني، لأن الحزمة لا توفرها. أثرها أن أعطال FFmpeg تظهر في التقارير بلا أسماء دوال.
+- **معيار الإغلاق:** رفع جديد تنتهي معالجته بلا خطأ ويظهر في TestFlight.
+
 ### STORE-06 · P3 · الإصدار ووسم البناء
 
 - **الحالة:** أُصلح، ومختبر محليًا. يغلق UI-25.
-- **الإصلاح:** `version: 1.0.0+1` في [pubspec.yaml](../pubspec.yaml)، فيطابق `1.0.0` في «عن التطبيق». لا يُعرض `· build …` إلا إذا مُرِّر `BUILD_TAG`. قرأ البناء `CFBundleShortVersionString = 1.0.0` و`CFBundleVersion = 1`. وتأخذ Android ‏`versionName` من الإصدار نفسه.
+- **الإصلاح:** `version: 1.0.0+1` (صار `1.0.0+2` في STORE-09) في [pubspec.yaml](../pubspec.yaml)، فيطابق `1.0.0` في «عن التطبيق». لا يُعرض `· build …` إلا إذا مُرِّر `BUILD_TAG`. قرأ البناء `CFBundleShortVersionString = 1.0.0` و`CFBundleVersion = 1`. وتأخذ Android ‏`versionName` من الإصدار نفسه.
 
 ## «المزيد» والفيديو والتحريك — 2026-12-09
 

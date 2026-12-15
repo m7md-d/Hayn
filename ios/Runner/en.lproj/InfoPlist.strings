@@ -1,2 +1,3 @@
 "NSPhotoLibraryUsageDescription" = "Browse and edit your media.";
 "NSPhotoLibraryAddUsageDescription" = "Save processed media to your photo library.";
+"NSCameraUsageDescription" = "Hayn does not use the camera.";
