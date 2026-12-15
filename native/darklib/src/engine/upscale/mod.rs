@@ -6,6 +6,7 @@
 //! against ONNX Runtime are in tool/upscale/convert_fallin.py.
 
 use std::io::Cursor;
+use std::ops::Range;
 
 use image::ImageEncoder;
 
@@ -179,7 +180,8 @@ fn mirror(i: u32, size: u32) -> u32 {
 pub struct Job {
     source: Decoded,
     output: Decoded,
-    /// The colour tiles, then one more for each tile holding an alpha edge.
+    /// The colour tiles, without the fully transparent ones, then one more
+    /// for each tile holding an alpha edge.
     tiles: Vec<Tile>,
     colour_tiles: usize,
     done: Vec<bool>,
@@ -206,17 +208,25 @@ impl Job {
             return Err(Failure::Read);
         }
         let mut tiles = tiles(decoded.width, decoded.height);
-        let colour_tiles = tiles.len();
+        let mut edges = Vec::new();
         let transparent = decoded.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 255);
         if transparent {
-            let edges: Vec<Tile> = tiles
-                .iter()
-                .copied()
-                .filter(|tile| has_alpha_edge(&decoded, tile))
-                .collect();
-            tiles.extend(edges);
+            // One pixel around each tile counts too, as it does in `put`.
+            tiles.retain(|tile| {
+                let (low, high) = alpha_range(
+                    &decoded,
+                    tile.x.saturating_sub(1)..tile.right + 1,
+                    tile.y.saturating_sub(1)..tile.bottom + 1,
+                );
+                if low != high {
+                    edges.push(*tile);
+                }
+                high != 0
+            });
             spread_colour(&mut decoded);
         }
+        let colour_tiles = tiles.len();
+        tiles.extend(edges);
         let output = canvas(&decoded, transparent);
         Ok(Self {
             done: vec![false; tiles.len()],
@@ -277,7 +287,15 @@ impl Job {
             for ((column, src), dst) in (tile.x * SCALE..).zip(pixels).zip(output) {
                 if alpha {
                     let grey = src.iter().map(|&c| u16::from(c)).sum::<u16>() / 3;
-                    let (low, high) = alpha_range(&self.source, column / SCALE, row / SCALE);
+                    // Kept inside the source's alpha around this pixel, so
+                    // flat areas stay exactly flat: no dust on a transparent
+                    // background, no pinholes in an opaque shape.
+                    let (x, y) = (column / SCALE, row / SCALE);
+                    let (low, high) = alpha_range(
+                        &self.source,
+                        x.saturating_sub(1)..x + 2,
+                        y.saturating_sub(1)..y + 2,
+                    );
                     dst[3] = (grey as u8).clamp(low, high);
                 } else {
                     dst[..3].copy_from_slice(src);
@@ -344,8 +362,9 @@ fn png(output: Decoded) -> Result<Vec<u8>> {
     Ok(out.into_inner())
 }
 
-/// The output canvas: opaque, or the source alpha repeated. That is already
-/// right wherever the transparency is flat; the alpha tiles redraw the rest.
+/// The output canvas: opaque, or the source repeated. That is already right
+/// where the transparency is flat, and for the hidden colour of the tiles
+/// left out; the model's tiles redraw the rest.
 fn canvas(source: &Decoded, transparent: bool) -> Decoded {
     let (width, height) = (source.width * SCALE, source.height * SCALE);
     let mut rgba = vec![255; (width as usize) * (height as usize) * 4];
@@ -354,7 +373,7 @@ fn canvas(source: &Decoded, transparent: bool) -> Decoded {
             let (x, y) = (i % width as usize, i / width as usize);
             let scale = SCALE as usize;
             let from = y / scale * source.width as usize + x / scale;
-            pixel[3] = source.rgba[from * 4 + 3];
+            pixel.copy_from_slice(&source.rgba[from * 4..from * 4 + 4]);
         }
     }
     Decoded {
@@ -364,29 +383,17 @@ fn canvas(source: &Decoded, transparent: bool) -> Decoded {
     }
 }
 
-/// The least and greatest alpha of a source pixel and its eight neighbours.
-/// The model's alpha is kept inside it, so flat areas stay exactly flat: no
-/// dust on a transparent background, no pinholes in an opaque shape.
-fn alpha_range(source: &Decoded, x: u32, y: u32) -> (u8, u8) {
+/// The least and greatest alpha in a part of the source, cut to the image.
+fn alpha_range(source: &Decoded, columns: Range<u32>, rows: Range<u32>) -> (u8, u8) {
     let (mut low, mut high) = (255, 0);
-    for y in y.saturating_sub(1)..(y + 2).min(source.height) {
-        for x in x.saturating_sub(1)..(x + 2).min(source.width) {
+    for y in rows.start..rows.end.min(source.height) {
+        for x in columns.start..columns.end.min(source.width) {
             let alpha = source.rgba[((y * source.width + x) * 4 + 3) as usize];
             low = low.min(alpha);
             high = high.max(alpha);
         }
     }
     (low, high)
-}
-
-/// Whether the transparency changes inside `tile` or one pixel around it.
-/// Elsewhere `alpha_range` leaves the model nothing to decide.
-fn has_alpha_edge(source: &Decoded, tile: &Tile) -> bool {
-    let alpha = |x: u32, y: u32| source.rgba[((y * source.width + x) * 4 + 3) as usize];
-    let first = alpha(tile.x, tile.y);
-    (tile.y.saturating_sub(1)..(tile.bottom + 1).min(source.height)).any(|y| {
-        (tile.x.saturating_sub(1)..(tile.right + 1).min(source.width)).any(|x| alpha(x, y) != first)
-    })
 }
 
 /// Carries the visible colour HALO pixels into full transparency. Editors

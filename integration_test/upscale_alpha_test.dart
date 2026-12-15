@@ -63,22 +63,47 @@ void main() {
     expect(dark, 0);
   });
 
+  testWidgets('a fully transparent image needs no model and no progress', (
+    tester,
+  ) async {
+    expect(await DarkLibCore.ensureReady(), isTrue);
+    final progress = <(int, int)>[];
+    late final Uint8List? png;
+    await tester.runAsync(() async {
+      png = await ImageUpscaler().run(
+        source: img.encodePng(img.Image(width: 90, height: 70, numChannels: 4)),
+        onProgress: (done, total) => progress.add((done, total)),
+      );
+    });
+    final out = img.decodePng(png!)!;
+    expect((out.width, out.height), (180, 140));
+    expect(out.every((p) => p.a == 0), isTrue);
+    expect(progress, isEmpty);
+  });
+
   // T-32. A debug build would time unoptimized Rust.
   testWidgets(
     'a 12 MP transparent image takes at most twice the opaque one',
     (tester) async {
       expect(await DarkLibCore.ensureReady(), isTrue);
       const width = 4000, height = 3000;
-      // A grid of holes: every tile holds an alpha edge, the worst case.
-      Uint8List source({required bool transparent}) {
+      Uint8List source(String kind) {
         final image = img.Image(width: width, height: height, numChannels: 4);
         for (final p in image) {
-          final hole = (p.x % 200 - 100).abs() + (p.y % 200 - 100).abs() < 60;
+          final visible = switch (kind) {
+            // Holes everywhere: every tile holds an alpha edge, the worst case.
+            'holes' => (p.x % 200 - 100).abs() + (p.y % 200 - 100).abs() >= 60,
+            // A logo in the middle of an empty canvas, the usual case.
+            'logo' =>
+              math.pow(p.x - width / 2, 2) + math.pow(p.y - height / 2, 2) <
+                  700 * 700,
+            _ => true,
+          };
           p.setRgba(
             (p.x ~/ 16) & 0xff,
             (p.y ~/ 12) & 0xff,
             ((p.x + p.y) ~/ 28) & 0xff,
-            transparent && hole ? 0 : 255,
+            visible ? 255 : 0,
           );
         }
         return img.encodePng(image, level: 1);
@@ -90,16 +115,16 @@ void main() {
         await ImageUpscaler().run(
           source: img.encodePng(img.Image(width: 64, height: 64)),
         );
-        // Mirrored order: a warming phone slows both kinds equally.
-        for (final transparent in [false, true, true, false]) {
-          final bytes = source(transparent: transparent);
+        // Mirrored order: a warming phone slows every kind equally.
+        const kinds = ['opaque', 'holes', 'logo'];
+        for (final name in [...kinds, ...kinds.reversed]) {
+          final bytes = source(name);
           var tiles = 0;
           final watch = Stopwatch()..start();
           final png = await ImageUpscaler().run(
             source: bytes,
             onProgress: (_, total) => tiles = total,
           );
-          final name = transparent ? 'transparent' : 'opaque';
           (report.putIfAbsent(name, () => <int>[]) as List<int>).add(
             watch.elapsedMilliseconds,
           );
@@ -112,10 +137,13 @@ void main() {
       // ignore: avoid_print
       print('UPSCALE_ALPHA_TIME $report');
       expect(report['opaque tiles'], 48);
-      expect(report['transparent tiles'], 96);
+      expect(report['holes tiles'], 96);
+      // The disc reaches 13 of the 48 tiles, and its edge crosses 12.
+      expect(report['logo tiles'], 25);
       int total(String name) =>
           (report[name]! as List<int>).reduce((a, b) => a + b);
-      expect(total('transparent'), lessThan(total('opaque') * 2.2));
+      expect(total('holes'), lessThan(total('opaque') * 2.2));
+      expect(total('logo'), lessThan(total('opaque')));
     },
     timeout: const Timeout(Duration(minutes: 10)),
     skip: kDebugMode,

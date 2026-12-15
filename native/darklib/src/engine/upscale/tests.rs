@@ -115,6 +115,41 @@ fn only_tiles_with_an_alpha_edge_cost_another_pass() {
 }
 
 #[test]
+fn empty_tiles_never_reach_the_model() {
+    let (width, height) = (1795, 1170);
+    let enlarged_from = |visible_from: u32| {
+        let mut source = fixture(width, height, false);
+        for (i, pixel) in source.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            pixel[3] = if i as u32 % width < visible_from {
+                0
+            } else {
+                255
+            };
+        }
+        let png = codec::encode(&source, Target::Png).unwrap();
+        let tiles = Job::open(&png, None).unwrap().tile_count();
+        let output = codec::decode(&enlarge(&png, None).unwrap(), None).unwrap();
+        for (i, pixel) in output.rgba.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (i as u32 % (width * 2) / 2, i as u32 / (width * 2) / 2);
+            let from = &source.rgba[((y * width + x) * 4) as usize..][..4];
+            assert_eq!(pixel[3], from[3], "alpha at {x},{y}");
+            if pixel[3] != 0 {
+                assert_eq!(pixel[..3], from[..3], "colour at {x},{y}");
+            }
+        }
+        tiles
+    };
+    // Four columns of three tiles. The first two are empty, the third holds
+    // the edge.
+    assert_eq!(enlarged_from(1100), 6 + 3);
+    // The edge lies on the border of the second column: its last pixels can
+    // still turn visible, so only the first column is left out.
+    assert_eq!(enlarged_from(2 * TILE), 9 + 6);
+    // Nothing to see at all.
+    assert_eq!(enlarged_from(width), 0);
+}
+
+#[test]
 fn flat_transparency_stays_flat_whatever_the_model_adds() {
     let source = fixture(700, 530, true);
     let png = codec::encode(&source, Target::Png).unwrap();

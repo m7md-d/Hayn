@@ -47,7 +47,8 @@ class ImageUpscaler {
     }
     try {
       final total = job.tileCount();
-      onProgress?.call(0, total);
+      // A fully transparent image leaves the model nothing to do.
+      if (total > 0) onProgress?.call(0, total);
       for (var index = 0; index < total; index++) {
         if (_cancelled) return null;
         final tile = await job.tile(index: index);
