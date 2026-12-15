@@ -93,3 +93,6 @@ app.*.map.json
 *.mkv
 # Widget Preview related
 .widget_preview/
+
+# Hayn related
+Hayn-App/
