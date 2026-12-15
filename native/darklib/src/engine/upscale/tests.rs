@@ -64,20 +64,22 @@ fn tiles_cover_every_pixel_once_at_any_size() {
             for x in 0..pixels.width {
                 let output = ((y * pixels.width + x) * 4) as usize;
                 let input = ((y / 2 * width + x / 2) * 4) as usize;
+                // A transparent pixel's hidden colour is free to change.
+                if source.rgba[input + 3] != 0 {
+                    assert_eq!(
+                        pixels.rgba[output..output + 3],
+                        source.rgba[input..input + 3],
+                        "{width}x{height} at {x},{y}"
+                    );
+                }
+                // The model decides transparency too, so its hard edge stays
+                // hard (IMG-53).
                 assert_eq!(
-                    pixels.rgba[output..output + 3],
-                    source.rgba[input..input + 3],
-                    "{width}x{height} at {x},{y}"
+                    pixels.rgba[output + 3],
+                    source.rgba[input + 3],
+                    "alpha of {width}x{height} at {x},{y}"
                 );
             }
-        }
-        if alpha {
-            // Left half transparent, right half opaque, a ramp between.
-            let row = &pixels.rgba[..(pixels.width * 4) as usize];
-            assert_eq!(row[3], 0);
-            assert_eq!(row[row.len() - 1], 255);
-        } else {
-            assert!(pixels.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
         }
     }
 }
@@ -91,6 +93,67 @@ fn an_opaque_source_gives_an_image_without_an_alpha_channel() {
         let enlarged = enlarge(&png, None).unwrap();
         assert_eq!(inspect(&enlarged).alpha, presence, "alpha {alpha}");
     }
+}
+
+#[test]
+fn only_tiles_with_an_alpha_edge_cost_another_pass() {
+    let colour = tiles(1795, 1170).len() as u32;
+    let count = |change: &dyn Fn(u32, u32) -> u8| {
+        let mut source = fixture(1795, 1170, false);
+        for (i, pixel) in source.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            pixel[3] = change(i as u32 % 1795, i as u32 / 1795);
+        }
+        let png = codec::encode(&source, Target::Png).unwrap();
+        Job::open(&png, None).unwrap().tile_count() - colour
+    };
+    assert_eq!(count(&|_, _| 255), 0);
+    assert_eq!(count(&|_, _| 90), 0);
+    // A hole inside the first tile.
+    assert_eq!(count(&|x, y| if x == 100 && y == 100 { 0 } else { 255 }), 1);
+    // An edge exactly between the first two columns reaches both.
+    assert_eq!(count(&|x, _| if x < TILE { 0 } else { 255 }), 6);
+}
+
+#[test]
+fn flat_transparency_stays_flat_whatever_the_model_adds() {
+    let source = fixture(700, 530, true);
+    let png = codec::encode(&source, Target::Png).unwrap();
+    let mut job = Job::open(&png, None).unwrap();
+    for index in 0..job.tile_count() {
+        let noisy: Vec<u8> = blocks(&job.tile(index).unwrap())
+            .iter()
+            .map(|&v| if v < 128 { v + 9 } else { v - 9 })
+            .collect();
+        job.put(index, &noisy).unwrap();
+    }
+    let pixels = codec::decode(&job.finish().unwrap(), None).unwrap();
+    for (i, pixel) in pixels.rgba.as_chunks::<4>().0.iter().enumerate() {
+        match i as u32 % pixels.width {
+            // The edge is between columns 699 and 700.
+            x if x < 698 => assert_eq!(pixel[3], 0),
+            x if x > 701 => assert_eq!(pixel[3], 255),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn the_model_never_sees_the_colour_hidden_under_transparency() {
+    // Black under full transparency, as most editors write it: read as is, it
+    // darkens the visible edge.
+    let (width, height) = (700, 530);
+    let mut source = fixture(width, height, true);
+    for pixel in source.rgba.as_chunks_mut::<4>().0 {
+        let colour = if pixel[3] == 0 { [0; 3] } else { [200, 90, 30] };
+        pixel[..3].copy_from_slice(&colour);
+    }
+    let png = codec::encode(&source, Target::Png).unwrap();
+    let tile = Job::open(&png, None).unwrap().tile(0).unwrap();
+    let at = |x: u32, y: u32| &tile[((y * SIDE + x) * 3) as usize..][..3];
+    for x in width / 2 - HALO..width / 2 + 8 {
+        assert_eq!(at(x, 40), [200, 90, 30], "column {x}");
+    }
+    assert_eq!(at(0, 40), [0; 3]);
 }
 
 #[test]

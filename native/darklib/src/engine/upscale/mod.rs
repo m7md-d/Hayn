@@ -7,8 +7,7 @@
 
 use std::io::Cursor;
 
-use image::imageops::{resize, FilterType};
-use image::{GrayImage, ImageEncoder};
+use image::ImageEncoder;
 
 use super::{
     codec::{self, Decoded, Target},
@@ -180,7 +179,9 @@ fn mirror(i: u32, size: u32) -> u32 {
 pub struct Job {
     source: Decoded,
     output: Decoded,
+    /// The colour tiles, then one more for each tile holding an alpha edge.
     tiles: Vec<Tile>,
+    colour_tiles: usize,
     done: Vec<bool>,
     icc: Option<Vec<u8>>,
 }
@@ -200,15 +201,27 @@ impl Job {
         } else {
             source
         };
-        let decoded = codec::decode(bytes, None).map_err(|_| Failure::Read)?;
+        let mut decoded = codec::decode(bytes, None).map_err(|_| Failure::Read)?;
         if (decoded.width, decoded.height) != (plan.width, plan.height) {
             return Err(Failure::Read);
         }
-        let output = output_with_alpha(&decoded)?;
-        let tiles = tiles(decoded.width, decoded.height);
+        let mut tiles = tiles(decoded.width, decoded.height);
+        let colour_tiles = tiles.len();
+        let transparent = decoded.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 255);
+        if transparent {
+            let edges: Vec<Tile> = tiles
+                .iter()
+                .copied()
+                .filter(|tile| has_alpha_edge(&decoded, tile))
+                .collect();
+            tiles.extend(edges);
+            spread_colour(&mut decoded);
+        }
+        let output = canvas(&decoded, transparent);
         Ok(Self {
             done: vec![false; tiles.len()],
             tiles,
+            colour_tiles,
             output,
             source: decoded,
             icc: metadata::extract(bytes).icc,
@@ -220,6 +233,7 @@ impl Job {
     }
 
     /// The model's input for tile `index`: SIDE × SIDE RGB, 8 bits, row-major.
+    /// An alpha tile is the transparency as a grey image.
     pub fn tile(&self, index: u32) -> Result<Vec<u8>> {
         let tile = *self.tiles.get(index as usize).ok_or(Failure::Engine)?;
         let Decoded {
@@ -227,13 +241,18 @@ impl Job {
             height,
             rgba,
         } = &self.source;
+        let alpha = index as usize >= self.colour_tiles;
         let mut rgb = Vec::with_capacity((SIDE * SIDE * 3) as usize);
         for row in 0..SIDE {
             let y = mirror(tile.window_y + row, *height);
             for column in 0..SIDE {
                 let x = mirror(tile.window_x + column, *width);
                 let at = ((y * width + x) * 4) as usize;
-                rgb.extend_from_slice(&rgba[at..at + 3]);
+                if alpha {
+                    rgb.extend_from_slice(&[rgba[at + 3]; 3]);
+                } else {
+                    rgb.extend_from_slice(&rgba[at..at + 3]);
+                }
             }
         }
         Ok(rgb)
@@ -246,19 +265,23 @@ impl Job {
         if enlarged.len() != stride * (SIDE * SCALE) as usize {
             return Err(Failure::Engine);
         }
+        let alpha = index as usize >= self.colour_tiles;
         let width = self.output.width;
         let count = ((tile.right - tile.x) * SCALE) as usize;
         for row in tile.y * SCALE..tile.bottom * SCALE {
             let from = (row - tile.window_y * SCALE) as usize * stride
                 + ((tile.x - tile.window_x) * SCALE * 3) as usize;
             let to = ((row * width + tile.x * SCALE) * 4) as usize;
-            for (src, dst) in enlarged[from..from + count * 3]
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .zip(self.output.rgba[to..to + count * 4].as_chunks_mut::<4>().0)
-            {
-                dst[..3].copy_from_slice(src);
+            let pixels = enlarged[from..from + count * 3].as_chunks::<3>().0.iter();
+            let output = self.output.rgba[to..to + count * 4].as_chunks_mut::<4>().0;
+            for ((column, src), dst) in (tile.x * SCALE..).zip(pixels).zip(output) {
+                if alpha {
+                    let grey = src.iter().map(|&c| u16::from(c)).sum::<u16>() / 3;
+                    let (low, high) = alpha_range(&self.source, column / SCALE, row / SCALE);
+                    dst[3] = (grey as u8).clamp(low, high);
+                } else {
+                    dst[..3].copy_from_slice(src);
+                }
             }
         }
         self.done[index as usize] = true;
@@ -321,29 +344,86 @@ fn png(output: Decoded) -> Result<Vec<u8>> {
     Ok(out.into_inner())
 }
 
-/// The output canvas: opaque, or the source alpha resized (the model sees
-/// only RGB).
-fn output_with_alpha(source: &Decoded) -> Result<Decoded> {
+/// The output canvas: opaque, or the source alpha repeated. That is already
+/// right wherever the transparency is flat; the alpha tiles redraw the rest.
+fn canvas(source: &Decoded, transparent: bool) -> Decoded {
     let (width, height) = (source.width * SCALE, source.height * SCALE);
     let mut rgba = vec![255; (width as usize) * (height as usize) * 4];
-    let pixels = source.rgba.as_chunks::<4>().0;
-    if pixels.iter().any(|pixel| pixel[3] != 255) {
-        let alpha = GrayImage::from_vec(
-            source.width,
-            source.height,
-            pixels.iter().map(|pixel| pixel[3]).collect(),
-        )
-        .ok_or(Failure::Read)?;
-        let alpha = resize(&alpha, width, height, FilterType::Triangle);
-        for (pixel, alpha) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(alpha.into_raw()) {
-            pixel[3] = alpha;
+    if transparent {
+        for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (i % width as usize, i / width as usize);
+            let scale = SCALE as usize;
+            let from = y / scale * source.width as usize + x / scale;
+            pixel[3] = source.rgba[from * 4 + 3];
         }
     }
-    Ok(Decoded {
+    Decoded {
         width,
         height,
         rgba,
+    }
+}
+
+/// The least and greatest alpha of a source pixel and its eight neighbours.
+/// The model's alpha is kept inside it, so flat areas stay exactly flat: no
+/// dust on a transparent background, no pinholes in an opaque shape.
+fn alpha_range(source: &Decoded, x: u32, y: u32) -> (u8, u8) {
+    let (mut low, mut high) = (255, 0);
+    for y in y.saturating_sub(1)..(y + 2).min(source.height) {
+        for x in x.saturating_sub(1)..(x + 2).min(source.width) {
+            let alpha = source.rgba[((y * source.width + x) * 4 + 3) as usize];
+            low = low.min(alpha);
+            high = high.max(alpha);
+        }
+    }
+    (low, high)
+}
+
+/// Whether the transparency changes inside `tile` or one pixel around it.
+/// Elsewhere `alpha_range` leaves the model nothing to decide.
+fn has_alpha_edge(source: &Decoded, tile: &Tile) -> bool {
+    let alpha = |x: u32, y: u32| source.rgba[((y * source.width + x) * 4 + 3) as usize];
+    let first = alpha(tile.x, tile.y);
+    (tile.y.saturating_sub(1)..(tile.bottom + 1).min(source.height)).any(|y| {
+        (tile.x.saturating_sub(1)..(tile.right + 1).min(source.width)).any(|x| alpha(x, y) != first)
     })
+}
+
+/// Carries the visible colour HALO pixels into full transparency. Editors
+/// leave black there, and the model would mix it into the visible edge.
+fn spread_colour(image: &mut Decoded) {
+    let (width, height) = (image.width as usize, image.height as usize);
+    let pixels = image.rgba.as_chunks_mut::<4>().0;
+    let mut coloured: Vec<bool> = pixels.iter().map(|pixel| pixel[3] != 0).collect();
+    let neighbours = |i: usize| {
+        let (x, y) = (i % width, i / width);
+        [
+            (x > 0).then(|| i - 1),
+            (x + 1 < width).then(|| i + 1),
+            (y > 0).then(|| i - width),
+            (y + 1 < height).then(|| i + width),
+        ]
+        .into_iter()
+        .flatten()
+    };
+    let mut edge: Vec<u32> = (0..pixels.len())
+        .filter(|&i| coloured[i] && neighbours(i).any(|n| !coloured[n]))
+        .map(|i| i as u32)
+        .collect();
+    for _ in 0..HALO {
+        let mut next = Vec::new();
+        for from in edge {
+            let colour = pixels[from as usize];
+            for to in neighbours(from as usize) {
+                if !coloured[to] {
+                    coloured[to] = true;
+                    pixels[to][..3].copy_from_slice(&colour[..3]);
+                    next.push(to as u32);
+                }
+            }
+        }
+        edge = next;
+    }
 }
 
 #[cfg(test)]

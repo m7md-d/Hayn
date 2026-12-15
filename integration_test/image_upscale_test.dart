@@ -124,15 +124,16 @@ void main() {
           ),
         );
         try {
-          final more = find.text('More');
-          await _until(tester, () => more.evaluate().isNotEmpty);
-          await tester.tap(more);
+          // The bar shows the tool itself when it fits, or keeps it in More.
+          final more = find.text('More'), upscale = find.text('Upscale photo');
           await _until(
             tester,
-            () => find.text('Upscale photo').evaluate().isNotEmpty,
+            () => more.evaluate().isNotEmpty || upscale.evaluate().isNotEmpty,
           );
+          if (upscale.evaluate().isEmpty) await tester.tap(more);
+          await _until(tester, () => upscale.evaluate().isNotEmpty);
           await tester.pump(const Duration(milliseconds: 500));
-          await tester.tap(find.text('Upscale photo'));
+          await tester.tap(upscale);
 
           await _until(
             tester,
