@@ -1859,7 +1859,7 @@ abstract class AppLocalizations {
   /// No description provided for @compressPreviewLabel.
   ///
   /// In en, this message translates to:
-  /// **'Preview'**
+  /// **'Compressed'**
   String get compressPreviewLabel;
 
   /// No description provided for @compressOriginalFileSize.

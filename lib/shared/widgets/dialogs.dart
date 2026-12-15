@@ -84,6 +84,9 @@ class _HaynConfirmDialog extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
       insetPadding: const EdgeInsets.all(AppSpacing.lg),
+      // Wider than any portrait phone leaves room for, so only tablets and
+      // landscape are capped.
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 400),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,

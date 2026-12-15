@@ -1004,7 +1004,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressOriginalLabel => 'Original';
 
   @override
-  String get compressPreviewLabel => 'Preview';
+  String get compressPreviewLabel => 'Compressed';
 
   @override
   String get compressOriginalFileSize => 'Original file size';

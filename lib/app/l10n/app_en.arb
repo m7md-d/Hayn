@@ -348,7 +348,7 @@
   "surgicalConfirmTitle": "Replace original?",
   "surgicalConfirmMessage": "The original is moved to trash and reversible for the configured retention period.",
   "compressOriginalLabel": "Original",
-  "compressPreviewLabel": "Preview",
+  "compressPreviewLabel": "Compressed",
   "compressOriginalFileSize": "Original file size",
   "compressResultFileSize": "Compressed file size",
   "compressOpenComparison": "Open comparison",
