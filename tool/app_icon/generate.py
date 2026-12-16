@@ -14,6 +14,8 @@ Outputs, overwritten in place:
       legacy PNG mipmaps for API 24-25 (minSdk 24)
   docs/brand/hayn-icon.png
       the README header mark, clipped to iOS's icon shape
+  docs/brand/*.svg
+      the mark and the full icon as vectors, for designers (docs/35-BRAND.md)
   assets/brand/app_icon_light.png, app_icon_dark.png
       the About screen's mark on iOS, in iOS's icon shape: the light icon,
       and the dark glyph on the app's dark card colour (iOS gives no API for
@@ -242,6 +244,22 @@ def generate_readme_mark(work):
     png_tool(raw, ROOT / "docs/brand/hayn-icon.png", 276, "ios-mask")
 
 
+def generate_brand_svgs():
+    # Full-bleed icons: each platform applies its own corner shape.
+    out = ROOT / "docs/brand"
+    out.mkdir(parents=True, exist_ok=True)
+    marks = {
+        "hayn-icon-light.svg": icon_svg(plate=PLATE, fg="#FFFFFF", frame_color="#FFFFFF"),
+        "hayn-icon-dark.svg": icon_svg(plate=APP_DARK_PLATE, fg=DARK_GLYPH, frame_color=DARK_GLYPH[1]),
+        "hayn-mark-white.svg": icon_svg(plate=None, fg="#FFFFFF", frame_color="#FFFFFF"),
+        "hayn-mark-black.svg": icon_svg(plate=None, fg="#000000", frame_color="#000000"),
+        "hayn-mark-blue.svg": icon_svg(plate=None, fg=DARK_GLYPH, frame_color=DARK_GLYPH[1]),
+    }
+    for name, svg in marks.items():
+        (out / name).write_text(
+            svg.replace("<svg ", f"<!-- {GENERATED} -->\n<svg ", 1) + "\n", encoding="utf-8")
+
+
 def generate_app_marks(work):
     # The About screen's icon, in the app's light and dark themes.
     out = ROOT / "assets/brand"
@@ -264,6 +282,7 @@ def main():
         generate_ios(work)
         generate_android(work)
         generate_readme_mark(work)
+        generate_brand_svgs()
         generate_app_marks(work)
     finally:
         shutil.rmtree(work, ignore_errors=True)

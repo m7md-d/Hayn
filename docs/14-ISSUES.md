@@ -2188,7 +2188,7 @@
 
 ### BUILD-09 · P1 · فحص Flutter والجسر يفشلان في CI منذ 2026-11-29
 
-- **تحديث (2026-12-16):** CI نجح مرتين في 2026-12-11 و2026-12-12، ثم فشل في كل الرفعات بعدها حتى 2026-12-15. التشغيلات الثلاثة التي فُحصت فشلت في خطوة `flutter analyze` وحدها. السبب تحذيرا `unused_import` لـ`flutter/scheduler.dart` في `animation_comparison_test.dart` و`animation_comparison_player_test.dart`. حُذف السطران، والتحليل يخرج بـ0 محليًا و483 اختبارًا نجحت.
+- **تحديث (2026-12-16):** CI نجح مرتين في 2026-12-11 و2026-12-12، ثم فشل في كل الرفعات بعدها حتى 2026-12-15. التشغيلات الثلاثة التي فُحصت فشلت في خطوة `flutter analyze` وحدها. السبب تحذيرا `unused_import` لـ`flutter/scheduler.dart` في `animation_comparison_test.dart` و`animation_comparison_player_test.dart`. حُذف السطران، والتحليل يخرج بـ0 محليًا و483 اختبارًا نجحت. **ثم نجح CI على GitHub** في 2026-12-16 (`9e44076`).
 - **الحالة:** أُصلح محليًا (2026-12-11): `flutter analyze --no-fatal-infos` يخرج بـ0، وتبقى 108 ملاحظات فصل Material ظاهرة. CI لم يُرَ أخضر بعد.
 - **السبب الأول:** [ci.yml](../.github/workflows/ci.yml) بقي على Flutter 3.47.2 بعد ترقية الجهازين إلى 3.50.1 (2026-11-26)، فرفضت `flutter pub get --enforce-lockfile` القفل.
 - **الإصلاح:** `FLUTTER_VERSION: 3.50.1`، وحُدّث الإصدار في [13-DEVELOPMENT](13-DEVELOPMENT.md) و[20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md) و[12-STABILIZATION](12-STABILIZATION.md). نجحت الخطوة محليًا والقفل لم يتغير.
@@ -2515,6 +2515,20 @@
 - **العرض:** شاشة مقارنة الضغط تسمّي الناتج «Preview»، بينما العربية «بعد الضغط» ورفع الدقة «Upscaled».
 - **الإصلاح:** `compressPreviewLabel` الإنجليزي صار «Compressed». يظهر أيضًا في مقارنة الصور المتحركة.
 - **التحقق:** بصريًا على محاكي الآيفون والآيباد. مقارنة الصور المتحركة لم تُفتح للتحقق.
+
+### UI-67 · P3 · رفع الدقة يعرض «أُضيفت مهمة ضغط»
+
+- **الحالة (2026-12-16):** مفتوح. النص يحتاج موافقة المستخدم.
+- **العرض:** بعد حفظ صورة مرفوعة الدقة تظهر رسالة «أُضيفت مهمة ضغط».
+- **السبب:** فرع `_isUpscale` في [شاشة الضغط](../lib/features/image_ops/presentation/compress_screen.dart) يستدعي `compressQueued(1)` بعد إضافة `ImageUpscaleTask`.
+- **معيار الإغلاق:** نص معتمد لرفع الدقة بالعربية والإنجليزية، واختبار واجهة يفرّق بين المهمتين.
+
+### STORE-10 · P2 · مكتبات Qualcomm المغلقة في APK وتوافقها مع GPL-3
+
+- **الحالة (2026-12-16):** مفتوح. السؤال القانوني غير محسوم ويحتاج رأي مختص.
+- **الدليل:** [fallin-npu-runtime.gradle](../android/fallin-npu-runtime.gradle) يضم خمس مكتبات من `qnn-runtime` و`litert-npu-runtime-qualcomm` إلى بناء Android. نصوص رخصها تُنسخ إلى أصول التطبيق، ولا تظهر في جدول الرخص في [README](../README.md)، ولا يضيفها `LicenseRegistry` في [main.dart](../lib/main.dart).
+- **النطاق:** Android وحده. لا تدخل نسخة iOS.
+- **معيار الإغلاق:** قرار ببقائها أو إخراجها من APK المنشور. وإن بقيت، تُذكر في README وصفحة الرخص.
 
 ### UI-47 · P3 · لمس صف في الإعدادات يضيء زوايا البطاقة
 
