@@ -79,8 +79,20 @@ rav1d = { version = "1.1.0", default-features = false, features = [
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 
-# rav1d 1.1.0 as published lacks src/arm/asm-offsets.h, which three arm64
-# assembly files include; its repository at the same tag has it (PERF-05).
-# Back to crates.io once a release ships the header.
+# rav1d as it ships, in debug builds too (Hayn IMG-54, UI-64). Its debug checks
+# are for its own development: one records a backtrace per memory borrow, which
+# kept a 24 MP photo decoding for minutes, and the overflow check ends a worker
+# thread on damaged data where C's wrapping is meant, leaving the decode waiting
+# for it forever.
+[profile.dev.package.rav1d]
+debug-assertions = false
+overflow-checks = false
+
+# rav1d from its repository, pinned to a commit of its main branch. Two reasons:
+# - 1.1.0 ends the process on an AVIF whose picture data is damaged (Hayn
+#   IMG-54); fixed upstream in 6c6f4637 (2026-09-15), not in a release yet.
+# - 1.1.0 as published lacks src/arm/asm-offsets.h, which three arm64 assembly
+#   files include (PERF-05).
+# Back to crates.io once a release has both.
 [patch.crates-io]
-rav1d = { git = "https://github.com/memorysafety/rav1d", tag = "v1.1.0" }
+rav1d = { git = "https://github.com/memorysafety/rav1d", rev = "1cdd04065421c51acf1900a5fbb03dcd4da344ed" }

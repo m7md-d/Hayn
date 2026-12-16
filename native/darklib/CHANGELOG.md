@@ -21,6 +21,10 @@ the engine API may change between minor versions.
   than the grid, are refused. `isobmff::items` lists a file's items.
 
 ### Fixed
+- An AVIF with damaged picture data is refused instead of ending the process
+  (Hayn IMG-54). `rav1d` 1.1.0 panicked inside its C entry point; it is now
+  pinned to a later commit of its repository with the fix. Decoded pixels of
+  every fixture are unchanged.
 - `encode_avif_sequence` returns without an error when its progress listener
   has gone (Hayn ANIM-12). The bridge does not await the function's result,
   so the cancel error surfaced as an unhandled error on every cancel. The
