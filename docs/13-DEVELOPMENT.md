@@ -180,6 +180,24 @@ org.gradle.daemon.idletimeout=60000
 
 المراجع: [Gradle Daemon](https://docs.gradle.org/current/userguide/gradle_daemon.html)، [Tooling API](https://docs.gradle.org/current/userguide/tooling_api.html).
 
+## ترسانة AVIF — 2026-12-17
+
+[avif_arsenal.py](../tool/avif_arsenal.py) يولّد من الصفر في `build/avif-arsenal` ‏95 ملفًا سليمًا غريبًا (الأعماق والعينات اللونية والشبكات والطبقات والسلاسل وHDR وحاويات أحجامها خاطئة، بمرمّزات aom وSVT وApple) و240 تالفًا، مع صورة libavif لكل سليم للمقارنة. لا يُحفظ ناتجه في المستودع. يحتاج `avifenc` و`avifdec`، وما ينقص الجهاز (`libsvtav1` أو macOS أو خيار في إصدار أقدم) يُطبع كمتخطّى. كل تغيير في فك AVIF أو عرضه أو ضغطه يمر بهما:
+
+```sh
+# Rust: ضمن أمر الاختبارات المعتاد وCI
+python3 tool/hdr_fixtures.py rust cargo test --manifest-path native/darklib/Cargo.toml --locked --test avif_arsenal
+# العارض الحقيقي، ولا يقرأ مكتبة الصور ولا يكتب فيها
+tool/test_avif_arsenal.sh ios-simulator
+tool/test_avif_arsenal.sh iphone [udid]
+tool/test_avif_arsenal.sh android <serial>
+```
+
+- [avif_arsenal.rs](../native/darklib/tests/avif_arsenal.rs): لا سليم يُعد تالفًا، وما يرفضه libavif لتلف صورته يُرصد، والبكسلات تطابق libavif. العيوب المفتوحة في `KNOWN_WRONG`، والاختبار يفشل إذا صُلح أحدها وبقي في القائمة.
+- [avif_arsenal_test.dart](../integration_test/avif_arsenal_test.dart): السليم يُعرض، والتالف يُعرض ما بقي منه أو تظهر رسالة التعذّر، ولا شاشة سوداء صامتة.
+- حالة جديدة تُضاف في `encoders` أو `containers` في السكربت، فتدخل الاختبارين تلقائيًا.
+- على الآيفون تُثبَّت نسخة الاختبار فوق التطبيق مع بقاء بياناته، ثم نسخة release. وعلى Android حزمة مستقلة تُحذف بعده.
+
 ## الاختبار على هاتف Android — 2026-09-29
 
 ```sh

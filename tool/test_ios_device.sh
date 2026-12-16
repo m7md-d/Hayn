@@ -42,7 +42,12 @@ copy_dir() {
       --source "$f" --destination "Documents/$dest/$(basename "$f")" >/dev/null
   done
 }
-if [[ "$TARGET" == *video_hdr_test.dart ]]; then
+if [[ "$TARGET" == *avif_arsenal_test.dart ]]; then
+  xcrun devicectl device copy to --device "$DEVICE" \
+    --domain-type appDataContainer --domain-identifier "$BUNDLE_ID" \
+    --source build/avif-arsenal/bundle.json \
+    --destination Documents/avif-arsenal.json >/dev/null
+elif [[ "$TARGET" == *video_hdr_test.dart ]]; then
   xcrun devicectl device copy to --device "$DEVICE" \
     --domain-type appDataContainer --domain-identifier "$BUNDLE_ID" \
     --source native/darkvid/tests/fixtures/hevc_pq_colr_unspecified.mp4 \
