@@ -14,7 +14,17 @@ abstract class VideoPlayback extends ValueNotifier<VideoPlayerValue> {
 
   /// [together] asks for a player that [playTogether] can start on a shared
   /// clock; on iOS that is the native player even for a centered aperture.
-  static Future<VideoPlayback> open(File file, {bool together = false}) async {
+  ///
+  /// [mixAudio] is for a muted player beside another one. On Android a player
+  /// otherwise takes the audio focus as it starts, and the system pauses
+  /// whichever held it, muted or not (UI-39). The plugin keeps this choice in
+  /// one shared place and reads it when a player is created, so await one
+  /// `open` before the next when their values differ.
+  static Future<VideoPlayback> open(
+    File file, {
+    bool together = false,
+    bool mixAudio = false,
+  }) async {
     final override = debugOpen;
     if (override != null) return override(file);
     if (Platform.isIOS) {
@@ -26,6 +36,9 @@ abstract class VideoPlayback extends ValueNotifier<VideoPlayerValue> {
       viewType: Platform.isIOS
           ? VideoViewType.platformView
           : VideoViewType.textureView,
+      videoPlayerOptions: Platform.isIOS
+          ? null
+          : VideoPlayerOptions(mixWithOthers: mixAudio),
     );
     try {
       await controller.initialize();

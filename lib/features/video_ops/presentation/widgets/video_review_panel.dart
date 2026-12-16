@@ -284,20 +284,19 @@ class _VideoComparisonPlayerState extends State<VideoComparisonPlayer>
     VideoPlayback? before;
     VideoPlayback? after;
     try {
-      await Future.wait([
-        VideoPlayback.open(
-          widget.files.original,
-          together: true,
-        ).then((p) => before = p),
-        VideoPlayback.open(
-          widget.files.output,
-          together: true,
-        ).then((p) => after = p),
-      ]);
+      // One after the other: only the original mixes its audio, see
+      // [VideoPlayback.open].
+      before = await VideoPlayback.open(
+        widget.files.original,
+        together: true,
+        mixAudio: true,
+      );
       if (!mounted) return;
-      await before!.setVolume(0);
+      after = await VideoPlayback.open(widget.files.output, together: true);
+      if (!mounted) return;
+      await before.setVolume(0);
       if (widget.files.start > Duration.zero) {
-        await before!.seekTo(widget.files.start);
+        await before.seekTo(widget.files.start);
       }
       if (!mounted) return;
       setState(() {
