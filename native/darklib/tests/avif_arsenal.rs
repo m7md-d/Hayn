@@ -26,13 +26,7 @@ const REFUSED: &[&str] = &["clean_aperture", "libavif_clap"];
 
 /// Open defects, by tag or name. A file here that comes out right fails the
 /// test: the defect is fixed, take it off the list.
-const KNOWN_WRONG: &[(&str, &str)] = &[
-    (
-        "container_colour",
-        "IMG-57: the container's matrix is ignored",
-    ),
-    ("libavif130_pq_rgb_unspecified_stream", "IMG-57"),
-];
+const KNOWN_WRONG: &[(&str, &str)] = &[];
 
 struct Entry {
     name: String,
@@ -121,6 +115,23 @@ fn difference(entry: &Entry, ours: &codec::Decoded) -> f64 {
         .map(|(a, b)| u64::from(a.abs_diff(*b)))
         .sum();
     total as f64 / ours.rgba.len() as f64
+}
+
+/// Limited-range grey is stretched to full range like any other image. Other
+/// readers show it washed out, so the encoded picture is the reference.
+#[test]
+fn limited_range_grey_is_expanded() {
+    let grey = |name: &str| {
+        let path = root().join("sound").join(format!("{name}.avif"));
+        codec::decode(&std::fs::read(path).unwrap(), None)
+            .unwrap()
+            .rgba
+    };
+    let (full, limited) = (grey("d8_y400"), grey("d8_y400__container_limited"));
+    for (f, l) in full.iter().zip(&limited).step_by(4) {
+        let wanted = ((f64::from(*f) - 16.0) * 255.0 / 219.0).clamp(0.0, 255.0);
+        assert!((f64::from(*l) - wanted).abs() <= 1.0, "{f} gave {l}");
+    }
 }
 
 /// A sound file decodes to libavif's picture. A box that ends past the file

@@ -24,6 +24,11 @@ the engine API may change between minor versions.
   than the grid, are refused. `isobmff::items` lists a file's items.
 
 ### Fixed
+- AVIF samples are converted with the matrix and range of the container's
+  `nclx`, which governs over the AV1 stream (Hayn IMG-57). The stream's were
+  used, so files that leave its colour out, as libavif 1.3.0 writes them,
+  decoded in wrong colours. FCC, SMPTE 240M, YCgCo and primaries-derived
+  matrices are converted too; others are refused instead of read as BT.601.
 - A layered AVIF (progressive) decodes to its last layer (Hayn IMG-56). The
   first and coarsest was taken: refused when its size differed, or used
   without a word. A file whose last layer is lost is refused as damaged.

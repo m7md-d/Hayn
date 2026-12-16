@@ -90,7 +90,9 @@ class Arsenal:
         reads = self.reads(path, png)
         # avifdec writes the stored pixels; DarkLib turns and crops them.
         stored = any(box in data for box in (b"irot", b"imir", b"clap"))
-        reference = reads and not stored
+        # It writes limited-range grey without expanding it (black comes out
+        # as 16), as ImageIO and FFmpeg do; DarkLib gives the encoded values.
+        reference = reads and not stored and "grey_limited" not in tags
         if reference:
             shutil.copy(png, self.out / "reference" / f"{name}.png")
         self.rows.append((name, "sound", reads, reference, tags))
@@ -148,6 +150,10 @@ def encoders(arsenal, scratch):
     aom("limited_range", "-r", "limited", small)
     aom("lowest_quality", "-q", "1", small)
     aom("identity_matrix", "--cicp", "1/13/0", "-y", "444", small)
+    for matrix in (1, 4, 5, 6, 7, 8, 9, 12):
+        aom(f"matrix{matrix}", "--cicp", f"1/13/{matrix}", "-y", "444", small)
+    aom("display_p3", "--cicp", "12/13/6", small)
+    aom("bt2020_sdr", "-d", "10", "--cicp", "9/14/9", small)
     aom("pq", "-d", "10", "--cicp", "9/16/9", small, tags=("hdr",))
     aom("hlg", "-d", "10", "--cicp", "9/18/9", small, tags=("hdr",))
     aom("bits16", "-d", "8,8", deep)
@@ -218,14 +224,32 @@ def containers(arsenal, scratch):
 
 
 def container_colour(arsenal, scratch):
-    """An SDR image whose colour matrix only the container states, as libavif
-    1.3.0 wrote them: its PQ file with the container's colour set to sRGB."""
-    data = bytearray((FIXTURES / "libavif130_pq_rgb_unspecified_stream.avif").read_bytes())
-    at = data.index(b"nclx") + 4
-    if data[at:at + 6] != bytes((0, 9, 0, 16, 0, 0)):
-        raise RuntimeError("the PQ fixture's nclx is not 9/16/0")
-    data[at:at + 6] = bytes((0, 1, 0, 13, 0, 0))
-    arsenal.sound("container_matrix_only", bytes(data), "container_colour", scratch=scratch)
+    """The container's `colr` governs over the AV1 stream (ISO/IEC 23000-22):
+    sound files whose `nclx` says something else than their stream, or says
+    what the stream leaves out, as libavif 1.3.0 writes them."""
+    def recoloured(data, matrix=None, full=None, cicp=None):
+        data = bytearray(data)
+        at = data.index(b"nclx") + 4
+        if cicp:
+            data[at:at + 6] = struct.pack(">HHH", *cicp)
+        if matrix is not None:
+            data[at + 4:at + 6] = struct.pack(">H", matrix)
+        if full is not None:
+            data[at + 6] = 0x80 if full else 0
+        return bytes(data)
+
+    # An SDR image from the PQ ones, whose streams carry no colour.
+    for name, matrix in (("rgb", 0), ("yuv", 9)):
+        data = (FIXTURES / f"libavif130_pq_{name}_unspecified_stream.avif").read_bytes()
+        arsenal.sound(f"colour_only_in_container_{name}", recoloured(data, cicp=(1, 13, matrix)),
+                      scratch=scratch)
+    for source in ("d8_y444", "d10_y420", "d8_y400", "grid", "matrix1"):
+        data = (arsenal.out / "sound" / f"{source}.avif").read_bytes()
+        for name, change in (("matrix_709", {"matrix": 1}), ("matrix_2020", {"matrix": 9}),
+                             ("limited", {"full": False}), ("unspecified", {"matrix": 2})):
+            tags = ("grey_limited",) if (source, name) == ("d8_y400", "limited") else ()
+            arsenal.sound(f"{source}__container_{name}", recoloured(data, **change), *tags,
+                          scratch=scratch)
 
 
 def damage(arsenal, scratch):
