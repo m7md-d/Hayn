@@ -394,28 +394,30 @@ pub fn read_item_by_id(b: &[u8], id: u32) -> Option<Vec<u8>> {
     }
 }
 
-/// Whether the file ends inside its media data: an unfinished download or
-/// copy. The other readers here refuse such a file at that box.
-pub fn media_data_cut(b: &[u8]) -> bool {
+/// Where the `mdat` box starts that the file ends inside of: an unfinished
+/// download or copy, or a wrong size. The other readers here refuse such a
+/// file at that box, whether or not an image's own data is all there.
+pub fn cut_media_box(b: &[u8]) -> Option<usize> {
     let mut at = 0usize;
-    while let (Some(size), Some(typ)) = (be_u32(b, at), b.get(at + 4..at + 8)) {
+    loop {
+        let size = be_u32(b, at)?;
+        let cut = (b.get(at + 4..at + 8)? == b"mdat").then_some(at);
         let size = match size {
-            0 => return false, // to the end of the file, wherever that is
+            0 => return None, // to the end of the file, wherever that is
             1 => match b.get(at + 8..at + 16) {
                 Some(s) => u64::from_be_bytes(s.try_into().unwrap()),
-                None => return typ == b"mdat",
+                None => return cut,
             },
             s => u64::from(s),
         };
         if size < 8 {
-            return false;
+            return None;
         }
         match usize::try_from(size).ok().and_then(|s| at.checked_add(s)) {
             Some(end) if end <= b.len() => at = end,
-            _ => return typ == b"mdat",
+            _ => return cut,
         }
     }
-    false
 }
 
 /// Whether item `id`'s data lies outside the file, as in an unfinished

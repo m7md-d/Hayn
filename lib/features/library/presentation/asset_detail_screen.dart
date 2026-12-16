@@ -22,6 +22,7 @@ import '../../../shared/widgets/widgets.dart';
 import '../../image_ops/data/image_upscale_task.dart';
 import '../../image_ops/data/gallery_saver.dart';
 import '../../image_ops/data/metadata.dart';
+import '../../image_ops/data/native_image_encoder.dart';
 import '../../image_ops/data/original_rendition.dart';
 import '../../image_ops/data/output_name.dart';
 import '../../image_ops/data/platform_pixels.dart';
@@ -1202,6 +1203,9 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
         });
         return;
       }
+      // iOS would paint a damaged AVIF black without an error (IMG-55): what
+      // the library gave stays, or the page says it could not show it.
+      if (await NativeImageEncoder.refusesDamaged(origin)) return;
       // Same bound as the compare preview; only the Android AVIF/HEIC bridge
       // (IMG-13) uses it, other images stay at full resolution.
       final data = await PlatformPixels.forDisplay(origin, maxEdge: 4096);

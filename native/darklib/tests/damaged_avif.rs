@@ -74,3 +74,25 @@ fn damage_is_told_apart_from_what_is_not_supported() {
     }
     assert!(!codec::avif_damaged(b"not an image"));
 }
+
+/// A file that ends before its last `mdat` says it does, with every byte of
+/// the picture there, is sound: ImageIO and libavif show it (Hayn IMG-55).
+#[test]
+fn a_short_box_around_a_whole_picture_is_not_damage() {
+    for path in fixtures() {
+        let file = std::fs::read(&path).unwrap();
+        let mut tail = file.clone();
+        tail.extend_from_slice(&5000u32.to_be_bytes());
+        tail.extend_from_slice(b"mdat");
+        tail.extend_from_slice(&[0; 100]);
+        assert!(!codec::avif_damaged(&tail), "{} tail", path.display());
+
+        let at = file.windows(4).position(|w| w == b"mdat").unwrap() - 4;
+        let size = u32::from_be_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+        if at + size == file.len() {
+            let mut long = file.clone();
+            long[at..at + 4].copy_from_slice(&(size as u32 + 100).to_be_bytes());
+            assert!(!codec::avif_damaged(&long), "{} size", path.display());
+        }
+    }
+}

@@ -197,8 +197,13 @@ fn decode_still(bytes: &[u8], tone_map_pq: bool) -> Result<(u32, u32, Vec<u8>)> 
 /// cannot be judged (no image items, past the decode budget) is `false`.
 /// Rows are dropped as they come: the peak is one decoded item.
 pub fn is_damaged(bytes: &[u8]) -> bool {
-    if isobmff::media_data_cut(bytes) {
-        return true;
+    // Judge the items, not the box around them: one that ends past the file
+    // is read to the file's end. Item offsets count from the file's start, so
+    // they stay true.
+    if let Some(at) = isobmff::cut_media_box(bytes) {
+        let mut open_ended = bytes.to_vec();
+        open_ended[at..at + 4].fill(0);
+        return is_damaged(&open_ended);
     }
     let Some(primary) = isobmff::primary_item_id(bytes) else {
         return false;
