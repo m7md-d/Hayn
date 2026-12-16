@@ -45,6 +45,15 @@ Flutter 3.50.1 / Dart 3.14.0 (منذ 2026-11-26، ومعه CI). Java هو Temuri
 
 اختيرت الحزم بناءً على Flutter المثبت وAGP 8.11.1 في المشروع، لا بتنزيل كل إصدارات SDK. مرجع [توافق AGP 8.11](https://developer.android.com/build/releases/agp-8-11-0-release-notes)، و[تنزيل Android الرسمي](https://developer.android.com/studio)، و[Adoptium](https://adoptium.net/).
 
+## إصدار Android على GitHub — 2026-12-16
+
+[release.yml](../.github/workflows/release.yml) يُشغَّل يدويًا: Actions ← Release ← Run workflow. يأخذ آخر `main` (أو الفرع المختار)، ويشغّل فحوص CI، ويبني APK موقّعًا لـarm64، ثم يضع الوسم `vX.Y.Z` وينشره في Releases.
+
+- **الرقم:** من `version` في `pubspec.yaml`، ويجب أن يطابق `_appVersion` في `about_screen.dart` وإلا توقف. لا يرفعه ولا يعمل commit.
+- **رقم منشور من قبل:** يبني APK ويبقيه في صفحة التشغيل، ولا ينشره ولا يستبدل المنشور.
+- **التوقيع:** سرّان في المستودع، `ANDROID_KEYSTORE_BASE64` و`ANDROID_KEYSTORE_PASSWORD`، والـalias هو `hayn`. بدونهما يتوقف من البداية. `android/app/build.gradle.kts` يقرأ المفتاح من `HAYN_KEYSTORE` و`HAYN_KEYSTORE_PASSWORD`؛ والبناء المحلي بدونهما يوقّع بمفتاح debug كما كان.
+- **ضياع المفتاح:** لا تحديث بعده لمن ثبّت التطبيق إلا بحذفه وتثبيته من جديد.
+
 ## العمل اليومي
 
 افتح طرفية جديدة وأعد تشغيل المحرر ليقرأ البيئة الجديدة. داخل المشروع:

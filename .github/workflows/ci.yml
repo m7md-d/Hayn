@@ -11,6 +11,12 @@ on:
     branches: [main, bedrock]
   pull_request:
   workflow_dispatch:
+  # release.yml runs the checks before it builds its own signed APK.
+  workflow_call:
+    inputs:
+      checks_only:
+        type: boolean
+        default: false
 
 env:
   # Match the development machine (docs/13-DEVELOPMENT.md); analyzer results
@@ -89,7 +95,7 @@ jobs:
 
   android:
     name: Android release build (arm64)
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: ${{ !inputs.checks_only && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -114,7 +120,7 @@ jobs:
 
   ios:
     name: iOS release build (no signing)
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: ${{ !inputs.checks_only && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

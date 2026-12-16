@@ -96,3 +96,6 @@ app.*.map.json
 
 # Hayn related
 Hayn-App/
+docs/32-HISTORY.md
+docs/31-STORE-SCREENSHOTS.md
+tool/screenshots/photos/

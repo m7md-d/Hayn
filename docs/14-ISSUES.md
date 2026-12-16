@@ -920,6 +920,7 @@
 
 ### BUILD-04 · P2 · قياس release قديم والتوقيع للنشر غير مجهز
 
+- **الحالة (2026-12-16): نُفذ واختُبر محليًا، ولم يعمل على GitHub بعد.** [release.yml](../.github/workflows/release.yml) يبني APK موقّعًا بمفتاح ثابت من أسرار المستودع وينشره ([13-DEVELOPMENT](13-DEVELOPMENT.md)). السبب: مفتاح debug على GitHub يُولَّد من جديد في كل تشغيل، فلا يُحدَّث إصدار فوق سابقه. **الاختبار:** بناء من نسخة فيها ملفات Git وحدها بمفتاح مؤقت نجح (60.9MB)، والموقّع `CN=Hayn`، والإصدار 1.0.0، وarm64-v8a وحدها. **يُغلق** بعد أول تشغيل ناجح على GitHub بمفتاح المستخدم، وتثبيت إصدار فوق إصدار سابق له.
 - **الحالة (2026-09-30):** الحجم قيس؛ التوقيع للنشر باقٍ. release بعد BUILD-03: ‏APK **50.3MB** (arm64 فقط، مكتباته 46.8MB غير مضغوطة). على Galaxy S25 Edge: `extractNativeLibs=false`، ومجلد الشيفرة المثبت 48MB (`du`)، ومجلد oat غير مقروء بصلاحيات adb. التشغيل الأول 210ms بلا انهيار. الحجم لا يساوي حجم التنزيل من Play.
 - **الحالة السابقة:** يحتاج إعادة قياس بعد FFmpeg 3.6.2؛ ليس مانع debug.
 - **المواضع:** [pubspec.yaml](../pubspec.yaml)، [app/build.gradle.kts](../android/app/build.gradle.kts)، [قياسات الاستقرار](12-STABILIZATION.md).
@@ -2187,6 +2188,7 @@
 
 ### BUILD-09 · P1 · فحص Flutter والجسر يفشلان في CI منذ 2026-11-29
 
+- **تحديث (2026-12-16):** CI نجح مرتين في 2026-12-11 و2026-12-12، ثم فشل في كل الرفعات بعدها حتى 2026-12-15. التشغيلات الثلاثة التي فُحصت فشلت في خطوة `flutter analyze` وحدها. السبب تحذيرا `unused_import` لـ`flutter/scheduler.dart` في `animation_comparison_test.dart` و`animation_comparison_player_test.dart`. حُذف السطران، والتحليل يخرج بـ0 محليًا و483 اختبارًا نجحت.
 - **الحالة:** أُصلح محليًا (2026-12-11): `flutter analyze --no-fatal-infos` يخرج بـ0، وتبقى 108 ملاحظات فصل Material ظاهرة. CI لم يُرَ أخضر بعد.
 - **السبب الأول:** [ci.yml](../.github/workflows/ci.yml) بقي على Flutter 3.47.2 بعد ترقية الجهازين إلى 3.50.1 (2026-11-26)، فرفضت `flutter pub get --enforce-lockfile` القفل.
 - **الإصلاح:** `FLUTTER_VERSION: 3.50.1`، وحُدّث الإصدار في [13-DEVELOPMENT](13-DEVELOPMENT.md) و[20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md) و[12-STABILIZATION](12-STABILIZATION.md). نجحت الخطوة محليًا والقفل لم يتغير.
