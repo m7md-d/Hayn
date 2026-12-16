@@ -1,0 +1,130 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/app/l10n/app_localizations.dart';
+import 'package:hayn/app/theme/app_theme.dart';
+import 'package:hayn/features/library/presentation/asset_detail_screen.dart';
+import 'package:hayn/features/library/presentation/providers/asset_entity_cache.dart';
+import 'package:hayn/features/library/presentation/providers/library_provider.dart';
+import 'package:photo_manager/photo_manager.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// UI-64: a photo nothing can decode opens on the viewer's black background and
+// ends in "couldn't show", never in an endless spinner over the library.
+
+class _Library extends LibraryNotifier {
+  @override
+  LibraryState build() => const LibraryState(
+    entries: [LibraryEntry(id: 'broken', type: AssetType.image)],
+  );
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<void> loadMore() async {}
+}
+
+/// A photo Photos makes no thumbnail for; [origin] is what its file holds.
+class _Asset extends AssetEntity {
+  _Asset(this.origin)
+    : super(id: 'broken', typeInt: 1, width: 4920, height: 4920);
+
+  final Uint8List? origin;
+
+  @override
+  Future<Uint8List?> thumbnailDataWithSize(
+    ThumbnailSize size, {
+    ThumbnailFormat format = ThumbnailFormat.jpeg,
+    int quality = 95,
+    PMProgressHandler? progressHandler,
+    int frame = 0,
+    PMCancelToken? cancelToken,
+  }) async => null;
+
+  @override
+  Future<Uint8List?> get originBytes async => origin;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  tearDown(AssetEntityCache.clear);
+
+  const behind = Color(0xFFFF0000);
+
+  /// The viewer over a red page, as it opens over the library.
+  Future<AppLocalizations> open(WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [libraryProvider.overrideWith(_Library.new)],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          locale: const Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: const ColoredBox(
+            color: behind,
+            child: AssetDetailScreen(assetId: 'broken'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    return AppLocalizations.of(tester.element(find.byType(AssetDetailScreen)));
+  }
+
+  /// Black fills the page behind whatever it shows.
+  void expectBlackPage(WidgetTester tester) {
+    final black = find.descendant(
+      of: find.byType(PageView),
+      matching: find.byWidgetPredicate(
+        (w) => w is ColoredBox && w.color == Colors.black,
+      ),
+    );
+    expect(black, findsWidgets);
+    expect(
+      tester.getSize(black.first),
+      tester.getSize(find.byType(AssetDetailScreen)),
+    );
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 12; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets('a photo still loading is on black, not over the library', (
+    tester,
+  ) async {
+    AssetEntityCache.put('broken', _Asset(null));
+    await open(tester);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expectBlackPage(tester);
+    await settle(tester);
+  });
+
+  final cases = <String, _Asset?>{
+    'the library no longer gives it': null,
+    'its file is missing': _Asset(null),
+    'its bytes decode nowhere': _Asset(
+      Uint8List.fromList(List.generate(64, (i) => i)),
+    ),
+  };
+  for (final MapEntry(key: name, value: asset) in cases.entries) {
+    testWidgets('says it could not show a photo when $name', (tester) async {
+      if (asset != null) AssetEntityCache.put('broken', asset);
+      final l = await open(tester);
+      await settle(tester);
+      expect(find.text(l.viewerUnshowable), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expectBlackPage(tester);
+    });
+  }
+}

@@ -1814,6 +1814,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'The upscaling engine could not process the photo.';
 
   @override
+  String get upscaleQueued => 'Upscale task queued';
+
+  @override
   String get upscaleComputing => 'Upscaling…';
 
   @override

@@ -1004,7 +1004,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
               ),
             ),
       );
-      HaynSnack.success(context, l.compressQueued(1));
+      HaynSnack.success(context, l.upscaleQueued);
       Navigator.of(context).pop(true);
       return;
     }

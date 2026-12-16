@@ -623,6 +623,7 @@
   "upscaleEncodeFailed": "تعذّر ترميز الصورة الناتجة بصيغة PNG.",
   "upscaleSaveFailed": "تعذّر حفظ النسخة المحسّنة في الألبوم.",
   "upscaleEngineFailed": "تعذّرت معالجة الصورة بمحرك رفع الدقة.",
+  "upscaleQueued": "أُضيفت مهمة رفع الدقة",
   "upscaleComputing": "جارٍ رفع الدقة…",
   "upscaleAfterLabel": "بعد رفع الدقة"
 }

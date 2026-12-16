@@ -1849,6 +1849,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get upscaleEngineFailed => 'تعذّرت معالجة الصورة بمحرك رفع الدقة.';
 
   @override
+  String get upscaleQueued => 'أُضيفت مهمة رفع الدقة';
+
+  @override
   String get upscaleComputing => 'جارٍ رفع الدقة…';
 
   @override

@@ -3164,6 +3164,12 @@ abstract class AppLocalizations {
   /// **'The upscaling engine could not process the photo.'**
   String get upscaleEngineFailed;
 
+  /// No description provided for @upscaleQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscale task queued'**
+  String get upscaleQueued;
+
   /// No description provided for @upscaleComputing.
   ///
   /// In en, this message translates to:
