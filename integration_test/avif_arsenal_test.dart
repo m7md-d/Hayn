@@ -28,13 +28,7 @@ import 'package:photo_manager/photo_manager.dart';
 
 /// What only Android's own decoder could show, and Android 15's does not
 /// (seen on the API 35 emulator; Android 17 shows them all).
-const _notOnOldAndroid = {
-  'progressive', // IMG-56
-  'progressive10', // IMG-56
-  'progressive_alpha', // IMG-56
-  'layers_scaled', // IMG-56
-  'libavif130_pq_yuv_unspecified_stream',
-};
+const _notOnOldAndroid = {'libavif130_pq_yuv_unspecified_stream'};
 bool _allowed(String name) =>
     Platform.isAndroid &&
     const bool.fromEnvironment('HAYN_OLD_ANDROID') &&

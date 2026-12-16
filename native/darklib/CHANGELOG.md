@@ -24,6 +24,9 @@ the engine API may change between minor versions.
   than the grid, are refused. `isobmff::items` lists a file's items.
 
 ### Fixed
+- A layered AVIF (progressive) decodes to its last layer (Hayn IMG-56). The
+  first and coarsest was taken: refused when its size differed, or used
+  without a word. A file whose last layer is lost is refused as damaged.
 - An AVIF with damaged picture data is refused instead of ending the process
   (Hayn IMG-54). `rav1d` 1.1.0 panicked inside its C entry point; it is now
   pinned to a later commit of its repository with the fix. Decoded pixels of

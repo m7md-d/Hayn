@@ -232,7 +232,8 @@ def damage(arsenal, scratch):
     """Coded data overwritten or missing from some point on, as an unfinished
     download or a failing card leaves it."""
     names = [r[0] for r in arsenal.rows if r[1] == "sound" and "__" not in r[0]]
-    generated = ("d8_y420", "d10_y420", "alpha10", "grid")
+    generated = ("d8_y420", "d10_y420", "alpha10", "grid", "layers2", "layers_scaled",
+                 "progressive", "progressive_alpha")
     for name in names:
         if name not in generated and not (FIXTURES / f"{name}.avif").is_file():
             continue

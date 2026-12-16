@@ -27,7 +27,6 @@ const REFUSED: &[&str] = &["clean_aperture", "libavif_clap"];
 /// Open defects, by tag or name. A file here that comes out right fails the
 /// test: the defect is fixed, take it off the list.
 const KNOWN_WRONG: &[(&str, &str)] = &[
-    ("layers", "IMG-56: the first layer is taken, not the last"),
     (
         "container_colour",
         "IMG-57: the container's matrix is ignored",

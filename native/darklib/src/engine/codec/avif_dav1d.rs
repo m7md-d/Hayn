@@ -410,6 +410,10 @@ fn decode_obus(
         let mut settings = settings.assume_init();
         settings.n_threads = threads.clamp(1, 16) as _;
         settings.max_frame_delay = 1; // one still: no frame threading
+
+        // A layered image (progressive AVIF) is its last spatial layer; the
+        // default hands out every layer, the coarsest first (Hayn IMG-56).
+        settings.all_layers = 0;
         if let Some(limit) = pixel_limit {
             settings.frame_size_limit = limit;
         }
@@ -442,9 +446,15 @@ unsafe fn decode_with_ctx(
     let mut data = data.assume_init();
     let _ = dav1d_send_data(ctx, NonNull::new(&mut data));
 
+    // With one frame context a single call reads to the end of the data, and
+    // of a layered image gives the last layer found there.
     let mut pic = Dav1dPicture::default();
     let result = if dav1d_get_picture(ctx, NonNull::new(&mut pic)).0 == 0 {
-        let rows = picture_rows(&pic, threads, render, sink);
+        let rows = if last_layer(&pic) {
+            picture_rows(&pic, threads, render, sink)
+        } else {
+            Err(fail())
+        };
         dav1d_picture_unref(NonNull::new(&mut pic));
         rows
     } else {
@@ -452,6 +462,17 @@ unsafe fn decode_with_ctx(
     };
     dav1d_data_unref(NonNull::new(&mut data)); // no-op once send consumed it
     result
+}
+
+/// Whether `pic` is the last spatial layer its sequence header announces (bits
+/// 8 up of the operating point list them). With that layer's data lost the
+/// decoder gives a coarser one and no error.
+unsafe fn last_layer(pic: &Dav1dPicture) -> bool {
+    let (Some(seq), Some(frame)) = (pic.seq_hdr, pic.frame_hdr) else {
+        return true;
+    };
+    let layers = seq.as_ref().operating_points[0].idc >> 8;
+    layers == 0 || i64::from(frame.as_ref().spatial_id) == i64::from(layers.ilog2())
 }
 
 /// Rows converted per band: about 4 MB of RGBA for a 4032 px wide image.
