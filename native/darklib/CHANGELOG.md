@@ -8,6 +8,9 @@ the engine API may change between minor versions.
 ## [Unreleased]
 
 ### Added
+- `codec::avif_damaged` / `avif_damaged` (Hayn IMG-55): whether an AVIF's
+  coded data is damaged or cut short, the image and its alpha, apart from what
+  this library does not support. Rows are dropped, not collected.
 - `avif_sequence::encode_avif_sequence` (Hayn ANIM-11): animated AVIF frames
   through rav1e one at a time from raw straight-RGBA files, with an event per
   coded frame on a stream, into two IVF files (colour, alpha) for FFmpeg to mux. Byte for byte

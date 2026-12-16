@@ -273,6 +273,28 @@ abstract final class NativeImageEncoder {
   /// neither writing a profile or EXIF.
   static bool get androidHeic => onAndroid;
 
+  /// Whether ImageIO must not be given [source]: an AVIF with damaged picture
+  /// data, which it answers with a black picture and no error (IMG-55).
+  /// Recorded when refused, and decoded once for the same bytes. Always false
+  /// on Android, whose decoder fails on such a file by itself.
+  static Future<bool> refusesDamaged(Uint8List source) async {
+    if (onAndroid || ImageProbe.sniff(source) != SniffedFormat.avif) {
+      return false;
+    }
+    final damaged = await (_damaged[source] ??= DarkLibCore.avifDamaged(
+      source,
+    ));
+    if (damaged != true) return false;
+    MediaDiagnostics.record(
+      MediaBackend.darklib,
+      MediaOperation.probe,
+      MediaDiagnosticCode.damagedSource,
+    );
+    return true;
+  }
+
+  static final _damaged = Expando<Future<bool?>>();
+
   /// The engine behind [bakeUpright] on this platform.
   static MediaBackend get bakeBackend =>
       onAndroid ? MediaBackend.androidDecoder : MediaBackend.imageIO;
@@ -306,6 +328,7 @@ abstract final class NativeImageEncoder {
     BakeColours colours = BakeColours.keep,
   }) async {
     final backend = bakeBackend;
+    if (await refusesDamaged(source)) return null;
     try {
       final android = backend == MediaBackend.androidDecoder;
       final inspected = android ? await DarkLibCore.inspect(source) : null;

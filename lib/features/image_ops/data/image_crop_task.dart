@@ -390,6 +390,9 @@ class ImageCropTask extends MediaTask {
     required bool Function() stop,
     required bool allowFormatFallback,
   }) async {
+    if (await NativeImageEncoder.refusesDamaged(src)) {
+      throw StateError('Crop source is damaged');
+    }
     final android =
         NativeImageEncoder.bakeBackend == MediaBackend.androidDecoder;
     // Estimate cropped output dimensions from source header so format policy

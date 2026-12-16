@@ -16,3 +16,9 @@ Future<AlphaKept> alphaKept({
   source: source,
   output: output,
 );
+
+/// Whether the picture data of an AVIF is damaged, from decoding it: ImageIO
+/// answers such a file with a black picture and no error (Hayn IMG-55).
+/// `false` for other formats and for what cannot be judged.
+Future<bool> avifDamaged({required List<int> bytes}) =>
+    DarkLib.instance.api.crateApiVerifyAvifDamaged(bytes: bytes);

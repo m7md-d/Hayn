@@ -190,6 +190,46 @@ fn decode_still(bytes: &[u8], tone_map_pq: bool) -> Result<(u32, u32, Vec<u8>)> 
     Ok((w, h, rgba))
 }
 
+/// Whether the picture data of an AVIF is damaged: the AV1 decoder refuses an
+/// item of the image or its alpha, or the file ends before it. ImageIO gives
+/// a black picture for such a file without an error (Hayn IMG-55). Colour,
+/// HDR and layouts `decode` refuses do not count, only the coded data; what
+/// cannot be judged (no image items, past the decode budget) is `false`.
+/// Rows are dropped as they come: the peak is one decoded item.
+pub fn is_damaged(bytes: &[u8]) -> bool {
+    if isobmff::media_data_cut(bytes) {
+        return true;
+    }
+    let Some(primary) = isobmff::primary_item_id(bytes) else {
+        return false;
+    };
+    if isobmff::primary_extent(bytes)
+        .is_none_or(|(w, h)| u64::from(w) * u64::from(h) > super::MAX_DECODE_PIXELS)
+    {
+        return false;
+    }
+    let mut items = vec![primary];
+    match isobmff::primary_alpha(bytes) {
+        Some(PrimaryAlpha::Item(id)) => items.push(id),
+        Some(PrimaryAlpha::Tiles(ids)) => items.extend(ids),
+        Some(PrimaryAlpha::None) | None => {}
+    }
+    items.into_iter().any(|id| {
+        isobmff::item_data_missing(bytes, id)
+            || match isobmff::read_grid(bytes, id) {
+                Some(grid) => grid.tiles.iter().any(|&tile| item_damaged(bytes, tile)),
+                // A grid whose own descriptor does not read.
+                None if isobmff::item_type(bytes, id) == Some(*b"grid") => true,
+                None => item_damaged(bytes, id),
+            }
+    })
+}
+
+fn item_damaged(bytes: &[u8], id: u32) -> bool {
+    isobmff::item_data_missing(bytes, id)
+        || decode_item_rows(bytes, id, decoder_threads(), &mut |_, _| Ok(())) == Err(fail())
+}
+
 /// Cap on a grid canvas (pixels): 256 MP ≈ 1 GiB of RGBA. Covers every real
 /// camera (Samsung's 200 MP included) while refusing a malicious descriptor that
 /// claims a multi-gigabyte canvas.

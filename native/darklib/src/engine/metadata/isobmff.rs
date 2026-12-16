@@ -394,6 +394,42 @@ pub fn read_item_by_id(b: &[u8], id: u32) -> Option<Vec<u8>> {
     }
 }
 
+/// Whether the file ends inside its media data: an unfinished download or
+/// copy. The other readers here refuse such a file at that box.
+pub fn media_data_cut(b: &[u8]) -> bool {
+    let mut at = 0usize;
+    while let (Some(size), Some(typ)) = (be_u32(b, at), b.get(at + 4..at + 8)) {
+        let size = match size {
+            0 => return false, // to the end of the file, wherever that is
+            1 => match b.get(at + 8..at + 16) {
+                Some(s) => u64::from_be_bytes(s.try_into().unwrap()),
+                None => return typ == b"mdat",
+            },
+            s => u64::from(s),
+        };
+        if size < 8 {
+            return false;
+        }
+        match usize::try_from(size).ok().and_then(|s| at.checked_add(s)) {
+            Some(end) if end <= b.len() => at = end,
+            _ => return typ == b"mdat",
+        }
+    }
+    false
+}
+
+/// Whether item `id`'s data lies outside the file, as in an unfinished
+/// download. `false` when its location is one [`read_item_by_id`] does not
+/// follow: that is not knowing, rather than missing data.
+pub fn item_data_missing(b: &[u8], id: u32) -> bool {
+    let followed = (|| {
+        let mc = meta_children(b)?;
+        let loc = parse_iloc(b, *mc.iter().find(|x| x.typ == *b"iloc")?)?;
+        Some(loc.items.iter().find(|x| x.id == id)?.method <= 1)
+    })();
+    followed == Some(true) && read_item_by_id(b, id).is_none()
+}
+
 /// Extract item `id`'s coded AV1 bytes — `None` unless it is an `av01` item
 /// (HEVC-coded HEIC is never software-decoded — patents, CLAUDE.md §5).
 pub fn extract_item_av1(b: &[u8], id: u32) -> Option<Vec<u8>> {

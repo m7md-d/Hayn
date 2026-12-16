@@ -74,6 +74,10 @@ class _Api extends Fake implements DarkLibApi {
   Future<Facts> crateApiInspectInspectImage({required List<int> bytes}) async =>
       inspected;
 
+  @override
+  Future<bool> crateApiVerifyAvifDamaged({required List<int> bytes}) async =>
+      false;
+
   /// What `heif_alpha_stream` returns; null = no alpha.
   AlphaStream? alphaStream;
 

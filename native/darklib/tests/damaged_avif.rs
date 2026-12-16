@@ -50,3 +50,27 @@ fn damaged_files_return_instead_of_aborting() {
     // Reaching this line is the point; most of the damage is also noticed.
     assert!(refused > 0);
 }
+
+/// Hayn IMG-55: ImageIO answers these with a black picture, so the app asks
+/// first. No fixture as it is may be called damaged, whatever `decode`
+/// supports of it (PQ, a clean aperture, alpha per tile, a sequence).
+#[test]
+fn damage_is_told_apart_from_what_is_not_supported() {
+    for path in fixtures() {
+        let file = std::fs::read(&path).unwrap();
+        assert!(!codec::avif_damaged(&file), "{}", path.display());
+        let data = file.windows(4).position(|w| w == b"mdat").unwrap() + 4;
+        // Later cuts can fall after the image, which is then whole.
+        for percent in [0, 10] {
+            let cut = &file[..data + (file.len() - data) * percent / 100];
+            assert!(codec::avif_damaged(cut), "{} cut", path.display());
+        }
+        // A trailer some cameras append is not a cut file.
+        let mut trailer = file.clone();
+        trailer.extend_from_slice(b"\x7f\0\0\0junkSEFT");
+        assert!(!codec::avif_damaged(&trailer), "{}", path.display());
+        let zeroed = damaged(&file, 0, 0).unwrap();
+        assert!(codec::avif_damaged(&zeroed), "{}", path.display());
+    }
+    assert!(!codec::avif_damaged(b"not an image"));
+}
