@@ -194,7 +194,7 @@ tool/test_avif_arsenal.sh android <serial>
 ```
 
 - [avif_arsenal.rs](../native/darklib/tests/avif_arsenal.rs): لا سليم يُعد تالفًا، وما يرفضه libavif لتلف صورته يُرصد، والبكسلات تطابق libavif. العيوب المفتوحة في `KNOWN_WRONG`، والاختبار يفشل إذا صُلح أحدها وبقي في القائمة.
-- [avif_arsenal_test.dart](../integration_test/avif_arsenal_test.dart): السليم يُعرض، والتالف يُعرض ما بقي منه أو تظهر رسالة التعذّر، ولا شاشة سوداء صامتة.
+- [avif_arsenal_test.dart](../integration_test/avif_arsenal_test.dart): في العارض وشاشة القص، السليم يُعرض، والتالف يُعرض ما بقي منه أو تظهر رسالة التعذّر، ولا شاشة سوداء صامتة.
 - حالة جديدة تُضاف في `encoders` أو `containers` في السكربت، فتدخل الاختبارين تلقائيًا.
 - على الآيفون تُثبَّت نسخة الاختبار فوق التطبيق مع بقاء بياناته، ثم نسخة release. وعلى Android حزمة مستقلة تُحذف بعده.
 

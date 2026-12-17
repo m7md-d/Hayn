@@ -64,6 +64,11 @@ cleanup() {
 }
 trap cleanup EXIT
 "${ADB[@]}" reverse "tcp:$PORT" "tcp:$PORT" >/dev/null
+# With the screen off the app draws no frames and the test stops where it is
+# (it did on the Galaxy, 2026-12-17). Keep it on for the run.
+"${ADB[@]}" shell input keyevent KEYCODE_WAKEUP
 flutter drive --profile --no-pub --keep-app-running -d "$SERIAL" \
   --driver=test_driver/integration_test.dart --target="$TARGET" \
   --use-application-binary "$APK" 2>&1 | tee "$OUT/test.log"
+# flutter drive can end with 0 when the app is gone mid-test.
+grep -q 'All tests passed' "$OUT/test.log" || { echo "The test did not finish." >&2; exit 1; }

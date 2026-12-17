@@ -11,16 +11,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/core/darklib/darklib.dart';
+import 'package:hayn/features/image_ops/presentation/crop_screen.dart';
 import 'package:hayn/features/library/presentation/asset_detail_screen.dart';
+import 'package:hayn/shared/widgets/widgets.dart';
 import 'package:hayn/features/library/presentation/providers/asset_entity_cache.dart';
 import 'package:hayn/features/library/presentation/providers/library_provider.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
-// The AVIF arsenal (tool/avif_arsenal.py) through the real viewer, run by
-// tool/test_avif_arsenal.sh. A sound file is shown; a damaged one is shown as
-// far as it goes or says it could not be, never black without a word (IMG-55).
+// The AVIF arsenal (tool/avif_arsenal.py) through the real viewer and crop
+// screen, run by tool/test_avif_arsenal.sh. A sound file is shown; a damaged
+// one is shown as far as it goes or says it could not be, never black without
+// a word (IMG-55).
 //
 // The files are given from memory, as photos the library makes no thumbnail
 // for: that is the path where the viewer depends on our own reading, and the
@@ -100,18 +103,7 @@ void main() {
     expect(files('sound').length, greaterThan(60));
     expect(files('damaged').length, greaterThan(60));
 
-    // iOS asks Photos whether the asset was edited; these are not in Photos.
-    // Every other call on this channel is the app's own decoder.
-    const channel = 'hayn/metadata';
-    const codec = StandardMethodCodec();
-    final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMessageHandler(channel, (data) async {
-      if (codec.decodeMethodCall(data).method == 'readCurrentAssetBytes') {
-        return codec.encodeSuccessEnvelope(null);
-      }
-      return messenger.delegate.send(channel, data);
-    });
-    addTearDown(() => messenger.setMockMessageHandler(channel, null));
+    _answerEditedNone(tester);
 
     final failures = <String>[];
     final allowed = <String>[];
@@ -139,6 +131,94 @@ void main() {
     );
     expect(failures, isEmpty);
   }, timeout: const Timeout(Duration(minutes: 12)));
+
+  testWidgets('the crop screen opens what is sound and refuses the damaged', (
+    tester,
+  ) async {
+    final bundle = await _bundle();
+    _answerEditedNone(tester);
+    final failures = <String>[];
+    final allowed = <String>[];
+    var opened = 0, refused = 0;
+    for (final kind in ['sound', 'damaged']) {
+      final files = (bundle[kind]! as Map).cast<String, String>();
+      for (final MapEntry(key: name, :value) in files.entries) {
+        final bytes = base64Decode(value);
+        final seen = await _crop(tester, name, bytes);
+        expect(tester.takeException(), isNull, reason: name);
+        final damaged = await DarkLibCore.avifDamaged(bytes) ?? false;
+        switch ((kind, seen)) {
+          case (_, _Seen.picture):
+            opened++;
+            // ImageIO would paint it black (IMG-55).
+            if (damaged && Platform.isIOS) failures.add('$name: opened');
+          case ('damaged', _Seen.refused):
+            refused++;
+          case ('sound', _Seen.refused) when _allowed(name):
+            allowed.add(name);
+          case _:
+            failures.add('$name ($kind): ${seen.name}');
+        }
+      }
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    debugPrint(
+      'ARSENAL crop opened $opened, refused $refused, '
+      'this Android cannot: $allowed, failures: $failures',
+    );
+    expect(failures, isEmpty);
+  }, timeout: const Timeout(Duration(minutes: 12)));
+}
+
+/// iOS asks Photos whether the asset was edited; these are not in Photos.
+/// Every other call on this channel is the app's own decoder.
+void _answerEditedNone(WidgetTester tester) {
+  const channel = 'hayn/metadata';
+  const codec = StandardMethodCodec();
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMessageHandler(channel, (data) async {
+    if (codec.decodeMethodCall(data).method == 'readCurrentAssetBytes') {
+      return codec.encodeSuccessEnvelope(null);
+    }
+    return messenger.delegate.send(channel, data);
+  });
+  addTearDown(() => messenger.setMockMessageHandler(channel, null));
+}
+
+/// Opens [bytes] in the crop screen: its Continue button comes on once the
+/// picture is loaded.
+Future<_Seen> _crop(WidgetTester tester, String name, Uint8List bytes) async {
+  AssetEntityCache.put(name, _Asset(name, bytes));
+  await tester.pumpWidget(
+    ProviderScope(
+      key: UniqueKey(),
+      child: MaterialApp(
+        theme: AppTheme.light,
+        locale: const Locale('ar'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: CropScreen(assetId: name),
+      ),
+    ),
+  );
+  final message = AppLocalizations.of(
+    tester.element(find.byType(CropScreen)),
+  ).viewerUnshowable;
+  try {
+    final watch = Stopwatch()..start();
+    while (watch.elapsed < const Duration(seconds: 10)) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 60)),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+      if (find.text(message).evaluate().isNotEmpty) return _Seen.refused;
+      final bar = tester.widget<HaynModalAppBar>(find.byType(HaynModalAppBar));
+      if (bar.onDone != null) return _Seen.picture;
+    }
+    return _Seen.spinning;
+  } finally {
+    AssetEntityCache.clear();
+  }
 }
 
 enum _Seen { picture, refused, black, spinning }

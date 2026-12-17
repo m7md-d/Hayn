@@ -96,10 +96,21 @@ class _CropScreenState extends ConsumerState<CropScreen> {
           ? null
           : await OriginalRendition.png(origin, maxEdge: 2048);
     }
+    // What no decoder reads, such as a damaged file Android's decoder gave
+    // back as it was, paints nothing: checked here, as the viewer does
+    // (UI-64). The canvas then shows the decoded image from the cache.
+    var failed = data == null || data.isEmpty;
+    if (!failed && mounted) {
+      await precacheImage(
+        MemoryImage(data),
+        context,
+        onError: (_, __) => failed = true,
+      );
+    }
     if (mounted) {
       setState(() {
-        _bytes = data;
-        _loadFailed = data == null || data.isEmpty;
+        _bytes = failed ? null : data;
+        _loadFailed = failed;
       });
     }
   }
