@@ -38,14 +38,25 @@ class FfmpegRun {
   /// Ask FFmpeg to stop this session; [success] then completes false.
   Future<void> cancel() async {
     final id = _sessionId;
-    if (id != null) {
-      try {
+    if (id == null) return;
+    var finished = false;
+    unawaited(_done.whenComplete(() => finished = true));
+    try {
+      // On Android the session is queued when the start call returns, and a
+      // cancel that comes before the engine has picked it up is lost: the
+      // run then goes to the end (RUN-03). Asking again until it completes
+      // costs nothing on a running session.
+      while (!finished) {
         await FFmpegKit.cancel(id);
-      } finally {
-        // Even a rejected cancel request must not trigger cleanup while the
-        // native session can still be writing to its output files.
-        await _done;
+        await Future.any([
+          _done,
+          Future<void>.delayed(const Duration(milliseconds: 50)),
+        ]);
       }
+    } finally {
+      // Even a rejected cancel request must not trigger cleanup while the
+      // native session can still be writing to its output files.
+      await _done;
     }
   }
 }
