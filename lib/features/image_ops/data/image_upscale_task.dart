@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/capabilities/format_capabilities.dart';
@@ -78,6 +80,10 @@ class ImageUpscaleTask extends MediaTask {
   // Released as soon as taken so a finished task never retains whole images.
   EncodedImage? _precomputed;
   Uint8List? _upscaledBytes;
+
+  /// Whether the preview's encode or upscaled pixels are still held (L1).
+  @visibleForTesting
+  bool get holdsPayload => _precomputed != null || _upscaledBytes != null;
 
   @override
   final String id = 'upscale-${DateTime.now().microsecondsSinceEpoch}';
@@ -164,7 +170,6 @@ class ImageUpscaleTask extends MediaTask {
       hdr: result.hdr,
     );
   }
-
 
   @override
   bool get canRetry => true;
@@ -381,5 +386,9 @@ class ImageUpscaleTask extends MediaTask {
   }
 
   @override
-  Future<void> cleanup() async {}
+  Future<void> cleanup() async {
+    // Released however the task ended (L1).
+    _precomputed = null;
+    _upscaledBytes = null;
+  }
 }

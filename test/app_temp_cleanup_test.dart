@@ -340,4 +340,41 @@ void main() {
       expect(userAudio.existsSync(), isTrue);
     },
   );
+
+  // V4: the normalize folder of a compress was not Hayn's to the sweep, so
+  // one left by a killed process stayed for good.
+  test(
+    'a left normalize folder goes; a live one, a look-alike and a link stay',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('v4-sweep-');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final left = Directory(p.join(tempDir.path, 'hayn-video-normalize-a1'));
+      await left.create();
+      await File(
+        p.join(left.path, 'source.mp4'),
+      ).writeAsBytes([1, 2]); // partial
+      final lookAlike = Directory(
+        p.join(tempDir.path, 'xhayn-video-normalize-'),
+      );
+      await lookAlike.create();
+      final target = Directory(p.join(tempDir.path, 'kept-target'));
+      await target.create();
+      final link = Link(p.join(tempDir.path, 'hayn-video-normalize-link'));
+      await link.create(target.path);
+      final sweepStart = DateTime.now();
+      // Made by a compress that started once the sweep had begun.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final live = Directory(p.join(tempDir.path, 'hayn-video-normalize-live'));
+      await live.create();
+
+      for (var run = 0; run < 2; run++) {
+        await AppTempCleanup.sweepTempDirectory(tempDir, since: sweepStart);
+        expect(await left.exists(), isFalse);
+        expect(await live.exists(), isTrue, reason: 'run $run');
+        expect(await lookAlike.exists(), isTrue);
+        expect(await link.exists(), isTrue);
+        expect(await target.exists(), isTrue);
+      }
+    },
+  );
 }

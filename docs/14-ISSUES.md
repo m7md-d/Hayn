@@ -2783,6 +2783,66 @@
 - **`MAX_SAMPLES` خُفّض إلى 8,000,000 (قرار المستخدم، 2026-12-19):** كان يومًا بـ240 إطارًا (20,736,000)، ولا اختبار ولا عقد يفرضه. حجم `Sample` ‏48 بايتًا، فأقصى صفوف الملف نحو 384 MB بدل نحو 1 GiB. فيديو الآيفون ثلاثة صفوف لكل إطار (مجموعتا `csgm`) ونحو 47 حزمة صوت في الثانية: نحو 9.8 ساعات بـ60 إطارًا، و2.9 ساعة بـ240. والملف الأطول يُرفض `TooLarge`.
 - **لم يُتحقق منه:** `integration_test/video_timing_test.dart` و`video_fragments_test.dart` على الأجهزة. وميزانية المقاطع لم تُختبر بميزانية مصغرة: `fragments::index` لا يُصل من الاختبار، والخصم في الكود قبل كل `trun`.
 
+### IMG-62 · P2 · فحص المصدر يقرأ الحاوية مرتين (F1)
+
+- **الموضع:** `SourceInspector.inspect` في [source_facts.dart](../lib/features/image_ops/data/source_facts.dart) و`ImageProbe.hasAlpha` في [image_probe.dart](../lib/features/image_ops/data/image_probe.dart).
+- **السبب (تُحقق منه):** لكل صيغة غير JPEG وغير المجهولة، كان `hasAlpha` يستدعي `DarkLibCore.inspect`، ثم يستدعيه `inspect` نفسه على البايتات نفسها: الملف يعبر الجسر مرتين.
+- **الإصلاح:** `inspect` يقرأ الحاوية مرة، ويمرر نتيجتها (أو تعذّرها) إلى `ImageProbe.alphaOf`، وهي `hasAlpha` بنتيجة مقروءة. الدمج مع ImageIO وسبق HDR الإيجابي والفحص الاحتياطي للألفا كما كانت. ولا ذاكرة تخزين بين الاستدعاءات، فمصدر جديد يُقرأ من جديد.
+- **الاختبار:** `one source inspection reads the container once` في [hdr_plan_test.dart](../test/hdr_plan_test.dart): PNG وWebP وHEIC وAVIF وJPEG، بكل قيم الألفا: قراءة واحدة (كانت اثنتين لغير JPEG)، والألفا كما يعطيها الفحص وحده.
+
+### IMG-63 · P2 · نسخة زائدة قبل حفظ الصورة المنظّفة (F2، نسخة الحفظ فقط)
+
+- **الموضع:** `StripMetadataTask.run` في [strip_metadata_task.dart](../lib/features/image_ops/data/strip_metadata_task.dart).
+- **السبب (تُحقق منه):** `Uint8List.fromList(bytes)` قبل `saveImage`، والمنظّفان كلاهما (DarkLib وImageIO) يعطيان `Uint8List`.
+- **الإصلاح:** يُحفظ ما أعطاه المنظّف كما هو. نقل FRB لم يتغير (موقوف على D-FFI).
+- **الاختبار:** [strip_save_test.dart](../test/strip_save_test.dart): عرض بإزاحة 5 وطول 20 داخل مخزن أكبر يُحفظ بحدوده، وما لم يُنظّف لا يُحفظ.
+- **لم يُتحقق منه:** غياب النسخة نفسه لا يُرى من الاختبار؛ القناة تسلسل البايتات على كل حال.
+
+### IMG-64 · P0 · أبعاد مجهولة تُقدَّر ذاكرتها صفرًا (G1)
+
+- **المواضع:** `ImageEncoder.memoryEstimate`، و`ImageCropTask.memoryEstimate` ومسار القص الاحتياطي، و`SourceInspector.inspect`، و`ImageFormatPolicy`.
+- **السبب (تُحقق منه):**
+  - التقديران يعيدان صفرًا عند غياب أحد الضلعين، فيُقبل العمل في `HeavyWork` بلا حد. ومسار القص الاحتياطي يتخطى طلب `grow`.
+  - و`image` في DarkLib مبني بـJPEG وPNG فقط، فلا تُقرأ أبعاد GIF وBMP وTIFF أبدًا.
+- **الإصلاح:**
+  - `ImageFormatPolicy.plannedPixels`: الأبعاد المعروفة الموجبة، وإلا أكبر صورة تقبلها المفككات (حد DarkLib، 2^28). والتقديران ومسار القص يستعملونه، فما لا يتسع يرفضه `HeavyWork` قبل أي فك.
+  - يُقص كل ضلع على 2^24 قبل الضرب، فالحد 2^48 بكسل: يبقى بعيدًا عن 2^63 حتى بأكبر معامل (21 بايتًا للبكسل)، ودقيقًا في `double` لكسر القص. القص الأول على 2^31 أعطى 2^62، فالتف التقدير إلى سالب عند ×2 وإلى صفر عند ×4 و×8 و×16 (مراجعة المستخدم).
+  - `SourceInspector` يسترد الأبعاد التي لا تقرؤها DarkLib من رأس الملف بقارئ `package:image` (بلا فك بكسلات). فـGIF وBMP وTIFF تُقدَّر بحجمها لا بالحد.
+  - `isGiant` بقي للأبعاد المعروفة: عد المجهول عملاقًا يغيّر الوجهة خفية (JPEG/HEIC فقط).
+- **الاختبارات:** `an unknown, empty or huge size is never planned as nothing` و`sides past any decoder plan a huge positive estimate` في [encoder_memory_test.dart](../test/encoder_memory_test.dart) (كان الاختبار القديم يثبت الصفر): `0xFFFFFFFF × 0xFFFFFFFF` لـHEIC بعمق 10 (×2 و×16) وAVIF وJPEG بالمسارين وWebP، على Android وخارجه. و`sides past any decoder plan a huge positive crop estimate` في `crop_memory_estimate_test.dart` لكل صيغة ومصدر وقص. فشلت الثلاثة بقص 2^31 (التقدير سالب)، و`an unknown size plans for the largest image, not nothing` في [crop_memory_estimate_test.dart](../test/crop_memory_estimate_test.dart)، و`a size DarkLib does not read comes from the header` في `hdr_plan_test.dart`.
+- **لم يُختبر:** مسار القص الاحتياطي حتى `grow`؛ التغيير فيه أن الطلب لم يعد يُتخطى.
+
+### IMG-65 · P2 · سجل المهام يحتفظ بحمولة المعاينة بعد الفشل أو الإلغاء (L1)
+
+- **المواضع:** `cleanup` في [image_compress_task.dart](../lib/features/image_ops/data/image_compress_task.dart) و[image_crop_task.dart](../lib/features/image_ops/data/image_crop_task.dart) و[image_upscale_task.dart](../lib/features/image_ops/data/image_upscale_task.dart).
+- **السبب (تُحقق منه):** `_precomputed` و`_upscaledBytes` تُصفّر حين يصل التشغيل إليها فقط. فشل قراءة الأصل قبلها، أو إلغاء دفعة قبل عنصر المعاينة، يتركها في المهمة حتى يُمسح السجل.
+- **الإصلاح:** `cleanup` يصفّرها عند كل نهاية، وقبل خطوة الاستبدال التي قد ترمي. `retryTask` يبني مهمة تقرأ المصدر، فلا يتأثر.
+- **الاختبارات:** مجموعة `a finished task holds no preview payload` في [task_runner_test.dart](../test/task_runner_test.dart): رفع دقة وقص لا يُقرأ مصدرهما، ودفعة تُلغى قبل عنصر معاينتها. فشل اختبار الدفعة بلا الإصلاح.
+- **لم يُتحقق منه:** مسارات الاحتفاظ على الجهاز (D-UI).
+
+### ANIM-13 · P1 · مقارنة التحريك لا تحرر الطرف الناجح عند فشل الآخر (B2)
+
+- **الموضع:** `AnimationComparisonPlayer.prepare` في [animation_comparison_player.dart](../lib/features/animated/presentation/animation_comparison_player.dart).
+- **السبب (تُحقق منه):** فتح المفككين ثم كل زوج إطارات في `Future.wait`: إن فشل طرف بقي الآخر مفتوحًا. والزوج الجاري لم يكن يُحرر إن فشل تحويل PNG أو قراءة الذاكرة المتاحة. ومثله `_load` أثناء التشغيل بإطارات PNG: صورة الطرف الذي فُك تبقى إن فشل الآخر (مراجعة المستخدم).
+- **الإصلاح:** `_both` في `prepare` و`_load`: الطرفان أو لا شيء، والناجح يُحرر حين يصل ولو بعد الفشل. خطأ `_load` يصل كما كان خطأً غير ملتقط، والإطار التالي يُحاول في موعده. والزوج ملك الإطار حتى يدخل قائمة الصور. استراتيجية التخزين (B1) لم تتغير، ولا يُغلق مفكك أثناء قراءة.
+- **الاختبارات:** مجموعة `a side that fails releases the other` في [animation_comparison_player_test.dart](../test/animation_comparison_player_test.dart): فشل الفتح لكل طرف (والآخر يصل بعده)، وفشل الإطار الأول والثالث لكل طرف، وفشل قراءة الذاكرة. كل مفكك يُغلق مرة، وكل صورة تُحرر. فشلت الحالات السبع على الكود القديم. و`a PNG frame whose side … fails before/after the other decodes` لـ`_load`: الحالات الأربع فشلت على الاقتران القديم.
+
+### IMG-66 · P1 · معاينات ضغط قديمة تحجز تصاريح الترميز (C2)
+
+- **المواضع:** `PreviewEncodes` في [preview_encodes.dart](../lib/features/image_ops/presentation/preview_encodes.dart)، و`_runEncode` في [compress_screen.dart](../lib/features/image_ops/presentation/compress_screen.dart).
+- **السبب (تُحقق منه):** كل تغيير بعد المهلة يبدأ ترميزًا جديدًا، والسحب لا يوقف ما بدأ، فترميزان قديمان يحجزان التصريحين.
+- **الإصلاح:** `start`/`end`: ترميز واحد للشاشة في كل وقت. ما يأتي أثناءه ينتظر، والأخير وحده يبدأ بعده، بالإعدادات الحالية. التصريح لا يُحرر قبل عودة المحرك، ورقم الجيل ما زال يمنع عرض النتيجة القديمة أو حفظها.
+- **الاختبار:** `one encode at a time; of the changes meanwhile only the last runs` في [preview_encodes_test.dart](../test/preview_encodes_test.dart): 20 تغييرًا (الجودة والصيغة ثم صورة أخرى) قبل عودة الأول: لا تداخل، ويبدأ الأخير وحده، ولا تُعرض نتيجة قديمة.
+- **لم يُتحقق منه:** AVIF حقيقي على الجهاز.
+
+### VID-36 · P2 · مجلد تطبيع الفيديو يبقى بعد قتل العملية (V4)
+
+- **الموضع:** `AppTempCleanup` في [app_temp_cleanup.dart](../lib/core/storage/app_temp_cleanup.dart).
+- **السبب (تُحقق منه):** `VideoCompressTask` ينشئ `hayn-video-normalize-` في مجلد المؤقت، والبادئة ليست من مجلدات هين في التنظيف.
+- **الإصلاح:** البادئة مضافة. وما تغيّر بعد بدء التنظيف يبقى: لمهمة بدأت، لا لتشغيل انتهى. الروابط والمجلدات غير المملوكة لا تُمس كما كانت.
+- **الاختبار:** `a left normalize folder goes; a live one, a look-alike and a link stay` في [app_temp_cleanup_test.dart](../test/app_temp_cleanup_test.dart)، بتنظيفين متتاليين.
+- **لم يُختبر:** قتل العملية أثناء التطبيع ثم التشغيل التالي.
+
 ## أمور أُصلحت أو استُبعدت — لا تُفتح من جديد بلا دليل
 
 | الملاحظة | الحالة والدليل | المتبقي المنفصل |

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -185,4 +186,179 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  // B2: when one side failed, the other's decoder or frame was never released.
+  group('a side that fails releases the other', () {
+    late List<_Codec> codecs;
+    late List<ui.Image> images;
+
+    Future<ui.Image> picture() async {
+      final codec = await ui.instantiateImageCodec(
+        Uint8List.fromList(img.encodePng(img.Image(width: 4, height: 4))),
+      );
+      final image = (await codec.getNextFrame()).image;
+      codec.dispose();
+      images.add(image);
+      return image;
+    }
+
+    /// Opens a fake side: [failOpen] throws instead; [failAt] throws on that
+    /// frame; each frame is a fresh image.
+    Future<ui.Codec> Function(Uint8List, {int? maxEdge}) opener({
+      int? failOpenSide,
+      int? failFrameSide,
+      int failAt = 0,
+      Duration openDelay = Duration.zero,
+    }) {
+      var side = 0;
+      return (bytes, {maxEdge}) async {
+        final me = side++;
+        await Future<void>.delayed(me == 0 ? openDelay : Duration.zero);
+        if (me == failOpenSide) throw StateError('open $me');
+        final codec = _Codec(
+          frameAt: (i) async {
+            if (me == failFrameSide && i == failAt) {
+              throw StateError('frame $me');
+            }
+            return _Frame(await picture());
+          },
+        );
+        codecs.add(codec);
+        return codec;
+      };
+    }
+
+    setUp(() {
+      codecs = [];
+      images = [];
+    });
+
+    void allReleased() {
+      expect(codecs.every((c) => c.disposed == 1), isTrue, reason: 'codecs');
+      expect(images.every((i) => i.debugDisposed), isTrue, reason: 'images');
+    }
+
+    for (final side in [0, 1]) {
+      testWidgets('opening side $side fails', (tester) async {
+        // The other side opens after the failure, and is still closed.
+        await tester.runAsync(() async {
+          await expectLater(
+            AnimationComparisonPlayer.prepare(
+              Uint8List(0),
+              Uint8List(0),
+              room: () async => null,
+              open: opener(
+                failOpenSide: side,
+                openDelay: const Duration(milliseconds: 20),
+              ),
+            ),
+            throwsStateError,
+          );
+        });
+        expect(codecs, hasLength(1));
+        allReleased();
+      });
+
+      for (final at in [0, 2]) {
+        testWidgets('side $side fails on frame $at', (tester) async {
+          await tester.runAsync(() async {
+            await expectLater(
+              AnimationComparisonPlayer.prepare(
+                Uint8List(0),
+                Uint8List(0),
+                room: () async => null,
+                open: opener(failFrameSide: side, failAt: at),
+              ),
+              throwsStateError,
+            );
+          });
+          expect(images, isNotEmpty);
+          allReleased();
+        });
+      }
+    }
+
+    // B2 review: playing PNG frames decoded each pair the same way, so a
+    // side that failed left the other's image unreleased.
+    for (final failing in [0, 1]) {
+      for (final failFirst in [false, true]) {
+        testWidgets('a PNG frame whose side $failing fails '
+            '${failFirst ? 'before' : 'after'} the other decodes', (
+          tester,
+        ) async {
+          final errors = <Object>[];
+          await tester.runAsync(() async {
+            var call = 0;
+            final player = await AnimationComparisonPlayer.prepare(
+              Uint8List(0),
+              Uint8List(0),
+              room: () async => 0, // PNG frames
+              open: opener(),
+              decodePng: (png) async {
+                final side = call++ % 2;
+                // The failure comes first or last, as asked.
+                final failsNow = side == failing;
+                await Future<void>.delayed(
+                  Duration(milliseconds: failsNow == failFirst ? 1 : 30),
+                );
+                if (failsNow) throw StateError('decode side $side');
+                return picture();
+              },
+            );
+            expect(player.frames, ComparisonFrames.png);
+            images.clear(); // the prepare frames, already released
+            runZonedGuarded(() => player.play(tester), (e, _) => errors.add(e));
+            await Future<void>.delayed(const Duration(milliseconds: 80));
+            expect(images, hasLength(1), reason: 'the side that decoded');
+            expect(images.single.debugDisposed, isTrue);
+            expect(player.before, isNull);
+            player.dispose();
+          });
+          expect(errors.single, isStateError);
+        });
+      }
+    }
+
+    testWidgets('reading the memory left fails on the first frame', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        await expectLater(
+          AnimationComparisonPlayer.prepare(
+            Uint8List(0),
+            Uint8List(0),
+            room: () async => throw StateError('room'),
+            open: opener(),
+          ),
+          throwsStateError,
+        );
+      });
+      expect(images, hasLength(2));
+      allReleased();
+    });
+  });
+}
+
+class _Frame implements ui.FrameInfo {
+  _Frame(this.image);
+  @override
+  final ui.Image image;
+  @override
+  Duration get duration => const Duration(milliseconds: 100);
+}
+
+class _Codec implements ui.Codec {
+  _Codec({required this.frameAt});
+  final Future<ui.FrameInfo> Function(int index) frameAt;
+  int disposed = 0;
+  int _next = 0;
+
+  @override
+  int get frameCount => 4;
+  @override
+  int get repetitionCount => 0;
+  @override
+  Future<ui.FrameInfo> getNextFrame() => frameAt(_next++);
+  @override
+  void dispose() => disposed++;
 }

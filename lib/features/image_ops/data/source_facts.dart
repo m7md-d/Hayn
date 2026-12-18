@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 
+import 'package:image/image.dart' as img;
+
 import '../../../core/darklib/darklib.dart';
+import '../../../core/diagnostics/media_diagnostics.dart';
 import '../domain/image_format_policy.dart';
 import 'image_probe.dart';
 import 'native_image_info.dart';
@@ -60,13 +63,18 @@ abstract final class SourceInspector {
   /// DarkLib reads the container; ImageIO (iOS) adds what it decodes. Either
   /// one reporting HDR wins, so a missing probe can only leave a fact unknown.
   static Future<SourceFacts> inspect(Uint8List bytes) async {
-    final alpha = await ImageProbe.hasAlpha(bytes);
+    // One container read serves the size, HDR and the alpha (F1).
     final container = await DarkLibCore.inspect(bytes);
+    final alpha = await ImageProbe.alphaOf(bytes, container);
     final native = await NativeImageProbe.probeHdr(bytes);
+    final known = (container?.width ?? 0) > 0 && (container?.height ?? 0) > 0;
+    final size = known
+        ? (container!.width, container.height)
+        : _headerSize(bytes);
     return SourceFacts(
       alpha: alpha,
-      width: (container?.width ?? 0) > 0 ? container!.width : null,
-      height: (container?.height ?? 0) > 0 ? container!.height : null,
+      width: size?.$1,
+      height: size?.$2,
       orientation: container?.orientation ?? 0,
       bitDepth: (container?.bitDepth ?? 0) > 0 ? container!.bitDepth : null,
       directHdr: _merge(switch (container?.transfer) {
@@ -80,6 +88,26 @@ abstract final class SourceInspector {
         Presence.unknown || null => null,
       }, native?.gainMap),
     );
+  }
+
+  /// The stored size from package:image's header reader, no pixels decoded,
+  /// for what DarkLib does not size (its `image` crate reads JPEG and PNG
+  /// only, so GIF, BMP, TIFF). Without a size a job plans for the largest
+  /// image (G1); with this one it plans for the file it has.
+  static (int, int)? _headerSize(Uint8List bytes) {
+    try {
+      final info = img.findDecoderForData(bytes)?.startDecode(bytes);
+      final w = info?.width ?? 0, h = info?.height ?? 0;
+      return w > 0 && h > 0 ? (w, h) : null;
+    } catch (_) {
+      // A header the reader cannot follow: the size stays unknown.
+      MediaDiagnostics.record(
+        MediaBackend.imageEncoder,
+        MediaOperation.probe,
+        MediaDiagnosticCode.exception,
+      );
+      return null;
+    }
   }
 
   static bool? _merge(bool? a, bool? b) {

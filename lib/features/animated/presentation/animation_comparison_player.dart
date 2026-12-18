@@ -31,6 +31,7 @@ class AnimationComparisonPlayer extends ChangeNotifier {
     this._png,
     this._durations,
     this._repetitions,
+    this._decode,
   ) : _ends = _cumulative(_durations) {
     _live++;
   }
@@ -49,12 +50,17 @@ class AnimationComparisonPlayer extends ChangeNotifier {
     Uint8List preview, {
     Future<int?> Function()? room,
     bool Function()? cancelled,
+    @visibleForTesting
+    Future<ui.Codec> Function(Uint8List bytes, {int? maxEdge}) open =
+        openImageSequence,
+    @visibleForTesting
+    Future<ui.Image> Function(Uint8List png) decodePng = _decodePng,
   }) async {
-    final codecs = await Future.wait([
-      openImageSequence(original, maxEdge: _maxEdge),
-      openImageSequence(preview, maxEdge: _maxEdge),
-    ]);
-    final (source, result) = (codecs[0], codecs[1]);
+    final (source, result) = await _both(
+      open(original, maxEdge: _maxEdge),
+      open(preview, maxEdge: _maxEdge),
+      (ui.Codec codec) => codec.dispose(),
+    );
     final images = <(ui.Image, ui.Image)>[];
     final pngs = <(Uint8List, Uint8List)>[];
     try {
@@ -66,28 +72,37 @@ class AnimationComparisonPlayer extends ChangeNotifier {
       var frames = ComparisonFrames.ready;
       for (var i = 0; i < count; i++) {
         if (cancelled?.call() ?? false) throw const _Cancelled();
-        final pair = await Future.wait([
+        final (a, b) = await _both(
           source.getNextFrame(),
           result.getNextFrame(),
-        ]);
-        durations.add(pair[0].duration);
-        final shown = (pair[0].image, pair[1].image);
-        if (i == 0) {
-          final bytes =
-              count *
-              (_pixels(shown.$1) + _pixels(shown.$2)) *
-              4; // RGBA, both sides
-          final allowed = await (room ?? HeavyWork.instance.room)();
-          if (allowed != null && bytes > allowed) {
-            frames = ComparisonFrames.png;
+          (ui.FrameInfo frame) => frame.image.dispose(),
+        );
+        durations.add(a.duration);
+        final shown = (a.image, b.image);
+        // The pair is this frame's until it is kept in `images` (B2).
+        var owned = true;
+        try {
+          if (i == 0) {
+            final bytes =
+                count *
+                (_pixels(shown.$1) + _pixels(shown.$2)) *
+                4; // RGBA, both sides
+            final allowed = await (room ?? HeavyWork.instance.room)();
+            if (allowed != null && bytes > allowed) {
+              frames = ComparisonFrames.png;
+            }
           }
-        }
-        if (frames == ComparisonFrames.ready) {
-          images.add(shown);
-        } else {
-          pngs.add((await _toPng(shown.$1), await _toPng(shown.$2)));
-          shown.$1.dispose();
-          shown.$2.dispose();
+          if (frames == ComparisonFrames.ready) {
+            images.add(shown);
+            owned = false;
+          } else {
+            pngs.add((await _toPng(shown.$1), await _toPng(shown.$2)));
+          }
+        } finally {
+          if (owned) {
+            shown.$1.dispose();
+            shown.$2.dispose();
+          }
         }
       }
       return AnimationComparisonPlayer._(
@@ -96,6 +111,7 @@ class AnimationComparisonPlayer extends ChangeNotifier {
         pngs,
         durations,
         source.repetitionCount,
+        decodePng,
       );
     } catch (_) {
       for (final (a, b) in images) {
@@ -110,6 +126,33 @@ class AnimationComparisonPlayer extends ChangeNotifier {
   }
 
   static const _maxEdge = 2048;
+
+  /// Both sides, or neither: when one fails, the other is released once it
+  /// arrives, even after the failure, and the first error is thrown (B2).
+  static Future<(T, T)> _both<T extends Object>(
+    Future<T> first,
+    Future<T> second,
+    void Function(T) release,
+  ) async {
+    T? a, b;
+    Object? error;
+    StackTrace? stack;
+    void failed(Object e, StackTrace s) {
+      error ??= e;
+      stack ??= s;
+    }
+
+    await Future.wait([
+      first.then<void>((v) => a = v, onError: failed),
+      second.then<void>((v) => b = v, onError: failed),
+    ]);
+    if (error case final e?) {
+      if (a case final v?) release(v);
+      if (b case final v?) release(v);
+      Error.throwWithStackTrace(e, stack!);
+    }
+    return (a!, b!);
+  }
 
   static int _pixels(ui.Image image) => image.width * image.height;
 
@@ -139,6 +182,9 @@ class AnimationComparisonPlayer extends ChangeNotifier {
 
   /// Plays after the first: -1 forever (Flutter's codec convention).
   final int _repetitions;
+
+  /// PNG mode: one side of a frame to an image.
+  final Future<ui.Image> Function(Uint8List png) _decode;
 
   Ticker? _ticker;
   int _index = 0;
@@ -206,14 +252,19 @@ class AnimationComparisonPlayer extends ChangeNotifier {
     _decoding = i;
     try {
       final (a, b) = _png[i];
-      final pair = await Future.wait([_decodePng(a), _decodePng(b)]);
+      // A side that decodes is released when the other fails (B2).
+      final pair = await _both(
+        _decode(a),
+        _decode(b),
+        (ui.Image image) => image.dispose(),
+      );
       if (_disposed) {
-        pair[0].dispose();
-        pair[1].dispose();
+        pair.$1.dispose();
+        pair.$2.dispose();
         return;
       }
       final old = _decoded;
-      _decoded = (pair[0], pair[1]);
+      _decoded = pair;
       _index = i;
       old?.$1.dispose();
       old?.$2.dispose();

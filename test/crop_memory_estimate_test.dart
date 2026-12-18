@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show Rect;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/core/capabilities/format_capabilities.dart';
@@ -101,6 +102,68 @@ void main() {
       mb(facts(directHdr: true), SniffedFormat.jpeg, DefaultFormat.jpeg),
       greaterThanOrEqualTo((mp200 * 21) >> 20),
     );
+  });
+
+  // G1: an unknown size estimated nothing, and the full-RGBA fallback skipped
+  // its memory request.
+  test('an unknown size plans for the largest image, not nothing', () {
+    int estimate(int? w, int? h) => ImageCropTask.memoryEstimate(
+      SourceFacts(
+        alpha: false,
+        directHdr: false,
+        gainMap: false,
+        width: w,
+        height: h,
+      ),
+      1 << 20,
+      source: SniffedFormat.png,
+      caps: caps,
+      android: false,
+    );
+    final largest = estimate(16384, 16384);
+    expect(estimate(null, null), largest);
+    expect(estimate(4000, null), largest);
+    expect(estimate(0, 3000), largest);
+    expect(estimate(4000, 3000), lessThan(largest));
+  });
+
+  // G1 review: 2^62 pixels wrapped once multiplied by the bytes per pixel.
+  test('sides past any decoder plan a huge positive crop estimate', () {
+    for (final android in [false, true]) {
+      for (final format in DefaultFormat.values) {
+        for (final source in SniffedFormat.values) {
+          for (final alpha in [false, true]) {
+            for (final crop in const [
+              Rect.fromLTRB(0, 0, 1, 1),
+              Rect.fromLTRB(.25, .25, .75, .75),
+            ]) {
+              final bytes = ImageCropTask.memoryEstimate(
+                SourceFacts(
+                  alpha: alpha,
+                  directHdr: false,
+                  gainMap: false,
+                  width: 0xFFFFFFFF,
+                  height: 0xFFFFFFFF,
+                ),
+                1 << 20,
+                format: format,
+                cropFraction: crop,
+                source: source,
+                caps: caps,
+                android: android,
+              );
+              expect(
+                bytes,
+                greaterThanOrEqualTo(1 << 46),
+                reason:
+                    '$format from $source, alpha $alpha, $crop, '
+                    'android $android',
+              );
+            }
+          }
+        }
+      }
+    }
   });
 
   test('an unknown source counts as not decodable by region', () {

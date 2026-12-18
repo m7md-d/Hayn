@@ -64,6 +64,31 @@ class PreviewJob {
 /// is never shown or saved under a request it was not made for.
 class PreviewEncodes {
   int _generation = 0;
+  bool _running = false;
+  bool _waiting = false;
+
+  /// Whether an encode may start: none of this screen's is running. A
+  /// withdrawal stops only an encode that has not started, so each change
+  /// used to start another while stale ones kept their permits (C2). Now a
+  /// request while one runs waits, and only the latest: the caller reads its
+  /// settings when it starts.
+  bool start() {
+    if (_running) {
+      _waiting = true;
+      return false;
+    }
+    return _running = true;
+  }
+
+  /// The running encode returned, whatever its result. True when a request
+  /// waited: start it now.
+  bool end() {
+    _running = false;
+    final waited = _waiting;
+    _waiting = false;
+    return waited;
+  }
+
   HeavyWorkTicket? _ticket;
   PreviewRequest? _doneRequest;
   EncodedImage? _done;

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/capabilities/format_capabilities.dart';
@@ -100,6 +102,10 @@ class ImageCompressTask extends MediaTask with BatchCursor {
   /// Taken once, then released: a finished task stays in the queue until the
   /// user clears it, and must not hold a whole encoded image (RUN-16).
   EncodedImage? _precomputed;
+
+  /// Whether the preview's encode is still held (L1).
+  @visibleForTesting
+  bool get holdsPayload => _precomputed != null;
 
   /// Keep the photo's info — camera, EXIF and GPS location — on the new copy.
   final bool keepMetadata;
@@ -469,6 +475,9 @@ class ImageCompressTask extends MediaTask with BatchCursor {
   /// whose copies took their place, so no photo stays twice.
   @override
   Future<void> cleanup() async {
+    // Released however the task ended (L1), before the step that may throw;
+    // Retry builds a task that reads the source again.
+    _precomputed = null;
     await _replacing()?.finish();
   }
 }

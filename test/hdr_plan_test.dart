@@ -70,9 +70,13 @@ class _Api extends Fake implements DarkLibApi {
     );
   }
 
+  int inspections = 0;
+
   @override
-  Future<Facts> crateApiInspectInspectImage({required List<int> bytes}) async =>
-      inspected;
+  Future<Facts> crateApiInspectInspectImage({required List<int> bytes}) async {
+    inspections++;
+    return inspected;
+  }
 
   @override
   Future<bool> crateApiVerifyAvifDamaged({required List<int> bytes}) async =>
@@ -184,6 +188,74 @@ void main() {
 
   const pq = SourceFacts(alpha: false, directHdr: true, gainMap: false);
   const gainMap = SourceFacts(alpha: false, directHdr: false, gainMap: true);
+
+  // F1: the alpha check reused nothing and read the container again.
+  test('one source inspection reads the container once', () async {
+    final webp = Uint8List.fromList([
+      ...'RIFF'.codeUnits,
+      0,
+      0,
+      0,
+      0,
+      ...'WEBP'.codeUnits,
+      ...List.filled(16, 0),
+    ]);
+    final jpeg = Uint8List.fromList([0xFF, 0xD8, 0xFF, ...List.filled(20, 0)]);
+    final avif = Uint8List.fromList([
+      0,
+      0,
+      0,
+      20,
+      ...'ftypavif0000mif1'.codeUnits,
+    ]);
+    for (final source in [_png, webp, _heic, avif, jpeg]) {
+      for (final alpha in Presence.values) {
+        api.inspected = Facts(
+          transfer: Transfer.noHdrSignal,
+          gainMap: Presence.absent,
+          alpha: alpha,
+          width: 640,
+          height: 480,
+          orientation: 0,
+          bitDepth: 8,
+        );
+        api.inspections = 0;
+        final facts = await SourceInspector.inspect(source);
+        expect(api.inspections, 1, reason: '${source.take(12)} $alpha');
+        expect((facts.width, facts.height), (640, 480));
+        // The alpha is what a check on its own gives.
+        final own = await ImageProbe.hasAlpha(source);
+        expect(facts.alpha, own, reason: '${source.take(12)} $alpha');
+      }
+    }
+  });
+
+  // G1: DarkLib sizes JPEG, PNG, WebP and HEIF/AVIF only; a GIF, BMP or TIFF
+  // had no size, so nothing was planned for it.
+  test('a size DarkLib does not read comes from the header', () async {
+    api.inspected = const Facts(
+      transfer: Transfer.noHdrSignal,
+      gainMap: Presence.absent,
+      alpha: Presence.unknown,
+      width: 0,
+      height: 0,
+      orientation: 0,
+      bitDepth: 0,
+    );
+    final picture = img.Image(width: 37, height: 21);
+    for (final (name, bytes) in [
+      ('gif', img.encodeGif(picture)),
+      ('bmp', img.encodeBmp(picture)),
+      ('tiff', img.encodeTiff(picture)),
+    ]) {
+      final facts = await SourceInspector.inspect(bytes);
+      expect((facts.width, facts.height), (37, 21), reason: name);
+    }
+    // What no reader can size stays unknown.
+    final junk = Uint8List.fromList(List.filled(64, 0x5A));
+    final facts = await SourceInspector.inspect(junk);
+    expect((facts.width, facts.height), (null, null));
+  });
 
   test('PQ without a tone mapper is refused before any engine', () async {
     final pqAvif = encodedHeader(DefaultFormat.avif);

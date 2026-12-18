@@ -6,6 +6,7 @@ import 'package:hayn/features/image_ops/data/image_encoder.dart';
 import 'package:hayn/features/image_ops/data/image_probe.dart';
 import 'package:hayn/features/image_ops/data/native_image_encoder.dart';
 import 'package:hayn/features/image_ops/data/source_facts.dart';
+import 'package:hayn/features/image_ops/domain/image_format_policy.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/src/rust/api/codec.dart';
 import 'package:hayn/src/rust/engine/codec.dart';
@@ -112,15 +113,70 @@ void main() {
     int mb(DefaultFormat f) => ImageEncoder.memoryEstimate(giant, f, 0) >> 20;
     expect(mb(DefaultFormat.heic), lessThan(mb(DefaultFormat.jpeg)));
     expect(mb(DefaultFormat.png), greaterThan(1000));
-    expect(
-      ImageEncoder.memoryEstimate(
-        const SourceFacts.sdr(alpha: false),
-        DefaultFormat.png,
-        1 << 20,
-      ),
-      0,
-      reason: 'unknown size: only the count limits it',
+  });
+
+  // G1: an unknown size counted as nothing, so the job ran past any memory
+  // limit; now it plans for the largest image a decoder takes.
+  test('an unknown, empty or huge size is never planned as nothing', () {
+    int estimate(int? w, int? h) => ImageEncoder.memoryEstimate(
+      SourceFacts.sdr(alpha: false, width: w, height: h),
+      DefaultFormat.png,
+      1 << 20,
     );
+    final largest = estimate(16384, 16384); // 2^28 px, the decoders' cap
+    for (final (w, h) in [
+      (null, null),
+      (4000, null),
+      (null, 3000),
+      (0, 3000),
+    ]) {
+      expect(estimate(w, h), largest, reason: '$w×$h');
+    }
+    expect(estimate(4000, 3000), lessThan(largest));
+    expect(ImageFormatPolicy.plannedPixels(0xFFFFFFFF, 0xFFFFFFFF), 1 << 48);
+  });
+
+  // G1 review: sides clamped to 2^31 gave 2^62 pixels, which wrapped to a
+  // negative estimate at 2 B/px and to 0 at 4, 8 or 16.
+  test('sides past any decoder plan a huge positive estimate', () {
+    const huge = SourceFacts(
+      alpha: false,
+      directHdr: false,
+      gainMap: false,
+      width: 0xFFFFFFFF,
+      height: 0xFFFFFFFF,
+      bitDepth: 8,
+    );
+    final android = NativeImageEncoder.onAndroid;
+    addTearDown(() => NativeImageEncoder.onAndroid = android);
+    for (final onAndroid in [false, true]) {
+      NativeImageEncoder.onAndroid = onAndroid;
+      for (final (target, bitDepth, source) in [
+        (DefaultFormat.heic, 10, SniffedFormat.jpeg), // 2 B/px off Android
+        (DefaultFormat.heic, 10, SniffedFormat.png), // 16 B/px off Android
+        (DefaultFormat.avif, 0, SniffedFormat.avif),
+        (DefaultFormat.jpeg, 0, SniffedFormat.jpeg),
+        (DefaultFormat.webp, 0, SniffedFormat.png),
+      ]) {
+        for (final route in JpegRoute.values) {
+          final bytes = ImageEncoder.memoryEstimate(
+            huge,
+            target,
+            1 << 20,
+            jpegRoute: route,
+            bitDepth: bitDepth,
+            source: source,
+          );
+          expect(
+            bytes,
+            greaterThanOrEqualTo(1 << 48),
+            reason:
+                '$target $bitDepth-bit from $source, $route, '
+                'android $onAndroid',
+          );
+        }
+      }
+    }
   });
 
   test('Android HDR admits a full decode before a tiled HEIC encode', () {

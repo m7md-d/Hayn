@@ -138,6 +138,8 @@
 
 ### G1 · P0-04 · تقدير صفري للأبعاد المجهولة
 
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [IMG-64](14-ISSUES.md#img-64--p0--أبعاد-مجهولة-تُقدَّر-ذاكرتها-صفرًا-g1).
+
 - **المسار** — `lib/features/image_ops/data/source_facts.dart`، `SourceInspector.inspect` → `lib/features/image_ops/domain/image_format_policy.dart`، `ImageFormatPolicy.isGiant` → `lib/features/image_ops/data/image_encoder.dart`، `ImageEncoder.encode/memoryEstimate` أو `lib/features/image_ops/data/image_crop_task.dart`، `ImageCropTask.crop/memoryEstimate/_crop` → `lib/core/isolates/heavy_work.dart`، `HeavyWork.run/grow`.
 - **الدليل** — [Verified] يعيد التقديران صفرًا عند غياب أحد الضلعين. لا يعدّها `isGiant` عملاقة، ويتخطى سقوط القص طلب grow إذا غابت الأبعاد. نجاح مفك المنصة لاحقًا يعتمد على الملف.
 - **الثابت والنطاق** — استعد القياس من رأس موثوق محدود أو ارفض قبل فك غير محدود عند تعذر تقديره. اختبر الصفر والفيض قبل ضرب الأبعاد. لا تستنتج وجهة جديدة أو تصغّر الناتج خفية. حافظ على unknown للألفا وHDR.
@@ -182,6 +184,8 @@
 <a id="b2"></a>
 
 ### B2 · P1-01 · تحرير الموارد عند نجاح طرف واحد
+
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [ANIM-13](14-ISSUES.md#anim-13--p1--مقارنة-التحريك-لا-تحرر-الطرف-الناجح-عند-فشل-الآخر-b2).
 
 - **المسار** — `lib/features/animated/presentation/animation_comparison_player.dart`، `AnimationComparisonPlayer.prepare` (~53 و69) و`_toPng` و`_load` (~209) → `lib/features/animated/data/image_sequence.dart`، `_AvifCodec.dispose → _close → animationAvifCodec.disposeDecoder`.
 - **الدليل** — [Verified] فتح codecين يسبق try. في Future.wait لا يحرّر الموقع الطرف الناجح إذا فشل الآخر. الزوج الجاري لم يدخل قائمة الصور عند فشل تحويل PNG أو قراءة room. إغلاق AVIF ينتظر القراءة الجارية داخليًا.
@@ -302,6 +306,8 @@
 
 ### C2 · P1-07 · معاينات ضغط قديمة تستهلك التصاريح
 
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [IMG-66](14-ISSUES.md#img-66--p1--معاينات-ضغط-قديمة-تحجز-تصاريح-الترميز-c2).
+
 - **المسار** — `lib/features/image_ops/presentation/compress_screen.dart`، `_CompressScreenState._scheduleEncode → _runEncode` → `lib/features/image_ops/presentation/preview_encodes.dart`، `PreviewEncodes.invalidate/begin/complete/reusable` → `lib/core/isolates/heavy_work.dart`، `HeavyWorkTicket.withdraw` → `lib/features/image_ops/data/image_encoder.dart`، `ImageEncoder._admitted/_tryEncode`.
 - **الدليل** — [Verified] مهلة 350 ms تسقط الطلبات قبل البدء فقط. لا يوقف withdraw عملًا بدأ. يمنع رقم الجيل عرض النتيجة القديمة، ويمكن لعمليتين قديمتين حجز التصريحين.
 - **الثابت والنطاق** — ادمج الطلبات لكل محرر إلى جارٍ وأحدث منتظر. لا تبدأ بديلًا أو تحققًا مكلفًا لطلب متقادم إذا أمكن الوقوف بين المراحل. لا تحرّر التصريح قبل عودة المحرك. احفظ تطابق PreviewRequest عند الحفظ، وتغيير الأصل ورفض fallback المخالف.
@@ -356,6 +362,8 @@
 
 ### F1 · P2-01 · إعادة فحص المصدر نفسه
 
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [IMG-62](14-ISSUES.md#img-62--p2--فحص-المصدر-يقرأ-الحاوية-مرتين-f1).
+
 - **المسار** — `lib/features/image_ops/data/source_facts.dart`، `SourceInspector.inspect` → `lib/features/image_ops/data/image_probe.dart`، `ImageProbe.hasAlpha` → `lib/core/darklib/darklib.dart`، `DarkLibCore.inspect` → `native/darklib/src/api/inspect.rs`، `inspect_image`. يعيد SourceInspector النداء ثم يستشير `lib/features/image_ops/data/native_image_info.dart`، `NativeImageProbe.probeHdr`.
 - **الدليل** — [Verified] عند صيغة معروفة غير JPEG يحصل نداءان لنفس البايتات إذا كان الجسر متاحًا. [Calculated] ملف 34 MB يعني 68 MB من payload الداخل لهذين النداءين. لا ينطبق ذلك على JPEG أو unknown.
 - **الثابت والنطاق** — شارك نتيجة واحدة داخل عملية الفحص بما فيها نتيجة التعذر. احفظ الدمج الثلاثي وسبق أي إشارة HDR إيجابية وفحص native الاحتياطي. لا تُنشئ ذاكرة تخزين عامة للصور ولا تحذف فحص ألفا الناتج.
@@ -364,6 +372,8 @@
 <a id="f2"></a>
 
 ### F2 · P2-01 · نقل الملف الكامل ونسخة الحفظ
+
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [IMG-63](14-ISSUES.md#img-63--p2--نسخة-زائدة-قبل-حفظ-الصورة-المنظّفة-f2-نسخة-الحفظ-فقط) (نسخة الحفظ فقط؛ النقل باقٍ على D-FFI).
 
 - **المسار** — سلسلة H1 ثم `lib/features/image_ops/data/strip_metadata_task.dart`، `StripMetadataTask.run → Uint8List.fromList` → `lib/features/image_ops/data/gallery_saver.dart`، `GallerySaver.saveImage`. في FB راجع `sse_encode_list_prim_u_8_loose` (~3693) و`SseDecode/SseEncode for Vec<u8>` (~2225 و3782).
 - **الدليل** — [Verified] ينسخ WriteBuffer كتلة Dart إلى مخزن التسلسل، ويخصص Rust متجهًا ويمر على عناصره. توجد حلقة لإرجاعه. ينسخ التنظيف الناتج مرة إضافية قبل الحفظ حتى عندما يكون Uint8List جاهزًا.
@@ -430,6 +440,8 @@
 
 ### L1 · P2-04 · احتفاظ سجلّ المهام ببيانات لم تُستهلك
 
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [IMG-65](14-ISSUES.md#img-65--p2--سجل-المهام-يحتفظ-بحمولة-المعاينة-بعد-الفشل-أو-الإلغاء-l1).
+
 - **المسار** — `lib/features/image_ops/presentation/compress_screen.dart`، `_CompressScreenState._apply` → `lib/features/image_ops/data/image_compress_task.dart`، `ImageCompressTask.run/cleanup`، أو `lib/features/image_ops/data/image_crop_task.dart`، `ImageCropTask.run/cleanup`، أو `lib/features/image_ops/data/image_upscale_task.dart`، `ImageUpscaleTask.run/cleanup`. يحتفظ `lib/core/isolates/task_runner.dart`، `_stopAndClean → TaskState.copyWith` بالكائن الأصلي حتى إزالة السجل.
 - **الدليل** — [Verified] تُصفّر `_precomputed` عند الاستهلاك فقط، و`_upscaledBytes` كذلك عند الرفع. الفشل قبل قراءة الأصل أو إلغاء دفعة قبل عنصر المعاينة قد يترك المرجع داخل تاريخ المهمة. لا يحرر cleanup هذه الحقول.
 - **الثابت والنطاق** — أفرج عن حمولة التنفيذ عند كل نهاية وإن لم تُستهلك، حتى عند فشل تنظيف آخر. احفظ بيانات retry ومعرّفات النتائج وإتمام الاستبدال ومهام الانتظار المؤقت ونتائج الفيديو المحتفظ بها عمدًا. لا تمسح السجل لإخفاء الاحتفاظ.
@@ -447,6 +459,8 @@
 <a id="v4"></a>
 
 ### V4 · P2-05 · مجلد تطبيع متروك بعد قتل العملية
+
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [VID-36](14-ISSUES.md#vid-36--p2--مجلد-تطبيع-الفيديو-يبقى-بعد-قتل-العملية-v4).
 
 - **المسار** — `lib/features/video_ops/data/video_compress_task.dart`، `VideoCompressTask.run`، المجلد hayn-video-normalize- → عند التشغيل `lib/app/app.dart`، `_HaynAppState._launchHousekeeping` → `lib/core/storage/app_temp_cleanup.dart`، `AppTempCleanup.sweepOnLaunch → sweepTempDirectory → _isOwnedDirectory`.
 - **الدليل** — [Verified] البادئة غير مدرجة ضمن `_ownedDirectoryPrefixes`. قد ينقطع finally بالقتل. إزالة النظام لمحتوى cache لاحقًا غير مضمونة.

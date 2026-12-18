@@ -119,7 +119,8 @@ class StripMetadataTask extends MediaTask with BatchCursor {
       // to the legacy pure-Dart stripper (JPEG/PNG/WebP) and then the iOS-only
       // native ImageIO strip (HEIC/AVIF). A container nobody can edit losslessly
       // is reported as unsupported — never re-encoded.
-      List<int> bytes = const [];
+      // Both strippers give a Uint8List: saved as it is, not copied (F2).
+      var bytes = Uint8List(0);
       String ext = 'jpg';
       final fmt = ImageProbe.sniff(src);
 
@@ -148,7 +149,7 @@ class StripMetadataTask extends MediaTask with BatchCursor {
 
       try {
         final asset = await GallerySaver.saveImage(
-          Uint8List.fromList(bytes),
+          bytes,
           filename: await outputFilename(entity, ext, suffix: 'clean'),
           // No date/GPS — this is the strip tool.
         );

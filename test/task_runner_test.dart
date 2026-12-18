@@ -1,10 +1,19 @@
 import 'dart:async';
 
+import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/core/isolates/batch_journal.dart';
 import 'package:hayn/core/isolates/media_task.dart';
 import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
+import 'package:hayn/data/index/media_index_database.dart';
+import 'package:hayn/features/image_ops/data/image_compress_task.dart';
+import 'package:hayn/features/image_ops/data/image_crop_task.dart';
+import 'package:hayn/features/image_ops/data/image_encoder.dart';
+import 'package:hayn/features/image_ops/data/image_upscale_task.dart';
+import 'package:hayn/features/settings/providers/preferences_providers.dart';
 
 // A task whose run() yields progress then THROWS — exercising the case where a
 // Dart async* generator emits an error event followed by a done event.
@@ -171,5 +180,88 @@ void main() {
     await cancelling;
     final s = await _settle(c, 'r2');
     expect(s.status, TaskStatus.cancelled);
+  });
+
+  // L1: the preview's encode and upscaled pixels were released only where the
+  // run reached them, so a task that failed or was cancelled before held them
+  // in the queue history until it was cleared.
+  group('a finished task holds no preview payload', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const photos = MethodChannel('com.fluttercandies/photo_manager');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final preview = EncodedImage(Uint8List(1 << 20), DefaultFormat.jpeg);
+    setUp(() {
+      // No photo can be read: every source read fails.
+      messenger.setMockMethodCallHandler(photos, (_) async => null);
+    });
+    tearDown(() => messenger.setMockMethodCallHandler(photos, null));
+
+    ProviderContainer container() {
+      final db = MediaIndexDatabase(NativeDatabase.memory());
+      final c = ProviderContainer(
+        overrides: [batchJournalProvider.overrideWithValue(BatchJournal(db))],
+      );
+      addTearDown(() async {
+        c.dispose();
+        await db.close();
+      });
+      return c;
+    }
+
+    Future<TaskState> settle(ProviderContainer c) async {
+      for (var i = 0; i < 400; i++) {
+        final s = c.read(taskRunnerProvider).single;
+        if (s.status != TaskStatus.running) return s;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      fail('the task did not stop');
+    }
+
+    test('an upscale whose source does not read', () async {
+      final task = ImageUpscaleTask(
+        sourceAssetId: 'a',
+        precomputed: preview,
+        upscaledBytes: Uint8List(1 << 20),
+      );
+      final c = container();
+      await c.read(taskRunnerProvider.notifier).enqueue(task);
+      expect((await settle(c)).status, TaskStatus.failed);
+      expect(task.holdsPayload, isFalse);
+      // Retry reads the source again, with nothing carried over.
+      expect((task.retryTask() as ImageUpscaleTask).holdsPayload, isFalse);
+    });
+
+    test('a crop whose source does not read', () async {
+      final task = ImageCropTask(
+        assetId: 'a',
+        rotationQuarters: 0,
+        flipH: false,
+        flipV: false,
+        cropFraction: const Rect.fromLTRB(0, 0, 1, 1),
+        precomputed: preview,
+      );
+      final c = container();
+      await c.read(taskRunnerProvider.notifier).enqueue(task);
+      expect((await settle(c)).status, TaskStatus.failed);
+      expect(task.holdsPayload, isFalse);
+    });
+
+    test('a batch cancelled before its preview item', () async {
+      final task = ImageCompressTask(
+        assetIds: ['a', 'b'],
+        format: DefaultFormat.jpeg,
+        quality: 80,
+        keepMetadata: false,
+        precomputedId: 'b',
+        precomputed: preview,
+      );
+      final c = container();
+      final runner = c.read(taskRunnerProvider.notifier);
+      await runner.enqueue(task);
+      await runner.cancel(task.id);
+      expect(c.read(taskRunnerProvider).single.status, TaskStatus.cancelled);
+      expect(task.holdsPayload, isFalse);
+    });
   });
 }

@@ -14,6 +14,9 @@ abstract final class AppTempCleanup {
 
   static const List<String> _ownedDirectoryPrefixes = [
     'hayn-video-source-',
+    // A fragmented source remuxed before compressing; left behind when the
+    // process is killed mid-way (V4).
+    'hayn-video-normalize-',
     'photo-animation-',
     'still-frame-',
   ];
@@ -64,13 +67,25 @@ abstract final class AppTempCleanup {
     } catch (_) {}
   }
 
-  /// Deletes Hayn-owned files and directories directly inside [dir].
-  static Future<int> sweepTempDirectory(Directory dir) async {
+  /// Deletes Hayn-owned files and directories directly inside [dir]. One
+  /// changed since [since] (the sweep's start) belongs to a job already
+  /// running, not to a run that ended (V4): it stays.
+  static Future<int> sweepTempDirectory(
+    Directory dir, {
+    DateTime? since,
+  }) async {
     if (!await dir.exists()) return 0;
+    final started = since ?? DateTime.now();
     var deleted = 0;
     await for (final entity in dir.list(followLinks: false)) {
       final name = p.basename(entity.path);
       try {
+        final owned =
+            (entity is Directory && _isOwnedDirectory(name)) ||
+            (entity is File && _isOwnedFile(name));
+        if (owned && !(await entity.stat()).modified.isBefore(started)) {
+          continue;
+        }
         if (entity is Directory && _isOwnedDirectory(name)) {
           await entity.delete(recursive: true);
           deleted++;

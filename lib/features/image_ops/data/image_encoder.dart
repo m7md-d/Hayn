@@ -11,6 +11,7 @@ import '../../../core/isolates/heavy_work.dart';
 import 'alpha_flatten.dart';
 import 'native_avif_encoder.dart';
 import 'native_image_encoder.dart';
+import '../domain/image_format_policy.dart';
 import 'image_probe.dart';
 import 'source_facts.dart';
 
@@ -424,10 +425,11 @@ abstract final class ImageEncoder {
     int bitDepth = 0,
     SniffedFormat? source,
   }) {
-    final w = facts.width, h = facts.height;
-    if (w == null || h == null) return 0;
+    // Unknown dimensions plan for the largest image, never for nothing (G1):
+    // HeavyWork then refuses what can never fit before anything decodes.
+    final px = ImageFormatPolicy.plannedPixels(facts.width, facts.height);
     if (target == DefaultFormat.jpeg && jpegRoute == JpegRoute.stream) {
-      return 2 * sourceBytes + w * h + (64 << 20);
+      return 2 * sourceBytes + px + (64 << 20);
     }
     if (target == DefaultFormat.heic &&
         bitDepth == 10 &&
@@ -444,9 +446,9 @@ abstract final class ImageEncoder {
           source == SniffedFormat.jpeg ||
           source == SniffedFormat.heic;
       if (facts.alpha != true && facts.gainMap != true && byRegion) {
-        return w * h * 2 + 2 * sourceBytes;
+        return px * 2 + 2 * sourceBytes;
       }
-      return w * h * 16 + 2 * sourceBytes;
+      return px * 16 + 2 * sourceBytes;
     }
     final perPixel = switch (target) {
       DefaultFormat.heic => 1,
@@ -469,7 +471,7 @@ abstract final class ImageEncoder {
         : checked && perPixel < 8
         ? 8
         : perPixel;
-    return w * h * budget + 2 * sourceBytes;
+    return px * budget + 2 * sourceBytes;
   }
 
   /// Ordered formats to attempt: requested first, then alpha-aware fallbacks.

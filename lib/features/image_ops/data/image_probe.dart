@@ -20,10 +20,21 @@ enum SniffedFormat { jpeg, png, webp, gif, bmp, tiff, heic, avif, unknown }
 
 abstract final class ImageProbe {
   /// Inspect alpha off the UI isolate. Unavailable or failed probes stay null.
-  static Future<bool?> hasAlpha(Uint8List bytes) async {
+  static Future<bool?> hasAlpha(Uint8List bytes) async => alphaOf(
+    bytes,
+    readsAlpha(bytes) ? await DarkLibCore.inspect(bytes) : null,
+  );
+
+  /// Whether DarkLib's container facts can answer [hasAlpha] for [bytes].
+  static bool readsAlpha(Uint8List bytes) =>
+      !const {SniffedFormat.jpeg, SniffedFormat.unknown}.contains(sniff(bytes));
+
+  /// [hasAlpha] from [facts] DarkLib already read from [bytes] (null when it
+  /// could not), so one inspection serves the caller and the alpha (F1).
+  static Future<bool?> alphaOf(Uint8List bytes, Facts? facts) async {
     final format = sniff(bytes);
     if (format != SniffedFormat.jpeg && format != SniffedFormat.unknown) {
-      switch ((await DarkLibCore.inspect(bytes))?.alpha) {
+      switch (facts?.alpha) {
         case Presence.present:
           return true;
         case Presence.absent:

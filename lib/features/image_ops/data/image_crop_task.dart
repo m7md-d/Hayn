@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui' show Rect;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:image/image.dart' as img;
 import 'package:photo_manager/photo_manager.dart';
 
@@ -76,6 +77,10 @@ class ImageCropTask extends MediaTask {
   final InPlaceReplacer? _replacer;
   EncodedImage? _precomputed;
 
+  /// Whether the preview's encode is still held (L1).
+  @visibleForTesting
+  bool get holdsPayload => _precomputed != null;
+
   @override
   final String id;
 
@@ -87,7 +92,6 @@ class ImageCropTask extends MediaTask {
 
   bool _cancelled = false;
   HeavyWorkTicket? _ticket;
-
 
   @override
   bool get canRetry => true;
@@ -342,8 +346,11 @@ class ImageCropTask extends MediaTask {
     SniffedFormat source = SniffedFormat.unknown,
     bool? android,
   }) {
-    final w = facts.width, h = facts.height;
-    if (w == null || h == null) return 0;
+    // Unknown dimensions plan for the largest image, never for nothing (G1).
+    final wholePixels = ImageFormatPolicy.plannedPixels(
+      facts.width,
+      facts.height,
+    );
     final onAndroid =
         android ??
         NativeImageEncoder.bakeBackend == MediaBackend.androidDecoder;
@@ -351,8 +358,7 @@ class ImageCropTask extends MediaTask {
       0.01,
       1.0,
     );
-    final outPixels = (w * h * areaFrac).round();
-    final wholePixels = w * h;
+    final outPixels = (wholePixels * areaFrac).round();
     final effectiveCaps = caps ?? FormatCapabilities.detect();
     final resolved = ImageFormatPolicy.resolve(
       choice: format,
@@ -637,12 +643,14 @@ class ImageCropTask extends MediaTask {
     // The admission may have counted a bounded native path that declined:
     // this one holds the whole source as RGBA, so its budget is asked for
     // before any of it is allocated (RUN-06).
-    final storedW = facts.width, storedH = facts.height;
-    if (storedW != null && storedH != null) {
-      final need = storedW * storedH * _bytesPerPixel + 2 * src.length;
-      if (!await HeavyWork.instance.grow(admission, need)) {
-        throw InsufficientMemory(need, 0);
-      }
+    // Asked for even when the size is unknown: then for the largest image a
+    // decoder takes, never skipped (G1).
+    final need =
+        ImageFormatPolicy.plannedPixels(facts.width, facts.height) *
+            _bytesPerPixel +
+        2 * src.length;
+    if (!await HeavyWork.instance.grow(admission, need)) {
+      throw InsufficientMemory(need, 0);
     }
     var pixels = src;
     var rawValues = false;
@@ -787,7 +795,9 @@ class ImageCropTask extends MediaTask {
   }
 
   @override
-  Future<void> cleanup() async {}
+  Future<void> cleanup() async {
+    _precomputed = null; // released however the task ended (L1)
+  }
 }
 
 /// Top-level so it can run in `Isolate.run`. Builds an image from raw RGBA

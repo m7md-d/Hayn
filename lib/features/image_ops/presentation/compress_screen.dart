@@ -574,115 +574,122 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final request = _request(_originId);
     if (src == null || request == null) return;
     if (_isUpscale && upscaled == null) return;
-    final caps = ref.read(formatCapabilitiesProvider);
-    final crop = _crop;
-    final giant = crop != null
-        ? ImageFormatPolicy.isGiant(
-            width: crop.outWidth,
-            height: crop.outHeight,
-          )
-        : (_facts?.giant ?? false);
-    final target = ImageFormatPolicy.resolve(
-      choice: request.format,
-      hasAlpha: _hasAlpha,
-      caps: caps,
-      giant: giant,
-    );
-    final job = _previews.begin(request);
-    setState(() {
-      _encoding = true;
-      _encodeFailed = false;
-    });
-    if (!_isSingle) _scheduleEstimate(); // show prior + spinner while encoding
+    // One encode of this screen at a time; a change meanwhile runs next (C2).
+    if (!_previews.start()) return;
     try {
-      final sw = Stopwatch()..start();
-      final EncodedImage result;
-      if (crop != null) {
-        final cropped = await ImageCropTask.crop(
-          src,
-          rotationQuarters: crop.rotationQuarters,
-          flipH: crop.flipH,
-          flipV: crop.flipV,
-          cropFraction: crop.cropFraction,
-          format: request.format,
-          quality: request.quality,
-          keepMetadata: request.keepMetadata,
-          keepOriginalTime: request.keepOriginalTime,
-          bitDepth: request.bitDepth,
-          caps: caps,
-          ticket: job.ticket,
-          allowFormatFallback:
-              !_replaceOriginal && request.format == DefaultFormat.auto,
-        );
-        if (cropped == null) {
-          throw StateError('Crop preview cancelled');
-        }
-        result = cropped;
-      } else if (_isUpscale) {
-        result = await ImageUpscaleTask.encodeUpscaled(
-          upscaledPng: upscaled!,
-          originalSource: src,
-          platformDecode: _upscalePlatformDecode,
-          format: request.format,
-          quality: request.quality,
-          keepMetadata: request.keepMetadata,
-          keepOriginalTime: request.keepOriginalTime,
-          bitDepth: request.bitDepth,
-          caps: caps,
-          upscaledFacts: _facts,
-          ticket: job.ticket,
-          allowFormatFallback: request.format == DefaultFormat.auto,
-        );
-      } else {
-        result = await ImageEncoder.encode(
-          source: src,
-          target: target.format,
-          allowFormatFallback: request.format == DefaultFormat.auto,
-          quality: request.quality,
-          facts:
-              _facts ??
-              const SourceFacts(alpha: null, directHdr: null, gainMap: null),
-          keepMetadata: request.keepMetadata,
-          keepOriginalTime: request.keepOriginalTime,
-          bitDepth: request.bitDepth,
-          ticket: job.ticket,
-        );
-      }
-      sw.stop();
-      if (!mounted || !_previews.isCurrent(job)) return;
-      final region = await RegionImage.open(result.bytes);
-      final shown = await PlatformPixels.forDisplay(
-        result.bytes,
-        maxEdge: region != null ? _compareBaseEdge : _comparePreviewEdge,
+      final caps = ref.read(formatCapabilitiesProvider);
+      final crop = _crop;
+      final giant = crop != null
+          ? ImageFormatPolicy.isGiant(
+              width: crop.outWidth,
+              height: crop.outHeight,
+            )
+          : (_facts?.giant ?? false);
+      final target = ImageFormatPolicy.resolve(
+        choice: request.format,
+        hasAlpha: _hasAlpha,
+        caps: caps,
+        giant: giant,
       );
-      if (!mounted || !_previews.complete(job, result)) {
-        await region?.close();
-        return;
-      }
+      final job = _previews.begin(request);
       setState(() {
-        _encoded = result;
-        _encodedShown = shown;
-        _afterRegion?.close();
-        _afterRegion = region;
-        _encodeMs = sw.elapsedMicroseconds / 1000.0;
-        _encoding = false;
+        _encoding = true;
+        _encodeFailed = false;
       });
-      if (!_isSingle) {
-        _runEstimate(); // refine the batch estimate with the anchor
+      // Show the prior and a spinner while encoding.
+      if (!_isSingle) _scheduleEstimate();
+      try {
+        final sw = Stopwatch()..start();
+        final EncodedImage result;
+        if (crop != null) {
+          final cropped = await ImageCropTask.crop(
+            src,
+            rotationQuarters: crop.rotationQuarters,
+            flipH: crop.flipH,
+            flipV: crop.flipV,
+            cropFraction: crop.cropFraction,
+            format: request.format,
+            quality: request.quality,
+            keepMetadata: request.keepMetadata,
+            keepOriginalTime: request.keepOriginalTime,
+            bitDepth: request.bitDepth,
+            caps: caps,
+            ticket: job.ticket,
+            allowFormatFallback:
+                !_replaceOriginal && request.format == DefaultFormat.auto,
+          );
+          if (cropped == null) {
+            throw StateError('Crop preview cancelled');
+          }
+          result = cropped;
+        } else if (_isUpscale) {
+          result = await ImageUpscaleTask.encodeUpscaled(
+            upscaledPng: upscaled!,
+            originalSource: src,
+            platformDecode: _upscalePlatformDecode,
+            format: request.format,
+            quality: request.quality,
+            keepMetadata: request.keepMetadata,
+            keepOriginalTime: request.keepOriginalTime,
+            bitDepth: request.bitDepth,
+            caps: caps,
+            upscaledFacts: _facts,
+            ticket: job.ticket,
+            allowFormatFallback: request.format == DefaultFormat.auto,
+          );
+        } else {
+          result = await ImageEncoder.encode(
+            source: src,
+            target: target.format,
+            allowFormatFallback: request.format == DefaultFormat.auto,
+            quality: request.quality,
+            facts:
+                _facts ??
+                const SourceFacts(alpha: null, directHdr: null, gainMap: null),
+            keepMetadata: request.keepMetadata,
+            keepOriginalTime: request.keepOriginalTime,
+            bitDepth: request.bitDepth,
+            ticket: job.ticket,
+          );
+        }
+        sw.stop();
+        if (!mounted || !_previews.isCurrent(job)) return;
+        final region = await RegionImage.open(result.bytes);
+        final shown = await PlatformPixels.forDisplay(
+          result.bytes,
+          maxEdge: region != null ? _compareBaseEdge : _comparePreviewEdge,
+        );
+        if (!mounted || !_previews.complete(job, result)) {
+          await region?.close();
+          return;
+        }
+        setState(() {
+          _encoded = result;
+          _encodedShown = shown;
+          _afterRegion?.close();
+          _afterRegion = region;
+          _encodeMs = sw.elapsedMicroseconds / 1000.0;
+          _encoding = false;
+        });
+        if (!_isSingle) {
+          _runEstimate(); // refine the batch estimate with the anchor
+        }
+      } catch (_) {
+        if (!mounted || !_previews.isCurrent(job)) return;
+        // No result for these settings: never show the previous ones' instead.
+        _previews.clear();
+        setState(() {
+          _encoding = false;
+          _encodeFailed = true;
+          _encoded = null;
+          _encodedShown = null;
+          _afterRegion?.close();
+          _afterRegion = null;
+        });
+        if (!_isSingle) _runEstimate();
       }
-    } catch (_) {
-      if (!mounted || !_previews.isCurrent(job)) return;
-      // No result for these settings: never show the previous ones' instead.
-      _previews.clear();
-      setState(() {
-        _encoding = false;
-        _encodeFailed = true;
-        _encoded = null;
-        _encodedShown = null;
-        _afterRegion?.close();
-        _afterRegion = null;
-      });
-      if (!_isSingle) _runEstimate();
+    } finally {
+      if (_previews.end() && mounted) unawaited(_runEncode());
     }
   }
 

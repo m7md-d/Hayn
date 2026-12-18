@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../../core/capabilities/format_capabilities.dart';
 import '../../settings/providers/preferences_providers.dart';
 
@@ -42,6 +44,21 @@ abstract final class ImageFormatPolicy {
   /// RUN-01). 2^26 rather than 64 million, so a 64 MP camera's 9248×6936
   /// (64.1 million) stays below while 108 and 200 MP are above.
   static const int giantPixels = 64 * 1024 * 1024;
+
+  /// The largest image any decoder here takes: DarkLib's MAX_DECODE_PIXELS.
+  static const int maxDecodePixels = 256 * 1024 * 1024;
+
+  /// Pixels to plan memory for (G1): the stored size when both sides are
+  /// known and positive, else the largest image a decoder takes. Unknown is
+  /// never nothing. Each side is clamped to 2^24 first: at most 2^48 pixels,
+  /// so every estimate's bytes per pixel (21 at most) stay far below 2^63,
+  /// and the product stays exact in a double (2^53) for the crop's fraction.
+  static int plannedPixels(int? width, int? height) =>
+      width != null && height != null && width > 0 && height > 0
+      ? math.min(width, _maxSide) * math.min(height, _maxSide)
+      : maxDecodePixels;
+
+  static const int _maxSide = 1 << 24;
 
   /// Whether a [width]×[height] source is giant; unknown size is not.
   static bool isGiant({int? width, int? height}) =>
