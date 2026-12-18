@@ -2,10 +2,8 @@ package app.naqaa.hayn
 
 import android.content.Context
 import android.media.MediaCodec
-import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
@@ -34,7 +32,7 @@ import kotlin.math.sin
 //   65,536, 50% Hann window) -> radix-2 FFT STFT (n_fft=2048, hop=512) ->
 //   LiteRT CompiledModel (NPU -> GPU -> XNNPACK CPU fallback; Encoder + 1-Step
 //   Separator x8 + Decoder) -> iSTFT -> clean = mix - strength * music ->
-//   MediaCodec + MediaMuxer (AAC-LC 192 kbps .m4a).
+//   16-bit PCM WAV; FFmpeg makes the single AAC encode (VID-21).
 // ─────────────────────────────────────────────────────────────────────────────
 
 object MusicRemover {
@@ -86,7 +84,9 @@ object MusicRemover {
         inputPath: String,
         outputAudioPath: String,
         strength: Double,
-        onComplete: (Map<String, Any>?, String?) -> Unit,
+        // (result, error code, message): the code is "cancelled", "source"
+        // when the demuxer or decoder refused the input, else "process" (N3).
+        onComplete: (Map<String, Any>?, String?, String?) -> Unit,
     ) {
         val appContext = context.applicationContext
         progressMap[id] = 0.0
@@ -104,16 +104,21 @@ object MusicRemover {
                 val out = stats.toMutableMap()
                 out["elapsedMs"] = elapsedMs
                 clearState(id)
-                onComplete(out, null)
+                onComplete(out, null, null)
             } catch (_: CancelledException) {
                 File(outputAudioPath).delete()
                 clearState(id)
-                onComplete(null, "cancelled")
+                onComplete(null, "cancelled", "cancelled")
+            } catch (s: SourceRejected) {
+                Log.w(TAG, "Source refused", s)
+                File(outputAudioPath).delete()
+                clearState(id)
+                onComplete(null, "source", s.message)
             } catch (t: Throwable) {
                 Log.e(TAG, "Music removal failed", t)
                 File(outputAudioPath).delete()
                 clearState(id)
-                onComplete(null, t.message ?: t.javaClass.simpleName)
+                onComplete(null, "process", t.message ?: t.javaClass.simpleName)
             }
         }
     }
@@ -126,6 +131,28 @@ object MusicRemover {
     private fun checkCancelled(id: String) {
         if (cancelledIds.contains(id)) throw CancelledException()
     }
+
+    /**
+     * One step of opening or decoding the source (N3): what it throws means
+     * the demuxer or decoder refused the input, which FFmpeg's PCM may still
+     * serve. Not a cancel, nor a codec out of device resources, which another
+     * input would not change; an Error (out of memory) is not an Exception.
+     */
+    private inline fun <T> source(step: String, block: () -> T): T = try {
+        block()
+    } catch (e: CancelledException) {
+        throw e
+    } catch (e: MediaCodec.CodecException) {
+        if (outOfResources(e)) throw e
+        throw SourceRejected("$step: ${e.diagnosticInfo}", e)
+    } catch (e: Exception) {
+        throw SourceRejected("$step: ${e.message ?: e.javaClass.simpleName}", e)
+    }
+
+    private fun outOfResources(e: MediaCodec.CodecException): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            (e.errorCode == MediaCodec.CodecException.ERROR_INSUFFICIENT_RESOURCE ||
+                e.errorCode == MediaCodec.CodecException.ERROR_RECLAIMED)
 
     @Synchronized
     private fun getOrLoadEngine(context: Context): TigerLiteRtEngine {
@@ -148,48 +175,43 @@ object MusicRemover {
         var readTime = 0L
         var inferenceTime = 0L
         var writeTime = 0L
+        // FFmpeg owns the AAC encode (VID-21): the engine writes PCM only.
+        require(outputAudioPath.endsWith(".wav", ignoreCase = true)) { "PCM output must be .wav" }
         File(outputAudioPath).delete()
 
+        // Each resource is owned from the moment it exists, and released in
+        // reverse order however the run ends, a failed setup included (N2).
         val extractor = MediaExtractor()
-        extractor.setDataSource(inputPath)
-        var audioTrackIndex = -1
-        var inputFormat: MediaFormat? = null
-        for (i in 0 until extractor.trackCount) {
-            val fmt = extractor.getTrackFormat(i)
-            val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
-            if (mime.startsWith("audio/")) {
-                audioTrackIndex = i
-                inputFormat = fmt
-                break
-            }
-        }
-        if (audioTrackIndex < 0 || inputFormat == null) {
-            extractor.release()
-            throw IllegalStateException("Input file has no readable audio track")
-        }
-
-        val mime = inputFormat.getString(MediaFormat.KEY_MIME)!!
-        val srcSampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        val srcChannels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        val durationUs = if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
-            inputFormat.getLong(MediaFormat.KEY_DURATION)
-        } else {
-            0L
-        }
-        val estTotalSamples = max(1L, (durationUs * SAMPLE_RATE) / 1_000_000L)
-
-        extractor.selectTrack(audioTrackIndex)
-        val decoder = MediaCodec.createDecoderByType(mime)
-        decoder.configure(inputFormat, null, null, 0)
-        decoder.start()
-
-        val encoder: AudioOutputWriter = if (outputAudioPath.endsWith(".wav", ignoreCase = true)) {
-            StreamingWavWriter(outputAudioPath, SAMPLE_RATE)
-        } else {
-            StreamingAacWriter(outputAudioPath, SAMPLE_RATE, 192_000)
-        }
-
+        var decoderOrNull: MediaCodec? = null
+        var decoderStarted = false
+        var writer: StreamingWavWriter? = null
         try {
+            source("open") { extractor.setDataSource(inputPath) }
+            val (audioTrackIndex, inputFormat) = source("tracks") {
+                (0 until extractor.trackCount).firstNotNullOfOrNull { i ->
+                    val fmt = extractor.getTrackFormat(i)
+                    if (fmt.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) i to fmt else null
+                }
+            } ?: throw SourceRejected("Input file has no readable audio track")
+
+            val mime = source("format") { inputFormat.getString(MediaFormat.KEY_MIME)!! }
+            val srcSampleRate = source("format") { inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE) }
+            val srcChannels = source("format") { inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT) }
+            val durationUs = source("format") {
+                if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) inputFormat.getLong(MediaFormat.KEY_DURATION) else 0L
+            }
+            val estTotalSamples = max(1L, (durationUs * SAMPLE_RATE) / 1_000_000L)
+
+            source("select") { extractor.selectTrack(audioTrackIndex) }
+            val decoder = source("decoder") { MediaCodec.createDecoderByType(mime) }
+            decoderOrNull = decoder
+            source("configure") { decoder.configure(inputFormat, null, null, 0) }
+            source("start") { decoder.start() }
+            decoderStarted = true
+
+            val encoder = StreamingWavWriter(outputAudioPath, SAMPLE_RATE)
+            writer = encoder
+
             val leftPad = CHUNK_SAMPLES / 2
             val olaWin = FloatArray(CHUNK_SAMPLES) { i ->
                 (0.5 * (1.0 - cos(2.0 * PI * i / (CHUNK_SAMPLES - 1)))).toFloat()
@@ -241,7 +263,7 @@ object MusicRemover {
             fun pumpDecoder(minNeededInBuf: Int) {
                 while (!decoderOutputDone && inCount < minNeededInBuf) {
                     checkCancelled(id)
-                    if (!decoderInputDone) {
+                    if (!decoderInputDone) source("decode") {
                         val inIdx = decoder.dequeueInputBuffer(5_000)
                         if (inIdx >= 0) {
                             val buf = decoder.getInputBuffer(inIdx)!!
@@ -258,7 +280,7 @@ object MusicRemover {
                         }
                     }
 
-                    val outIdx = decoder.dequeueOutputBuffer(decInfo, 5_000)
+                    val outIdx = source("decode") { decoder.dequeueOutputBuffer(decInfo, 5_000) }
                     when {
                         outIdx >= 0 -> {
                             val outBuf = decoder.getOutputBuffer(outIdx)
@@ -426,10 +448,12 @@ object MusicRemover {
                 ),
             )
         } finally {
-            runCatching { decoder.stop() }
-            runCatching { decoder.release() }
+            writer?.let { runCatching { it.release() } }
+            decoderOrNull?.let { d ->
+                if (decoderStarted) runCatching { d.stop() }
+                runCatching { d.release() }
+            }
             runCatching { extractor.release() }
-            runCatching { encoder.release() }
         }
     }
 
@@ -447,6 +471,10 @@ object MusicRemover {
     }
 
     private class CancelledException : RuntimeException("cancelled")
+
+    /** The demuxer or decoder refused the input (N3). */
+    private class SourceRejected(message: String, cause: Throwable? = null) :
+        RuntimeException(message, cause)
 }
 
 /// LiteRT CompiledModel engine for TIGER-DnR (music branch) with automatic NPU -> GPU -> CPU selection.
@@ -503,28 +531,31 @@ private class TigerLiteRtEngine(context: Context) {
         var lastError: Throwable? = null
 
         for ((label, accelerators) in candidates) {
+            val created = mutableListOf<CompiledModel>()
             try {
                 val e = CompiledModel.create(
                     context.assets,
                     "models/tiger_dnr/tiger_enc_T256.tflite",
                     buildOptions(accelerators, "tiger_enc_T256"),
-                )
+                ).also(created::add)
                 val s = CompiledModel.create(
                     context.assets,
                     "models/tiger_dnr/tiger_sep_step_T256.tflite",
                     buildOptions(accelerators, "tiger_sep_step_T256"),
-                )
+                ).also(created::add)
                 val d = CompiledModel.create(
                     context.assets,
                     "models/tiger_dnr/tiger_dec_T256.tflite",
                     buildOptions(accelerators, "tiger_dec_T256"),
-                )
+                ).also(created::add)
                 encModel = e
                 sepModel = s
                 decModel = d
                 chosenLabel = label
                 break
             } catch (t: Throwable) {
+                // This candidate's models go before the next is tried (N2).
+                created.asReversed().forEach { runCatching { it.close() } }
                 lastError = t
                 Log.w("HaynMusicRemover", "LiteRT init with $label failed, trying next: ${t.message}")
             }
@@ -537,16 +568,30 @@ private class TigerLiteRtEngine(context: Context) {
         dec = decModel
         acceleratorLabel = chosenLabel
 
-        encIn = enc.createInputBuffers()
-        encOut = enc.createOutputBuffers()
-        sepIn = sep.createInputBuffers()
-        sepInAlt = sep.createInputBuffers()
-        sepOut = sep.createOutputBuffers()
-        decIn = dec.createInputBuffers()
-        decOut = dec.createOutputBuffers()
+        // Buffers are owned as each list arrives. A failure closes them in
+        // reverse, then the models: no partial engine is kept (N2). The
+        // aliases below (ping, pong, flags) are entries of these lists, so
+        // each buffer is closed once.
+        val owned = mutableListOf<AutoCloseable>()
+        fun <T : AutoCloseable> own(list: List<T>): List<T> = list.also { owned.addAll(it) }
+        try {
+            encIn = own(enc.createInputBuffers())
+            encOut = own(enc.createOutputBuffers())
+            sepIn = own(sep.createInputBuffers())
+            sepInAlt = own(sep.createInputBuffers())
+            sepOut = own(sep.createOutputBuffers())
+            decIn = own(dec.createInputBuffers())
+            decOut = own(dec.createOutputBuffers())
+            sepIn[2].writeFloat(floatArrayOf(1.0f))
+            sepInAlt[2].writeFloat(floatArrayOf(0.0f))
+        } catch (t: Throwable) {
+            owned.asReversed().forEach { runCatching { it.close() } }
+            listOf(dec, sep, enc).forEach { runCatching { it.close() } }
+            throw t
+        }
 
-        val flagFirstBuf = sepIn[2].apply { writeFloat(floatArrayOf(1.0f)) }
-        val flagNextBuf = sepInAlt[2].apply { writeFloat(floatArrayOf(0.0f)) }
+        val flagFirstBuf = sepIn[2]
+        val flagNextBuf = sepInAlt[2]
         sepPing = sepIn[0]
         sepPong = sepOut[0]
         sepInIter0 = listOf(sepPing, sepIn[1], flagFirstBuf)
@@ -771,24 +816,17 @@ private class StreamingCubicResampler(srcRate: Int, private val dstRate: Int) {
     }
 }
 
-private interface AudioOutputWriter {
-    val totalSamplesWritten: Long
-    fun writeFloatSamples(samples: FloatArray, count: Int)
-    fun finish()
-    fun release()
-}
-
 /// Streaming Mono 44.1 kHz 16-bit PCM (.wav) writer so FFmpeg owns the single AAC encode
 /// and writes proper MP4 edit-list (elst) priming metadata without 46ms offset.
 private class StreamingWavWriter(
     private val outputPath: String,
     sampleRate: Int,
-) : AudioOutputWriter {
+) {
     private val out = BufferedOutputStream(FileOutputStream(outputPath), 65_536)
     private var pcmScratch = ByteArray(131_072)
     private var finished = false
     private var closed = false
-    override var totalSamplesWritten: Long = 0
+    var totalSamplesWritten: Long = 0
         private set
 
     init {
@@ -814,10 +852,16 @@ private class StreamingWavWriter(
             'd'.code.toByte(), 'a'.code.toByte(), 't'.code.toByte(), 'a'.code.toByte(),
             0, 0, 0, 0,
         )
-        out.write(header)
+        // The stream is open: a header that fails to write closes it (N2).
+        try {
+            out.write(header)
+        } catch (t: Throwable) {
+            runCatching { out.close() }
+            throw t
+        }
     }
 
-    override fun writeFloatSamples(samples: FloatArray, count: Int) {
+    fun writeFloatSamples(samples: FloatArray, count: Int) {
         if (count <= 0 || finished) return
         val bytesNeeded = count * 2
         if (pcmScratch.size < bytesNeeded) pcmScratch = ByteArray(bytesNeeded)
@@ -830,7 +874,7 @@ private class StreamingWavWriter(
         totalSamplesWritten += count.toLong()
     }
 
-    override fun finish() {
+    fun finish() {
         if (finished) return
         finished = true
         out.flush()
@@ -855,107 +899,10 @@ private class StreamingWavWriter(
         }
     }
 
-    override fun release() {
+    fun release() {
         if (!closed) {
             closed = true
             runCatching { out.close() }
         }
-    }
-}
-
-/// Streaming Mono 44.1 kHz AAC-LC (.m4a) writer using Android MediaCodec + MediaMuxer.
-private class StreamingAacWriter(
-    outputPath: String,
-    private val sampleRate: Int,
-    bitrate: Int,
-) : AudioOutputWriter {
-    private val codec: MediaCodec
-    private val muxer: MediaMuxer
-    private var trackIndex = -1
-    private var muxerStarted = false
-    private val info = MediaCodec.BufferInfo()
-    override var totalSamplesWritten: Long = 0
-        private set
-
-    init {
-        val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, 1)
-        format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-        format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 32_768)
-
-        codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
-        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        codec.start()
-
-        muxer = MediaMuxer(outputPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-    }
-
-    override fun writeFloatSamples(samples: FloatArray, count: Int) {
-        var offset = 0
-        while (offset < count) {
-            drain(endOfStream = false)
-            val inIdx = codec.dequeueInputBuffer(10_000)
-            if (inIdx < 0) continue
-            val buf = codec.getInputBuffer(inIdx)!!
-            buf.clear()
-            val maxShorts = buf.capacity() / 2
-            val n = min(count - offset, maxShorts)
-            val shortBuf = buf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-            for (i in 0 until n) {
-                val s = (samples[offset + i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
-                shortBuf.put(s)
-            }
-            val ptsUs = (totalSamplesWritten * 1_000_000L) / sampleRate
-            codec.queueInputBuffer(inIdx, 0, n * 2, ptsUs, 0)
-            totalSamplesWritten += n.toLong()
-            offset += n
-        }
-        drain(endOfStream = false)
-    }
-
-    override fun finish() {
-        while (true) {
-            val inIdx = codec.dequeueInputBuffer(10_000)
-            if (inIdx >= 0) {
-                val ptsUs = (totalSamplesWritten * 1_000_000L) / sampleRate
-                codec.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                break
-            }
-            drain(endOfStream = false)
-        }
-        drain(endOfStream = true)
-    }
-
-    private fun drain(endOfStream: Boolean) {
-        while (true) {
-            val outIdx = codec.dequeueOutputBuffer(info, if (endOfStream) 10_000 else 0)
-            when {
-                outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) return
-                outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                    if (!muxerStarted) {
-                        trackIndex = muxer.addTrack(codec.outputFormat)
-                        muxer.start()
-                        muxerStarted = true
-                    }
-                }
-                outIdx >= 0 -> {
-                    val outBuf = codec.getOutputBuffer(outIdx)
-                    if (outBuf != null && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0 && muxerStarted) {
-                        outBuf.position(info.offset)
-                        outBuf.limit(info.offset + info.size)
-                        muxer.writeSampleData(trackIndex, outBuf, info)
-                    }
-                    codec.releaseOutputBuffer(outIdx, false)
-                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return
-                }
-            }
-        }
-    }
-
-    override fun release() {
-        runCatching { codec.stop() }
-        runCatching { codec.release() }
-        if (muxerStarted) runCatching { muxer.stop() }
-        runCatching { muxer.release() }
     }
 }

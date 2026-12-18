@@ -184,17 +184,9 @@ class MainActivity : FlutterActivity() {
                                 inputPath = inputPath,
                                 outputAudioPath = outputAudioPath,
                                 strength = strength,
-                            ) { out, error ->
+                            ) { out, code, error ->
                                 mainHandler.post {
-                                    if (error != null) {
-                                        result.error(
-                                            if (error == "cancelled") "cancelled" else "process",
-                                            error,
-                                            null,
-                                        )
-                                    } else {
-                                        result.success(out)
-                                    }
+                                    if (code != null) result.error(code, error, null) else result.success(out)
                                 }
                             }
                         }

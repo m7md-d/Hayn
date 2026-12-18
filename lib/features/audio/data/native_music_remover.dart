@@ -69,6 +69,21 @@ class MusicRemovalCancelled implements Exception {
   String toString() => 'Music removal cancelled';
 }
 
+/// A native failure with the platform's code and reason (N3). `source`: the
+/// demuxer or decoder refused the input, which FFmpeg's PCM may still serve.
+/// Any other code (`process`: the model, memory or destination) is final.
+class MusicRemovalFailure implements Exception {
+  const MusicRemovalFailure(this.code, this.message);
+
+  final String code;
+  final String? message;
+
+  bool get sourceRejected => code == 'source';
+
+  @override
+  String toString() => 'Music removal failed ($code): ${message ?? ''}';
+}
+
 /// Platform bridge to `MusicRemoverNative` (iOS CoreML ANE) and
 /// `MusicRemover` (Android LiteRT NPU/GPU/CPU).
 class NativeMusicRemover {
@@ -132,7 +147,7 @@ class NativeMusicRemover {
       if (e.code == 'cancelled') {
         throw const MusicRemovalCancelled();
       }
-      throw StateError(e.message ?? 'Music removal failed (${e.code})');
+      throw MusicRemovalFailure(e.code, e.message);
     }
   }
 

@@ -131,11 +131,7 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
             displayName: widget.audioFile!.name,
           );
 
-    final task = MusicRemovalTask(
-      input: input,
-      saveToGallery: false,
-      keepResultFiles: true,
-    );
+    final task = MusicRemovalTask(input: input, saveToGallery: false);
 
     _interpolator.reset();
     _lastElapsed = Duration.zero;
@@ -148,6 +144,10 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
       _activeTask = task;
     });
 
+    // The result's files are the task's until the result screen takes them
+    // (N4): every other ending, a screen closed mid-way included, deletes
+    // them once the engine and FFmpeg have closed them.
+    var handedOver = false;
     try {
       await for (final event in task.run()) {
         if (!mounted) return;
@@ -158,9 +158,8 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
           }
         }
       }
-      final result = task.completedResult;
       if (!mounted) return;
-      if (result != null) {
+      if (task.completedResult != null) {
         // Glide smoothly to 100% before opening the result screen.
         _settleCompleter = Completer<void>();
         _interpolator.markCompleted(_lastElapsed);
@@ -174,10 +173,11 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
           _running = false;
           _activeTask = null;
         });
+        final result = task.handOver()!;
+        handedOver = true;
         await context.push('/audio-result', extra: result);
       } else {
         _ticker.stop();
-        await task.cleanup();
         if (mounted) {
           setState(() {
             _running = false;
@@ -187,7 +187,6 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
       }
     } catch (_) {
       _ticker.stop();
-      await task.cleanup();
       if (!mounted) return;
       setState(() {
         _running = false;
@@ -195,6 +194,8 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
       });
       final l = AppLocalizations.of(context);
       HaynSnack.error(context, l.audioFailed);
+    } finally {
+      if (!handedOver) await task.cleanup();
     }
   }
 

@@ -37,6 +37,17 @@ enum MusicRemoverError: LocalizedError {
     case .inferenceFailed(let msg): return "Inference failed: \(msg)"
     }
   }
+
+  /// The channel's code (N3): "source" when AVFoundation could not read the
+  /// input, which FFmpeg's PCM may still serve; the model, inference and
+  /// writer are "process", never retried.
+  var code: String {
+    switch self {
+    case .noAudioTrack, .readerFailed: return "source"
+    case .cancelled: return "cancelled"
+    case .modelsMissing, .writerFailed, .inferenceFailed: return "process"
+    }
+  }
 }
 
 /// Exact Accelerate/vDSP STFT and iSTFT matching PyTorch:
@@ -405,7 +416,7 @@ final class MusicRemoverNative: NSObject {
     inputPath: String,
     outputAudioPath: String,
     strength: Double,
-    completion: @escaping ([String: Any]?, String?) -> Void
+    completion: @escaping (_ result: [String: Any]?, _ code: String?, _ message: String?) -> Void
   ) {
     setProgress(id, 0.0)
     queue.async { [weak self] in
@@ -422,15 +433,15 @@ final class MusicRemoverNative: NSObject {
         var result = stats
         result["elapsedMs"] = elapsedMs
         self.clearState(id)
-        DispatchQueue.main.async { completion(result, nil) }
-      } catch MusicRemoverError.cancelled {
-        try? FileManager.default.removeItem(atPath: outputAudioPath)
-        self.clearState(id)
-        DispatchQueue.main.async { completion(nil, "cancelled") }
+        DispatchQueue.main.async { completion(result, nil, nil) }
       } catch {
         try? FileManager.default.removeItem(atPath: outputAudioPath)
         self.clearState(id)
-        DispatchQueue.main.async { completion(nil, error.localizedDescription) }
+        // Not a MusicRemoverError (an AVAssetWriter or Core ML error): the
+        // destination or the model, so no source fallback.
+        let code = (error as? MusicRemoverError)?.code ?? "process"
+        let message = code == "cancelled" ? "cancelled" : error.localizedDescription
+        DispatchQueue.main.async { completion(nil, code, message) }
       }
     }
   }
@@ -462,7 +473,12 @@ final class MusicRemoverNative: NSObject {
     let estimatedTotalSamples = max(Int(durationSec * Double(TigerStftProcessor.sampleRate)), 1)
 
     // Streaming reader: downmixes any channel layout to mono 44.1 kHz Float32 on the fly.
-    let reader = try AVAssetReader(asset: asset)
+    let reader: AVAssetReader
+    do {
+      reader = try AVAssetReader(asset: asset)
+    } catch {
+      throw MusicRemoverError.readerFailed(error.localizedDescription)
+    }
     let readerSettings: [String: Any] = [
       AVFormatIDKey: kAudioFormatLinearPCM,
       AVSampleRateKey: TigerStftProcessor.sampleRate,
@@ -717,6 +733,12 @@ final class MusicRemoverNative: NSObject {
       let readStart = clock()
       readMoreFromReader(minNeededInBuf: offsetInBuf + chunkSize)
       readTime += clock() - readStart
+      // A reader that failed returns no more buffers, as at the end: without
+      // this the audio stopped there and was reported done (N3).
+      if reader.status == .failed {
+        writer.cancelWriting()
+        throw MusicRemoverError.readerFailed(reader.error?.localizedDescription ?? "reading failed")
+      }
 
       if eof && nextChunkStart >= Int64(leftPad) + totalRealSamples {
         break

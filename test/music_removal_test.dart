@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:ffmpeg_kit_flutter_new_min/abstract_session.dart';
+import 'package:ffmpeg_kit_flutter_new_min/src/ffmpeg_kit_factory.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/core/isolates/heavy_work.dart';
@@ -135,7 +137,6 @@ void main() {
         ),
         strength: 0.9,
         saveToGallery: false,
-        keepResultFiles: true,
       );
 
       final events = await task.run().toList();
@@ -262,5 +263,272 @@ void main() {
 
     expect(interp.isSettledAtDone, isTrue);
     expect(interp.value, 1.0);
+  });
+
+  // N1: on Android the engine's PCM was encoded to AAC inside the video, then
+  // again into the M4A, and that second session was out of cancel's reach.
+  group('the FFmpeg sessions after the engine', () {
+    int aacEncodes(List<List<String>> commands) => commands.where((c) {
+      final i = c.indexOf('-c:a');
+      return i >= 0 && c[i + 1] == 'aac';
+    }).length;
+
+    for (final android in [true, false]) {
+      for (final video in [true, false]) {
+        for (final offsetUs in [0, 480000]) {
+          for (final durationMs in [null, 7983]) {
+            test('android $android, video $video, offset $offsetUs, '
+                'duration $durationMs', () {
+              final commands = MusicRemovalTask.finishCommands(
+                pcmPath: android ? '/t/a.wav' : null,
+                cleanAudioPath: '/t/a.m4a',
+                sourcePath: video ? '/s/v.mp4' : null,
+                muxedPath: video ? '/t/v.mp4' : null,
+                movieDurationMs: durationMs,
+                audioOffsetUs: offsetUs,
+              );
+              expect(aacEncodes(commands), android ? 1 : 0);
+              // The M4A is the encode's own output, made once.
+              expect(
+                commands.where((c) => c.last == '/t/a.m4a'),
+                hasLength(android ? 1 : 0),
+              );
+              if (!video) {
+                expect(commands, hasLength(android ? 1 : 0));
+                return;
+              }
+              final mux = commands.last;
+              expect(mux.last, '/t/v.mp4');
+              // Video, audio and subtitles copied; the audio is the M4A.
+              for (final kind in ['-c:v', '-c:a', '-c:s']) {
+                expect(mux[mux.indexOf(kind) + 1], 'copy', reason: kind);
+              }
+              final audioInput = mux.lastIndexOf('-i');
+              expect(mux[audioInput + 1], '/t/a.m4a');
+              // VID-21: the offset and the bound apply to the audio input.
+              final before = mux.sublist(mux.indexOf('-i') + 2, audioInput);
+              expect(before.contains('-itsoffset'), offsetUs > 0);
+              if (offsetUs > 0) {
+                expect(before[before.indexOf('-itsoffset') + 1], '0.480000');
+              }
+              expect(before.contains('-t'), durationMs != null);
+              if (durationMs != null) {
+                expect(before[before.indexOf('-t') + 1], '7.983');
+              }
+            });
+          }
+        }
+      }
+    }
+  });
+
+  // N3 and N4 with FFmpeg sessions the test finishes.
+  group('fallback and ownership', () {
+    const ffmpeg = MethodChannel('flutter.arthenica.com/ffmpeg_kit');
+    const ffmpegEvents = MethodChannel(
+      'flutter.arthenica.com/ffmpeg_kit_event',
+    );
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late List<List<String>> sessions;
+    late Set<int> cancelledSessions;
+    late int processCalls;
+    var nextSession = 1000;
+    Completer<void>? holdFfmpeg;
+    Completer<void>? holdLaunch;
+
+    setUp(() {
+      sessions = [];
+      cancelledSessions = {};
+      processCalls = 0;
+      holdFfmpeg = null;
+      holdLaunch = null;
+      messenger.setMockMethodCallHandler(ffmpegEvents, (_) async => null);
+      messenger.setMockMethodCallHandler(ffmpeg, (call) async {
+        switch (call.method) {
+          case 'ffmpegSession':
+            final id = ++nextSession;
+            final args = ((call.arguments as Map)['arguments'] as List)
+                .cast<String>();
+            sessions.add(args);
+            await holdLaunch?.future;
+            // FFmpeg opens its output as it starts.
+            await File(args.last).writeAsBytes([0]);
+            // The session writes its output, then completes.
+            unawaited(() async {
+              await holdFfmpeg?.future;
+              if (!cancelledSessions.contains(id)) {
+                await File(args.last).writeAsBytes([1, 2, 3]);
+              }
+              FFmpegKitFactory.getFFmpegSessionCompleteCallback(id)!(
+                AbstractSession.createFFmpegSessionFromMap({
+                  'sessionId': id,
+                  'command': '',
+                }),
+              );
+            }());
+            return {'sessionId': id, 'createTime': 0};
+          case 'cancelSession':
+            final id = (call.arguments as Map)['sessionId'] as int?;
+            if (id != null) cancelledSessions.add(id);
+            holdFfmpeg?.complete();
+            return null;
+          case 'abstractSessionGetReturnCode':
+            final id = (call.arguments as Map)['sessionId'] as int?;
+            return cancelledSessions.contains(id) ? 255 : 0;
+          default:
+            return null;
+        }
+      });
+    });
+    tearDown(() {
+      messenger.setMockMethodCallHandler(ffmpeg, null);
+      messenger.setMockMethodCallHandler(ffmpegEvents, null);
+      MusicRemovalTask.androidEngine = Platform.isAndroid;
+    });
+
+    /// The engine fails the first run with [code] (none: succeeds), then
+    /// writes its output; [onSecond] runs when a second run starts.
+    void engine({String? code, Future<void> Function()? onSecond}) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'process':
+            processCalls++;
+            final args = (call.arguments as Map).cast<String, Object?>();
+            if (processCalls == 1 && code != null) {
+              throw PlatformException(code: code, message: '$code reason');
+            }
+            if (processCalls == 2) await onSecond?.call();
+            final out = args['outputAudioPath']! as String;
+            await File(out).writeAsBytes(List<int>.filled(64, 2));
+            return <String, Object>{'outputPath': out};
+          case 'progress':
+            return 0.5;
+          default:
+            return null;
+        }
+      });
+    }
+
+    Future<File> source() async {
+      final src = File('${tmpDir.path}/picked.ogg');
+      await src.writeAsBytes(List<int>.filled(128, 1));
+      return src;
+    }
+
+    MusicRemovalTask task(File src) => MusicRemovalTask(
+      input: MusicRemovalInput.audioFile(audioFilePath: src.path),
+      saveToGallery: false,
+    );
+
+    /// What is left in the temporary folder besides the picked source.
+    Future<List<String>> leftovers() async => [
+      for (final e in tmpDir.listSync())
+        if (!e.path.endsWith('picked.ogg')) e.path.split('/').last,
+    ];
+
+    test('a refused source: one PCM extraction, one more engine run', () async {
+      engine(code: 'source');
+      final t = task(await source());
+      final events = await t.run().toList();
+      expect(events.last, isA<TaskSucceeded>());
+      expect(processCalls, 2);
+      expect(sessions, hasLength(1));
+      expect(sessions.single, contains('pcm_s16le'));
+      await t.cleanup();
+      expect(await leftovers(), isEmpty, reason: 'nothing handed over');
+    });
+
+    for (final code in ['process', 'args']) {
+      test('a $code failure is not retried from PCM', () async {
+        engine(code: code);
+        final t = task(await source());
+        await expectLater(
+          t.run().toList(),
+          throwsA(
+            isA<MusicRemovalFailure>()
+                .having((f) => f.code, 'code', code)
+                .having((f) => f.message, 'message', '$code reason'),
+          ),
+        );
+        expect(processCalls, 1);
+        expect(sessions, isEmpty);
+        await t.cleanup();
+        expect(await leftovers(), isEmpty);
+      });
+    }
+
+    test('a cancel during the PCM extraction starts no engine run', () async {
+      engine(code: 'source');
+      holdFfmpeg = Completer<void>();
+      final t = task(await source());
+      final run = t.run().toList();
+      while (sessions.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await t.cancel();
+      final events = await run;
+      expect(events.whereType<TaskSucceeded>(), isEmpty);
+      expect(processCalls, 1);
+      expect(cancelledSessions, isNotEmpty);
+      await t.cleanup();
+      expect(await leftovers(), isEmpty);
+    });
+
+    test('a cancel between the extraction and the engine run', () async {
+      late MusicRemovalTask t;
+      engine(code: 'source', onSecond: () => t.cancel());
+      t = task(await source());
+      final events = await t.run().toList();
+      // The engine finished before it saw the cancel: no success is shown.
+      expect(events.whereType<TaskSucceeded>(), isEmpty);
+      expect(t.completedResult, isNull);
+      await t.cleanup();
+      expect(await leftovers(), isEmpty);
+    });
+
+    // N4: with keepResultFiles the result was nobody's until the result
+    // screen opened, so a screen closed before left it behind.
+    test('the result is the task\'s until it is handed over', () async {
+      engine();
+      final kept = task(await source());
+      await kept.run().toList();
+      final result = kept.handOver()!;
+      await kept.cleanup();
+      // A standalone audio: one file, both paths.
+      expect(result.outputPath, result.cleanAudioPath);
+      expect(await File(result.cleanAudioPath).exists(), isTrue);
+      await File(result.cleanAudioPath).delete();
+
+      final dropped = task(await source());
+      await dropped.run().toList();
+      expect(dropped.completedResult, isNotNull);
+      await dropped.cleanup(); // never handed over: a screen closed first
+      expect(await leftovers(), isEmpty);
+    });
+
+    // N1 review: cleanup waited on the FFmpeg session only once it was
+    // launched, so one still starting wrote its output after the sweep.
+    test('cleanup waits for a session still being launched', () async {
+      MusicRemovalTask.androidEngine = true; // PCM, then the AAC encode
+      engine();
+      holdLaunch = Completer<void>();
+      final t = task(await source());
+      final run = t.run().toList();
+      while (sessions.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(sessions.single, containsAllInOrder(['-c:a', 'aac']));
+      final cancel = t.cancel();
+      var cleaned = false;
+      final cleanup = t.cleanup().then((_) => cleaned = true);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(cleaned, isFalse, reason: 'its session has not ended');
+      holdLaunch!.complete();
+      await cancel;
+      await cleanup;
+      expect((await run).whereType<TaskSucceeded>(), isEmpty);
+      expect(await leftovers(), isEmpty);
+    });
   });
 }

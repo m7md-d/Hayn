@@ -181,9 +181,9 @@ import VideoToolbox
             inputPath: inputPath,
             outputAudioPath: outputAudioPath,
             strength: strength
-          ) { out, error in
-            if let error {
-              result(FlutterError(code: error == "cancelled" ? "cancelled" : "process", message: error, details: nil))
+          ) { out, code, message in
+            if let code {
+              result(FlutterError(code: code, message: message, details: nil))
             } else {
               result(out)
             }
