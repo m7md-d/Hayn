@@ -91,6 +91,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     final (statusLabel, statusKind) = switch (task.status) {
       TaskStatus.pending => (l.taskStatusPending, HaynStatusKind.pending),
       TaskStatus.running => (l.taskStatusRunning, HaynStatusKind.running),
+      TaskStatus.paused => (l.taskStatusPaused, HaynStatusKind.pending),
       TaskStatus.completed => (
         review != null && review.outputAssetIds.isEmpty
             ? l.videoReviewReady

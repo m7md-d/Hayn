@@ -46,6 +46,14 @@ class RemoveAudioTask extends MediaTask {
   bool _cancelled = false;
   String? _outPath;
 
+
+  @override
+  bool get canRetry => true;
+
+  @override
+  MediaTask retryTask() =>
+      RemoveAudioTask(assetId: assetId, saveToGallery: saveToGallery);
+
   @override
   Stream<TaskEvent> run() async* {
     yield const TaskProgress(progress: 0, phase: 'prepare');

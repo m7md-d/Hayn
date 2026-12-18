@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/capabilities/format_capabilities.dart';
+import '../../../data/index/media_size_channel.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/media_task.dart';
@@ -15,6 +16,7 @@ import 'gallery_saver.dart';
 import '../../animated/data/image_sequence.dart';
 import 'image_encoder.dart';
 import 'in_place_replacer.dart';
+import 'native_in_place_editor.dart' show InPlaceStatus;
 import 'original_replacement.dart';
 import 'output_name.dart';
 import 'source_facts.dart';
@@ -33,7 +35,7 @@ import 'current_asset_bytes.dart';
 // isolate, so the async loop here never blocks the UI.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class ImageCompressTask extends MediaTask {
+class ImageCompressTask extends MediaTask implements ResumableBatch {
   ImageCompressTask({
     required this.assetIds,
     required this.format,
@@ -47,9 +49,45 @@ class ImageCompressTask extends MediaTask {
     this.replaceOriginal = false,
     this._trash,
     this._replacement,
+    this._encode,
+    String? id,
   }) : id =
+           id ??
            'compress-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}',
        _caps = caps ?? FormatCapabilities.detect();
+
+  /// Rebuilds a batch from its journal (docs/36), to go on from its next file.
+  factory ImageCompressTask.fromJournal(
+    String id,
+    Map<String, Object?> data, {
+    TrashRepository? trash,
+    Future<EncodedImage?> Function(Uint8List source)? encode,
+  }) {
+    List<String> ids(String key) => (data[key]! as List).cast<String>();
+    final task = ImageCompressTask(
+      id: id,
+      assetIds: ids('assetIds'),
+      format: DefaultFormat.values.byName(data['format']! as String),
+      quality: data['quality']! as int,
+      keepMetadata: data['keepMetadata']! as bool,
+      keepOriginalTime: data['keepOriginalTime']! as bool,
+      bitDepth: data['bitDepth']! as int,
+      replaceOriginal: data['replaceOriginal']! as bool,
+      trash: trash,
+      encode: encode,
+    );
+    task._next = data['next']! as int;
+    task._saved = data['saved']! as int;
+    task.outputAssetIds.addAll(ids('outputs'));
+    task._notFound.addAll(ids('notFound'));
+    task._failed.addAll(ids('failed'));
+    task._deletedBytes = data['deletedBytes']! as int;
+    task._restoredDeletes.addAll(ids('pendingDeletes'));
+    task._pendingBytes.addAll(
+      (data['pendingBytes']! as Map).cast<String, int>(),
+    );
+    return task;
+  }
 
   final List<String> assetIds;
   final DefaultFormat format;
@@ -88,6 +126,9 @@ class ImageCompressTask extends MediaTask {
   final TrashRepository? _trash;
   final OriginalReplacement? _replacement;
 
+  /// Tests stand in for the engine here; null in the app.
+  final Future<EncodedImage?> Function(Uint8List source)? _encode;
+
   @override
   final String id;
 
@@ -101,6 +142,98 @@ class ImageCompressTask extends MediaTask {
   int get itemCount => assetIds.length;
 
   bool _cancelled = false;
+
+  // ── Resumable batch (docs/36) ──────────────────────────────────────────
+  /// The first file not yet finished; a run starts here.
+  int _next = 0;
+  int _saved = 0;
+  final List<String> _notFound = [];
+  final List<String> _failed = [];
+  int _deletedBytes = 0;
+
+  /// iOS: originals whose copy took their place, and their sizes, until the
+  /// batch deletes them.
+  final Map<String, int> _pendingBytes = {};
+  final List<String> _restoredDeletes = [];
+  OriginalReplacement? _replacingCache;
+  bool _pauseRequested = false;
+
+  @override
+  void Function()? onCheckpoint;
+
+  @override
+  String get journalKind => 'compress';
+
+  @override
+  int get notFound => _notFound.length;
+
+  @override
+  int get deletedBytes => _deletedBytes;
+
+  @override
+  void requestPause() => _pauseRequested = true;
+
+  @override
+  Map<String, Object?> toJournal() => {
+    'assetIds': assetIds,
+    'format': format.name,
+    'quality': quality,
+    'keepMetadata': keepMetadata,
+    'keepOriginalTime': keepOriginalTime,
+    'bitDepth': bitDepth,
+    'replaceOriginal': replaceOriginal,
+    'next': _next,
+    'saved': _saved,
+    'outputs': outputAssetIds,
+    'notFound': _notFound,
+    'failed': _failed,
+    'deletedBytes': _deletedBytes,
+    'pendingDeletes': _replacingCache?.pendingDeletes ?? _restoredDeletes,
+    'pendingBytes': _pendingBytes,
+  };
+
+  /// Kept free on the device besides the file in hand.
+  static const int _reserveBytes = 200 * 1024 * 1024;
+
+  OriginalReplacement? _replacing() {
+    if (!replaceOriginal) return null;
+    final cached = _replacingCache;
+    if (cached != null) return cached;
+    final made = _replacement ?? OriginalReplacement(trash: _trash);
+    made.restorePending(_restoredDeletes);
+    return _replacingCache = made;
+  }
+
+  /// Room for [assetId]: its export, its encode and the reserve. Unknown
+  /// sizes or free space count as room.
+  Future<bool> _roomFor(String assetId) async {
+    final free = await MediaSizeChannel.freeBytes();
+    if (free == null) return true;
+    final size = (await MediaSizeChannel.getSizes([assetId]))[assetId] ?? 0;
+    return free >= 2 * size + _reserveBytes;
+  }
+
+  /// What is left to do: the files that failed and the ones not reached.
+  List<String> get _remaining => [..._failed, ...assetIds.skip(_next)];
+
+  @override
+  bool get canRetry => _remaining.isNotEmpty;
+
+  @override
+  MediaTask? retryTask() => _remaining.isEmpty
+      ? null
+      : ImageCompressTask(
+          assetIds: _remaining,
+          format: format,
+          quality: quality,
+          keepMetadata: keepMetadata,
+          keepOriginalTime: keepOriginalTime,
+          bitDepth: bitDepth,
+          caps: _caps,
+          replaceOriginal: replaceOriginal,
+          trash: _trash,
+        );
+
   // The encode's place in the heavy-work gate: a cancel withdraws it if it
   // has not started (RUN-02), instead of letting it run to be dropped.
   HeavyWorkTicket? _ticket;
@@ -111,28 +244,51 @@ class ImageCompressTask extends MediaTask {
     if (total == 0) {
       throw ArgumentError('No images selected');
     }
-    final replacing = replaceOriginal
-        ? (_replacement ?? OriginalReplacement(trash: _trash))
-        : null;
+    _pauseRequested = false;
+    final replacing = _replacing();
     // Android: one prompt for the photos the app does not own (EDIT-15).
-    if (replacing != null && !await replacing.prepare(assetIds)) {
+    if (replacing != null &&
+        !await replacing.prepare(assetIds.sublist(_next))) {
       yield const TaskCancelled();
       return;
     }
     // An edited original keeps its capture time.
     final keepTime = replaceOriginal || keepOriginalTime;
 
-    var done = 0;
-    var saved = 0;
+    var paused = false;
     try {
-      for (final assetId in assetIds) {
+      while (_next < total) {
         if (_cancelled) return;
-        yield TaskProgress(progress: done / total, phase: '$done/$total');
+        final assetId = assetIds[_next];
+        // Pause and resume, and a full device, stop between files (docs/36).
+        if (_pauseRequested) {
+          paused = true;
+          yield const TaskPaused();
+          return;
+        }
+        if (!await _roomFor(assetId)) {
+          // iOS: delete the originals whose copies are in place, then wait
+          // for the user to empty Recently Deleted.
+          if (replacing != null && replacing.pendingDeletes.isNotEmpty) {
+            final pending = replacing.pendingDeletes;
+            if (await replacing.finish() == InPlaceStatus.ok) {
+              for (final id in pending) {
+                _deletedBytes += _pendingBytes.remove(id) ?? 0;
+              }
+            }
+          }
+          paused = true;
+          onCheckpoint?.call();
+          yield const TaskPaused(PauseReason.noSpace);
+          return;
+        }
+        yield TaskProgress(progress: _next / total, phase: '$_next/$total');
 
         final entity = await AssetEntity.fromId(assetId);
         if (_cancelled) return;
         if (entity == null) {
-          done++;
+          _notFound.add(assetId);
+          _advance();
           continue;
         }
 
@@ -140,20 +296,21 @@ class ImageCompressTask extends MediaTask {
         // whether it carries a video) even when the preview's encode is reused.
         Uint8List? src;
         if (replacing != null) {
-          src = await CurrentAssetBytes.read(entity);
+          src = await _read(entity);
           if (_cancelled) return;
           if (src == null) {
-            done++;
+            await _unread(assetId);
             continue;
           }
           if (await isAnimatedImage(src)) {
-            done++;
+            _failed.add(assetId);
+            _advance();
             continue;
           }
           if (!await replacing.eligible(assetId, src)) {
             // A Live / Motion Photo stays as it is: nothing to do for it.
-            saved++;
-            done++;
+            _saved++;
+            _advance();
             continue;
           }
         }
@@ -167,9 +324,16 @@ class ImageCompressTask extends MediaTask {
           encoded = reuse;
           _precomputed = null;
         } else {
-          src ??= await CurrentAssetBytes.read(entity);
+          src ??= await _read(entity);
           if (_cancelled) return;
-          if (src != null && !await isAnimatedImage(src)) {
+          if (src == null) {
+            await _unread(assetId);
+            continue;
+          }
+          final encode = _encode;
+          if (encode != null) {
+            encoded = await encode(src);
+          } else if (!await isAnimatedImage(src)) {
             final facts = await SourceInspector.inspect(src);
             // A giant image gets JPEG or HEIC whatever the batch's format
             // (RUN-01); always at full size.
@@ -206,10 +370,8 @@ class ImageCompressTask extends MediaTask {
         }
         if (_cancelled) return;
         if (encoded == null) {
-          done++;
-          if (done % _cacheClearEvery == 0) {
-            await PhotoManager.clearFileCache();
-          }
+          _failed.add(assetId);
+          await _advanceAndRelease();
           continue;
         }
 
@@ -237,16 +399,21 @@ class ImageCompressTask extends MediaTask {
               case ReplaceOutcome.replaced:
                 irreversibleDone = true;
                 outputAssetIds.add(holder ?? assetId);
-                saved++;
+                _saved++;
+                if (replacing.pendingDeletes.contains(assetId)) {
+                  _pendingBytes[assetId] = src.length;
+                }
               case ReplaceOutcome.notSmaller:
               case ReplaceOutcome.skipped:
-                saved++; // the original already is the smaller photo
+                _saved++; // the original already is the smaller photo
               case ReplaceOutcome.declined:
                 if (_cancelled) return;
+                _failed.add(assetId);
             }
           } on InPlaceFailure {
             // Recorded by the replacer; the original is intact or backed up
             // in the trash. The batch goes on and ends incomplete.
+            _failed.add(assetId);
           }
         } else {
           try {
@@ -264,8 +431,10 @@ class ImageCompressTask extends MediaTask {
               longitude: keepMetadata ? entity.longitude : null,
             );
             if (asset != null) {
-              saved++;
+              _saved++;
               outputAssetIds.add(asset.id);
+            } else {
+              _failed.add(assetId);
             }
           } catch (_) {
             MediaDiagnostics.record(
@@ -273,43 +442,75 @@ class ImageCompressTask extends MediaTask {
               MediaOperation.save,
               MediaDiagnosticCode.exception,
             );
+            _failed.add(assetId);
           }
         }
 
-        done++;
-        // Memory hygiene for big batches: on iOS, reading originBytes EXPORTS
-        // each original to a tmp file — left unchecked a 10k run piles those
-        // up (disk + RAM) and the OS kills us. Release them every batch.
-        // Processing is already strictly one-at-a-time, so peak memory stays
-        // ~a single image.
-        if (done % _cacheClearEvery == 0) {
-          await PhotoManager.clearFileCache();
-        }
-        yield TaskProgress(progress: done / total, phase: '$done/$total');
+        await _advanceAndRelease();
+        yield TaskProgress(progress: _next / total, phase: '$_next/$total');
       }
     } finally {
       // iOS: the replaced originals go in one deletion, also after a cancel,
-      // so no photo is left twice. Declined, both stay.
-      await replacing?.finish();
+      // so no photo is left twice. Declined, both stay. A pause keeps them
+      // for the rest of the batch.
+      if (!paused) await replacing?.finish();
     }
 
     await PhotoManager.clearFileCache();
     if (_cancelled) return;
-    if (saved != total) {
+    // Files gone before their turn are not counted against the batch.
+    final expected = total - _notFound.length;
+    if (_saved != expected) {
       MediaDiagnostics.record(
         MediaBackend.taskRunner,
         MediaOperation.task,
         MediaDiagnosticCode.incompleteBatch,
       );
     }
-    if (saved == 0) {
+    if (_saved == 0) {
       throw StateError('No image was saved');
     }
-    yield TaskProgress(progress: 1, phase: '$saved/$total');
-    if (saved != total) {
-      throw IncompleteBatch(saved: saved, total: total);
+    yield TaskProgress(progress: 1, phase: '$_saved/$total');
+    if (_saved != expected) {
+      throw IncompleteBatch(saved: _saved, total: expected);
     }
     yield const TaskSucceeded();
+  }
+
+  /// The photo's current bytes, or null when they cannot be read (iOS throws
+  /// for a photo deleted since it was listed).
+  static Future<Uint8List?> _read(AssetEntity entity) async {
+    try {
+      return await CurrentAssetBytes.read(entity);
+    } on StateError {
+      return null; // recorded by the reader
+    }
+  }
+
+  /// A file that could not be read: gone since it was queued, or failed.
+  Future<void> _unread(String assetId) async {
+    (await AssetEntity.fromId(assetId) == null ? _notFound : _failed).add(
+      assetId,
+    );
+    _advance();
+  }
+
+  /// One more file finished: saved in the journal before the next starts.
+  void _advance() {
+    _next++;
+    onCheckpoint?.call();
+  }
+
+  Future<void> _advanceAndRelease() async {
+    _advance();
+    // Memory hygiene for big batches: on iOS, reading originBytes EXPORTS
+    // each original to a tmp file — left unchecked a 10k run piles those
+    // up (disk + RAM) and the OS kills us. Release them every batch.
+    // Processing is already strictly one-at-a-time, so peak memory stays
+    // ~a single image.
+    if (_next % _cacheClearEvery == 0) {
+      await PhotoManager.clearFileCache();
+    }
   }
 
   @override
@@ -318,6 +519,10 @@ class ImageCompressTask extends MediaTask {
     _ticket?.withdraw();
   }
 
+  /// A paused batch that is cancelled still deletes, on iOS, the originals
+  /// whose copies took their place, so no photo stays twice.
   @override
-  Future<void> cleanup() async {}
+  Future<void> cleanup() async {
+    await _replacing()?.finish();
+  }
 }

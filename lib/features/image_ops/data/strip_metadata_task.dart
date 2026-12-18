@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/darklib/darklib.dart';
+import '../../../data/index/media_size_channel.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
@@ -24,9 +25,24 @@ import 'current_asset_bytes.dart';
 // whole point. The original is untouched.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class StripMetadataTask extends MediaTask {
-  StripMetadataTask({required this.assetIds})
-    : id = 'strip-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
+class StripMetadataTask extends MediaTask implements ResumableBatch {
+  StripMetadataTask({required this.assetIds, String? id})
+    : id =
+          id ??
+          'strip-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
+
+  /// Rebuilds a batch from its journal (docs/36), to go on from its next file.
+  factory StripMetadataTask.fromJournal(String id, Map<String, Object?> data) {
+    List<String> ids(String key) => (data[key]! as List).cast<String>();
+    final task = StripMetadataTask(id: id, assetIds: ids('assetIds'));
+    task._next = data['next']! as int;
+    task._saved = data['saved']! as int;
+    task._unsupported = data['unsupported']! as int;
+    task.outputAssetIds.addAll(ids('outputs'));
+    task._notFound.addAll(ids('notFound'));
+    task._failed.addAll(ids('failed'));
+    return task;
+  }
 
   final List<String> assetIds;
 
@@ -44,6 +60,63 @@ class StripMetadataTask extends MediaTask {
 
   bool _cancelled = false;
 
+  // ── Resumable batch (docs/36) ──────────────────────────────────────────
+  int _next = 0;
+  int _saved = 0;
+  int _unsupported = 0; // formats with no lossless stripper (HEIC/AVIF/…)
+  final List<String> _notFound = [];
+  final List<String> _failed = [];
+  bool _pauseRequested = false;
+
+  @override
+  void Function()? onCheckpoint;
+
+  @override
+  String get journalKind => 'strip';
+
+  @override
+  int get notFound => _notFound.length;
+
+  @override
+  int get deletedBytes => 0;
+
+  @override
+  void requestPause() => _pauseRequested = true;
+
+  @override
+  Map<String, Object?> toJournal() => {
+    'assetIds': assetIds,
+    'next': _next,
+    'saved': _saved,
+    'unsupported': _unsupported,
+    'outputs': outputAssetIds,
+    'notFound': _notFound,
+    'failed': _failed,
+  };
+
+  List<String> get _remaining => [..._failed, ...assetIds.skip(_next)];
+
+  @override
+  bool get canRetry => _remaining.isNotEmpty;
+
+  @override
+  MediaTask? retryTask() =>
+      _remaining.isEmpty ? null : StripMetadataTask(assetIds: _remaining);
+
+  /// Room for the clean copy of [assetId] and a reserve; unknown counts as
+  /// room.
+  Future<bool> _roomFor(String assetId) async {
+    final free = await MediaSizeChannel.freeBytes();
+    if (free == null) return true;
+    final size = (await MediaSizeChannel.getSizes([assetId]))[assetId] ?? 0;
+    return free >= 2 * size + 200 * 1024 * 1024;
+  }
+
+  void _advance() {
+    _next++;
+    onCheckpoint?.call();
+  }
+
   @override
   Stream<TaskEvent> run() async* {
     final total = assetIds.length;
@@ -51,21 +124,43 @@ class StripMetadataTask extends MediaTask {
       throw ArgumentError('No images selected');
     }
 
-    var done = 0;
-    var saved = 0;
-    var unsupported = 0; // formats with no lossless stripper (HEIC/AVIF/…)
-    for (final assetId in assetIds) {
+    _pauseRequested = false;
+    while (_next < total) {
       if (_cancelled) return;
-      yield TaskProgress(progress: done / total, phase: '$done/$total');
+      final assetId = assetIds[_next];
+      // Pause and resume, and a full device, stop between files (docs/36).
+      if (_pauseRequested) {
+        yield const TaskPaused();
+        return;
+      }
+      if (!await _roomFor(assetId)) {
+        yield const TaskPaused(PauseReason.noSpace);
+        return;
+      }
+      yield TaskProgress(progress: _next / total, phase: '$_next/$total');
 
       final entity = await AssetEntity.fromId(assetId);
-      final src = entity == null ? null : await CurrentAssetBytes.read(entity);
-      if (done % 12 == 11) {
+      Uint8List? src;
+      try {
+        src = entity == null ? null : await CurrentAssetBytes.read(entity);
+      } on StateError {
+        src = null; // iOS throws for a photo deleted since it was listed
+      }
+      if (_next % 12 == 11) {
         await PhotoManager.clearFileCache();
       }
       if (_cancelled) return;
-      if (entity == null || src == null) {
-        done++;
+      if (entity == null) {
+        _notFound.add(assetId);
+        _advance();
+        continue;
+      }
+      if (src == null) {
+        // Gone since it was queued, or unreadable.
+        (await AssetEntity.fromId(assetId) == null ? _notFound : _failed).add(
+          assetId,
+        );
+        _advance();
         continue;
       }
 
@@ -93,9 +188,10 @@ class StripMetadataTask extends MediaTask {
         }
       }
       if (bytes.isEmpty) {
-        unsupported++;
-        done++;
-        yield TaskProgress(progress: done / total, phase: '$done/$total');
+        _unsupported++;
+        _failed.add(assetId);
+        _advance();
+        yield TaskProgress(progress: _next / total, phase: '$_next/$total');
         continue;
       }
 
@@ -106,8 +202,10 @@ class StripMetadataTask extends MediaTask {
           // No date/GPS — this is the strip tool.
         );
         if (asset != null) {
-          saved++;
+          _saved++;
           outputAssetIds.add(asset.id);
+        } else {
+          _failed.add(assetId);
         }
       } catch (_) {
         MediaDiagnostics.record(
@@ -115,29 +213,32 @@ class StripMetadataTask extends MediaTask {
           MediaOperation.save,
           MediaDiagnosticCode.exception,
         );
+        _failed.add(assetId);
       }
 
-      done++;
-      yield TaskProgress(progress: done / total, phase: '$done/$total');
+      _advance();
+      yield TaskProgress(progress: _next / total, phase: '$_next/$total');
     }
 
     if (_cancelled) return;
-    if (saved != total) {
+    // Files gone before their turn are not counted against the batch.
+    final expected = total - _notFound.length;
+    if (_saved != expected) {
       MediaDiagnostics.record(
         MediaBackend.taskRunner,
         MediaOperation.task,
         MediaDiagnosticCode.incompleteBatch,
       );
     }
-    if (saved == 0) {
+    if (_saved == 0) {
       // Nothing saved: if it was purely unsupported formats, surface a helpful
       // hint (use Compress for HEIC) rather than a generic failure.
-      if (unsupported > 0) throw const StripUnsupportedFormat();
+      if (_unsupported > 0) throw const StripUnsupportedFormat();
       throw StateError('Nothing was stripped');
     }
-    yield TaskProgress(progress: 1, phase: '$saved/$total');
-    if (saved != total) {
-      throw IncompleteBatch(saved: saved, total: total);
+    yield TaskProgress(progress: 1, phase: '$_saved/$total');
+    if (_saved != expected) {
+      throw IncompleteBatch(saved: _saved, total: expected);
     }
     yield const TaskSucceeded();
   }

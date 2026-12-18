@@ -54,6 +54,19 @@ class VideoEditTask extends VideoTask {
   /// What DarkVid reported, for diagnostics and tests.
   rust.VideoEditResult? result;
 
+
+  @override
+  bool get canRetry => true;
+
+  @override
+  // Without the staged copy (released when done) it reads the video again.
+  VideoTask retryTask() => VideoEditTask(
+    assetId: assetId,
+    trim: trim,
+    saveOriginal: saveOriginal,
+    sourceRevision: sourceRevision,
+  );
+
   @override
   Stream<TaskEvent> run() async* {
     yield const TaskProgress(progress: 0, phase: 'prepare');

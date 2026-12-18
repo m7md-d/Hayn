@@ -674,6 +674,42 @@ abstract class AppLocalizations {
   /// **'Retry'**
   String get taskRetryButton;
 
+  /// No description provided for @taskPauseButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get taskPauseButton;
+
+  /// No description provided for @taskResumeButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume'**
+  String get taskResumeButton;
+
+  /// No description provided for @taskStatusPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get taskStatusPaused;
+
+  /// No description provided for @taskPausedNoSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused: not enough space'**
+  String get taskPausedNoSpace;
+
+  /// No description provided for @taskEmptyRecentlyDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty Recently Deleted in Photos'**
+  String get taskEmptyRecentlyDeleted;
+
+  /// No description provided for @taskNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} not found'**
+  String taskNotFound(int count);
+
   /// No description provided for @taskViewOutputButton.
   ///
   /// In en, this message translates to:

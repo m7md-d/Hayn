@@ -190,15 +190,25 @@ class OriginalReplacement {
   /// How many originals were replaced (on iOS: whose copy is in place).
   int get replaced => _replaced;
 
+  /// iOS: what [finish] will delete, kept by a paused batch (docs/36).
+  List<String> get pendingDeletes => List.unmodifiable(_toDelete);
+
+  /// A resumed batch hands back what it had left to delete.
+  void restorePending(Iterable<String> ids) => _toDelete.addAll(ids);
+
   /// iOS: deletes the replaced originals (and stray copies) in one change.
   /// ok when nothing is left to delete; denied when the user kept them,
-  /// which leaves both copy and original.
+  /// which leaves both copy and original, and keeps them listed for a later
+  /// [finish].
   Future<InPlaceStatus> finish() async {
     if (_toDelete.isEmpty) return InPlaceStatus.ok;
     final ids = List<String>.of(_toDelete);
-    _toDelete.clear();
     final status = await _deleteAssets(ids);
-    if (status != InPlaceStatus.ok) _record(MediaDiagnosticCode.exception);
+    if (status == InPlaceStatus.ok) {
+      _toDelete.removeWhere(ids.contains);
+    } else {
+      _record(MediaDiagnosticCode.exception);
+    }
     return status;
   }
 

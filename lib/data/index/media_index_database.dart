@@ -116,13 +116,32 @@ class TrashEntries extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [MediaAssets, TrashEntries])
+// A batch that can resume after the app stops (docs/36): what it was asked to
+// do and how far it got, written after each file it finishes. The row goes
+// when the batch ends or is removed from the queue.
+class BatchJobs extends Table {
+  /// The task's id in the queue.
+  TextColumn get id => text()();
+
+  /// Which task rebuilds it (`compress`, `strip`).
+  TextColumn get kind => text()();
+
+  /// The task's own JSON: its settings, files and progress.
+  TextColumn get data => text()();
+
+  IntColumn get createdAtMs => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DriftDatabase(tables: [MediaAssets, TrashEntries, BatchJobs])
 class MediaIndexDatabase extends _$MediaIndexDatabase {
   /// Pass an in-memory executor in tests; production opens the file lazily.
   MediaIndexDatabase([QueryExecutor? executor]) : super(executor ?? _open());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -145,6 +164,9 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
       // (the media index) just gain the new table; assets are untouched.
       if (from < 2) {
         await m.createTable(trashEntries);
+      }
+      if (from < 3) {
+        await m.createTable(batchJobs);
       }
     },
   );

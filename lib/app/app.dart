@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/isolates/task_runner.dart';
 import '../core/storage/app_temp_cleanup.dart';
 import '../features/settings/providers/preferences_providers.dart';
 import '../features/trash/data/trash_repository.dart';
@@ -22,9 +23,22 @@ class HaynApp extends ConsumerStatefulWidget {
 }
 
 class _HaynAppState extends ConsumerState<HaynApp> {
+  // Leaving the app pauses running batches, as the Pause button does
+  // (docs/36); they go on from their next file on Resume.
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onHide: () => ref.read(taskRunnerProvider.notifier).pauseAll(),
+  );
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    _lifecycle;
     // Trash recovery and retention sweep, once at launch — wait for persisted retention
     // days before dropping backups so a longer user setting is honoured.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -45,6 +59,9 @@ class _HaynAppState extends ConsumerState<HaynApp> {
     try {
       await ref.read(trashRepositoryProvider).purgeOrphanedBackups();
     } catch (_) {}
+    if (!mounted) return;
+    // Batches the app was closed on, back in the queue paused (docs/36).
+    await ref.read(taskRunnerProvider.notifier).restoreJournal();
   }
 
   Future<void> _purgeExpiredTrash() async {

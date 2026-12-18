@@ -116,6 +116,19 @@ class MusicRemovalTask extends MediaTask {
   final List<String> _tempPaths = <String>[];
 
   @override
+  bool get canRetry => input.isVideo; // a picked audio file may be a temp copy
+
+  @override
+  MediaTask? retryTask() => input.isVideo
+      ? MusicRemovalTask(
+          input: input,
+          strength: strength,
+          saveToGallery: saveToGallery,
+          keepResultFiles: keepResultFiles,
+        )
+      : null;
+
+  @override
   Stream<TaskEvent> run() async* {
     yield const TaskProgress(progress: 0.0, phase: 'prepare');
 

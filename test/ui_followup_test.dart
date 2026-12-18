@@ -376,9 +376,11 @@ void main() {
     expect(find.byType(TasksScreen), findsOneWidget);
     await tester.tap(find.text('مسح السجل'));
     await tester.pump();
+    // A paused batch is not finished: it stays to be resumed (docs/36).
     expect(state.read(taskRunnerProvider).map((entry) => entry.status), [
       TaskStatus.pending,
       TaskStatus.running,
+      TaskStatus.paused,
     ]);
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpWidget(const SizedBox.shrink());

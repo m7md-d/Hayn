@@ -1,7 +1,9 @@
+import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hayn/core/isolates/media_task.dart';
+import 'package:hayn/core/isolates/batch_journal.dart';
+import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/features/image_ops/data/image_compress_task.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
@@ -39,6 +41,8 @@ void main() {
     ['source'],
     ['source', 'missing'],
   ]) {
+    // A file gone before its turn is listed as not found, and does not fail
+    // the batch (docs/36).
     test('batch result reflects all ${ids.length} requested inputs', () async {
       final task = ImageCompressTask(
         assetIds: ids,
@@ -51,8 +55,14 @@ void main() {
           DefaultFormat.jpeg,
         ),
       );
-      final c = ProviderContainer();
-      addTearDown(c.dispose);
+      final db = MediaIndexDatabase(NativeDatabase.memory());
+      final c = ProviderContainer(
+        overrides: [batchJournalProvider.overrideWithValue(BatchJournal(db))],
+      );
+      addTearDown(() async {
+        c.dispose();
+        await db.close();
+      });
       await c.read(taskRunnerProvider.notifier).enqueue(task);
       for (
         var i = 0;
@@ -63,16 +73,11 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
       final state = c.read(taskRunnerProvider).single;
-      expect(
-        state.status,
-        ids.length == 1 ? TaskStatus.completed : TaskStatus.failed,
-      );
+      expect(state.status, TaskStatus.completed);
       expect(task.outputAssetIds, ['saved']);
-      if (ids.length > 1) {
-        final error = state.error! as IncompleteBatch;
-        expect(error.saved, 1);
-        expect(error.total, 2);
-      }
+      expect(task.notFound, ids.length - 1);
+      // The journal row goes with the finished batch.
+      expect(await BatchJournal(db).all(), isEmpty);
     });
   }
 }

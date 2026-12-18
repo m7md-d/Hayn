@@ -46,11 +46,43 @@ abstract class MediaTask {
   /// Throwing also fails the task. The runner owns cancellation and cleanup.
   Stream<TaskEvent> run();
 
+  /// A fresh task that does the same work again from the start, for the
+  /// queue's Retry button (docs/36). Null when it cannot be redone, such as a
+  /// task whose staged input is gone. Called on press, not on every build.
+  MediaTask? retryTask() => null;
+
+  /// Whether [retryTask] can give a task; drives the Retry button.
+  bool get canRetry => false;
+
   Future<void> cancel();
 
   /// Release temporary resources after the producer stops. Called once by the
   /// runner on every exit; failures are recorded without hiding the result.
   Future<void> cleanup();
+}
+
+/// A batch that stops after the file it is on and goes on later from the next
+/// one, also after the app was closed (docs/36). Its [MediaTask.run] starts
+/// from the first file not yet finished, so the runner resumes it by running
+/// it again; [toJournal] is saved after every finished file.
+abstract interface class ResumableBatch {
+  /// Which restorer rebuilds it from the journal.
+  String get journalKind;
+
+  /// Settings, files and progress, enough to rebuild and go on.
+  Map<String, Object?> toJournal();
+
+  /// Stop after the file in hand: the run then emits [TaskPaused].
+  void requestPause();
+
+  /// Called by the batch after each finished file; the runner saves it.
+  set onCheckpoint(void Function()? checkpoint);
+
+  /// Files that were gone when their turn came.
+  int get notFound;
+
+  /// Bytes of originals this batch has had deleted so far (iOS).
+  int get deletedBytes;
 }
 
 /// A successful task can hold a temporary result while it is in the queue.

@@ -77,6 +77,14 @@ class VideoJobTask extends VideoTask {
   VideoCompressTask? _compress;
   bool _cancelled = false;
 
+
+  @override
+  bool get canRetry => true;
+
+  @override
+  MediaTask retryTask() =>
+      VideoJobTask(assetId: assetId, compress: compress, sound: sound);
+
   @override
   Stream<TaskEvent> run() async* {
     final MediaTask soundTask;

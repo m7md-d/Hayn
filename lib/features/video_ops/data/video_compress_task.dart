@@ -159,6 +159,37 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
   Map<String, Object?>? encoderReport;
   rust.VideoCompressPlan? plan;
 
+
+  @override
+  bool get canRetry => true;
+
+  @override
+  // Without the staged copy (released when done) it reads the video again.
+  VideoTask retryTask() => isUpscale
+      ? VideoCompressTask.upscale(
+          assetId: assetId,
+          request: request,
+          selection: selection,
+          sourceRevision: sourceRevision,
+          reviewBeforeSave: reviewBeforeSave,
+          sample: sample,
+        )
+      : request == null
+      ? VideoCompressTask.crop(
+          assetId: assetId,
+          selection: selection,
+          saveOriginal: saveOriginal,
+          sourceRevision: sourceRevision,
+        )
+      : VideoCompressTask(
+          assetId: assetId,
+          request: request!,
+          selection: selection,
+          sourceRevision: sourceRevision,
+          reviewBeforeSave: reviewBeforeSave,
+          sample: sample,
+        );
+
   @override
   Stream<TaskEvent> run() async* {
     final sample = this.sample;

@@ -165,6 +165,24 @@ class ImageUpscaleTask extends MediaTask {
     );
   }
 
+
+  @override
+  bool get canRetry => true;
+
+  @override
+  MediaTask retryTask() => ImageUpscaleTask(
+    sourceAssetId: sourceAssetId,
+    format: format,
+    quality: quality,
+    keepMetadata: keepMetadata,
+    keepOriginalTime: keepOriginalTime,
+    bitDepth: bitDepth,
+    replaceOriginal: replaceOriginal,
+    platformDecode: platformDecode,
+    trash: _trash,
+    caps: _caps,
+  );
+
   @override
   Stream<TaskEvent> run() async* {
     yield const TaskProgress(progress: .1, phase: 'prepare');

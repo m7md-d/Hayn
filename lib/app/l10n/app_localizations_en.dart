@@ -308,6 +308,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get taskRetryButton => 'Retry';
 
   @override
+  String get taskPauseButton => 'Pause';
+
+  @override
+  String get taskResumeButton => 'Resume';
+
+  @override
+  String get taskStatusPaused => 'Paused';
+
+  @override
+  String get taskPausedNoSpace => 'Paused: not enough space';
+
+  @override
+  String get taskEmptyRecentlyDeleted => 'Empty Recently Deleted in Photos';
+
+  @override
+  String taskNotFound(int count) {
+    return '$count not found';
+  }
+
+  @override
   String get taskViewOutputButton => 'View';
 
   @override

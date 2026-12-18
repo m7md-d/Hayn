@@ -255,6 +255,16 @@ class MainActivity : FlutterActivity() {
                             mainHandler.post { result.success(sizes) }
                         }
                     }
+                    // Bytes the app may write on the shared storage the
+                    // gallery lives on (docs/36: a batch pauses when it runs
+                    // out).
+                    "freeBytes" -> result.success(
+                        runCatching {
+                            android.os.StatFs(
+                                android.os.Environment.getExternalStorageDirectory().path,
+                            ).availableBytes
+                        }.getOrNull(),
+                    )
                     else -> result.notImplemented()
                 }
             }
