@@ -701,9 +701,12 @@ impl PyramidWriter {
             .first
             .take()
             .ok_or(DarkError::Malformed("region: closed"))?;
-        let file = out
-            .into_inner()
-            .map_err(|_| DarkError::Malformed("region: cache write"))?;
+        // Taken out of `first`, the file is this call's to delete until it is
+        // in `pyramid`: a failed last flush must not leave it on disk.
+        let file = out.into_inner().map_err(|_| {
+            let _ = fs::remove_file(&path);
+            DarkError::Malformed("region: cache write")
+        })?;
         let mut pyramid = Pyramid::default();
         pyramid.levels.push(Level {
             path,
@@ -926,5 +929,68 @@ mod tests {
                 assert!(got.abs_diff((sum + 8) / 16) <= 1, "({ox},{oy}) channel {c}");
             }
         }
+    }
+
+    // ── R2 (docs/perf-audit-handoff.md): level files on a failed flush ──────
+
+    fn cache_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("darklib-r2-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn files(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_failed_last_flush_leaves_no_level_file() {
+        let dir = cache_dir("flush");
+        fs::write(dir.join("other-reader"), b"kept").unwrap();
+        let mut writer = PyramidWriter::create(&dir, 4, 4).unwrap();
+        // The level file reopened read-only: the bytes still in the buffer
+        // cannot be flushed.
+        let (path, _) = writer.first.take().unwrap();
+        let read_only = fs::File::open(&path).unwrap();
+        writer.first = Some((path, BufWriter::with_capacity(1 << 20, read_only)));
+        writer.rows(&[0u8; 4 * 4 * 4]).unwrap(); // buffered, not yet written
+        assert!(writer.finish().is_err());
+        assert_eq!(files(&dir), ["other-reader"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unfinished_writer_leaves_no_level_file() {
+        let dir = cache_dir("drop");
+        let mut writer = PyramidWriter::create(&dir, 4, 4).unwrap();
+        writer.rows(&[0u8; 16]).unwrap();
+        drop(writer); // a decode that failed part way
+        assert!(files(&dir).is_empty());
+        // Too few rows: refused, nothing left.
+        let mut writer = PyramidWriter::create(&dir, 4, 4).unwrap();
+        writer.rows(&[0u8; 16]).unwrap();
+        assert!(writer.finish().is_err());
+        assert!(files(&dir).is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn level_files_last_as_long_as_the_pyramid() {
+        let dir = cache_dir("ok");
+        let (w, h) = (PYRAMID_FLOOR * 2 + 1, 3);
+        let mut writer = PyramidWriter::create(&dir, w, h).unwrap();
+        writer.rows(&vec![9u8; (w * h * 4) as usize]).unwrap();
+        let pyramid = writer.finish().unwrap();
+        assert!(pyramid.levels.len() > 1);
+        assert_eq!(files(&dir).len(), pyramid.levels.len());
+        drop(pyramid);
+        assert!(files(&dir).is_empty());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

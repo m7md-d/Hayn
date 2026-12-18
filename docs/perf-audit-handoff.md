@@ -105,6 +105,8 @@
 
 ### V1 · P0-02 · مجموع الصناديق وعمق الشجرة
 
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [VID-34](14-ISSUES.md#vid-34--p0--رأس-mp4-مصنوع-تعشيق-وصناديق-بلا-حد-v1).
+
 - **المسار** — `lib/features/video_ops/presentation/video_editor_screen.dart`، `_VideoEditorScreenState._load → rust.videoFacts` → `native/darklib/src/api/video.rs`، `video_facts` → `native/darkvid/src/edit.rs`، `inspect/edit → scan → movie` → `native/darkvid/src/boxes.rs`، `Node::parse_box → parse_one ↔ parse_all`.
 - **الدليل** — [Verified] يحد `MAX_MOOV` كل uuid بـ256 MiB ويحتفظ `extra` بالجميع. تتكرر الحاويات الست المعروفة دون حد عمق أو مجموع عقد. تنسخ الأوراق payload.
 - **الثابت والنطاق** — حدّد قبل القراءة والتكرار مجموع البايتات والعقد والعمق. احتفظ بالحقول المجهولة الصالحة وبالصناديق عريضة الحجم. لا تفرض حدًا مماثلًا على mdat ولا تعِد تصميم كاتب MP4.
@@ -113,6 +115,8 @@
 <a id="v2"></a>
 
 ### V2 · P0-02 · جداول العينات
+
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [VID-35](14-ISSUES.md#vid-35--p0--جداول-العينات-فحص-الحقائق-يبني-صفًا-لكل-عينة-والحد-لكل-مسار-v2).
 
 - **المسار** — `native/darklib/src/api/video.rs`، `video_facts` و`info_of` للفحص و`video_edit` للقص. في `native/darkvid/src/edit.rs`، `inspect/edit → read_tracks → tracks` → `native/darkvid/src/tables.rs`، `read/parse_csgm`، وللمجزأ `native/darkvid/src/fragments.rs`، `index → read_traf`.
 - **الدليل** — [Verified] تفك `read` تشغيلات stts وstsz الثابتة إلى durs وsizes وctos ثم Sample وخرائط المجموعات. الحد لكل مسار. [Calculated] عند 20,736,000 عينة، مجموع حقول الصف 41 بايتًا قبل المحاذاة، والمصفوفات الثلاث 16 بايتًا للعينة. مجموع تمثيلاتها نحو 1.10 GiB بلا محاذاة أو مجموعات. هذا مجموع السعات المطلوبة، وقد تبقى صفحات غير مقيمة.
@@ -232,6 +236,8 @@
 <a id="a1"></a>
 
 ### A1 · P1-04 · ذاكرة AVIF الثابتة وكلفة البلاطة
+
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [IMG-61](14-ISSUES.md#img-61--p1--نسخة-4-mib-لكل-بلاطة-في-ترميز-شبكة-avif-a1-نسخ-البلاطة-فقط) (نسخ البلاطة فقط؛ تقدير الشفافية باقٍ على D-RAM).
 
 - **المسار** — `lib/features/image_ops/data/image_encoder.dart`، `ImageEncoder._tryEncode → DarkLibCore.transcode` عند بلوغ مسار البرمجيات → `native/darklib/src/api/codec.rs`، `transcode/target_of` → `native/darklib/src/engine/codec/mod.rs`، `transcode → decode → encode → encode_avif → encode_avif_grid/encode_avif_single` → RE.
 - **الدليل** — [Verified] تصل الصورة كاملة إلى الترميز. فوق 16×1024² بكسل لا يدخل الشبكة إلا مصدر كل ألفاه 255. يملأ كل مربع 1024² ثم ينسخ block كاملًا. في RE اللون 4:4:4، وللشفافية مسار إضافي. [Calculated] 4 MiB لكل clone. عند 48 مليون بكسل شفافة و10 بت صريحة، تمثيل RGBA8 مع مستويات اللون الثلاثة u16 يساوي 480 MB، مقابل 384 MB لحصة البكسلات وحدها في التقدير، قبل حد المصدر. [Measured] على iPhone 13 Pro استغرق JPEG إلى AVIF بدقة 12 MP نحو 7.230 ث وPNG شفاف إلى AVIF نحو 14.652 ث [في جولة التحويل](18-PERFORMANCE.md#L97).
@@ -376,6 +382,8 @@
 <a id="r2"></a>
 
 ### R2 · P2-02 · فشل flush عند نقل ملكية المستوى الأول
+
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [IMG-60](14-ISSUES.md#img-60--p2--ملف-المستوى-الأول-يبقى-إن-فشل-التفريغ-الأخير-r2).
 
 - **المسار** — `native/darklib/src/engine/codec/region.rs`، `PyramidWriter::finish → first.take → BufWriter::into_inner → Pyramid.levels.push` و`Drop for PyramidWriter/Pyramid` (~698، 784، 619).
 - **الدليل** — [Verified] عند فشل `into_inner` بعد take لا يبقى المسار في first ولم ينتقل إلى levels. إغلاق المقبض وحده لا يزيل اسم الملف.

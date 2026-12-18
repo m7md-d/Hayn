@@ -62,7 +62,10 @@ fn video(m: &Node) -> &Node {
 }
 
 fn samples(t: &Node) -> tables::Tables {
-    tables::read(t.path(&[b"mdia", b"minf", b"stbl"]).unwrap()).unwrap()
+    tables::read(t.path(&[b"mdia", b"minf", b"stbl"]).unwrap(), &mut {
+        u64::MAX
+    })
+    .unwrap()
 }
 
 fn sample_bytes<'a>(file: &'a [u8], s: &tables::Sample) -> &'a [u8] {
@@ -741,4 +744,25 @@ fn cover_is_embedded_and_replaced() {
         },
     );
     assert_eq!(covers(&out2), vec![other]);
+}
+
+/// V2: what `inspect` gathers without rows is what the rows give, on files
+/// from x264 (B-frames), VideoToolbox and the PQ sample, every track.
+#[test]
+fn inspect_facts_match_the_rows() {
+    for name in [
+        "video_x264_bf.mp4",
+        "video_vt_hevc_rot90.mov",
+        "hevc_pq_colr_unspecified.mp4",
+    ] {
+        let file = fixture(name);
+        let m = moov(&file);
+        for t in traks(&m) {
+            let stbl = t.path(&[b"mdia", b"minf", b"stbl"]).unwrap();
+            let rows = tables::read(stbl, &mut { u64::MAX }).unwrap();
+            let facts = tables::facts(stbl, &mut { u64::MAX }).unwrap();
+            assert_eq!(facts, tables::Facts::of(&rows.samples), "{name}");
+            assert!(facts.count > 0, "{name}");
+        }
+    }
 }

@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use super::boxes::{header, put_u32, put_u64, u16_at, u32_at, u64_at, Node};
 use super::sps::{self, Codec, Window};
-use super::tables::{self, OutChunk, Tables};
+use super::tables::{self, OutChunk, Tables, MAX_SAMPLES};
 use crate::error::{Error, Result};
 use crate::fragments::{self, FragmentTrack};
 
@@ -133,8 +133,7 @@ fn ten_bit(e: &Entry) -> bool {
 }
 
 fn track_bitrate(t: &Track) -> u64 {
-    let bytes: u64 = t.tables.samples.iter().map(|s| s.size as u64).sum();
-    let dur: i64 = t.tables.samples.iter().map(|s| s.dur as i64).sum();
+    let (bytes, dur) = (t.facts.size_sum, t.facts.dur_sum);
     if dur <= 0 {
         return 0;
     }
@@ -145,6 +144,9 @@ fn track_bitrate(t: &Track) -> u64 {
 
 /// A movie header larger than this is not a phone video.
 const MAX_MOOV: u64 = 256 << 20;
+/// Top-level `uuid` boxes kept: a phone file has a few. Each is its own
+/// allocation, so 8-byte boxes within the byte budget could be millions.
+const MAX_EXTRA: usize = 256;
 const MAX_MOOF: u64 = 32 << 20;
 const MAX_MEDIA_BOXES: usize = 1_000_000;
 
@@ -167,6 +169,13 @@ fn read_exact_at<R: Read + Seek>(r: &mut R, at: u64, len: usize) -> Result<Vec<u
 }
 
 fn scan<R: Read + Seek>(r: &mut R) -> Result<Layout> {
+    scan_within(r, MAX_MOOV)
+}
+
+/// [`scan`], keeping at most `budget` bytes of top-level boxes (`ftyp`,
+/// `moov`, `uuid`) in all: each was capped alone, and any number of `uuid`
+/// boxes were kept.
+fn scan_within<R: Read + Seek>(r: &mut R, mut budget: u64) -> Result<Layout> {
     let len = r
         .seek(SeekFrom::End(0))
         .map_err(|_| Error::Malformed("mp4 read"))?;
@@ -194,6 +203,10 @@ fn scan<R: Read + Seek>(r: &mut R) -> Result<Layout> {
         match &typ {
             b"ftyp" | b"moov" | b"uuid" => {
                 if size > MAX_MOOV {
+                    return Err(Error::TooLarge);
+                }
+                budget = budget.checked_sub(size).ok_or(Error::TooLarge)?;
+                if &typ == b"uuid" && extra.len() >= MAX_EXTRA {
                     return Err(Error::TooLarge);
                 }
                 let b = read_exact_at(r, pos, size as usize)?;
@@ -498,7 +511,9 @@ struct Track {
     handler: [u8; 4],
     timescale: u32,
     edit: EditMap,
+    /// Rows for the editor; empty when only inspected.
     tables: Tables,
+    facts: tables::Facts,
 }
 
 impl Track {
@@ -514,13 +529,7 @@ impl Track {
         let seg = if let Some(seg) = self.edit.seg {
             rescale(seg, movie_ts, target_ts, Round::Nearest)
         } else {
-            let end = self
-                .tables
-                .samples
-                .iter()
-                .map(|s| s.pts() + s.dur as i64)
-                .max()
-                .unwrap_or(0);
+            let end = self.facts.end();
             rescale(
                 end - self.edit.media_time,
                 self.timescale,
@@ -548,18 +557,16 @@ fn normalize_video_tail(tracks: &mut [Track], movie_ts: u32) -> Option<usize> {
     if audio.next().is_some() {
         return None;
     }
-    let (last, previous) = video.tables.samples.split_last()?;
-    let frame = previous.first()?.dur;
-    if previous.len() < 3
-        || frame == 0
-        || last.dur <= frame
-        || previous.iter().any(|s| s.dur != frame)
-    {
+    let f = &video.facts;
+    let (last_pts, last_dur) = f.last?;
+    let frame = f.first_dur;
+    // Three or more samples before the last, all of one duration.
+    if f.count < 4 || frame == 0 || last_dur <= frame || !f.head_uniform {
         return None;
     }
-    let latest_pts = previous.iter().map(|s| s.pts()).max()?;
+    let latest_pts = f.head_max_pts?;
     let nominal_media_end = latest_pts + i64::from(frame);
-    if last.pts() >= latest_pts || last.pts() + i64::from(last.dur) <= nominal_media_end {
+    if last_pts >= latest_pts || last_pts + i64::from(last_dur) <= nominal_media_end {
         return None;
     }
     let segment = rescale(
@@ -576,12 +583,18 @@ fn normalize_video_tail(tracks: &mut [Track], movie_ts: u32) -> Option<usize> {
     {
         return None;
     }
-    tracks[index].tables.samples.last_mut()?.dur = frame;
-    tracks[index].edit.seg = Some(segment);
+    let track = &mut tracks[index];
+    track.facts.set_last_dur(frame);
+    if let Some(last) = track.tables.samples.last_mut() {
+        last.dur = frame;
+    }
+    track.edit.seg = Some(segment);
     Some(index)
 }
 
-fn tracks(moov: &Node) -> Result<Vec<Track>> {
+/// The movie's tracks: with their rows when `rows` (the editor), else with
+/// their facts alone (`inspect`). Every track spends from one `budget`.
+fn tracks(moov: &Node, budget: &mut u64, rows: bool) -> Result<Vec<Track>> {
     let mut out = Vec::new();
     for (at, trak) in moov.children().iter().enumerate() {
         if &trak.typ != b"trak" {
@@ -614,21 +627,38 @@ fn tracks(moov: &Node) -> Result<Vec<Track>> {
         let stbl = trak
             .path(&[b"mdia", b"minf", b"stbl"])
             .ok_or(Error::Malformed("stbl"))?;
+        let (tables, facts) = if rows {
+            let tables = tables::read(stbl, budget)?;
+            let facts = tables::Facts::of(&tables.samples);
+            (tables, facts)
+        } else {
+            (Tables::default(), tables::facts(stbl, budget)?)
+        };
         out.push(Track {
             at,
             id,
             handler,
             timescale,
             edit: edit_map(trak)?,
-            tables: tables::read(stbl)?,
+            tables,
+            facts,
         });
     }
     Ok(out)
 }
 
-fn read_tracks<R: Read + Seek>(src: &mut R, layout: &Layout, moov: &Node) -> Result<Vec<Track>> {
-    let mut tracks = tracks(moov)?;
-    if layout.fragments.is_empty() {
+/// The tracks, with their rows when `rows` (the editor) or the file is
+/// fragmented; rows of every track and fragment share one budget (V2).
+fn read_tracks<R: Read + Seek>(
+    src: &mut R,
+    layout: &Layout,
+    moov: &Node,
+    rows: bool,
+) -> Result<Vec<Track>> {
+    let fragmented = !layout.fragments.is_empty();
+    let mut budget = MAX_SAMPLES;
+    let mut tracks = tracks(moov, &mut budget, rows || fragmented)?;
+    if !fragmented {
         return Ok(tracks);
     }
     let defaults = fragments::defaults(
@@ -678,7 +708,12 @@ fn read_tracks<R: Read + Seek>(src: &mut R, layout: &Layout, moov: &Node) -> Res
             fragment.start,
             &layout.media,
             &mut indexed,
+            &mut budget,
         )?;
+    }
+    drop(indexed);
+    for track in &mut tracks {
+        track.facts = tables::Facts::of(&track.tables.samples);
     }
     if !tracks
         .iter()
@@ -1283,13 +1318,13 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
     let layout = scan(src)?;
     let (moov, ts, dur) = movie(&layout)?;
     let fragmented = !layout.fragments.is_empty();
-    let mut tracks = read_tracks(src, &layout, &moov)?;
+    let mut tracks = read_tracks(src, &layout, &moov, false)?;
     if !fragmented {
         normalize_video_tail(&mut tracks, ts);
     }
     let video = tracks
         .iter()
-        .find(|t| t.is_video() && (!fragmented || !t.tables.samples.is_empty()))
+        .find(|t| t.is_video() && (!fragmented || t.facts.count > 0))
         .ok_or(Error::Unsupported("no video track"))?;
     let trak = &moov.children()[video.at];
     let tk = trak.child(b"tkhd").and_then(Node::payload).unwrap();
@@ -1311,15 +1346,10 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
         _ => 1,
     };
     let hevc_sps = first_sps.filter(|_| codec == Some(Codec::Hevc));
-    let frame = video
-        .tables
-        .samples
-        .first()
-        .map(|s| s.dur as i64)
-        .unwrap_or(0);
-    let media: i64 = video.tables.samples.iter().map(|s| s.dur as i64).sum();
+    let frame = video.facts.first_dur as i64;
+    let media = video.facts.dur_sum;
     let fps = if media > 0 {
-        video.tables.samples.len() as f64 * video.timescale as f64 / media as f64
+        video.facts.count as f64 * video.timescale as f64 / media as f64
     } else {
         0.0
     };
@@ -1473,7 +1503,7 @@ pub fn edit<R: Read + Seek, W: Write>(
     let layout = scan(src)?;
     let (mut moov, movie_ts, mut movie_dur) = movie(&layout)?;
     let fragmented = !layout.fragments.is_empty();
-    let mut tracks = read_tracks(src, &layout, &moov)?;
+    let mut tracks = read_tracks(src, &layout, &moov, true)?;
     let normalized = if fragmented {
         None
     } else {
@@ -1950,7 +1980,7 @@ mod tail_tests {
     use super::*;
 
     fn track(handler: [u8; 4], times: &[(i64, i64, u32)], duration: i64) -> Track {
-        Track {
+        let mut track = Track {
             at: 0,
             id: 1,
             handler,
@@ -1980,7 +2010,10 @@ mod tail_tests {
                 groupings: Vec::new(),
                 dropped_groups: 0,
             },
-        }
+            facts: tables::Facts::default(),
+        };
+        track.facts = tables::Facts::of(&track.tables.samples);
+        track
     }
 
     #[test]
@@ -2008,5 +2041,71 @@ mod tail_tests {
             track(*b"soun", &[(0, 0, 620)], 620),
         ];
         assert_eq!(normalize_video_tail(&mut unmatched_audio, 1000), None);
+    }
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn boxed(typ: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut b = ((payload.len() + 8) as u32).to_be_bytes().to_vec();
+        b.extend_from_slice(typ);
+        b.extend_from_slice(payload);
+        b
+    }
+
+    // V1: each kept top-level box was capped alone; any number of `uuid`
+    // boxes were all kept.
+    #[test]
+    fn kept_top_level_boxes_share_one_budget() {
+        let moov = boxed(b"moov", &[0; 32]);
+        let uuid = boxed(b"uuid", &[1; 92]); // 100 bytes
+        let file = |uuids: usize| -> Vec<u8> {
+            let mut f = boxed(b"ftyp", b"isom\0\0\0\0");
+            for _ in 0..uuids {
+                f.extend_from_slice(&uuid);
+            }
+            f.extend_from_slice(&moov);
+            f.extend_from_slice(&boxed(b"mdat", &[0; 1000])); // not kept
+            f
+        };
+        // ftyp 16 + moov 40 + three uuid 300 = 356.
+        let layout = scan_within(&mut Cursor::new(file(3)), 356).unwrap();
+        assert_eq!(layout.extra.len(), 3);
+        assert_eq!(layout.media.len(), 1, "mdat is not counted");
+        assert_eq!(
+            scan_within(&mut Cursor::new(file(3)), 355).err(),
+            Some(Error::TooLarge)
+        );
+        assert_eq!(
+            scan_within(&mut Cursor::new(file(10_000)), 10_000).err(),
+            Some(Error::TooLarge)
+        );
+        // Their number is capped too, before each is read: tiny boxes would
+        // be one allocation each within any byte budget.
+        let tiny = |uuids: usize| -> Vec<u8> {
+            let mut f = boxed(b"ftyp", b"isom\0\0\0\0");
+            f.extend_from_slice(&boxed(b"uuid", &[]).repeat(uuids));
+            f.extend_from_slice(&moov);
+            f
+        };
+        let at = scan_within(&mut Cursor::new(tiny(MAX_EXTRA)), MAX_MOOV).unwrap();
+        assert_eq!(at.extra.len(), MAX_EXTRA);
+        for over in [MAX_EXTRA + 1, 1_000_000] {
+            assert_eq!(
+                scan_within(&mut Cursor::new(tiny(over)), MAX_MOOV).err(),
+                Some(Error::TooLarge)
+            );
+        }
+    }
+
+    #[test]
+    fn a_cut_moov_is_refused() {
+        let mut f = boxed(b"ftyp", b"isom\0\0\0\0");
+        f.extend_from_slice(&boxed(b"moov", &[0; 64]));
+        f.truncate(f.len() - 10);
+        assert!(scan(&mut Cursor::new(f)).is_err());
     }
 }

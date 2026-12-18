@@ -386,7 +386,13 @@ fn encode_avif_grid(img: &Decoded, quality: u8, depth: Option<u8>, tile: u32) ->
 
     let mut tiles = Vec::with_capacity(rows * cols);
     let mut av1c: Option<Vec<u8>> = None;
-    let mut block = vec![0u8; t * t * 4];
+    // One cell, refilled for each block and lent to the encoder: no copy per
+    // cell (4 MiB at 1024²).
+    let mut cell = Decoded {
+        width: tile,
+        height: tile,
+        rgba: vec![0u8; t * t * 4],
+    };
     for r in 0..rows {
         for c in 0..cols {
             let (x0, y0) = (c * t, r * t);
@@ -397,18 +403,10 @@ fn encode_avif_grid(img: &Decoded, quality: u8, depth: Option<u8>, tile: u32) ->
                     let sx = (x0 + tx).min(w - 1); // replicate the right edge
                     let s = (src_row + sx) * 4;
                     let d = (ty * t + tx) * 4;
-                    block[d..d + 4].copy_from_slice(&img.rgba[s..s + 4]);
+                    cell.rgba[d..d + 4].copy_from_slice(&img.rgba[s..s + 4]);
                 }
             }
-            let avif = encode_avif_single(
-                &Decoded {
-                    width: tile,
-                    height: tile,
-                    rgba: block.clone(),
-                },
-                quality,
-                depth,
-            )?;
+            let avif = encode_avif_single(&cell, quality, depth)?;
             if av1c.is_none() {
                 av1c = isobmff::av1c_raw(&avif);
             }

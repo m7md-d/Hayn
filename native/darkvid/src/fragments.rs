@@ -103,12 +103,13 @@ pub(super) fn index(
     moof_start: u64,
     media: &[Range<u64>],
     tracks: &mut HashMap<u32, FragmentTrack<'_>>,
+    budget: &mut u64,
 ) -> Result<()> {
     let mut previous_end = moof_start;
     for child in children(payload) {
         let (kind, data) = child?;
         if &kind == b"traf" {
-            previous_end = read_traf(data, moof_start, previous_end, media, tracks)?;
+            previous_end = read_traf(data, moof_start, previous_end, media, tracks, budget)?;
         }
     }
     Ok(())
@@ -120,6 +121,7 @@ fn read_traf(
     previous_end: u64,
     media: &[Range<u64>],
     tracks: &mut HashMap<u32, FragmentTrack<'_>>,
+    budget: &mut u64,
 ) -> Result<u64> {
     let (mut tfhd, mut tfdt) = (None, None);
     for child in children(payload) {
@@ -214,6 +216,8 @@ fn read_traf(
         if track.tables.samples.len() as u64 + count > MAX_SAMPLES {
             return Err(Error::TooLarge);
         }
+        // Rows of every track and fragment together, before any is made (V2).
+        *budget = budget.checked_sub(count).ok_or(Error::TooLarge)?;
         let index = media.partition_point(|range| range.start <= offset);
         let media_end = index
             .checked_sub(1)
