@@ -850,6 +850,7 @@
 - **الحالة:** فجوة نطاق، لا عطل codec جديد.
 - **المواضع:** [TaskRunner](../lib/core/isolates/task_runner.dart)، [MediaTask](../lib/core/isolates/media_task.dart).
 - **السبب:** حالة الطابور في الذاكرة؛ لا checkpoint/resume مكتمل بعد قتل التطبيق ولا ضمان خلفية. يلزم تحديد وعد المنتج قبل بناء طابور دائم أو خدمات منصة.
+- **الخطة (2026-12-17):** [36-RESUME-RECOVERY](36-RESUME-RECOVERY.md): الفلو بقرار المستخدم. لا كود بعد.
 
 ### RUN-05 · P2 · فشل الصورة المصغرة يتسرب إلى الواجهة
 
