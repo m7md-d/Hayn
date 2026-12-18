@@ -18,6 +18,7 @@
 //! items, and are handled in the colour/correctness stage — not here.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use super::StripPolicy;
 use crate::engine::error::{DarkError, Result};
@@ -171,12 +172,13 @@ fn extract_inner(b: &[u8]) -> Option<ExifXmp> {
 
     let mut exif = None;
     let mut xmp = None;
+    let mut budget = b.len();
     for (it, _) in &items {
         let Some(l) = loc.items.iter().find(|x| x.id == it.id) else {
             continue;
         };
         if it.typ == *b"Exif" {
-            if let Some(data) = read_item(b, l) {
+            if let Some(data) = read_item(b, l, &mut budget) {
                 // data = u32 exif_tiff_header_offset + the TIFF block.
                 if data.len() >= 4 {
                     let off = u32::from_be_bytes([data[0], data[1], data[2], data[3]]) as usize;
@@ -188,7 +190,7 @@ fn extract_inner(b: &[u8]) -> Option<ExifXmp> {
                 }
             }
         } else if is_xmp(it) {
-            if let Some(data) = read_item(b, l) {
+            if let Some(data) = read_item(b, l, &mut budget) {
                 xmp = Some(data);
             }
         }
@@ -370,25 +372,20 @@ pub fn item_type(b: &[u8], id: u32) -> Option<[u8; 4]> {
 /// offsets) and 1 (offsets into the `idat` box payload — how grid descriptors
 /// are usually stored).
 pub fn read_item_by_id(b: &[u8], id: u32) -> Option<Vec<u8>> {
+    read_item_by_id_within(b, id, &mut b.len())
+}
+
+/// [`read_item_by_id`] spending from `budget`, which a loop over several
+/// items (a grid's tiles) shares so that together they read at most that.
+pub fn read_item_by_id_within(b: &[u8], id: u32, budget: &mut usize) -> Option<Vec<u8>> {
     let mc = meta_children(b)?;
     let loc = parse_iloc(b, *mc.iter().find(|x| x.typ == *b"iloc")?)?;
     let l = loc.items.iter().find(|x| x.id == id)?;
     match l.method {
-        0 => read_item(b, l),
+        0 => read_item(b, l, budget),
         1 => {
             let idat = *mc.iter().find(|x| x.typ == *b"idat")?;
-            let mut d = Vec::new();
-            for e in &l.extents {
-                let rel = usize::try_from(l.base_offset.checked_add(e.offset)?).ok()?;
-                let off = idat.body.checked_add(rel)?;
-                let len = usize::try_from(e.length).ok()?;
-                let end = off.checked_add(len)?;
-                if end > idat.end {
-                    return None;
-                }
-                d.extend_from_slice(b.get(off..end)?);
-            }
-            Some(d)
+            gather(b, idat.body..idat.end, l.base_offset, &l.extents, budget)
         }
         _ => None,
     }
@@ -1497,6 +1494,10 @@ fn parse_iloc(b: &[u8], iloc: Bx) -> Option<Iloc> {
         return None;
     }
     let mut items = Vec::with_capacity(item_count.min(4096));
+    // Extents across the whole box: a non-empty extent takes at least 4 bytes,
+    // so a real box never holds more than a quarter of its size. Empty ones
+    // (all field sizes 0) take none and would otherwise grow without bound.
+    let mut extents_left = iloc.end.saturating_sub(iloc.body) / 4;
     for _ in 0..item_count {
         let entry_start = q;
         let id = if version < 2 {
@@ -1530,6 +1531,7 @@ fn parse_iloc(b: &[u8], iloc: Bx) -> Option<Iloc> {
         if ext_bytes > 0 && extent_count > iloc.end.saturating_sub(q) / ext_bytes {
             return None;
         }
+        extents_left = extents_left.checked_sub(extent_count)?;
         let mut extents = Vec::with_capacity(extent_count.min(64));
         for _ in 0..extent_count {
             if (version == 1 || version == 2) && index_size > 0 {
@@ -1574,15 +1576,59 @@ fn is_victim(it: &Item) -> bool {
     it.typ == *b"Exif" || is_xmp(it)
 }
 
-fn read_item(file: &[u8], it: &Loc) -> Option<Vec<u8>> {
-    let mut d = Vec::new();
-    for e in &it.extents {
-        let off = usize::try_from(it.base_offset.checked_add(e.offset)?).ok()?;
-        let len = usize::try_from(e.length).ok()?;
-        let end = off.checked_add(len)?;
-        d.extend_from_slice(file.get(off..end)?);
+/// A construction-method-0 item: offsets are file positions.
+fn read_item(file: &[u8], it: &Loc, budget: &mut usize) -> Option<Vec<u8>> {
+    gather(file, 0..file.len(), it.base_offset, &it.extents, budget)
+}
+
+/// An item's bytes, extents in order, each inside `region` (offsets relative
+/// to its start). Repeated or overlapping extents can claim far more than the
+/// file holds, so the sum must fit the region and what is left of `budget`
+/// (shared by one operation's reads) before anything is allocated.
+fn gather(
+    file: &[u8],
+    region: Range<usize>,
+    base: u64,
+    extents: &[Extent],
+    budget: &mut usize,
+) -> Option<Vec<u8>> {
+    let span = |e: &Extent| extent_span(file, &region, base, e);
+    let mut total = 0usize;
+    for e in extents {
+        total = total.checked_add(span(e)?.len())?;
+    }
+    if total > region.len() || total > *budget {
+        return None;
+    }
+    *budget -= total;
+    let mut d = Vec::with_capacity(total);
+    for e in extents {
+        d.extend_from_slice(&file[span(e)?]);
     }
     Some(d)
+}
+
+/// Where extent `e` lies in `file`: inside `region`, offsets relative to its
+/// start, every sum checked.
+fn extent_span(file: &[u8], region: &Range<usize>, base: u64, e: &Extent) -> Option<Range<usize>> {
+    let off = region
+        .start
+        .checked_add(usize::try_from(base.checked_add(e.offset)?).ok()?)?;
+    let end = off.checked_add(usize::try_from(e.length).ok()?)?;
+    (end <= region.end && end <= file.len()).then_some(off..end)
+}
+
+/// Bytes the items' extents copy into a rebuilt `mdat`. Repeated extents can
+/// claim more than the file holds, which a rebuilt file never needs: refuse
+/// before copying anything.
+fn copied_total<'a>(b: &[u8], items: impl Iterator<Item = &'a Loc>) -> Option<usize> {
+    let mut total = 0usize;
+    for it in items {
+        for e in &it.extents {
+            total = total.checked_add(usize::try_from(e.length).ok()?)?;
+        }
+    }
+    (total <= b.len()).then_some(total)
 }
 
 // ── serialisers ─────────────────────────────────────────────────────────────
@@ -1803,7 +1849,8 @@ fn strip_compact(b: &[u8]) -> Option<Vec<u8>> {
     let mdat_payload_start = prefix + 8;
 
     // Copy kept items' data into the new mdat, assigning fresh absolute offsets.
-    let mut new_mdat = Vec::new();
+    let total = copied_total(b, loc.items.iter().filter(|it| !victims.contains(&it.id)))?;
+    let mut new_mdat = Vec::with_capacity(total);
     let mut new_locs: Vec<Loc> = Vec::with_capacity(placeholder.len());
     for it in &loc.items {
         if victims.contains(&it.id) {
@@ -1872,10 +1919,15 @@ fn strip_compact(b: &[u8]) -> Option<Vec<u8>> {
 /// Re-parse the output and prove the surgery was lossless for everything kept:
 /// no EXIF/XMP item remains, and every surviving item's bytes equal the source.
 ///
-/// `read_item` resolves offsets as absolute file positions, which is only true
-/// for `construction_method == 0`. Items with another method (e.g. an `idat`-
+/// Offsets are resolved as absolute file positions, which is only true for
+/// `construction_method == 0`. Items with another method (e.g. an `idat`-
 /// backed grid item) are copied verbatim by both strip paths, so they're proven
 /// unchanged by construction and skipped here rather than mis-read.
+///
+/// Both paths keep each item's extents one to one, so they are compared pair
+/// by pair, in place. A pair already proven is not read again: items that share
+/// data (kept by the in-place path) cost nothing more, while distinct reads
+/// together stay within the source's size.
 fn validate(src: &[u8], src_loc: &Iloc, victims: &HashSet<u32>, out: &[u8]) -> Option<()> {
     let top = boxes_in(out, 0, out.len())?;
     let meta = *top.iter().find(|x| x.typ == *b"meta")?;
@@ -1888,13 +1940,29 @@ fn validate(src: &[u8], src_loc: &Iloc, victims: &HashSet<u32>, out: &[u8]) -> O
         return None; // a metadata item survived
     }
     let out_loc = parse_iloc(out, iloc)?;
+    let mut proven = HashSet::new();
+    let mut budget = src.len();
     for src_item in &src_loc.items {
         if victims.contains(&src_item.id) || src_item.method != 0 {
             continue;
         }
         let out_item = out_loc.items.iter().find(|x| x.id == src_item.id)?;
-        if read_item(src, src_item)? != read_item(out, out_item)? {
-            return None; // a kept item's bytes changed — refuse
+        if out_item.extents.len() != src_item.extents.len() {
+            return None;
+        }
+        for (se, oe) in src_item.extents.iter().zip(&out_item.extents) {
+            let s = extent_span(src, &(0..src.len()), src_item.base_offset, se)?;
+            let o = extent_span(out, &(0..out.len()), out_item.base_offset, oe)?;
+            if s.len() != o.len() {
+                return None;
+            }
+            if !proven.insert((s.clone(), o.clone())) {
+                continue;
+            }
+            budget = budget.checked_sub(s.len())?;
+            if src[s] != out[o] {
+                return None; // a kept item's bytes changed — refuse
+            }
         }
     }
     Some(())
@@ -2401,7 +2469,8 @@ fn inject_inner(
     let mdat_payload_start = prefix + 8;
 
     // New mdat: existing items copied with fresh offsets, then the new payloads.
-    let mut new_mdat = Vec::new();
+    let total = copied_total(b, loc.items.iter().filter(|it| it.method != 1))?;
+    let mut new_mdat = Vec::with_capacity(total);
     let mut new_locs: Vec<Loc> = Vec::with_capacity(loc.items.len() + new_payloads.len());
     for it in &loc.items {
         if it.method == 1 {
@@ -3406,5 +3475,269 @@ mod tests {
             right[2] > 150 && right[0] < 100,
             "right (cropped) tile is blue, got {right:?}"
         );
+    }
+
+    // ── H1/H2 (docs/perf-audit-handoff.md): bounded iloc and item reads ─────
+
+    /// An `iloc` of `version` with field sizes `sizes` (offset/length,
+    /// base/index nibbles) and `records`, each (id, extent_count, extent bytes),
+    /// parsed on its own.
+    fn iloc_of(version: u8, sizes: [u8; 2], records: &[(u32, u16, &[u8])]) -> Option<Iloc> {
+        let mut body = sizes.to_vec();
+        if version < 2 {
+            body.extend_from_slice(&(records.len() as u16).to_be_bytes());
+        } else {
+            body.extend_from_slice(&(records.len() as u32).to_be_bytes());
+        }
+        for (id, count, ext) in records {
+            if version < 2 {
+                body.extend_from_slice(&(*id as u16).to_be_bytes());
+            } else {
+                body.extend_from_slice(&id.to_be_bytes());
+            }
+            if version > 0 {
+                body.extend_from_slice(&0u16.to_be_bytes()); // method 0
+            }
+            body.extend_from_slice(&0u16.to_be_bytes()); // data_ref
+            body.extend_from_slice(&count.to_be_bytes());
+            body.extend_from_slice(ext);
+        }
+        let f = fullbox(b"iloc", version, [0, 0, 0], &body);
+        parse_iloc(&f, boxes_in(&f, 0, f.len())?[0])
+    }
+
+    fn extent_total(loc: &Iloc) -> usize {
+        loc.items.iter().map(|i| i.extents.len()).sum()
+    }
+
+    #[test]
+    fn iloc_zero_width_extents_are_bounded_in_every_version() {
+        for version in 0..=2u8 {
+            // A real implicit-field item: one empty extent, kept.
+            let one = iloc_of(version, [0, 0], &[(1, 1, &[]), (2, 1, &[])]).unwrap();
+            assert_eq!(extent_total(&one), 2, "v{version}");
+            // One record claiming 65535 empty extents: refused, nothing grown.
+            assert!(iloc_of(version, [0, 0], &[(1, u16::MAX, &[])]).is_none());
+        }
+    }
+
+    #[test]
+    fn iloc_extent_budget_is_shared_across_records() {
+        // v1 with zero sizes: 8 payload bytes + 8 per record, so 10 records
+        // leave a budget of (8 + 80) / 4 = 22 extents for the whole box.
+        let box_of = |counts: &[u16]| {
+            let records: Vec<(u32, u16, &[u8])> = counts
+                .iter()
+                .enumerate()
+                .map(|(i, &c)| (i as u32 + 1, c, &[][..]))
+                .collect();
+            iloc_of(1, [0, 0], &records)
+        };
+        assert_eq!(extent_total(&box_of(&[2; 10]).unwrap()), 20);
+        // Each record is far under the budget; together they pass it.
+        assert!(box_of(&[3; 10]).is_none());
+        // At the limit exactly, and one past it.
+        let mut at = [2u16; 10];
+        at[9] = 4;
+        assert_eq!(extent_total(&box_of(&at).unwrap()), 22);
+        at[9] = 5;
+        assert!(box_of(&at).is_none());
+        // A real multi-extent item with 4-byte fields still parses.
+        let ext: Vec<u8> = [8u32, 4, 16, 4]
+            .iter()
+            .flat_map(|v| v.to_be_bytes())
+            .collect();
+        let loc = iloc_of(2, [0x44, 0], &[(7, 2, &ext)]).unwrap();
+        assert_eq!(loc.items[0].extents.len(), 2);
+        assert_eq!(loc.items[0].extents[1].offset, 16);
+    }
+
+    #[test]
+    fn iloc_truncated_extent_field_bails() {
+        // offset_size=4, length_size=4, one extent, only 6 of its 8 bytes.
+        assert!(iloc_of(1, [0x44, 0], &[(1, 1, &[0, 0, 0, 8, 0, 0])]).is_none());
+    }
+
+    fn ext(offset: u64, length: u64) -> Extent {
+        Extent { offset, length }
+    }
+
+    #[test]
+    fn gather_keeps_extent_order_and_allows_overlap_within_the_region() {
+        let file: Vec<u8> = (0..32u8).collect();
+        let mut budget = file.len();
+        let adjacent = [ext(4, 2), ext(6, 2), ext(0, 1)];
+        let d = gather(&file, 0..file.len(), 0, &adjacent, &mut budget).unwrap();
+        assert_eq!(d, [4, 5, 6, 7, 0]);
+        assert_eq!(budget, file.len() - 5, "spent what it read");
+        // Repeated and overlapping extents are not banned while the sum fits.
+        let mut budget = file.len();
+        let overlap = [ext(0, 16), ext(8, 16)];
+        let d = gather(&file, 0..file.len(), 0, &overlap, &mut budget).unwrap();
+        assert_eq!(d.len(), 32);
+        assert_eq!(&d[16..], &file[8..24]);
+    }
+
+    #[test]
+    fn gather_refuses_a_sum_past_the_region_before_allocating() {
+        let file = vec![7u8; 64];
+        let region = 16..48; // an `idat` payload of 32 bytes
+        let at_limit = [ext(0, 16), ext(0, 16)];
+        let mut budget = file.len();
+        assert_eq!(
+            gather(&file, region.clone(), 0, &at_limit, &mut budget)
+                .unwrap()
+                .len(),
+            32
+        );
+        let over = [ext(0, 16), ext(0, 17)];
+        let mut budget = file.len();
+        assert!(gather(&file, region.clone(), 0, &over, &mut budget).is_none());
+        assert_eq!(budget, file.len(), "nothing spent on a refusal");
+        // Thousands of whole-region repeats: refused, no partial result.
+        let repeats: Vec<Extent> = (0..10_000).map(|_| ext(0, 32)).collect();
+        assert!(gather(&file, region.clone(), 0, &repeats, &mut file.len()).is_none());
+        // Inside the file, but past the end of `idat`.
+        assert!(gather(&file, region.clone(), 0, &[ext(30, 4)], &mut file.len()).is_none());
+        // base + offset overflows.
+        assert!(gather(&file, 0..64, u64::MAX, &[ext(1, 1)], &mut file.len()).is_none());
+        assert!(gather(&file, region, 0, &[ext(u64::MAX, 1)], &mut file.len()).is_none());
+    }
+
+    #[test]
+    fn gather_budget_is_shared_by_one_operations_reads() {
+        let file = vec![1u8; 10];
+        let mut budget = file.len();
+        assert!(gather(&file, 0..10, 0, &[ext(0, 6)], &mut budget).is_some());
+        assert!(gather(&file, 0..10, 0, &[ext(0, 6)], &mut budget).is_none());
+        assert!(gather(&file, 0..10, 0, &[ext(0, 4)], &mut budget).is_some());
+        assert_eq!(budget, 0);
+    }
+
+    #[test]
+    fn read_item_by_id_refuses_repeated_extents_in_both_methods() {
+        // meta { iloc v1: item 1 method 0, item 2 method 1; idat }.
+        // Item 1 (method 0) repeats one extent over the whole file; item 2
+        // (method 1) repeats one over the whole `idat` payload.
+        let file_with = |count: u16| -> Vec<u8> {
+            let idat = wrap_box(b"idat", &[9u8; 8]);
+            let build = |whole: u32| {
+                let mut body = vec![0x44, 0x00];
+                body.extend_from_slice(&2u16.to_be_bytes());
+                for (id, method, len) in [(1u16, 0u16, whole), (2, 1, 8)] {
+                    body.extend_from_slice(&id.to_be_bytes());
+                    body.extend_from_slice(&method.to_be_bytes());
+                    body.extend_from_slice(&0u16.to_be_bytes());
+                    body.extend_from_slice(&count.to_be_bytes());
+                    for _ in 0..count {
+                        body.extend_from_slice(&0u32.to_be_bytes());
+                        body.extend_from_slice(&len.to_be_bytes());
+                    }
+                }
+                let iloc = fullbox(b"iloc", 1, [0, 0, 0], &body);
+                let mut mp = vec![0, 0, 0, 0];
+                mp.extend_from_slice(&iloc);
+                mp.extend_from_slice(&idat);
+                wrap_box(b"meta", &mp)
+            };
+            build(build(0).len() as u32)
+        };
+        let one = file_with(1);
+        assert_eq!(read_item_by_id(&one, 1).unwrap(), one);
+        assert_eq!(read_item_by_id(&one, 2).unwrap(), [9u8; 8]);
+        // A loop over several items shares one budget: item 1 is the whole
+        // file, so nothing is left for item 2.
+        let mut budget = one.len();
+        assert!(read_item_by_id_within(&one, 1, &mut budget).is_some());
+        assert!(read_item_by_id_within(&one, 2, &mut budget).is_none());
+        // Twice over: more than the file, and more than `idat`. Refused.
+        let twice = file_with(2);
+        assert!(read_item_by_id(&twice, 1).is_none());
+        assert!(read_item_by_id(&twice, 2).is_none());
+    }
+
+    /// [`sample_heif`] with the image item's data given as `extents`, each
+    /// (offset into its data, length).
+    fn heif_with_image_extents(av01: &[u8], exif: &[u8], extents: &[(u32, u32)]) -> Vec<u8> {
+        let hdlr = fullbox(
+            b"hdlr",
+            0,
+            [0; 3],
+            b"\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0",
+        );
+        let pitm = fullbox(b"pitm", 0, [0; 3], &1u16.to_be_bytes());
+        let mut iinf_body = 2u16.to_be_bytes().to_vec();
+        iinf_body.extend_from_slice(&infe(1, b"av01"));
+        iinf_body.extend_from_slice(&infe(2, b"Exif"));
+        let iinf = fullbox(b"iinf", 0, [0; 3], &iinf_body);
+        let build = |start: u32| {
+            let mut body = vec![0x44, 0x00];
+            body.extend_from_slice(&2u16.to_be_bytes());
+            let exif_ext = [(av01.len() as u32, exif.len() as u32)];
+            for (id, ext) in [(1u16, extents), (2, &exif_ext[..])] {
+                body.extend_from_slice(&id.to_be_bytes());
+                body.extend_from_slice(&[0, 0, 0, 0]); // method 0, data_ref 0
+                body.extend_from_slice(&(ext.len() as u16).to_be_bytes());
+                for &(off, len) in ext {
+                    body.extend_from_slice(&(start + off).to_be_bytes());
+                    body.extend_from_slice(&len.to_be_bytes());
+                }
+            }
+            let mut mp = vec![0, 0, 0, 0];
+            for bx in [&hdlr, &pitm, &iinf, &fullbox(b"iloc", 1, [0; 3], &body)] {
+                mp.extend_from_slice(bx);
+            }
+            let mut f = wrap_box(b"ftyp", b"avif\0\0\0\0mif1avif");
+            f.extend_from_slice(&wrap_box(b"meta", &mp));
+            f.extend_from_slice(&wrap_box(b"mdat", &[av01, exif].concat()));
+            f
+        };
+        let probe = build(0);
+        build((probe.len() - av01.len() - exif.len()) as u32)
+    }
+
+    #[test]
+    fn strip_keeps_items_that_share_data_through_the_in_place_path() {
+        let av01: Vec<u8> = (0..4096u32).map(|i| (i % 251) as u8).collect();
+        let exif = b"\0\0\0\0MM\0*SECRET-GPS";
+        // The image's data twice over: more than the whole file, so the
+        // compact rebuild refuses, and the in-place path keeps it as it is.
+        let f = heif_with_image_extents(&av01, exif, &[(0, 4096), (0, 4096)]);
+        assert!(2 * av01.len() > f.len());
+        assert!(strip_compact(&f).is_none());
+        let out = strip(&f, StripPolicy::default()).unwrap();
+        assert_ne!(out, f, "never the original as a clean file");
+        assert!(!contains(&out, b"SECRET-GPS"));
+        // The image's bytes stay where they were; reading the item whole
+        // would ask for more than the file, which H2 refuses.
+        let at = f.windows(av01.len()).position(|w| w == av01).unwrap();
+        assert_eq!(&out[at..at + av01.len()], &av01[..]);
+        assert!(read_item_by_id(&out, 1).is_none());
+    }
+
+    #[test]
+    fn strip_refuses_distinct_reads_past_the_file_in_both_paths() {
+        let av01 = vec![3u8; 4096];
+        let exif = b"\0\0\0\0MM\0*SECRET-GPS";
+        // Overlapping but distinct extents: together three times the file.
+        let f = heif_with_image_extents(&av01, exif, &[(0, 4096), (1, 4095), (2, 4094)]);
+        assert!(strip_compact(&f).is_none());
+        assert!(strip_in_place(&f).is_none());
+        assert!(
+            strip(&f, StripPolicy::default()).is_err(),
+            "an error, not the original"
+        );
+    }
+
+    #[test]
+    fn inject_refuses_repeated_extents_past_the_file() {
+        let av01 = vec![3u8; 4096];
+        // XMP is added (the sample already has its Exif item).
+        let xmp: &[u8] = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>";
+        let add = |f: &[u8]| try_inject(f, None, Some(xmp), None);
+        let ok = heif_with_image_extents(&av01, b"\0\0\0\0MM\0*", &[(0, 4096)]);
+        assert!(add(&ok).is_some_and(|out| contains(&out, xmp)));
+        let over = heif_with_image_extents(&av01, b"\0\0\0\0MM\0*", &[(0, 4096), (0, 4096)]);
+        assert!(add(&over).is_none());
     }
 }

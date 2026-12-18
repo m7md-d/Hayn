@@ -83,6 +83,8 @@
 
 ### H1 · P0-01 · توسّع سجلات iloc
 
+- **الحالة (2026-12-18)** — تُحقق منه في الكود وأُصلح: [IMG-58](14-ISSUES.md#img-58--p0--ملف-heifavif-مصنوع-يحجز-ذاكرة-بلا-حد-عند-قراءة-عناصره-h1-h2).
+
 - **المسار** — `lib/features/image_ops/data/strip_metadata_task.dart`، `StripMetadataTask.run` → `lib/core/darklib/darklib.dart`، `DarkLibCore.stripMetadata` → `native/darklib/src/api/metadata.rs`، `strip_metadata` → `native/darklib/src/engine/metadata/mod.rs`، `strip` → `native/darklib/src/engine/metadata/isobmff.rs`، `strip_inner → strip_compact/strip_in_place → parse_iloc → read_uint` (~1470).
 - **الدليل** — [Verified] فحص عدد السجلات يحدّ الحد الأدنى لحجم المدخل. عند `ext_bytes == 0` يتجاوز فحص عدد النطاقات، ويعيد `read_uint` صفرًا دون تقدم، ومع ذلك تدفع الحلقة `Extent` لكل نطاق. `min(64)` يحكم الحجز الأولي فقط. [Calculated] حقلا u64 يستهلكان 16 بايتًا لكل سجل قبل سعة المتجه.
 - **الثابت والنطاق** — حدّ تراكمي قبل التوسع مع تمثيل مضغوط أو رفض التخطيطات غير المدعومة. احتفظ بالحالات الصالحة ذات الحقل الضمني وباختلاف الإصدارات. لا تغيّر سياسة حذف ICC أو ترتيب fallback ولا تُرجع الأصل على أنه منظّف.
@@ -91,6 +93,8 @@
 <a id="h2"></a>
 
 ### H2 · P0-01 · تجميع بايتات العناصر
+
+- **الحالة (2026-12-18)** — تُحقق منه في الكود وأُصلح: [IMG-58](14-ISSUES.md#img-58--p0--ملف-heifavif-مصنوع-يحجز-ذاكرة-بلا-حد-عند-قراءة-عناصره-h1-h2).
 
 - **المسار** — `native/darklib/src/engine/metadata/isobmff.rs`، `extract_inner → read_item` و`extract_item_av1 → read_item_by_id → read_item` للطريقة 0، أو حلقة `idat` للطريقة 1 (~372، 1577). راجع أيضًا مقارنة العناصر في `strip_compact`.
 - **الدليل** — [Verified] التحقق من كل نطاق مستقل. يجمع `extend_from_slice` جميع الأطوال حتى عند تداخل النطاقات، بلا سقف لحجم الناتج المجمع.

@@ -150,10 +150,12 @@ pub fn alpha_stream(b: &[u8]) -> Result<Option<AlphaStream>> {
 
 pub(super) fn extract_hevc_frames(b: &[u8], tiles: &[u32]) -> Result<Vec<u8>> {
     let mut hevc = Vec::new();
+    let mut budget = b.len(); // all the tiles together, not each
     for &id in tiles {
         let hvcc = property(b, id, b"hvcC").ok_or(bad("HEIF: no hvcC"))?;
         let nal_len = hvcc_parameter_sets(&hvcc, &mut hevc)?;
-        let data = isobmff::read_item_by_id(b, id).ok_or(bad("HEIF: unreadable item"))?;
+        let data = isobmff::read_item_by_id_within(b, id, &mut budget)
+            .ok_or(bad("HEIF: unreadable item"))?;
         length_prefixed_to_annex_b(&data, nal_len, &mut hevc)?;
     }
     Ok(hevc)
@@ -328,12 +330,13 @@ pub fn join_alpha(colour: &[u8], alpha: &[u8]) -> Result<Vec<u8>> {
     let mut items: Vec<Out> = Vec::new();
     let mut add = |b: &[u8], file: &GridFile, hidden_grid: bool| -> Result<(u16, Vec<u16>)> {
         let mut ids = Vec::new();
+        let mut budget = b.len(); // the grid and all its tiles together
         for &id in std::iter::once(&file.primary).chain(&file.grid.tiles) {
             let grid = id == file.primary;
             items.push(Out {
                 typ: if grid { *b"grid" } else { *b"hvc1" },
                 hidden: !grid || hidden_grid,
-                data: isobmff::read_item_by_id(b, id)
+                data: isobmff::read_item_by_id_within(b, id, &mut budget)
                     .ok_or(bad("heif alpha join: unreadable item"))?,
                 in_idat: grid,
                 props: isobmff::item_properties(b, id)
