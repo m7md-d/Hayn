@@ -123,6 +123,8 @@
 
 ### D1 · P0-03 · حد AV1 قبل فك الصورة
 
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [IMG-59](14-ISSUES.md#img-59--p0--فك-av1-بلا-حد-قبل-حجز-الإطار-d1).
+
 - **المسار** — `lib/features/image_ops/data/native_image_encoder.dart`، `NativeImageEncoder.refusesDamaged` خارج Android → `native/darklib/src/api/verify.rs`، `avif_damaged` → `native/darklib/src/engine/codec/mod.rs`، `avif_damaged` → `native/darklib/src/engine/codec/avif_dav1d.rs`، `is_damaged → item_damaged → decode_item_rows → decode_rendered_rows → decode_obus → decode_with_ctx → picture_rows`. يدخل التحويل من `decode_still` والعرض من R1.
 - **الدليل** — [Verified] يملأ `decode_rendered_rows` قيمة extent عند غير `Render::Rgba8`. دونها يبقى حد RD صفرًا على 64 بت. يفحص `picture_rows` الحجم بعد `dav1d_get_picture`. فحص رأس الحاوية لا يقيّد الحجم المشفر وحده.
 - **الثابت والنطاق** — ضع حدًا غير صفري قبل فتح السياق لكل عنصر ولون وألفا وبلاطة، مع سقف محافظ عند غياب أبعاد موثوقة. افحص تطابق المقاس بعد الفك حيث يلزم. احفظ الطبقة الأخيرة للصور التقدمية وPQ ورفض التلف وتحرير context/data/picture. لا تكتفِ بتقليل حد canvas.

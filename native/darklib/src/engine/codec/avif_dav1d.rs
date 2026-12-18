@@ -9,6 +9,7 @@
 //! lives in one place; any failure returns an error so the caller can fall back
 //! to a platform decoder during migration — we never hand back a torn buffer.
 
+use std::collections::HashSet;
 use std::mem::MaybeUninit;
 use std::ptr::{copy_nonoverlapping, NonNull};
 
@@ -58,6 +59,9 @@ impl AlphaPlane<'_> {
         ])) / 65535.0
     }
 }
+
+/// `ERANGE`, the same on Darwin, Linux and Android.
+const ERANGE: i32 = 34;
 
 fn fail() -> DarkError {
     DarkError::Malformed("avif decode failed")
@@ -216,16 +220,37 @@ pub fn is_damaged(bytes: &[u8]) -> bool {
     let mut items = vec![primary];
     match isobmff::primary_alpha(bytes) {
         Some(PrimaryAlpha::Item(id)) => items.push(id),
-        Some(PrimaryAlpha::Tiles(ids)) => items.extend(ids),
+        // Per-tile alpha is judged with a grid whose cells fit, at their size.
+        Some(PrimaryAlpha::Tiles(ids)) => {
+            let cell =
+                isobmff::read_grid(bytes, primary).and_then(|g| grid_cell(bytes, &g, &g.tiles));
+            if cell.is_some()
+                && ids
+                    .iter()
+                    .all(|&id| isobmff::item_extent(bytes, id) == cell)
+            {
+                items.extend(ids);
+            }
+        }
         Some(PrimaryAlpha::None) | None => {}
     }
+    let mut judged = HashSet::new(); // a tile repeated in the grid is one item
     items.into_iter().any(|id| {
         isobmff::item_data_missing(bytes, id)
             || match isobmff::read_grid(bytes, id) {
-                Some(grid) => grid.tiles.iter().any(|&tile| item_damaged(bytes, tile)),
+                // Cells that do not fit the canvas are a layout `decode`
+                // refuses, not damaged data; decoding them all could take
+                // thousands of tiles past the canvas.
+                Some(grid) => {
+                    grid_cell(bytes, &grid, &grid.tiles).is_some()
+                        && grid
+                            .tiles
+                            .iter()
+                            .any(|&tile| judged.insert(tile) && item_damaged(bytes, tile))
+                }
                 // A grid whose own descriptor does not read.
                 None if isobmff::item_type(bytes, id) == Some(*b"grid") => true,
-                None => item_damaged(bytes, id),
+                None => judged.insert(id) && item_damaged(bytes, id),
             }
     })
 }
@@ -233,6 +258,33 @@ pub fn is_damaged(bytes: &[u8]) -> bool {
 fn item_damaged(bytes: &[u8], id: u32) -> bool {
     isobmff::item_data_missing(bytes, id)
         || decode_item_rows(bytes, id, decoder_threads(), &mut |_, _| Ok(())) == Err(fail())
+}
+
+/// Whether cells of `cell` size fit grid `g` as libavif requires: they cover
+/// the canvas, and the last row and column still reach into it. So the tiles
+/// together are at most about the canvas plus a row and a column of cells,
+/// however many repeat one item.
+fn cells_fit(g: &isobmff::GridInfo, cell: (u32, u32)) -> bool {
+    let (tw, th) = (u64::from(cell.0), u64::from(cell.1));
+    let (cw, ch) = (u64::from(g.width), u64::from(g.height));
+    let (cols, rows) = (u64::from(g.cols), u64::from(g.rows));
+    tw > 0
+        && th > 0
+        && tw * cols >= cw
+        && th * rows >= ch
+        && tw * (cols - 1) < cw
+        && th * (rows - 1) < ch
+}
+
+/// The cell size of grid `g` from its `tiles`' `ispe`, when they all state
+/// the same one and it fits the canvas ([`cells_fit`]).
+fn grid_cell(bytes: &[u8], g: &isobmff::GridInfo, tiles: &[u32]) -> Option<(u32, u32)> {
+    let cell = isobmff::item_extent(bytes, *tiles.first()?)?;
+    (cells_fit(g, cell)
+        && tiles
+            .iter()
+            .all(|&t| isobmff::item_extent(bytes, t) == Some(cell)))
+    .then_some(cell)
 }
 
 /// Cap on a grid canvas (pixels): 256 MP ≈ 1 GiB of RGBA. Covers every real
@@ -288,14 +340,14 @@ fn decode_rendered_rows(
     sink: &mut RowSink<'_>,
 ) -> Result<(u32, u32)> {
     let mut extent = None;
+    let ispe = isobmff::item_extent(bytes, id);
     if let Render::Pq(expected, _) = render {
         if PqColour::of_item(bytes, id)?.is_some_and(|colour| colour != expected) {
             return Err(DarkError::Unsupported("inconsistent PQ AVIF tile colour"));
         }
     }
     if !matches!(render, Render::Rgba8) {
-        let size = isobmff::item_extent(bytes, id)
-            .ok_or(DarkError::Malformed("missing AVIF item size"))?;
+        let size = ispe.ok_or(DarkError::Malformed("missing AVIF item size"))?;
         let area = u64::from(size.0) * u64::from(size.1);
         if area == 0 || area > super::MAX_DECODE_PIXELS {
             return Err(DarkError::TooLarge);
@@ -316,12 +368,33 @@ fn decode_rendered_rows(
         .ok_or(DarkError::Malformed("avif: item is not AV1"))?;
     stream.extend_from_slice(&item);
     let colour = ContainerColour::of_item(bytes, id);
-    let limit = extent.map(|(w, h)| w * h);
-    let decoded = decode_obus(&stream, threads, render, colour, limit, sink)?;
+    let (limit, from_ispe) = frame_limit(ispe);
+    let decoded = decode_obus(&stream, threads, render, colour, limit, sink).map_err(|e| {
+        match e {
+            // The stream's frame is bigger than the size its item states.
+            DarkError::TooLarge if from_ispe => {
+                DarkError::Malformed("AVIF frame larger than its ispe")
+            }
+            e => e,
+        }
+    })?;
     if extent.is_some_and(|expected| expected != decoded) {
         return Err(DarkError::Malformed("AVIF item size differs from ispe"));
     }
     Ok(decoded)
+}
+
+/// The pixels rav1d may allocate for an item's frame, which it checks against
+/// the frame header before allocating (D1): the item's own size when it states
+/// a usable one (`true`), else the decoder's cap. Without it rav1d has no limit
+/// on 64-bit, and the size was only checked once the picture existed.
+fn frame_limit(ispe: Option<(u32, u32)>) -> (u32, bool) {
+    // MAX_DECODE_PIXELS (2^28) fits a u32.
+    let cap = super::MAX_DECODE_PIXELS as u32;
+    match ispe.map(|(w, h)| u64::from(w) * u64::from(h)) {
+        Some(area) if (1..=super::MAX_DECODE_PIXELS).contains(&area) => (area as u32, true),
+        _ => (cap, false),
+    }
 }
 
 /// Receives decoded rows: `(first_row, band)`, the band whole rows of RGBA.
@@ -372,9 +445,15 @@ fn assemble_grid(
         let (w, h) = (w as usize, h as usize);
         if i == 0 {
             (tw, th) = (w, h);
-            // Tiles must cover the canvas; short tiles would leave black bands.
+            // Tiles must cover the canvas (short tiles would leave black
+            // bands) and reach into it: no cell is decoded past it.
             if tw == 0 || th == 0 || tw * (g.cols as usize) < cw || th * (g.rows as usize) < ch {
                 return Err(DarkError::Malformed("avif grid: tiles don't cover canvas"));
+            }
+            if !cells_fit(g, (w as u32, h as u32)) {
+                return Err(DarkError::Malformed(
+                    "avif grid: tiles reach past the canvas",
+                ));
             }
         } else if (w, h) != (tw, th) {
             return Err(DarkError::Malformed("avif grid: tile size mismatch"));
@@ -402,7 +481,7 @@ fn decode_obus(
     threads: usize,
     render: Render<'_>,
     colour: Option<ContainerColour>,
-    pixel_limit: Option<u32>,
+    pixel_limit: u32,
     sink: &mut RowSink<'_>,
 ) -> Result<(u32, u32)> {
     // SAFETY: the context/data/picture lifecycle is fully created, used and freed
@@ -417,9 +496,7 @@ fn decode_obus(
         // A layered image (progressive AVIF) is its last spatial layer; the
         // default hands out every layer, the coarsest first (Hayn IMG-56).
         settings.all_layers = 0;
-        if let Some(limit) = pixel_limit {
-            settings.frame_size_limit = limit;
-        }
+        settings.frame_size_limit = pixel_limit;
 
         let mut ctx: Option<Dav1dContext> = None;
         if dav1d_open(NonNull::new(&mut ctx), NonNull::new(&mut settings)).0 != 0 {
@@ -448,19 +525,26 @@ unsafe fn decode_with_ctx(
     }
     copy_nonoverlapping(obus.as_ptr(), dst, obus.len());
     let mut data = data.assume_init();
-    let _ = dav1d_send_data(ctx, NonNull::new(&mut data));
+    let sent = dav1d_send_data(ctx, NonNull::new(&mut data));
 
     // With one frame context a single call reads to the end of the data, and
     // of a layered image gives the last layer found there.
     let mut pic = Dav1dPicture::default();
-    let result = if dav1d_get_picture(ctx, NonNull::new(&mut pic)).0 == 0 {
+    let got = dav1d_get_picture(ctx, NonNull::new(&mut pic));
+    let result = if got.0 == 0 {
         let rows = if last_layer(&pic) {
             picture_rows(&pic, threads, render, colour, sink)
+        } else if sent.0 == -ERANGE {
+            // A coarser layer came out because a later one was too large.
+            Err(DarkError::TooLarge)
         } else {
             Err(fail())
         };
         dav1d_picture_unref(NonNull::new(&mut pic));
         rows
+    } else if sent.0 == -ERANGE || got.0 == -ERANGE {
+        // Only `frame_size_limit` answers ERANGE: too large, not damaged.
+        Err(DarkError::TooLarge)
     } else {
         Err(fail())
     };
@@ -928,5 +1012,207 @@ mod tests {
         flip(1, 2, &mut px, false, 4);
         assert_eq!(&px[0..4], &[2, 2, 2, 255]);
         assert_eq!(&px[4..8], &[1, 1, 1, 255]);
+    }
+
+    // ── D1 (docs/perf-audit-handoff.md): rav1d's frame limit ────────────────
+
+    const PREMULTIPLIED: &[u8] =
+        include_bytes!("../../../tests/fixtures/libavif_premultiplied.avif");
+    const GRID_ALPHA: &[u8] =
+        include_bytes!("../../../tests/fixtures/color_grid_alpha_nogrid.avif");
+
+    /// Offsets of every `ispe` box's width field.
+    fn ispe_fields(b: &[u8]) -> Vec<usize> {
+        b.windows(4)
+            .enumerate()
+            .filter(|(_, w)| *w == b"ispe")
+            .map(|(at, _)| at + 8)
+            .collect()
+    }
+
+    fn set_ispe(b: &mut [u8], field: usize, w: u32, h: u32) {
+        b[field..field + 4].copy_from_slice(&w.to_be_bytes());
+        b[field + 4..field + 8].copy_from_slice(&h.to_be_bytes());
+    }
+
+    fn rows(b: &[u8], id: u32) -> Result<(u32, u32)> {
+        decode_item_rows(b, id, 1, &mut |_, _| Ok(()))
+    }
+
+    #[test]
+    fn frame_limit_is_the_item_size_or_the_cap() {
+        let cap = super::super::MAX_DECODE_PIXELS as u32;
+        assert_eq!(frame_limit(Some((64, 32))), (2048, true));
+        assert_eq!(frame_limit(None), (cap, false), "no ispe: the cap");
+        assert_eq!(frame_limit(Some((0, 32))), (cap, false));
+        assert_eq!(frame_limit(Some((16384, 16384))), (cap, true), "at the cap");
+        assert_eq!(frame_limit(Some((16384, 16385))), (cap, false), "past it");
+        assert_eq!(frame_limit(Some((u32::MAX, u32::MAX))), (cap, false));
+    }
+
+    #[test]
+    fn a_frame_bigger_than_its_ispe_is_refused_by_rav1d() {
+        let primary = isobmff::primary_item_id(PREMULTIPLIED).unwrap();
+        let (w, h) = rows(PREMULTIPLIED, primary).unwrap();
+        // The colour item's ispe says 1×1: rav1d refuses the frame header,
+        // so no picture is made (before, the 8-bit path decoded it whole).
+        let mut small = PREMULTIPLIED.to_vec();
+        let colour = ispe_fields(&small)[0];
+        set_ispe(&mut small, colour, 1, 1);
+        assert_eq!(
+            rows(&small, primary),
+            Err(DarkError::Malformed("AVIF frame larger than its ispe"))
+        );
+        // The reverse, an ispe bigger than the frame, decodes as before.
+        let mut big = PREMULTIPLIED.to_vec();
+        set_ispe(&mut big, colour, w * 2, h * 2);
+        assert_eq!(rows(&big, primary), Ok((w, h)));
+    }
+
+    #[test]
+    fn the_alpha_item_has_its_own_limit() {
+        let Some(PrimaryAlpha::Item(alpha)) = isobmff::primary_alpha(PREMULTIPLIED) else {
+            panic!("the sample has one alpha item");
+        };
+        assert!(rows(PREMULTIPLIED, alpha).is_ok());
+        // The alpha item is decoded on its own, against its own (here shared)
+        // ispe: shrunk, its frame is refused too.
+        let mut b = PREMULTIPLIED.to_vec();
+        for f in ispe_fields(PREMULTIPLIED) {
+            set_ispe(&mut b, f, 1, 1);
+        }
+        assert_eq!(
+            rows(&b, alpha),
+            Err(DarkError::Malformed("AVIF frame larger than its ispe"))
+        );
+    }
+
+    #[test]
+    fn each_grid_tile_is_limited_by_its_size() {
+        let primary = isobmff::primary_item_id(GRID_ALPHA).unwrap();
+        let grid = isobmff::read_grid(GRID_ALPHA, primary).unwrap();
+        let tile = grid.tiles[0];
+        let (tw, th) = rows(GRID_ALPHA, tile).unwrap();
+        // A tile exactly its size decodes; one pixel smaller in each way is refused.
+        let mut b = GRID_ALPHA.to_vec();
+        let tile_ispe: Vec<usize> = ispe_fields(&b)
+            .into_iter()
+            .filter(|&f| b[f..f + 8] == [tw.to_be_bytes(), th.to_be_bytes()].concat()[..])
+            .collect();
+        assert!(!tile_ispe.is_empty());
+        for &f in &tile_ispe {
+            set_ispe(&mut b, f, tw - 1, th);
+        }
+        assert_eq!(
+            rows(&b, tile),
+            Err(DarkError::Malformed("AVIF frame larger than its ispe"))
+        );
+    }
+
+    #[test]
+    fn past_the_cap_is_too_large_not_damaged() {
+        let primary = isobmff::primary_item_id(PREMULTIPLIED).unwrap();
+        let mut stream = isobmff::av1c_for_item(PREMULTIPLIED, primary).unwrap_or_default();
+        stream.extend_from_slice(&isobmff::extract_item_av1(PREMULTIPLIED, primary).unwrap());
+        // A limit of one pixel stands in for the cap.
+        let out = decode_obus(&stream, 1, Render::Rgba8, None, 1, &mut |_, _| Ok(()));
+        assert_eq!(out, Err(DarkError::TooLarge));
+        assert_ne!(out, Err(fail()), "is_damaged reads only fail() as damage");
+    }
+
+    const PROGRESSIVE: &[u8] = include_bytes!("../../../tests/fixtures/hayn_progressive_64.avif");
+    const SOFA_GRID: &[u8] = include_bytes!("../../../tests/fixtures/sofa_grid1x5_420.avif");
+
+    #[test]
+    fn an_ispe_mismatch_is_refused_but_not_called_damaged() {
+        // libavif 1.4.2 (avifdec) reads both files, at the ispe's size, so
+        // neither is damaged data; DarkLib's decode refuses the layout.
+        let mut small = PREMULTIPLIED.to_vec();
+        for f in ispe_fields(PREMULTIPLIED) {
+            set_ispe(&mut small, f, 1, 1);
+        }
+        assert!(!is_damaged(&small));
+        assert!(decode(&small).is_err());
+        assert!(!is_damaged(PREMULTIPLIED));
+    }
+
+    #[test]
+    fn a_layer_refused_for_size_is_too_large_not_damaged() {
+        let primary = isobmff::primary_item_id(PROGRESSIVE).unwrap();
+        let mut stream = isobmff::av1c_for_item(PROGRESSIVE, primary).unwrap_or_default();
+        stream.extend_from_slice(&isobmff::extract_item_av1(PROGRESSIVE, primary).unwrap());
+        let decode_at =
+            |limit| decode_obus(&stream, 1, Render::Rgba8, None, limit, &mut |_, _| Ok(()));
+        assert_eq!(decode_at(64 * 64), Ok((64, 64)), "the last layer");
+        // Room for the 32×32 first layer only: rav1d gives that layer, which
+        // is never shown, and the refusal is size, not damage.
+        assert_eq!(decode_at(64 * 64 - 1), Err(DarkError::TooLarge));
+        assert_eq!(decode_at(32 * 32 - 1), Err(DarkError::TooLarge));
+    }
+
+    /// `g` with its grid descriptor's canvas set to `w`×`h`.
+    fn with_canvas(b: &[u8], w: u32, h: u32) -> Vec<u8> {
+        let primary = isobmff::primary_item_id(b).unwrap();
+        let d = isobmff::read_item_by_id(b, primary).unwrap();
+        let at = b.windows(d.len()).position(|x| x == d).unwrap();
+        let mut out = b.to_vec();
+        if d[1] & 1 == 0 {
+            out[at + 4..at + 6].copy_from_slice(&(w as u16).to_be_bytes());
+            out[at + 6..at + 8].copy_from_slice(&(h as u16).to_be_bytes());
+        } else {
+            out[at + 4..at + 8].copy_from_slice(&w.to_be_bytes());
+            out[at + 8..at + 12].copy_from_slice(&h.to_be_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn cells_must_reach_into_the_canvas() {
+        let g = |cols, rows, width, height| isobmff::GridInfo {
+            rows,
+            cols,
+            width,
+            height,
+            tiles: vec![],
+        };
+        assert!(cells_fit(&g(2, 2, 100, 100), (50, 50)));
+        assert!(
+            cells_fit(&g(2, 2, 99, 99), (50, 50)),
+            "the last cells cropped"
+        );
+        assert!(
+            !cells_fit(&g(2, 2, 101, 100), (50, 50)),
+            "short of the canvas"
+        );
+        assert!(!cells_fit(&g(3, 1, 100, 50), (50, 50)), "a column past it");
+        // 256×256 cells repeating one item over a one-pixel canvas.
+        assert!(!cells_fit(&g(256, 256, 1, 1), (64, 64)));
+        assert!(!cells_fit(&g(1, 1, 64, 64), (0, 64)));
+    }
+
+    #[test]
+    fn a_grid_with_cells_past_its_canvas_is_refused_before_decoding_them() {
+        let primary = isobmff::primary_item_id(SOFA_GRID).unwrap();
+        let grid = isobmff::read_grid(SOFA_GRID, primary).unwrap();
+        let cell = grid_cell(SOFA_GRID, &grid, &grid.tiles).expect("a sound grid fits");
+        assert!(!is_damaged(SOFA_GRID));
+        // The canvas one row of cells shorter: the last row lies past it.
+        let (cols, rows) = (grid.cols, grid.rows);
+        assert!(rows > 1 || cols > 1);
+        let (w, h) = if rows > 1 {
+            (grid.width, cell.1 * (rows - 1))
+        } else {
+            (cell.0 * (cols - 1), grid.height)
+        };
+        let past = with_canvas(SOFA_GRID, w, h);
+        let g = isobmff::read_grid(&past, primary).unwrap();
+        assert_eq!(grid_cell(&past, &g, &g.tiles), None);
+        assert_eq!(
+            decode(&past).map(|_| ()),
+            Err(DarkError::Malformed(
+                "avif grid: tiles reach past the canvas"
+            ))
+        );
+        assert!(!is_damaged(&past), "a layout, not damaged data");
     }
 }
