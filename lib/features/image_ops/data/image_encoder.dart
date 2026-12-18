@@ -196,6 +196,10 @@ abstract final class ImageEncoder {
     required JpegRoute jpegRoute,
     required HeavyWorkTicket ticket,
   }) async {
+    // Terminal: the platform paths below would succeed with a black picture.
+    if (await NativeImageEncoder.refusesDamaged(source)) {
+      throw ImageEncodingFailure(target, trace.events);
+    }
     // PQ/HLG samples read as sRGB are a wrong image, so no engine receives the
     // original: only a tone-mapped SDR rendition may continue.
     final androidPq =
@@ -457,7 +461,14 @@ abstract final class ImageEncoder {
         NativeImageEncoder.android &&
         facts.directHdr == true &&
         (source == SniffedFormat.heic || source == SniffedFormat.avif);
-    final budget = androidHdr && perPixel < 16 ? 16 : perPixel;
+    // Off Android an AVIF is decoded whole first to see it is not damaged
+    // (IMG-55), up to 6 B/px for one 10-bit 4:4:4 item.
+    final checked = !NativeImageEncoder.android && source == SniffedFormat.avif;
+    final budget = androidHdr && perPixel < 16
+        ? 16
+        : checked && perPixel < 8
+        ? 8
+        : perPixel;
     return w * h * budget + 2 * sourceBytes;
   }
 

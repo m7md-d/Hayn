@@ -19,6 +19,18 @@ import 'package:flutter/services.dart';
 abstract final class MediaSizeChannel {
   static const MethodChannel channel = MethodChannel('hayn/media_size');
 
+  /// Bytes free for writing on the storage the library lives on, or null
+  /// when the platform does not say.
+  static Future<int?> freeBytes() async {
+    try {
+      return await channel.invokeMethod<int>('freeBytes');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// Returns `id → byteSize` for the ids the platform could resolve cheaply.
   static Future<Map<String, int>> getSizes(List<String> ids) async {
     if (ids.isEmpty) return const {};

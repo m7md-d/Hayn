@@ -16,6 +16,22 @@ final class TaskCancelled extends TaskEvent {
   const TaskCancelled();
 }
 
+/// Why a batch stopped where it was (docs/36).
+enum PauseReason {
+  /// The user paused it, or left the app.
+  user,
+
+  /// Storage ran out before the next file.
+  noSpace,
+}
+
+/// A [ResumableBatch] stopped after its last finished file; resuming runs it
+/// again from the next one. Not terminal.
+final class TaskPaused extends TaskEvent {
+  const TaskPaused([this.reason = PauseReason.user]);
+  final PauseReason reason;
+}
+
 final class TaskProgress extends TaskEvent {
   const TaskProgress({
     required this.progress,

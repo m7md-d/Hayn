@@ -8,6 +8,7 @@ import '../../animated/data/export_still_frame_task.dart';
 import '../../animated/data/photo_animation_task.dart';
 import '../../audio/data/music_removal_task.dart';
 import '../data/remove_audio_task.dart';
+import '../data/video_batch.dart';
 import '../data/video_compress_task.dart';
 import '../data/video_edit_task.dart';
 import '../data/video_failure.dart';
@@ -99,7 +100,9 @@ extension MediaTaskItemCount on MediaTask {
     // have video times, otherwise an animated photo.
     ExportStillFrameTask(:final videoTimestampUs) =>
       videoTimestampUs != null ? l.taskVideoItemsCount(1) : l.taskItemsCount(1),
-    VideoTask() || RemoveAudioTask() => l.taskVideoItemsCount(itemCount),
+    VideoTask() ||
+    RemoveAudioTask() ||
+    VideoBatchTask() => l.taskVideoItemsCount(itemCount),
     MusicRemovalTask(:final input) when input.isVideo => l.taskVideoItemsCount(
       itemCount,
     ),

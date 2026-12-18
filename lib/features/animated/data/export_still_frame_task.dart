@@ -42,6 +42,22 @@ class ExportStillFrameTask extends MediaTask {
   bool _cancelled = false;
   final _ticket = HeavyWorkTicket();
 
+
+  @override
+  bool get canRetry => true;
+
+  @override
+  MediaTask retryTask() => ExportStillFrameTask(
+    sourceAssetId: sourceAssetId,
+    index: index,
+    videoTimestampUs: videoTimestampUs,
+    videoRevision: videoRevision,
+    additionalFrames: additionalFrames,
+    format: format,
+    quality: quality,
+    maxEdge: maxEdge,
+  );
+
   @override
   Stream<TaskEvent> run() async* {
     yield const TaskProgress(progress: .1, phase: 'prepare');

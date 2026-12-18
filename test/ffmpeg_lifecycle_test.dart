@@ -16,10 +16,14 @@ void main() {
   var cancelled = false;
   var failReturnCode = false;
   var failCancel = false;
+  var lostCancels = 0;
+  var cancelCalls = 0;
   setUp(() {
     cancelled = false;
     failReturnCode = false;
     failCancel = false;
+    lostCancels = 0;
+    cancelCalls = 0;
     messenger.setMockMethodCallHandler(events, (_) async => null);
     messenger.setMockMethodCallHandler(channel, (call) async {
       switch (call.method) {
@@ -35,7 +39,9 @@ void main() {
           return <String>[];
         case 'cancelSession':
           if (failCancel) throw PlatformException(code: 'cancel_rejected');
-          cancelled = true;
+          cancelCalls++;
+          // Android drops a cancel that comes before the engine runs it.
+          if (cancelCalls > lostCancels) cancelled = true;
           return null;
         case 'abstractSessionGetReturnCode':
           if (failReturnCode) {
@@ -69,6 +75,20 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 10));
     expect(cancelled, isTrue);
     expect(finishedCancelling, isFalse);
+    finish(nextId);
+    await cancel;
+    expect(await run.success, isFalse);
+  });
+
+  test('a cancel lost before the session started is asked again', () async {
+    final run = await FfmpegRunner.run(['-test']);
+    lostCancels = 2;
+    final cancel = run.cancel();
+    for (var i = 0; i < 40 && !cancelled; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(cancelled, isTrue, reason: 'the cancel was not repeated');
+    expect(cancelCalls, 3);
     finish(nextId);
     await cancel;
     expect(await run.success, isFalse);

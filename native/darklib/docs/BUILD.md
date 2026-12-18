@@ -28,13 +28,17 @@ source.
 `aarch64` target (Android, iOS, Apple-silicon hosts), with the C compiler the
 target already uses, so no extra tool (Hayn PERF-05: about twice the decode
 speed on the phone). Its dotprod/i8mm routines run only where the CPU reports
-them. Two consequences:
+them. Three consequences:
 
-- `rav1d` comes from its repository at tag `v1.1.0` (`[patch.crates-io]` in
-  `Cargo.toml`): the published 1.1.0 lacks `src/arm/asm-offsets.h`, which
-  three of its arm64 files include. The Rust and assembly sources are the
-  same as the published crate's. The first build fetches it over the network;
-  return to crates.io once a release ships the header.
+- `rav1d` comes from its repository, pinned to a commit of its main branch
+  (`[patch.crates-io]` in `Cargo.toml`). The published 1.1.0 lacks
+  `src/arm/asm-offsets.h`, which three of its arm64 files include, and ends
+  the process on an AVIF with damaged picture data (Hayn IMG-54). The first
+  build fetches it over the network; return to crates.io once a release has
+  both fixes.
+- `rav1d` is built without debug assertions and overflow checks in the dev
+  profile too: they make it minutes slower and can leave a decode of damaged
+  data waiting forever.
 - `build.rs` links the Android library with `-Wl,-Bsymbolic`: the assembly
   addresses rav1d's tables PC-relative, which Android's linker refuses
   against exported symbols (`R_AARCH64_ADR_PREL_PG_HI21`).

@@ -12,9 +12,11 @@ import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../app/theme/motion.dart';
 import '../../../core/isolates/media_task.dart';
+import '../../../core/isolates/task_progress.dart';
 import '../../../core/isolates/task_runner.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
+import '../../video_ops/data/video_batch.dart';
 import '../../video_ops/data/video_compress_task.dart';
 import '../../video_ops/presentation/video_failure_text.dart';
 import '../../animated/presentation/photo_failure_text.dart';
@@ -171,7 +173,8 @@ class TasksScreen extends ConsumerWidget {
               .where(
                 (t) =>
                     t.status == TaskStatus.running ||
-                    t.status == TaskStatus.pending,
+                    t.status == TaskStatus.pending ||
+                    t.status == TaskStatus.paused,
               )
               .toList(),
         _TasksFilter.done =>
@@ -187,6 +190,27 @@ class TasksScreen extends ConsumerWidget {
       };
 }
 
+/// Above this much deleted by a batch, a stop for space reminds the user of
+/// Recently Deleted, which still holds it (docs/36).
+const int _recentlyDeletedHintBytes = 500 * 1024 * 1024;
+
+/// What a batch has to say besides its status (docs/36): why it stopped,
+/// Recently Deleted on iOS, and the files it could not find.
+List<String> batchNotes(TaskState s, AppLocalizations l) {
+  final batch = s.task;
+  if (batch is! ResumableBatch) return const [];
+  final b = batch as ResumableBatch;
+  return [
+    if (s.status == TaskStatus.paused &&
+        s.pauseReason == PauseReason.noSpace) ...[
+      l.taskPausedNoSpace,
+      if (Platform.isIOS && b.deletedBytes >= _recentlyDeletedHintBytes)
+        l.taskEmptyRecentlyDeleted,
+    ],
+    if (b.notFound > 0) l.taskNotFound(b.notFound),
+  ];
+}
+
 // Maps a task type to its localised, human-readable title — so the queue
 // reads "Compress · 3 images", not an opaque "compress-1a2b3c" id.
 String taskTitleFor(MediaTask task, AppLocalizations l) {
@@ -194,6 +218,8 @@ String taskTitleFor(MediaTask task, AppLocalizations l) {
   if (task is PhotoAnimationTask && task.type != TaskType.compress) {
     return task.fromVideo ? l.toolAnimateFromVideo : l.toolAnimateFromPhotos;
   }
+  // Several videos, each with its own choices: the batch screen's name.
+  if (task is VideoBatchTask) return l.videoBatchTitle;
   if (task is VideoCompressTask) {
     if (task.sample != null) return l.videoReviewSample;
     if (task.isUpscale) return l.toolUpscaleVideo;
@@ -309,6 +335,7 @@ class _TaskCard extends StatelessWidget {
     final (statusLabel, statusKind) = switch (status) {
       TaskStatus.pending => (l.taskStatusPending, HaynStatusKind.pending),
       TaskStatus.running => (l.taskStatusRunning, HaynStatusKind.running),
+      TaskStatus.paused => (l.taskStatusPaused, HaynStatusKind.pending),
       TaskStatus.completed => (
         task is VideoCompressTask &&
                 task.review != null &&
@@ -380,6 +407,13 @@ class _TaskCard extends StatelessWidget {
                 ),
               ),
             ],
+            for (final note in batchNotes(taskState, l)) ...[
+              const SizedBox(height: AppSpacing.s2),
+              Text(
+                note,
+                style: theme.textTheme.bodySmall?.copyWith(color: hc.text2),
+              ),
+            ],
             if (progress != null && status == TaskStatus.running) ...[
               const SizedBox(height: AppSpacing.s3),
               ClipRRect(
@@ -438,8 +472,42 @@ class _TaskCard extends StatelessWidget {
     final task = taskState.task;
 
     switch (status) {
+      case TaskStatus.paused:
+        return [
+          TextButton.icon(
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              notifier.cancel(task.id);
+            },
+            icon: Icon(Icons.close_rounded, size: 16, color: hc.dangerColor),
+            label: Text(
+              l.taskCancelButton,
+              style: TextStyle(color: hc.dangerColor),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.s2),
+          TextButton.icon(
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              notifier.resume(task.id);
+            },
+            icon: const Icon(Icons.play_arrow_rounded, size: 16),
+            label: Text(l.taskResumeButton),
+          ),
+        ];
       case TaskStatus.running:
         return [
+          if (task is ResumableBatch) ...[
+            TextButton.icon(
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                notifier.pause(task.id);
+              },
+              icon: const Icon(Icons.pause_rounded, size: 16),
+              label: Text(l.taskPauseButton),
+            ),
+            const SizedBox(width: AppSpacing.s2),
+          ],
           TextButton.icon(
             onPressed: () {
               HapticFeedback.lightImpact();
@@ -465,6 +533,15 @@ class _TaskCard extends StatelessWidget {
             label: Text(l.taskRemove, style: TextStyle(color: hc.text2)),
           ),
           const SizedBox(width: AppSpacing.s2),
+          if (status != TaskStatus.completed && task.canRetry)
+            TextButton.icon(
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                notifier.retry(task.id);
+              },
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: Text(l.taskRetryButton),
+            ),
           if (task is VideoCompressTask &&
               task.review != null &&
               task.outputAssetIds.isEmpty)

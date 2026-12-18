@@ -22,6 +22,7 @@ import '../../../shared/widgets/widgets.dart';
 import '../../image_ops/data/image_upscale_task.dart';
 import '../../image_ops/data/gallery_saver.dart';
 import '../../image_ops/data/metadata.dart';
+import '../../image_ops/data/native_image_encoder.dart';
 import '../../image_ops/data/original_rendition.dart';
 import '../../image_ops/data/output_name.dart';
 import '../../image_ops/data/platform_pixels.dart';
@@ -987,11 +988,21 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
       : AspectRatio(aspectRatio: _aspect!, child: renditions);
 
   Future<void> _load() async {
-    final entity = await AssetEntityCache.load(
-      widget.entry.id,
-      cancelled: () => !mounted,
-    );
-    if (entity == null || !mounted) return;
+    AssetEntity? entity;
+    try {
+      entity = await AssetEntityCache.load(
+        widget.entry.id,
+        cancelled: () => !mounted,
+      );
+    } catch (_) {
+      entity = null;
+    }
+    if (!mounted) return;
+    if (entity == null) {
+      // The library no longer gives it: say so, never spin (UI-64).
+      if (!widget.entry.isVideo) setState(() => _unshowable = true);
+      return;
+    }
     setState(() {
       _entity = entity;
       _aspect ??= _aspectOf(entity);
@@ -1076,7 +1087,16 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
         region.width.toDouble(),
         region.height.toDouble(),
       );
-      final image = await region.tile(whole, sample);
+      ui.Image? image;
+      try {
+        image = await region.tile(whole, sample);
+      } catch (_) {
+        MediaDiagnostics.record(
+          MediaBackend.gallery,
+          MediaOperation.display,
+          MediaDiagnosticCode.exception,
+        );
+      }
       if (!mounted || widget.entry.id != id) {
         image?.dispose();
         return;
@@ -1086,7 +1106,24 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
         return;
       }
     }
-    if (_fullResBytes == null) setState(() => _unshowable = true);
+    // The original may come back as it is, in a format Flutter cannot decode
+    // either (UI-64): checked here, as a failed Image paints nothing.
+    final original = _fullResBytes;
+    var failed = original == null;
+    if (original != null) {
+      await precacheImage(
+        fullResImage(original),
+        context,
+        onError: (_, __) => failed = true,
+      );
+      if (!mounted || widget.entry.id != id) return;
+    }
+    if (failed) {
+      setState(() {
+        _fullResBytes = null;
+        _unshowable = true;
+      });
+    }
   }
 
   @override
@@ -1166,6 +1203,9 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
         });
         return;
       }
+      // iOS would paint a damaged AVIF black without an error (IMG-55): what
+      // the library gave stays, or the page says it could not show it.
+      if (await NativeImageEncoder.refusesDamaged(origin)) return;
       // Same bound as the compare preview; only the Android AVIF/HEIC bridge
       // (IMG-13) uses it, other images stay at full resolution.
       final data = await PlatformPixels.forDisplay(origin, maxEdge: 4096);
@@ -1421,7 +1461,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
     if (!shown && _unshowable) {
       return GestureDetector(
         onTap: widget.onTap,
-        child: const Center(child: _UnshowableBlock()),
+        child: const _BlackPage(child: _UnshowableBlock()),
       );
     }
 
@@ -1431,7 +1471,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
     if (!shown || (isVideo && _entity == null && bytesToShow == null)) {
       return GestureDetector(
         onTap: widget.onTap,
-        child: const Center(child: _LoadingBlock()),
+        child: const _BlackPage(child: _LoadingBlock()),
       );
     }
 
@@ -1746,6 +1786,19 @@ class _InlineInfoSheet extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The viewer's black page with [child] centred, for when there is no image
+/// yet or at all: the route is transparent, so without it the library shows
+/// through (UI-64).
+class _BlackPage extends StatelessWidget {
+  const _BlackPage({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Colors.black,
+    child: Center(child: child),
+  );
 }
 
 class _UnshowableBlock extends StatelessWidget {

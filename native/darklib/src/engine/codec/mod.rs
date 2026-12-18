@@ -98,6 +98,12 @@ fn jpeg_dimensions(b: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
+/// Whether `bytes` is an AVIF whose picture data is damaged (Hayn IMG-55).
+pub fn avif_damaged(bytes: &[u8]) -> bool {
+    use crate::engine::format::{detect, ImageFormat};
+    detect(bytes) == ImageFormat::Avif && avif_dav1d::is_damaged(bytes)
+}
+
 /// Refuses a decode past [`MAX_DECODE_PIXELS`] from the header alone.
 fn check_decode_budget(bytes: &[u8]) -> Result<()> {
     let (w, h) = header_dimensions(bytes).ok_or(DarkError::Malformed("no dimensions"))?;

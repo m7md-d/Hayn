@@ -1745,11 +1745,328 @@ class TrashEntriesCompanion extends UpdateCompanion<TrashEntry> {
   }
 }
 
+class $BatchJobsTable extends BatchJobs
+    with TableInfo<$BatchJobsTable, BatchJob> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BatchJobsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dataMeta = const VerificationMeta('data');
+  @override
+  late final GeneratedColumn<String> data = GeneratedColumn<String>(
+    'data',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, kind, data, createdAtMs];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'batch_jobs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<BatchJob> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('data')) {
+      context.handle(
+        _dataMeta,
+        this.data.isAcceptableOrUnknown(data['data']!, _dataMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dataMeta);
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  BatchJob map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BatchJob(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      data: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}data'],
+      )!,
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $BatchJobsTable createAlias(String alias) {
+    return $BatchJobsTable(attachedDatabase, alias);
+  }
+}
+
+class BatchJob extends DataClass implements Insertable<BatchJob> {
+  /// The task's id in the queue.
+  final String id;
+
+  /// Which task rebuilds it (`compress`, `strip`).
+  final String kind;
+
+  /// The task's own JSON: its settings, files and progress.
+  final String data;
+  final int createdAtMs;
+  const BatchJob({
+    required this.id,
+    required this.kind,
+    required this.data,
+    required this.createdAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['kind'] = Variable<String>(kind);
+    map['data'] = Variable<String>(data);
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    return map;
+  }
+
+  BatchJobsCompanion toCompanion(bool nullToAbsent) {
+    return BatchJobsCompanion(
+      id: Value(id),
+      kind: Value(kind),
+      data: Value(data),
+      createdAtMs: Value(createdAtMs),
+    );
+  }
+
+  factory BatchJob.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BatchJob(
+      id: serializer.fromJson<String>(json['id']),
+      kind: serializer.fromJson<String>(json['kind']),
+      data: serializer.fromJson<String>(json['data']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'kind': serializer.toJson<String>(kind),
+      'data': serializer.toJson<String>(data),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+    };
+  }
+
+  BatchJob copyWith({
+    String? id,
+    String? kind,
+    String? data,
+    int? createdAtMs,
+  }) => BatchJob(
+    id: id ?? this.id,
+    kind: kind ?? this.kind,
+    data: data ?? this.data,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+  );
+  BatchJob copyWithCompanion(BatchJobsCompanion data) {
+    return BatchJob(
+      id: data.id.present ? data.id.value : this.id,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      data: data.data.present ? data.data.value : this.data,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BatchJob(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('data: $data, ')
+          ..write('createdAtMs: $createdAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, kind, data, createdAtMs);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BatchJob &&
+          other.id == this.id &&
+          other.kind == this.kind &&
+          other.data == this.data &&
+          other.createdAtMs == this.createdAtMs);
+}
+
+class BatchJobsCompanion extends UpdateCompanion<BatchJob> {
+  final Value<String> id;
+  final Value<String> kind;
+  final Value<String> data;
+  final Value<int> createdAtMs;
+  final Value<int> rowid;
+  const BatchJobsCompanion({
+    this.id = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.data = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  BatchJobsCompanion.insert({
+    required String id,
+    required String kind,
+    required String data,
+    required int createdAtMs,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       kind = Value(kind),
+       data = Value(data),
+       createdAtMs = Value(createdAtMs);
+  static Insertable<BatchJob> custom({
+    Expression<String>? id,
+    Expression<String>? kind,
+    Expression<String>? data,
+    Expression<int>? createdAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (kind != null) 'kind': kind,
+      if (data != null) 'data': data,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  BatchJobsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? kind,
+    Value<String>? data,
+    Value<int>? createdAtMs,
+    Value<int>? rowid,
+  }) {
+    return BatchJobsCompanion(
+      id: id ?? this.id,
+      kind: kind ?? this.kind,
+      data: data ?? this.data,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (data.present) {
+      map['data'] = Variable<String>(data.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BatchJobsCompanion(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('data: $data, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$MediaIndexDatabase extends GeneratedDatabase {
   _$MediaIndexDatabase(QueryExecutor e) : super(e);
   $MediaIndexDatabaseManager get managers => $MediaIndexDatabaseManager(this);
   late final $MediaAssetsTable mediaAssets = $MediaAssetsTable(this);
   late final $TrashEntriesTable trashEntries = $TrashEntriesTable(this);
+  late final $BatchJobsTable batchJobs = $BatchJobsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1757,6 +2074,7 @@ abstract class _$MediaIndexDatabase extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     mediaAssets,
     trashEntries,
+    batchJobs,
   ];
 }
 
@@ -2574,6 +2892,189 @@ typedef $$TrashEntriesTableProcessedTableManager =
       TrashEntry,
       PrefetchHooks Function()
     >;
+typedef $$BatchJobsTableCreateCompanionBuilder =
+    BatchJobsCompanion Function({
+      required String id,
+      required String kind,
+      required String data,
+      required int createdAtMs,
+      Value<int> rowid,
+    });
+typedef $$BatchJobsTableUpdateCompanionBuilder =
+    BatchJobsCompanion Function({
+      Value<String> id,
+      Value<String> kind,
+      Value<String> data,
+      Value<int> createdAtMs,
+      Value<int> rowid,
+    });
+
+class $$BatchJobsTableFilterComposer
+    extends Composer<_$MediaIndexDatabase, $BatchJobsTable> {
+  $$BatchJobsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$BatchJobsTableOrderingComposer
+    extends Composer<_$MediaIndexDatabase, $BatchJobsTable> {
+  $$BatchJobsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$BatchJobsTableAnnotationComposer
+    extends Composer<_$MediaIndexDatabase, $BatchJobsTable> {
+  $$BatchJobsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get data =>
+      $composableBuilder(column: $table.data, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$BatchJobsTableTableManager
+    extends
+        RootTableManager<
+          _$MediaIndexDatabase,
+          $BatchJobsTable,
+          BatchJob,
+          $$BatchJobsTableFilterComposer,
+          $$BatchJobsTableOrderingComposer,
+          $$BatchJobsTableAnnotationComposer,
+          $$BatchJobsTableCreateCompanionBuilder,
+          $$BatchJobsTableUpdateCompanionBuilder,
+          (
+            BatchJob,
+            BaseReferences<_$MediaIndexDatabase, $BatchJobsTable, BatchJob>,
+          ),
+          BatchJob,
+          PrefetchHooks Function()
+        > {
+  $$BatchJobsTableTableManager(_$MediaIndexDatabase db, $BatchJobsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$BatchJobsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BatchJobsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BatchJobsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> data = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => BatchJobsCompanion(
+                id: id,
+                kind: kind,
+                data: data,
+                createdAtMs: createdAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String kind,
+                required String data,
+                required int createdAtMs,
+                Value<int> rowid = const Value.absent(),
+              }) => BatchJobsCompanion.insert(
+                id: id,
+                kind: kind,
+                data: data,
+                createdAtMs: createdAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$BatchJobsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$MediaIndexDatabase,
+      $BatchJobsTable,
+      BatchJob,
+      $$BatchJobsTableFilterComposer,
+      $$BatchJobsTableOrderingComposer,
+      $$BatchJobsTableAnnotationComposer,
+      $$BatchJobsTableCreateCompanionBuilder,
+      $$BatchJobsTableUpdateCompanionBuilder,
+      (
+        BatchJob,
+        BaseReferences<_$MediaIndexDatabase, $BatchJobsTable, BatchJob>,
+      ),
+      BatchJob,
+      PrefetchHooks Function()
+    >;
 
 class $MediaIndexDatabaseManager {
   final _$MediaIndexDatabase _db;
@@ -2582,4 +3083,6 @@ class $MediaIndexDatabaseManager {
       $$MediaAssetsTableTableManager(_db, _db.mediaAssets);
   $$TrashEntriesTableTableManager get trashEntries =>
       $$TrashEntriesTableTableManager(_db, _db.trashEntries);
+  $$BatchJobsTableTableManager get batchJobs =>
+      $$BatchJobsTableTableManager(_db, _db.batchJobs);
 }

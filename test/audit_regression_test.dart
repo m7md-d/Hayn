@@ -682,6 +682,14 @@ void main() {
           ),
         ),
       );
+      // The screen decodes the picture before showing it (UI-64), in real
+      // time, which pumpAndSettle's fake clock never gives.
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+      }
       await tester.pumpAndSettle();
 
       // Rotate right once (dimensions flip from 4000×3000 to 3000×4000).

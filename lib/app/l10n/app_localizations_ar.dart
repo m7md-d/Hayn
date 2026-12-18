@@ -309,6 +309,26 @@ class AppLocalizationsAr extends AppLocalizations {
   String get taskRetryButton => 'إعادة المحاولة';
 
   @override
+  String get taskPauseButton => 'إيقاف';
+
+  @override
+  String get taskResumeButton => 'استئناف';
+
+  @override
+  String get taskStatusPaused => 'متوقفة';
+
+  @override
+  String get taskPausedNoSpace => 'مساحة التخزين غير كافية';
+
+  @override
+  String get taskEmptyRecentlyDeleted => 'فرّغ «المحذوفة مؤخرًا» في الصور';
+
+  @override
+  String taskNotFound(int count) {
+    return 'تعذّر العثور على $count';
+  }
+
+  @override
   String get taskViewOutputButton => 'عرض';
 
   @override
@@ -1847,6 +1867,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get upscaleEngineFailed => 'تعذّرت معالجة الصورة بمحرك رفع الدقة.';
+
+  @override
+  String get upscaleQueued => 'أُضيفت مهمة رفع الدقة';
 
   @override
   String get upscaleComputing => 'جارٍ رفع الدقة…';

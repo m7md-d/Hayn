@@ -94,6 +94,21 @@ class PhotoAnimationTask extends MediaTask {
   FfmpegRun? _run;
 
   @override
+  bool get canRetry => !fromVideo; // the staged clip is released when done
+
+  @override
+  MediaTask? retryTask() => fromVideo
+      ? null
+      : _recompress
+      ? PhotoAnimationTask.recompress(
+          sourceAssetId: sourceAssetId,
+          format: format,
+          maxEdge: maxEdge,
+          quality: quality,
+        )
+      : PhotoAnimationTask(plan);
+
+  @override
   Stream<TaskEvent> run() async* {
     if (!_recompress && !fromVideo && itemCount < 2) {
       throw const PhotoExportFailure(PhotoExportStage.source);

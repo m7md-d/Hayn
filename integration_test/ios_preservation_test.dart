@@ -10,10 +10,12 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:hayn/app/app.dart';
+import 'package:hayn/core/capabilities/format_capabilities.dart';
 import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/src/rust/api/metadata.dart' as rust_meta;
 import 'package:hayn/core/diagnostics/media_diagnostics.dart';
 import 'package:hayn/features/image_ops/data/gallery_saver.dart';
+import 'package:hayn/features/image_ops/data/image_crop_task.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
 import 'package:hayn/features/image_ops/data/native_image_encoder.dart';
 import 'package:hayn/features/image_ops/data/native_image_info.dart';
@@ -372,6 +374,103 @@ void main() {
       expect(pixel.r, closeTo(211, 8));
       expect(pixel.g, closeTo(221, 8));
       expect(pixel.b, closeTo(231, 8));
+    }
+  });
+
+  // IMG-55: ImageIO answers a damaged AVIF with a black picture and no error.
+  testWidgets('A damaged AVIF is refused, a sound one is not', (_) async {
+    final sound = await _fixture('seine_hdr_gainmap_srgb.avif');
+    Future<EncodedImage> encode(Uint8List source, DefaultFormat target) async =>
+        ImageEncoder.encode(
+          source: source,
+          target: target,
+          quality: 80,
+          facts: await SourceInspector.inspect(source),
+          keepMetadata: true,
+          allowFormatFallback: true,
+        );
+    final start = latin1.decode(sound).indexOf('mdat') + 4;
+    final from = start + (sound.length - start) ~/ 10;
+    for (final (name, damaged) in [
+      ('zeroed', Uint8List.fromList(sound)..fillRange(from, sound.length, 0)),
+      ('cut short', Uint8List.sublistView(sound, 0, from)),
+    ]) {
+      // What the compress screen got before, straight from ImageIO: a JPEG
+      // and no error, with nothing in it when ImageIO reads it back.
+      final raw = await NativeImageEncoder.encode(
+        source: damaged,
+        format: 'jpeg',
+        quality: 90,
+        keepMetadata: false,
+      );
+      expect(raw, isNotNull, reason: 'ImageIO reports success');
+      final back = await NativeImageEncoder.bakeUpright(
+        source: raw!,
+        keepMetadata: false,
+        keepOriginalTime: true,
+      );
+      final peak = back == null
+          ? null
+          : img
+                .decodePng(back)!
+                .fold<num>(
+                  0,
+                  (m, p) => [m, p.r, p.g, p.b].reduce((a, b) => a > b ? a : b),
+                );
+      debugPrint(
+        'ios_preservation: $name, ${raw.length} bytes, brightest $peak',
+      );
+      expect(peak, anyOf(isNull, lessThan(8)));
+      for (final target in [
+        DefaultFormat.heic,
+        DefaultFormat.jpeg,
+        DefaultFormat.webp,
+      ]) {
+        await expectLater(
+          encode(damaged, target),
+          throwsA(
+            isA<ImageEncodingFailure>().having(
+              (e) => e.diagnostics.map((d) => d.code),
+              'codes',
+              contains(MediaDiagnosticCode.damagedSource),
+            ),
+          ),
+          reason: '$name to ${target.name}',
+        );
+      }
+      await expectLater(
+        ImageCropTask.crop(
+          damaged,
+          rotationQuarters: 1,
+          flipH: false,
+          flipV: false,
+          cropFraction: const Rect.fromLTWH(0, 0, .5, .5),
+          format: DefaultFormat.heic,
+          quality: 80,
+          caps: FormatCapabilities.detect(),
+        ),
+        throwsStateError,
+      );
+    }
+    for (final target in [DefaultFormat.heic, DefaultFormat.jpeg]) {
+      // An SDR one: the simulator has no tone mapper for the PQ file above.
+      final out = await encode(
+        await _fixture('paris_icc_exif_xmp.avif'),
+        target,
+      );
+      expect(out.format, target);
+      expect(out.backend, MediaBackend.imageIO);
+    }
+    final fixtures = Directory(
+      '${(await getApplicationDocumentsDirectory()).path}/preservation-fixtures',
+    ).listSync().whereType<File>().where((f) => f.path.endsWith('.avif'));
+    expect(fixtures, isNotEmpty);
+    for (final file in fixtures) {
+      expect(
+        await NativeImageEncoder.refusesDamaged(await file.readAsBytes()),
+        isFalse,
+        reason: file.path,
+      );
     }
   });
 

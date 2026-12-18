@@ -36,7 +36,7 @@ paths:
 
 ## الأيقونة
 
-- مصدرها الوحيد `tool/app_icon/generate.py`: عدّل الهندسة أو الألوان فيه ثم شغّله. لا تعدّل ناتجه يدويًا: أيقونات iOS الثلاث (فاتح بلا alpha، داكن وملوّن شفافان)، أيقونة Android التكيفية والأحادية وصور Android 7، و`docs/brand/hayn-icon.png`، وأيقونتا شاشة «عن هين» في iOS ‏(`assets/brand/app_icon_light.png` و`app_icon_dark.png`).
+- مصدرها الوحيد `tool/app_icon/generate.py`: عدّل الهندسة أو الألوان فيه ثم شغّله. لا تعدّل ناتجه يدويًا: أيقونات iOS الثلاث (فاتح بلا alpha، داكن وملوّن شفافان)، أيقونة Android التكيفية والأحادية وصور Android 7، و`docs/brand/hayn-icon.png`، وملفات `docs/brand/*.svg` للمصمم ([35-BRAND](../../docs/35-BRAND.md))، وأيقونتا شاشة «عن هين» في iOS ‏(`assets/brand/app_icon_light.png` و`app_icon_dark.png`).
 - التصميم وظيفي وبسيط: يشرح ما يفعله التطبيق، بلا رمزية ولا حروف.
 - ما يحاكي شكلًا لـApple يؤخذ من Apple نفسها: قناع علامة README من `RoundedRectangle(style: .continuous)` في SwiftUI، لا زوايا تقريبية.
 - رمز Android داخل دائرة الأمان 66dp على لوح 108dp، حتى لا يقصّه أي قناع.

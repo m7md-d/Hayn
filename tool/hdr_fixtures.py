@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Prepare HDR test images and run a command with HAYN_HDR_FIXTURES set."""
+"""Prepare generated test images and run a command with them.
+
+HAYN_HDR_FIXTURES names the HDR images. The `rust` suite also gets
+HAYN_AVIF_ARSENAL, the files of tool/avif_arsenal.py.
+"""
 import argparse
 import fcntl
 import hashlib
@@ -14,10 +18,13 @@ import tempfile
 import time
 import zlib
 
+import avif_arsenal
+
 ROOT = Path(__file__).resolve().parents[1]
 ORIGINALS = ROOT / "native/darklib/tests/fixtures"
 BUILD = ROOT / "build/hdr-fixtures"
 CACHE_SECONDS = 3
+ARSENAL = ("manifest.tsv",)
 PQ = (
     "pq_chart_limited_10.avif", "pq_chart_rgb_12.avif", "pq_flat_rgb_12.avif",
     "pq_grid_rgb_12.avif", "pq_rotated_rgb_12.avif", "pq_alpha_12.avif",
@@ -101,9 +108,13 @@ def make_reference(out):
 
 def key(group):
     digest = hashlib.sha256(Path(__file__).read_bytes())
-    if group == "pq":
+    if group in ("pq", "arsenal"):
         digest.update(subprocess.check_output(["avifenc", "--version"]))
-    else:
+    if group == "arsenal":
+        digest.update(Path(avif_arsenal.__file__).read_bytes())
+        for path in sorted(avif_arsenal.FIXTURES.glob("*.avif")):
+            digest.update(path.read_bytes())
+    elif group != "pq":
         digest.update(subprocess.check_output(["sw_vers", "-buildVersion"]))
         inputs = (HLG_SCRIPT,) if group == "hlg" else (
             REFERENCE_SCRIPT, ORIGINALS / "seine_hdr_rec2020.avif",
@@ -130,7 +141,7 @@ def prepare(group, staging, names, generate):
         generate(work)
         elapsed = time.monotonic() - start
         if not complete(work, names):
-            raise RuntimeError(f"HDR fixture generator did not produce all {group} files")
+            raise RuntimeError(f"Fixture generator did not produce all {group} files")
         print(f"HDR fixtures: generated {group} in {elapsed:.2f}s", file=sys.stderr)
         if elapsed < CACHE_SECONDS:
             return work
@@ -172,6 +183,9 @@ def main():
         for name, source in sources.items():
             (staging / name).symlink_to(source)
         env = dict(os.environ, HAYN_HDR_FIXTURES=str(staging))
+        if args.suite == "rust":
+            env["HAYN_AVIF_ARSENAL"] = str(
+                prepare("arsenal", staging, ARSENAL, avif_arsenal.generate))
         return subprocess.run(args.command, env=env).returncode
 
 

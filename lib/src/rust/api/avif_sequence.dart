@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `close`, `drain`, `new`, `read_frame`, `send`, `step`, `unorm`, `write_ivf_header`
+// These functions are ignored because they are not marked as `pub`: `close`, `drain`, `left_unheard`, `new`, `read_frame`, `send`, `step`, `unorm`, `write_ivf_header`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Settings`, `Step`, `Stream`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `encode`, `rgb_to_yuv444`
 
@@ -14,8 +14,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 /// `width * height * 4` bytes) into [color_ivf], and their alpha into
 /// [alpha_ivf]. [delays_ms] are the frame
 /// durations; the IVF time base is milliseconds. Quantizers are libavif's
-/// 0..=63. Fails on a frame of the wrong size, bad settings, or when the
-/// listener on [sink] has gone (cancelled).
+/// 0..=63. Fails on a frame of the wrong size or bad settings. When the
+/// listener on [sink] has gone (cancelled), stops and returns without an
+/// error: nobody is waiting for it, and the bridge would raise it unhandled.
 Stream<AvifSequenceProgress> encodeAvifSequence({
   required List<String> frames,
   required int width,

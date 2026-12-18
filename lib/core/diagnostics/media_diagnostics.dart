@@ -81,6 +81,10 @@ enum MediaDiagnosticCode {
   /// PQ/HLG source with no platform tone mapper: refused before any engine.
   hdrToneMapUnavailable,
 
+  /// The source's picture data is damaged: refused before ImageIO, which
+  /// would answer with a black picture (IMG-55).
+  damagedSource,
+
   /// The source's HDR facts could not be established.
   hdrUnverified,
   incompleteBatch,

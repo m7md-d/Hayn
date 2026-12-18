@@ -110,6 +110,13 @@
   "tasksClearCompleted": "مسح السجل",
   "taskCancelButton": "إلغاء",
   "taskRetryButton": "إعادة المحاولة",
+  "taskPauseButton": "إيقاف",
+  "taskResumeButton": "استئناف",
+  "taskStatusPaused": "متوقفة",
+  "taskPausedNoSpace": "مساحة التخزين غير كافية",
+  "taskEmptyRecentlyDeleted": "فرّغ «المحذوفة مؤخرًا» في الصور",
+  "taskNotFound": "تعذّر العثور على {count}",
+  "@taskNotFound": {"placeholders": {"count": {"type": "int"}}},
   "taskViewOutputButton": "عرض",
   "taskItemsCount": "{count,plural, =1{صورة واحدة} =2{صورتان} few{{count} صور} many{{count} صورة} other{{count} صورة}}",
   "@taskItemsCount": { "placeholders": { "count": { "type": "int" } } },
@@ -623,6 +630,7 @@
   "upscaleEncodeFailed": "تعذّر ترميز الصورة الناتجة بصيغة PNG.",
   "upscaleSaveFailed": "تعذّر حفظ النسخة المحسّنة في الألبوم.",
   "upscaleEngineFailed": "تعذّرت معالجة الصورة بمحرك رفع الدقة.",
+  "upscaleQueued": "أُضيفت مهمة رفع الدقة",
   "upscaleComputing": "جارٍ رفع الدقة…",
   "upscaleAfterLabel": "بعد رفع الدقة"
 }

@@ -8,6 +8,9 @@ the engine API may change between minor versions.
 ## [Unreleased]
 
 ### Added
+- `codec::avif_damaged` / `avif_damaged` (Hayn IMG-55): whether an AVIF's
+  coded data is damaged or cut short, the image and its alpha, apart from what
+  this library does not support. Rows are dropped, not collected.
 - `avif_sequence::encode_avif_sequence` (Hayn ANIM-11): animated AVIF frames
   through rav1e one at a time from raw straight-RGBA files, with an event per
   coded frame on a stream, into two IVF files (colour, alpha) for FFmpeg to mux. Byte for byte
@@ -21,6 +24,18 @@ the engine API may change between minor versions.
   than the grid, are refused. `isobmff::items` lists a file's items.
 
 ### Fixed
+- AVIF samples are converted with the matrix and range of the container's
+  `nclx`, which governs over the AV1 stream (Hayn IMG-57). The stream's were
+  used, so files that leave its colour out, as libavif 1.3.0 writes them,
+  decoded in wrong colours. FCC, SMPTE 240M, YCgCo and primaries-derived
+  matrices are converted too; others are refused instead of read as BT.601.
+- A layered AVIF (progressive) decodes to its last layer (Hayn IMG-56). The
+  first and coarsest was taken: refused when its size differed, or used
+  without a word. A file whose last layer is lost is refused as damaged.
+- An AVIF with damaged picture data is refused instead of ending the process
+  (Hayn IMG-54). `rav1d` 1.1.0 panicked inside its C entry point; it is now
+  pinned to a later commit of its repository with the fix. Decoded pixels of
+  every fixture are unchanged.
 - `encode_avif_sequence` returns without an error when its progress listener
   has gone (Hayn ANIM-12). The bridge does not await the function's result,
   so the cancel error surfaced as an unhandled error on every cancel. The

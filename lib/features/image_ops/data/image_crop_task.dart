@@ -88,6 +88,28 @@ class ImageCropTask extends MediaTask {
   bool _cancelled = false;
   HeavyWorkTicket? _ticket;
 
+
+  @override
+  bool get canRetry => true;
+
+  @override
+  MediaTask retryTask() => ImageCropTask(
+    assetId: assetId,
+    rotationQuarters: rotationQuarters,
+    flipH: flipH,
+    flipV: flipV,
+    cropFraction: cropFraction,
+    format: format,
+    quality: quality,
+    keepMetadata: keepMetadata,
+    keepOriginalTime: keepOriginalTime,
+    bitDepth: bitDepth,
+    replaceOriginal: replaceOriginal,
+    trash: _trash,
+    caps: _caps,
+    replacer: _replacer,
+  );
+
   @override
   Stream<TaskEvent> run() async* {
     yield const TaskProgress(progress: 0, phase: '0/1');
@@ -390,6 +412,9 @@ class ImageCropTask extends MediaTask {
     required bool Function() stop,
     required bool allowFormatFallback,
   }) async {
+    if (await NativeImageEncoder.refusesDamaged(src)) {
+      throw StateError('Crop source is damaged');
+    }
     final android =
         NativeImageEncoder.bakeBackend == MediaBackend.androidDecoder;
     // Estimate cropped output dimensions from source header so format policy

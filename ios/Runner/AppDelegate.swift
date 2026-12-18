@@ -52,6 +52,14 @@ import VideoToolbox
         binaryMessenger: registrar.messenger()
       )
       channel.setMethodCallHandler { call, result in
+        if call.method == "freeBytes" {
+          // What the system would let us write, after purging its own caches
+          // (docs/36: a batch pauses when this runs out).
+          let home = URL(fileURLWithPath: NSHomeDirectory())
+          let values = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+          result(values?.volumeAvailableCapacityForImportantUsage.map { NSNumber(value: $0) })
+          return
+        }
         guard call.method == "getSizes" else {
           result(FlutterMethodNotImplemented)
           return

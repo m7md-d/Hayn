@@ -190,6 +190,51 @@ fn decode_still(bytes: &[u8], tone_map_pq: bool) -> Result<(u32, u32, Vec<u8>)> 
     Ok((w, h, rgba))
 }
 
+/// Whether the picture data of an AVIF is damaged: the AV1 decoder refuses an
+/// item of the image or its alpha, or the file ends before it. ImageIO gives
+/// a black picture for such a file without an error (Hayn IMG-55). Colour,
+/// HDR and layouts `decode` refuses do not count, only the coded data; what
+/// cannot be judged (no image items, past the decode budget) is `false`.
+/// Rows are dropped as they come: the peak is one decoded item.
+pub fn is_damaged(bytes: &[u8]) -> bool {
+    // Judge the items, not the box around them: one that ends past the file
+    // is read to the file's end. Item offsets count from the file's start, so
+    // they stay true.
+    if let Some(at) = isobmff::cut_media_box(bytes) {
+        let mut open_ended = bytes.to_vec();
+        open_ended[at..at + 4].fill(0);
+        return is_damaged(&open_ended);
+    }
+    let Some(primary) = isobmff::primary_item_id(bytes) else {
+        return false;
+    };
+    if isobmff::primary_extent(bytes)
+        .is_none_or(|(w, h)| u64::from(w) * u64::from(h) > super::MAX_DECODE_PIXELS)
+    {
+        return false;
+    }
+    let mut items = vec![primary];
+    match isobmff::primary_alpha(bytes) {
+        Some(PrimaryAlpha::Item(id)) => items.push(id),
+        Some(PrimaryAlpha::Tiles(ids)) => items.extend(ids),
+        Some(PrimaryAlpha::None) | None => {}
+    }
+    items.into_iter().any(|id| {
+        isobmff::item_data_missing(bytes, id)
+            || match isobmff::read_grid(bytes, id) {
+                Some(grid) => grid.tiles.iter().any(|&tile| item_damaged(bytes, tile)),
+                // A grid whose own descriptor does not read.
+                None if isobmff::item_type(bytes, id) == Some(*b"grid") => true,
+                None => item_damaged(bytes, id),
+            }
+    })
+}
+
+fn item_damaged(bytes: &[u8], id: u32) -> bool {
+    isobmff::item_data_missing(bytes, id)
+        || decode_item_rows(bytes, id, decoder_threads(), &mut |_, _| Ok(())) == Err(fail())
+}
+
 /// Cap on a grid canvas (pixels): 256 MP ≈ 1 GiB of RGBA. Covers every real
 /// camera (Samsung's 200 MP included) while refusing a malicious descriptor that
 /// claims a multi-gigabyte canvas.
@@ -270,7 +315,9 @@ fn decode_rendered_rows(
     let item = isobmff::extract_item_av1(bytes, id)
         .ok_or(DarkError::Malformed("avif: item is not AV1"))?;
     stream.extend_from_slice(&item);
-    let decoded = decode_obus(&stream, threads, render, extent.map(|(w, h)| w * h), sink)?;
+    let colour = ContainerColour::of_item(bytes, id);
+    let limit = extent.map(|(w, h)| w * h);
+    let decoded = decode_obus(&stream, threads, render, colour, limit, sink)?;
     if extent.is_some_and(|expected| expected != decoded) {
         return Err(DarkError::Malformed("AVIF item size differs from ispe"));
     }
@@ -354,6 +401,7 @@ fn decode_obus(
     obus: &[u8],
     threads: usize,
     render: Render<'_>,
+    colour: Option<ContainerColour>,
     pixel_limit: Option<u32>,
     sink: &mut RowSink<'_>,
 ) -> Result<(u32, u32)> {
@@ -365,6 +413,10 @@ fn decode_obus(
         let mut settings = settings.assume_init();
         settings.n_threads = threads.clamp(1, 16) as _;
         settings.max_frame_delay = 1; // one still: no frame threading
+
+        // A layered image (progressive AVIF) is its last spatial layer; the
+        // default hands out every layer, the coarsest first (Hayn IMG-56).
+        settings.all_layers = 0;
         if let Some(limit) = pixel_limit {
             settings.frame_size_limit = limit;
         }
@@ -373,7 +425,7 @@ fn decode_obus(
         if dav1d_open(NonNull::new(&mut ctx), NonNull::new(&mut settings)).0 != 0 {
             return Err(fail());
         }
-        let out = decode_with_ctx(ctx, obus, threads, render, sink);
+        let out = decode_with_ctx(ctx, obus, threads, render, colour, sink);
         dav1d_close(NonNull::new(&mut ctx));
         out
     }
@@ -384,6 +436,7 @@ unsafe fn decode_with_ctx(
     obus: &[u8],
     threads: usize,
     render: Render<'_>,
+    colour: Option<ContainerColour>,
     sink: &mut RowSink<'_>,
 ) -> Result<(u32, u32)> {
     // Copy the OBU stream into a dav1d-owned buffer, then feed the whole temporal
@@ -397,9 +450,15 @@ unsafe fn decode_with_ctx(
     let mut data = data.assume_init();
     let _ = dav1d_send_data(ctx, NonNull::new(&mut data));
 
+    // With one frame context a single call reads to the end of the data, and
+    // of a layered image gives the last layer found there.
     let mut pic = Dav1dPicture::default();
     let result = if dav1d_get_picture(ctx, NonNull::new(&mut pic)).0 == 0 {
-        let rows = picture_rows(&pic, threads, render, sink);
+        let rows = if last_layer(&pic) {
+            picture_rows(&pic, threads, render, colour, sink)
+        } else {
+            Err(fail())
+        };
         dav1d_picture_unref(NonNull::new(&mut pic));
         rows
     } else {
@@ -409,19 +468,31 @@ unsafe fn decode_with_ctx(
     result
 }
 
+/// Whether `pic` is the last spatial layer its sequence header announces (bits
+/// 8 up of the operating point list them). With that layer's data lost the
+/// decoder gives a coarser one and no error.
+unsafe fn last_layer(pic: &Dav1dPicture) -> bool {
+    let (Some(seq), Some(frame)) = (pic.seq_hdr, pic.frame_hdr) else {
+        return true;
+    };
+    let layers = seq.as_ref().operating_points[0].idc >> 8;
+    layers == 0 || i64::from(frame.as_ref().spatial_id) == i64::from(layers.ilog2())
+}
+
 /// Rows converted per band: about 4 MB of RGBA for a 4032 px wide image.
 const BAND_ROWS: usize = 256;
 
 /// Convert a decoded `Dav1dPicture` (planar YUV, 8/10/12-bit) to packed 8-bit
-/// RGBA, applying the matrix coefficients + range from the sequence header,
-/// [`BAND_ROWS`] rows at a time handed to `sink`, each band split across up
-/// to `threads` threads. PQ is mapped before quantizing to 8 bits.
+/// RGBA, applying the matrix coefficients + range of the container's `colour`,
+/// else of the sequence header, [`BAND_ROWS`] rows at a time handed to `sink`,
+/// each band split across up to `threads` threads. PQ is mapped before quantizing to 8 bits.
 /// Alpha is set opaque here; the callers composite the separate AVIF alpha
 /// auxiliary item.
 unsafe fn picture_rows(
     pic: &Dav1dPicture,
     threads: usize,
     render: Render<'_>,
+    colour: Option<ContainerColour>,
     sink: &mut RowSink<'_>,
 ) -> Result<(u32, u32)> {
     let (w, h) = (pic.p.w, pic.p.h);
@@ -443,19 +514,32 @@ unsafe fn picture_rows(
 
     // Colour conversion parameters from the sequence header (defaults: BT.601,
     // full range — the common still-image case if a header is somehow absent).
-    let (mtrx, full) = match pic.seq_hdr {
+    let (primaries, mtrx, full) = match pic.seq_hdr {
         Some(sh) => {
             let sh = sh.as_ref();
             if let Render::Pq(colour, _) = render {
-                colour.check_stream(sh.pri, sh.trc, sh.mtrx, sh.color_range != 0, bpc)?
+                let (mtrx, full) =
+                    colour.check_stream(sh.pri, sh.trc, sh.mtrx, sh.color_range != 0, bpc)?;
+                (sh.pri, mtrx, full)
             } else {
-                (sh.mtrx, sh.color_range != 0)
+                (sh.pri, sh.mtrx, sh.color_range != 0)
             }
         }
         None if !matches!(render, Render::Rgba8) => return Err(fail()),
-        None => (6, true),
+        None => (1, 6, true),
     };
-    let (kr, kb) = kr_kb(mtrx);
+    // The container governs (ISO/IEC 23000-22; libavif and ImageIO agree):
+    // libavif 1.3.0 leaves the stream's colour out (Hayn IMG-57). PQ settled
+    // the two above.
+    let (primaries, mtrx, full) = match (render, colour) {
+        (Render::Rgba8, Some(c)) => (c.primaries, c.matrix, c.full_range),
+        _ => (primaries, mtrx, full),
+    };
+    let (kr, kb) = if pic.p.layout == 0 {
+        (0.0, 0.0) // one plane: nothing to combine
+    } else {
+        kr_kb(mtrx, primaries)?
+    };
 
     // Chroma subsampling shift per layout (0=I400, 1=I420, 2=I422, 3=I444).
     let layout = pic.p.layout;
@@ -491,6 +575,7 @@ unsafe fn picture_rows(
         maxv: ((1u32 << bpc) - 1) as f32,
         full,
         identity: mtrx == 0, // MC identity: the planes ARE G, B, R
+        ycgco: mtrx == 8,
         has_chroma,
         sub_x,
         sub_y,
@@ -535,6 +620,7 @@ struct Planes {
     maxv: f32,
     full: bool,
     identity: bool,
+    ycgco: bool,
     has_chroma: bool,
     sub_x: usize,
     sub_y: usize,
@@ -581,10 +667,16 @@ impl Planes {
                             let yn = norm_luma(yv, maxv, full, bpc);
                             let cbn = norm_chroma(uv, maxv, full, bpc);
                             let crn = norm_chroma(vv, maxv, full, bpc);
-                            let r = yn + 2.0 * (1.0 - self.kr) * crn;
-                            let b = yn + 2.0 * (1.0 - self.kb) * cbn;
-                            let g = (yn - self.kr * r - self.kb * b) / kg;
-                            [r, g, b]
+                            if self.ycgco {
+                                // U is Cg and V is Co.
+                                let t = yn - cbn;
+                                [t + crn, yn + cbn, t - crn]
+                            } else {
+                                let r = yn + 2.0 * (1.0 - self.kr) * crn;
+                                let b = yn + 2.0 * (1.0 - self.kb) * cbn;
+                                let g = (yn - self.kr * r - self.kb * b) / kg;
+                                [r, g, b]
+                            }
                         }
                     };
                     // AVIF associates alpha with RGB code values. Recover
@@ -647,13 +739,61 @@ fn to_u8(v: f32) -> u8 {
     (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8
 }
 
-/// Luma weights (Kr, Kb) for the CICP matrix-coefficient code. Defaults to BT.601
-/// for SD/unspecified, which is also what most still encoders tag.
-fn kr_kb(mtrx: u32) -> (f32, f32) {
-    match mtrx {
-        1 => (0.2126, 0.0722), // BT.709
-        9 => (0.2627, 0.0593), // BT.2020 non-constant luminance
-        _ => (0.299, 0.114),   // BT.601 (5/6) and the safe default
+/// Luma weights of red and blue for CICP matrix coefficients (ITU-T H.273).
+/// One this does not convert is an error, for another decoder to take, rather
+/// than a picture in wrong colours.
+fn kr_kb(matrix: u32, primaries: u32) -> Result<(f32, f32)> {
+    Ok(match matrix {
+        0 | 8 => (0.0, 0.0), // GBR and YCgCo do not use them
+        1 => (0.2126, 0.0722),
+        4 => (0.30, 0.11),
+        7 => (0.212, 0.087),
+        9 => (0.2627, 0.0593),
+        // BT.601, and the default where nothing is said.
+        2 | 3 | 5 | 6 => (0.299, 0.114),
+        // Derived from the primaries.
+        12 => match primaries {
+            1 => (0.2126, 0.0722),
+            9 => (0.2627, 0.0593),
+            12 => (0.2290, 0.0793),
+            _ => return Err(DarkError::UnsupportedFormat),
+        },
+        _ => return Err(DarkError::UnsupportedFormat),
+    })
+}
+
+/// The colour an image item's `nclx` states, for turning samples into RGB.
+#[derive(Clone, Copy)]
+struct ContainerColour {
+    primaries: u32,
+    matrix: u32,
+    full_range: bool,
+}
+
+impl ContainerColour {
+    /// A tile of the primary's grid takes the grid's. `None` without an
+    /// `nclx`, and for an alpha item, which has no colour.
+    fn of_item(bytes: &[u8], id: u32) -> Option<Self> {
+        let of = |id: u32| {
+            let props = isobmff::item_properties(bytes, id)?;
+            if props.iter().any(|p| p.get(4..8) == Some(b"auxC")) {
+                return None;
+            }
+            props.iter().find_map(|p| match p.get(4..19)? {
+                [b'c', b'o', b'l', b'r', b'n', b'c', b'l', b'x', p0, p1, _, _, m0, m1, range] => {
+                    Some(Self {
+                        primaries: u32::from(u16::from_be_bytes([*p0, *p1])),
+                        matrix: u32::from(u16::from_be_bytes([*m0, *m1])),
+                        full_range: range & 0x80 != 0,
+                    })
+                }
+                _ => None,
+            })
+        };
+        let primary = isobmff::primary_item_id(bytes)?;
+        let in_grid = id != primary
+            && isobmff::read_grid(bytes, primary).is_some_and(|g| g.tiles.contains(&id));
+        in_grid.then(|| of(primary)).flatten().or_else(|| of(id))
     }
 }
 

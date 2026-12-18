@@ -1,3 +1,5 @@
+import 'core/isolates/batch_journal.dart';
+import 'features/tasks/data/batch_restorers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -53,6 +55,7 @@ Future<void> main() async {
         advancedSettingsProvider.overrideWith(
           () => AdvancedSettingsNotifier(initial: advanced),
         ),
+        batchRestorersProvider.overrideWithValue(batchRestorers),
       ],
       child: const HaynApp(),
     ),

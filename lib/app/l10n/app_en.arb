@@ -110,6 +110,13 @@
   "tasksClearCompleted": "Clear history",
   "taskCancelButton": "Cancel",
   "taskRetryButton": "Retry",
+  "taskPauseButton": "Pause",
+  "taskResumeButton": "Resume",
+  "taskStatusPaused": "Paused",
+  "taskPausedNoSpace": "Paused: not enough space",
+  "taskEmptyRecentlyDeleted": "Empty Recently Deleted in Photos",
+  "taskNotFound": "{count} not found",
+  "@taskNotFound": {"placeholders": {"count": {"type": "int"}}},
   "taskViewOutputButton": "View",
   "taskItemsCount": "{count,plural, =1{1 image} other{{count} images}}",
   "@taskItemsCount": { "placeholders": { "count": { "type": "int" } } },
@@ -652,6 +659,7 @@
   "upscaleEncodeFailed": "Could not encode the upscaled photo as PNG.",
   "upscaleSaveFailed": "Could not save the upscaled copy to your library.",
   "upscaleEngineFailed": "The upscaling engine could not process the photo.",
+  "upscaleQueued": "Upscale task queued",
   "upscaleComputing": "Upscaling…",
   "upscaleAfterLabel": "Upscaled"
 }

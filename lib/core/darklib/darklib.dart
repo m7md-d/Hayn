@@ -269,6 +269,12 @@ abstract final class DarkLibCore {
     () => rust_verify.alphaKept(source: source, output: output),
   );
 
+  /// Whether an AVIF's picture data is damaged or cut short (IMG-55), from
+  /// decoding it. False for other formats and for what cannot be judged; null
+  /// when DarkLib is unavailable.
+  static Future<bool?> avifDamaged(Uint8List bytes) =>
+      _call(MediaOperation.probe, () => rust_verify.avifDamaged(bytes: bytes));
+
   /// An AVIF read by regions for display (PERF-03), from the file at [path]
   /// (deletable once this returns); one item is decoded whole into raw files
   /// under [cacheDir], gone when the reader is disposed. Null, recorded, for
