@@ -35,6 +35,41 @@ import kotlin.math.sin
 //   16-bit PCM WAV; FFmpeg makes the single AAC encode (VID-21).
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Test hooks for the engine's resources (VID-38), off unless a debug
+ * build's integration test turns them on through the channel: a failure
+ * injected at a named point, and a count of each resource created and closed.
+ */
+internal object MusicRemoverDebug {
+    @Volatile
+    var enabled = false
+
+    @Volatile
+    var failAt: String? = null
+    private val created = ConcurrentHashMap<String, Int>()
+    private val closed = ConcurrentHashMap<String, Int>()
+
+    fun fail(point: String) {
+        if (enabled && failAt == point) throw java.io.IOException("injected failure at $point")
+    }
+
+    fun created(kind: String, count: Int = 1) {
+        if (enabled && count > 0) created.merge(kind, count, Int::plus)
+    }
+
+    fun closed(kind: String) {
+        if (enabled) closed.merge(kind, 1, Int::plus)
+    }
+
+    fun ledger(): Map<String, Any> = mapOf("created" to HashMap(created), "closed" to HashMap(closed))
+
+    fun reset() {
+        created.clear()
+        closed.clear()
+        failAt = null
+    }
+}
+
 object MusicRemover {
     private const val TAG = "HaynMusicRemover"
     const val SAMPLE_RATE = 44_100
@@ -182,11 +217,15 @@ object MusicRemover {
         // Each resource is owned from the moment it exists, and released in
         // reverse order however the run ends, a failed setup included (N2).
         val extractor = MediaExtractor()
+        MusicRemoverDebug.created("extractor")
         var decoderOrNull: MediaCodec? = null
         var decoderStarted = false
         var writer: StreamingWavWriter? = null
         try {
-            source("open") { extractor.setDataSource(inputPath) }
+            source("open") {
+                MusicRemoverDebug.fail("open")
+                extractor.setDataSource(inputPath)
+            }
             val (audioTrackIndex, inputFormat) = source("tracks") {
                 (0 until extractor.trackCount).firstNotNullOfOrNull { i ->
                     val fmt = extractor.getTrackFormat(i)
@@ -205,8 +244,15 @@ object MusicRemover {
             source("select") { extractor.selectTrack(audioTrackIndex) }
             val decoder = source("decoder") { MediaCodec.createDecoderByType(mime) }
             decoderOrNull = decoder
-            source("configure") { decoder.configure(inputFormat, null, null, 0) }
-            source("start") { decoder.start() }
+            MusicRemoverDebug.created("decoder")
+            source("configure") {
+                MusicRemoverDebug.fail("configure")
+                decoder.configure(inputFormat, null, null, 0)
+            }
+            source("start") {
+                MusicRemoverDebug.fail("start")
+                decoder.start()
+            }
             decoderStarted = true
 
             val encoder = StreamingWavWriter(outputAudioPath, SAMPLE_RATE)
@@ -280,7 +326,10 @@ object MusicRemover {
                         }
                     }
 
-                    val outIdx = source("decode") { decoder.dequeueOutputBuffer(decInfo, 5_000) }
+                    val outIdx = source("decode") {
+                        MusicRemoverDebug.fail("decode")
+                        decoder.dequeueOutputBuffer(decInfo, 5_000)
+                    }
                     when {
                         outIdx >= 0 -> {
                             val outBuf = decoder.getOutputBuffer(outIdx)
@@ -450,10 +499,17 @@ object MusicRemover {
         } finally {
             writer?.let { runCatching { it.release() } }
             decoderOrNull?.let { d ->
-                if (decoderStarted) runCatching { d.stop() }
+                if (decoderStarted) {
+                    runCatching {
+                        MusicRemoverDebug.fail("stop")
+                        d.stop()
+                    }
+                }
                 runCatching { d.release() }
+                MusicRemoverDebug.closed("decoder")
             }
             runCatching { extractor.release() }
+            MusicRemoverDebug.closed("extractor")
         }
     }
 
@@ -537,17 +593,18 @@ private class TigerLiteRtEngine(context: Context) {
                     context.assets,
                     "models/tiger_dnr/tiger_enc_T256.tflite",
                     buildOptions(accelerators, "tiger_enc_T256"),
-                ).also(created::add)
+                ).also(created::add).also { MusicRemoverDebug.created("model") }
+                MusicRemoverDebug.fail("model-2")
                 val s = CompiledModel.create(
                     context.assets,
                     "models/tiger_dnr/tiger_sep_step_T256.tflite",
                     buildOptions(accelerators, "tiger_sep_step_T256"),
-                ).also(created::add)
+                ).also(created::add).also { MusicRemoverDebug.created("model") }
                 val d = CompiledModel.create(
                     context.assets,
                     "models/tiger_dnr/tiger_dec_T256.tflite",
                     buildOptions(accelerators, "tiger_dec_T256"),
-                ).also(created::add)
+                ).also(created::add).also { MusicRemoverDebug.created("model") }
                 encModel = e
                 sepModel = s
                 decModel = d
@@ -555,7 +612,10 @@ private class TigerLiteRtEngine(context: Context) {
                 break
             } catch (t: Throwable) {
                 // This candidate's models go before the next is tried (N2).
-                created.asReversed().forEach { runCatching { it.close() } }
+                created.asReversed().forEach {
+                    runCatching { it.close() }
+                    MusicRemoverDebug.closed("model")
+                }
                 lastError = t
                 Log.w("HaynMusicRemover", "LiteRT init with $label failed, trying next: ${t.message}")
             }
@@ -573,7 +633,10 @@ private class TigerLiteRtEngine(context: Context) {
         // aliases below (ping, pong, flags) are entries of these lists, so
         // each buffer is closed once.
         val owned = mutableListOf<AutoCloseable>()
-        fun <T : AutoCloseable> own(list: List<T>): List<T> = list.also { owned.addAll(it) }
+        fun <T : AutoCloseable> own(list: List<T>): List<T> = list.also {
+            owned.addAll(it)
+            MusicRemoverDebug.created("buffer", it.size)
+        }
         try {
             encIn = own(enc.createInputBuffers())
             encOut = own(enc.createOutputBuffers())
@@ -582,11 +645,18 @@ private class TigerLiteRtEngine(context: Context) {
             sepOut = own(sep.createOutputBuffers())
             decIn = own(dec.createInputBuffers())
             decOut = own(dec.createOutputBuffers())
+            MusicRemoverDebug.fail("buffer-last")
             sepIn[2].writeFloat(floatArrayOf(1.0f))
             sepInAlt[2].writeFloat(floatArrayOf(0.0f))
         } catch (t: Throwable) {
-            owned.asReversed().forEach { runCatching { it.close() } }
-            listOf(dec, sep, enc).forEach { runCatching { it.close() } }
+            owned.asReversed().forEach {
+                runCatching { it.close() }
+                MusicRemoverDebug.closed("buffer")
+            }
+            listOf(dec, sep, enc).forEach {
+                runCatching { it.close() }
+                MusicRemoverDebug.closed("model")
+            }
             throw t
         }
 
@@ -853,10 +923,13 @@ private class StreamingWavWriter(
             0, 0, 0, 0,
         )
         // The stream is open: a header that fails to write closes it (N2).
+        MusicRemoverDebug.created("wav")
         try {
+            MusicRemoverDebug.fail("writer")
             out.write(header)
         } catch (t: Throwable) {
             runCatching { out.close() }
+            MusicRemoverDebug.closed("wav")
             throw t
         }
     }
@@ -877,9 +950,13 @@ private class StreamingWavWriter(
     fun finish() {
         if (finished) return
         finished = true
-        out.flush()
-        out.close()
         closed = true
+        try {
+            out.flush()
+        } finally {
+            out.close()
+            MusicRemoverDebug.closed("wav")
+        }
         val dataBytes = totalSamplesWritten * 2L
         val riffSize = 36L + dataBytes
         RandomAccessFile(outputPath, "rw").use { raf ->
@@ -903,6 +980,7 @@ private class StreamingWavWriter(
         if (!closed) {
             closed = true
             runCatching { out.close() }
+            MusicRemoverDebug.closed("wav")
         }
     }
 }

@@ -170,6 +170,17 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "capabilities" -> result.success(MusicRemover.capabilities(applicationContext))
+                    // VID-38: debug builds only.
+                    "debugMusicHooks" -> {
+                        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+                            result.error("unavailable", "debug builds only", null)
+                        } else {
+                            if (call.argument<Boolean>("reset") == true) MusicRemoverDebug.reset()
+                            MusicRemoverDebug.enabled = call.argument<Boolean>("enabled") ?: true
+                            MusicRemoverDebug.failAt = call.argument<String>("failAt")
+                            result.success(MusicRemoverDebug.ledger())
+                        }
+                    }
                     "process" -> {
                         val id = call.argument<String>("id")
                         val inputPath = call.argument<String>("inputPath")

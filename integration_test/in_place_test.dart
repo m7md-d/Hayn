@@ -47,7 +47,9 @@ void main() {
   setUpAll(() async {
     expect(Platform.isAndroid, isTrue, reason: 'Android MediaStore test');
     expect(await DarkLibCore.ensureReady(), isTrue);
-    expect((await PhotoManager.requestPermissionExtend()).isAuth, isTrue);
+    // Its own photos need no more than limited access; EDIT-14, which edits
+    // one it does not own, asks for full access itself.
+    expect((await PhotoManager.requestPermissionExtend()).hasAccess, isTrue);
     source = await _fixture('meta_rich.jpg');
     sourceFacts = await SourceInspector.inspect(source);
     db = MediaIndexDatabase(NativeDatabase.memory());
@@ -181,6 +183,36 @@ void main() {
     });
   }
 
+  // EDIT-17: the restore streams the backup instead of reading it whole into
+  // the heap; a 50 MiB original comes back byte for byte (the JPEG ignores
+  // what follows its end marker).
+  testWidgets('a large original is restored byte for byte (EDIT-01, EDIT-17)', (
+    _,
+  ) async {
+    final large = Uint8List(source.length + (50 << 20))..setAll(0, source);
+    for (var i = source.length; i < large.length; i++) {
+      large[i] = i * 131 % 251;
+    }
+    final asset = (await GallerySaver.saveImage(
+      large,
+      filename: 'hayn-test-inplace-$stamp-large.jpg',
+    ))!;
+    await channel.invokeMethod('debugInjectInPlaceFailure', {'mode': 'write'});
+    await expectLater(
+      run(crop(asset.id, format: DefaultFormat.png)),
+      throwsA(
+        isA<InPlaceFailure>().having(
+          (f) => f.status,
+          'status',
+          InPlaceStatus.restored,
+        ),
+      ),
+    );
+    final back = await bytesOf(asset.id);
+    expect(back.length, large.length);
+    expect(listEquals(back, large), isTrue, reason: 'original bytes back');
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   testWidgets('a failed restore keeps the backup in the trash (EDIT-01)', (
     _,
   ) async {
@@ -215,6 +247,7 @@ void main() {
   });
 
   testWidgets('a photo the app does not own (EDIT-14)', (_) async {
+    expect((await PhotoManager.requestPermissionExtend()).isAuth, isTrue);
     // Pushed by the runner and scanned: MediaStore has no owner for it.
     final hits = await PhotoManager.getAssetListPaged(
       page: 0,

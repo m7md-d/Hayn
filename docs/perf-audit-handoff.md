@@ -326,7 +326,7 @@
 
 ### N1 · P1-08 · ترميز AAC مرتين على Android
 
-- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [VID-37](14-ISSUES.md#vid-37--p1--ترميز-aac-مرتين-على-android-وجلسة-خارج-الإلغاء-n1). إثبات الجهاز في [T-27](17-TODO.md#t-27--إزالة-الموسيقى-والاسترداد-على-android).
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [VID-37](14-ISSUES.md#vid-37--p1--ترميز-aac-مرتين-على-android-وجلسة-خارج-الإلغاء-n1). نتائج الجهاز في البند نفسه.
 
 - **المسار** — `lib/features/audio/presentation/separate_audio_screen.dart`، `_SeparateAudioScreenState._start` أو `lib/features/video_ops/data/video_batch.dart`، `VideoJobTask.run` → `lib/features/audio/data/music_removal_task.dart`، `MusicRemovalTask.run` (~158، 297، 348) → `lib/features/video_ops/data/ffmpeg_runner.dart`، `FfmpegRunner.run`. المستهلك `lib/features/audio/presentation/separate_audio_result_screen.dart`، `_initVideoPlayers/_initAudioPlayers`.
 - **الدليل** — [Verified] عندما يكون الإدخال فيديو ومسار Android هو WAV ومع keepResultFiles أو تعطيل saveToGallery، يرمّز المزج AAC ثم يقرأ encRun المحلي WAV مرة ثانية لترميز M4A. لا يستهدفه `cancel` الذي يرى `_ffmpegRun` فقط. عند فشل encRun ينسخ WAV باسم M4A. [Calculated] PCM16 أحادي 44,100 Hz يساوي 302.81 MiB للساعة في كل مرور كامل.
@@ -337,7 +337,7 @@
 
 ### N2 · P1-08 · فشل تهيئة موارد Android
 
-- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [VID-38](14-ISSUES.md#vid-38--p1--فشل-تهيئة-موارد-إزالة-الموسيقى-على-android-n2). إثبات الجهاز في [T-27](17-TODO.md#t-27--إزالة-الموسيقى-والاسترداد-على-android).
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [VID-38](14-ISSUES.md#vid-38--p1--فشل-تهيئة-موارد-إزالة-الموسيقى-على-android-n2). نتائج الجهاز في البند نفسه.
 
 - **المسار** — `lib/features/audio/data/native_music_remover.dart`، `NativeMusicRemover.process` → `android/app/src/main/kotlin/app/naqaa/hayn/MainActivity.kt`، `configureFlutterEngine` → `android/app/src/main/kotlin/app/naqaa/hayn/MusicRemover.kt`، `MusicRemover.start → processStreaming → getOrLoadEngine → TigerLiteRtEngine.init`، ثم MediaExtractor وMediaCodec وStreamingWavWriter.
 - **الدليل** — [Verified] يبدأ finally بعد إنشاء الكاتب وتشغيل المفك. فشل setDataSource أو configure أو start أو إنشاء الكاتب قد يتخطى التحرير. إذا فشل النموذج الثاني أو الثالث لا يغلق catch السابقين قبل المرشح التالي. إنشاء TensorBuffer متتابع أيضًا بلا تراجع جزئي.
@@ -348,7 +348,7 @@
 
 ### N3 · P1-08 · إعادة محاولة كاملة عند خطأ غير متعلق بالفك
 
-- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [VID-39](14-ISSUES.md#vid-39--p1--السقوط-إلى-pcm-كامل-عند-أي-خطأ-n3). إثبات الجهاز في [T-27](17-TODO.md#t-27--إزالة-الموسيقى-والاسترداد-على-android).
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [VID-39](14-ISSUES.md#vid-39--p1--السقوط-إلى-pcm-كامل-عند-أي-خطأ-n3). نتائج الجهاز في البند نفسه.
 
 - **المسار** — `lib/features/audio/data/music_removal_task.dart`، `MusicRemovalTask._processWithContainerFallback` → `lib/features/audio/data/native_music_remover.dart`، `NativeMusicRemover.process` → `android/app/src/main/kotlin/app/naqaa/hayn/MusicRemover.kt`، `MusicRemover.start` أو `ios/Runner/MusicRemoverNative.swift`، `MusicRemoverNative.start`، ثم FF وإعادة process.
 - **الدليل** — [Verified] يحوّل الجسر الخطأ غير الملغى إلى StateError، ويتبع catch العام محاولة استخراج WAV كامل وإعادة الاستدلال حتى عند فشل النموذج أو الكتابة. نجاح الإعادة غير مضمون.
@@ -359,7 +359,7 @@
 
 ### N4 · P1-08 · ملكية ملفات الصوت قبل وصول شاشة النتيجة
 
-- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [VID-40](14-ISSUES.md#vid-40--p1--ملفات-نتيجة-إزالة-الموسيقى-بلا-مالك-قبل-شاشة-النتيجة-n4). إثبات الجهاز في [T-27](17-TODO.md#t-27--إزالة-الموسيقى-والاسترداد-على-android).
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [VID-40](14-ISSUES.md#vid-40--p1--ملفات-نتيجة-إزالة-الموسيقى-بلا-مالك-قبل-شاشة-النتيجة-n4). نتائج الجهاز في البند نفسه.
 
 - **المسار** — `lib/features/audio/data/music_removal_task.dart`، `run → _tempPaths → completedResult → cleanup` → `lib/features/audio/presentation/separate_audio_screen.dart`، `_SeparateAudioScreenState._start/dispose` → `lib/features/audio/presentation/separate_audio_result_screen.dart`، `_SeparateAudioResultScreenState._closePlayersAndCleanup → _cleanupTempFiles`.
 - **الدليل** — [Verified] عند keepResultFiles تُستثنى الأسماء النهائية من `_tempPaths` منذ البداية، والشاشة الأولى تستمع مباشرة وتستطيع الخروج قبل الانتقال. تنظيف الشاشة الثانية يتطلب إنشاءها أصلًا. تغطي بادئات `lib/core/storage/app_temp_cleanup.dart` هذه الأسماء في التشغيل التالي.
@@ -479,7 +479,7 @@
 
 ### W1 · P2-06 · استرداد Android يقرأ النسخة كاملة إلى heap
 
-- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [EDIT-17](14-ISSUES.md#edit-17--p2--استرداد-الاستبدال-على-android-يقرأ-النسخة-كاملة-إلى-الذاكرة-w1). إثبات الجهاز في [T-27](17-TODO.md#t-27--إزالة-الموسيقى-والاسترداد-على-android).
+- **الحالة (2026-12-19)** — تُحقق منه في الكود وأُصلح: [EDIT-17](14-ISSUES.md#edit-17--p2--استرداد-الاستبدال-على-android-يقرأ-النسخة-كاملة-إلى-الذاكرة-w1). نتائج الجهاز في البند نفسه.
 
 - **المسار** — `lib/features/image_ops/data/in_place_replacer.dart`، `InPlaceReplacer.replace` → `lib/features/image_ops/data/native_in_place_editor.dart`، `NativeInPlaceEditor.editInPlace` → `android/app/src/main/kotlin/app/naqaa/hayn/MainActivity.kt`، `editAssetInPlace` → `android/app/src/main/kotlin/app/naqaa/hayn/InPlaceWriter.kt`، `InPlaceWriter.write → restore` (~273).
 - **الدليل** — [Verified] بعد فشل الكتابة يخصص backup.readBytes مصفوفة Java بطول الأصل قبل فتح وجهة الاستعادة. قد تنفد الذاكرة في لحظة الاسترداد.
