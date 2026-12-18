@@ -4,8 +4,8 @@ import 'dart:typed_data';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/darklib/darklib.dart';
-import '../../../data/index/media_size_channel.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
+import '../../../core/isolates/batch_cursor.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
 import 'gallery_saver.dart';
@@ -25,24 +25,20 @@ import 'current_asset_bytes.dart';
 // whole point. The original is untouched.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class StripMetadataTask extends MediaTask implements ResumableBatch {
+class StripMetadataTask extends MediaTask with BatchCursor {
   StripMetadataTask({required this.assetIds, String? id})
     : id =
           id ??
           'strip-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
 
   /// Rebuilds a batch from its journal (docs/36), to go on from its next file.
-  factory StripMetadataTask.fromJournal(String id, Map<String, Object?> data) {
-    List<String> ids(String key) => (data[key]! as List).cast<String>();
-    final task = StripMetadataTask(id: id, assetIds: ids('assetIds'));
-    task._next = data['next']! as int;
-    task._saved = data['saved']! as int;
-    task._unsupported = data['unsupported']! as int;
-    task.outputAssetIds.addAll(ids('outputs'));
-    task._notFound.addAll(ids('notFound'));
-    task._failed.addAll(ids('failed'));
-    return task;
-  }
+  factory StripMetadataTask.fromJournal(String id, Map<String, Object?> data) =>
+      StripMetadataTask(
+          id: id,
+          assetIds: (data['assetIds']! as List).cast<String>(),
+        )
+        ..restoreCursor(data)
+        .._unsupported = data['unsupported']! as int;
 
   final List<String> assetIds;
 
@@ -53,69 +49,24 @@ class StripMetadataTask extends MediaTask implements ResumableBatch {
   TaskType get type => TaskType.stripMetadata;
 
   @override
-  String? get sourceAssetId => assetIds.isNotEmpty ? assetIds.first : null;
-
-  @override
-  int get itemCount => assetIds.length;
-
-  bool _cancelled = false;
-
-  // ── Resumable batch (docs/36) ──────────────────────────────────────────
-  int _next = 0;
-  int _saved = 0;
-  int _unsupported = 0; // formats with no lossless stripper (HEIC/AVIF/…)
-  final List<String> _notFound = [];
-  final List<String> _failed = [];
-  bool _pauseRequested = false;
-
-  @override
-  void Function()? onCheckpoint;
+  List<String> get batchIds => assetIds;
 
   @override
   String get journalKind => 'strip';
 
-  @override
-  int get notFound => _notFound.length;
-
-  @override
-  int get deletedBytes => 0;
-
-  @override
-  void requestPause() => _pauseRequested = true;
+  bool _cancelled = false;
+  int _unsupported = 0; // formats with no lossless stripper (HEIC/AVIF/…)
 
   @override
   Map<String, Object?> toJournal() => {
     'assetIds': assetIds,
-    'next': _next,
-    'saved': _saved,
     'unsupported': _unsupported,
-    'outputs': outputAssetIds,
-    'notFound': _notFound,
-    'failed': _failed,
+    ...cursorJournal(),
   };
-
-  List<String> get _remaining => [..._failed, ...assetIds.skip(_next)];
-
-  @override
-  bool get canRetry => _remaining.isNotEmpty;
 
   @override
   MediaTask? retryTask() =>
-      _remaining.isEmpty ? null : StripMetadataTask(assetIds: _remaining);
-
-  /// Room for the clean copy of [assetId] and a reserve; unknown counts as
-  /// room.
-  Future<bool> _roomFor(String assetId) async {
-    final free = await MediaSizeChannel.freeBytes();
-    if (free == null) return true;
-    final size = (await MediaSizeChannel.getSizes([assetId]))[assetId] ?? 0;
-    return free >= 2 * size + 200 * 1024 * 1024;
-  }
-
-  void _advance() {
-    _next++;
-    onCheckpoint?.call();
-  }
+      canRetry ? StripMetadataTask(assetIds: remainingIds) : null;
 
   @override
   Stream<TaskEvent> run() async* {
@@ -124,20 +75,23 @@ class StripMetadataTask extends MediaTask implements ResumableBatch {
       throw ArgumentError('No images selected');
     }
 
-    _pauseRequested = false;
-    while (_next < total) {
+    startBatch();
+    while (batchNext < total) {
       if (_cancelled) return;
-      final assetId = assetIds[_next];
+      final assetId = assetIds[batchNext];
       // Pause and resume, and a full device, stop between files (docs/36).
-      if (_pauseRequested) {
+      if (pauseRequested) {
         yield const TaskPaused();
         return;
       }
-      if (!await _roomFor(assetId)) {
+      if (!await hasRoomFor(assetId)) {
         yield const TaskPaused(PauseReason.noSpace);
         return;
       }
-      yield TaskProgress(progress: _next / total, phase: '$_next/$total');
+      yield TaskProgress(
+        progress: batchNext / total,
+        phase: '$batchNext/$total',
+      );
 
       final entity = await AssetEntity.fromId(assetId);
       Uint8List? src;
@@ -146,21 +100,16 @@ class StripMetadataTask extends MediaTask implements ResumableBatch {
       } on StateError {
         src = null; // iOS throws for a photo deleted since it was listed
       }
-      if (_next % 12 == 11) {
+      if (batchNext % 12 == 11) {
         await PhotoManager.clearFileCache();
       }
       if (_cancelled) return;
       if (entity == null) {
-        _notFound.add(assetId);
-        _advance();
+        skipNotFound(assetId);
         continue;
       }
       if (src == null) {
-        // Gone since it was queued, or unreadable.
-        (await AssetEntity.fromId(assetId) == null ? _notFound : _failed).add(
-          assetId,
-        );
-        _advance();
+        await skipUnread(assetId); // gone since it was queued, or unreadable
         continue;
       }
 
@@ -189,9 +138,11 @@ class StripMetadataTask extends MediaTask implements ResumableBatch {
       }
       if (bytes.isEmpty) {
         _unsupported++;
-        _failed.add(assetId);
-        _advance();
-        yield TaskProgress(progress: _next / total, phase: '$_next/$total');
+        skipFailed(assetId);
+        yield TaskProgress(
+          progress: batchNext / total,
+          phase: '$batchNext/$total',
+        );
         continue;
       }
 
@@ -202,10 +153,10 @@ class StripMetadataTask extends MediaTask implements ResumableBatch {
           // No date/GPS — this is the strip tool.
         );
         if (asset != null) {
-          _saved++;
+          batchSaved++;
           outputAssetIds.add(asset.id);
         } else {
-          _failed.add(assetId);
+          batchFailed.add(assetId);
         }
       } catch (_) {
         MediaDiagnostics.record(
@@ -213,32 +164,35 @@ class StripMetadataTask extends MediaTask implements ResumableBatch {
           MediaOperation.save,
           MediaDiagnosticCode.exception,
         );
-        _failed.add(assetId);
+        batchFailed.add(assetId);
       }
 
-      _advance();
-      yield TaskProgress(progress: _next / total, phase: '$_next/$total');
+      advance();
+      yield TaskProgress(
+        progress: batchNext / total,
+        phase: '$batchNext/$total',
+      );
     }
 
     if (_cancelled) return;
     // Files gone before their turn are not counted against the batch.
-    final expected = total - _notFound.length;
-    if (_saved != expected) {
+    final expected = expectedSaves;
+    if (batchSaved != expected) {
       MediaDiagnostics.record(
         MediaBackend.taskRunner,
         MediaOperation.task,
         MediaDiagnosticCode.incompleteBatch,
       );
     }
-    if (_saved == 0) {
+    if (batchSaved == 0) {
       // Nothing saved: if it was purely unsupported formats, surface a helpful
       // hint (use Compress for HEIC) rather than a generic failure.
       if (_unsupported > 0) throw const StripUnsupportedFormat();
       throw StateError('Nothing was stripped');
     }
-    yield TaskProgress(progress: 1, phase: '$_saved/$total');
-    if (_saved != expected) {
-      throw IncompleteBatch(saved: _saved, total: expected);
+    yield TaskProgress(progress: 1, phase: '$batchSaved/$total');
+    if (batchSaved != expected) {
+      throw IncompleteBatch(saved: batchSaved, total: expected);
     }
     yield const TaskSucceeded();
   }

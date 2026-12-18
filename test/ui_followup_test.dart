@@ -1015,7 +1015,7 @@ void main() {
   );
 
   testWidgets(
-    'the batch screen keeps a music choice under a removed sound and runs one task per video (VID-33)',
+    'the batch screen keeps a music choice under a removed sound and runs one batch of videos (VID-33)',
     (tester) async {
       final library = _Library(const LibraryState());
       final tasks = _Tasks([]);
@@ -1086,40 +1086,56 @@ void main() {
       await tester.tap(find.text(l.commonStart));
       await tester.pumpAndSettle();
       expect(find.byType(VideoBatchScreen), findsNothing);
-      expect(tasks.enqueued, hasLength(2), reason: 'c has nothing to do');
-      final job = tasks.enqueued[0] as VideoJobTask;
+      // One batch, resumable between videos (docs/36).
+      final batch = tasks.enqueued.single as VideoBatchTask;
+      expect(batch.batchIds, ['a', 'b'], reason: 'c has nothing to do');
+      final job = videoChoiceTask(batch.choices[0])! as VideoJobTask;
       expect(job.assetId, 'a');
       expect(job.sound, VideoSoundEdit.removeMusic);
       expect(job.compress.codec, rust.VideoCodec.hevc);
       expect(job.compress.quality, rust.VideoQuality.medium);
-      final plain = tasks.enqueued[1] as VideoCompressTask;
+      final plain = videoChoiceTask(batch.choices[1])! as VideoCompressTask;
       expect(plain.assetId, 'b');
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 
-  test('batch choices become one task per video (VID-33)', () {
+  test('batch choices become one batch of per-video tasks (VID-33)', () {
     final request = videoBatchRequest(
       rust.VideoCodec.avc,
       rust.VideoQuality.low,
     );
-    final tasks = videoBatchTasks([
-      (assetId: 'keep', compress: null, sound: VideoSoundEdit.keep),
-      (assetId: 'mute', compress: null, sound: VideoSoundEdit.remove),
-      (assetId: 'music', compress: null, sound: VideoSoundEdit.removeMusic),
-      (assetId: 'small', compress: request, sound: VideoSoundEdit.keep),
-      (assetId: 'both', compress: request, sound: VideoSoundEdit.remove),
-    ]);
-    expect(tasks.map((t) => t.sourceAssetId), [
-      'mute',
-      'music',
-      'small',
-      'both',
-    ]);
+    final batch =
+        videoBatchTask([
+              (assetId: 'keep', compress: null, sound: VideoSoundEdit.keep),
+              (assetId: 'mute', compress: null, sound: VideoSoundEdit.remove),
+              (
+                assetId: 'music',
+                compress: null,
+                sound: VideoSoundEdit.removeMusic,
+              ),
+              (assetId: 'small', compress: request, sound: VideoSoundEdit.keep),
+              (
+                assetId: 'both',
+                compress: request,
+                sound: VideoSoundEdit.remove,
+              ),
+            ])!
+            as VideoBatchTask;
+    final tasks = [for (final c in batch.choices) videoChoiceTask(c)!];
+    expect(batch.batchIds, ['mute', 'music', 'small', 'both']);
     expect(tasks[0], isA<RemoveAudioTask>());
     expect(tasks[1], isA<MusicRemovalTask>());
     expect(tasks[2], isA<VideoCompressTask>());
     expect((tasks[3] as VideoJobTask).sound, VideoSoundEdit.remove);
+    // A single video is its own task: Pause is for batches only.
+    expect(
+      videoBatchTask([
+        (assetId: 'one', compress: request, sound: VideoSoundEdit.keep),
+        (assetId: 'keep', compress: null, sound: VideoSoundEdit.keep),
+      ]),
+      isA<VideoCompressTask>(),
+    );
   });
 
   testWidgets(

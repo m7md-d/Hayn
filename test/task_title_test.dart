@@ -55,6 +55,14 @@ void main() {
     expect(taskTitleFor(music, l), l.toolSeparateMusic);
     expect(taskTitleFor(job, l), l.toolCompress);
     expect(job.itemCountLabel(l), l.taskVideoItemsCount(1));
+    final batch = VideoBatchTask(
+      choices: [
+        for (final id in ['a', 'b'])
+          (assetId: id, compress: null, sound: VideoSoundEdit.remove),
+      ],
+    );
+    expect(taskTitleFor(batch, l), l.videoBatchTitle);
+    expect(batch.itemCountLabel(l), l.taskVideoItemsCount(2));
   });
 
   test('every phase a task reports is shown in the user language (UI-46)', () {

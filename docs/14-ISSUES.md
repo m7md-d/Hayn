@@ -847,7 +847,7 @@
 
 ### RUN-04 · P2 · الاستئناف والخلفية ليسا منفذين
 
-- **الحالة (2026-12-18):** منفذ لدفعات الصور (الضغط والاستبدال، وتنظيف البيانات)، مع زر الإعادة لكل المهام. دفعة الفيديو لم تُنفذ. التفاصيل والاختبارات في [36](36-RESUME-RECOVERY.md#التنفيذ-2026-12-18).
+- **الحالة (2026-12-18):** منفذ لدفعات الصور (الضغط والاستبدال، وتنظيف البيانات) والفيديو، بتنفيذ واحد مشترك (`BatchCursor`)، مع زر الإعادة لكل المهام. مختبر على الأجهزة الأربعة. التفاصيل والاختبارات في [36](36-RESUME-RECOVERY.md#التنفيذ-2026-12-18).
 - **الحالة السابقة:** فجوة نطاق، لا عطل codec جديد.
 - **المواضع:** [TaskRunner](../lib/core/isolates/task_runner.dart)، [MediaTask](../lib/core/isolates/media_task.dart).
 - **السبب:** حالة الطابور في الذاكرة؛ لا checkpoint/resume مكتمل بعد قتل التطبيق ولا ضمان خلفية. يلزم تحديد وعد المنتج قبل بناء طابور دائم أو خدمات منصة.
@@ -1707,12 +1707,12 @@
   - **الضغط:** خياراته الصيغة والجودة فقط، والأبعاد ومعدل الإطارات كما في الأصل. الحجم المتوقع يأتي من خطة DarkVid نفسها التي تنفذها المهمة. الفيديو الذي لا يصغر بالجودة المختارة يظهر «مضغوط مسبقًا» ولا يُضغط. وبلا مرمّز عتادي (المحاكي) لا تخطط DarkVid شيئًا، فلا يظهر حجم بدل عرض حجم الأصل تقديرًا.
   - **الوقت المقدّر:** من قياسات الهاتفين في docs/27 §6 وdocs/29.
   - **المشغّل:** الضغط على المصغّرة يفتح عارض هين على ذلك الفيديو وحده، بلا شريط الأدوات ولا شريط المصغّرات (`/asset/:id?bare=video`).
-  - **التنفيذ:** «ابدأ» يضيف مهمة واحدة لكل فيديو ([video_batch.dart](../lib/features/video_ops/data/video_batch.dart)). الفيديو الذي فيه تعديل صوت وضغط تنفذه `VideoJobTask`: الصوت أولًا في ملف مؤقت، ثم الضغط منه. فلا يُحفظ في المكتبة إلا الناتج النهائي، بتاريخ الأصل وموقعه. وأُضيف لـ`RemoveAudioTask` خيار إبقاء الملف بدل حفظه.
+  - **التنفيذ:** «ابدأ» يضيف دفعة واحدة `VideoBatchTask` تشغّل مهمة كل فيديو بدوره، وتقبل الإيقاف والاستئناف بين الفيديوهات (2026-12-18، [36](36-RESUME-RECOVERY.md)). والفيديو الواحد يُضاف مهمته وحده ([video_batch.dart](../lib/features/video_ops/data/video_batch.dart)). كان قبلها مهمة مستقلة لكل فيديو. الفيديو الذي فيه تعديل صوت وضغط تنفذه `VideoJobTask`: الصوت أولًا في ملف مؤقت، ثم الضغط منه. فلا يُحفظ في المكتبة إلا الناتج النهائي، بتاريخ الأصل وموقعه. وأُضيف لـ`RemoveAudioTask` خيار إبقاء الملف بدل حفظه.
 - **أُزيل:** رسالة `videoOneAtATime`، والنقطة الصفراء وحقل `batchSupported`. وتغيّرت أيقونة إزالة الصوت في الشريط إلى `volume_off` لتتميز عن إزالة الموسيقى. واسم الأداة صار «إزالة الصوت» بدل «حذف الصوت».
 - **الاختبارات:** في [ui_followup_test.dart](../test/ui_followup_test.dart):
   - `several videos open the batch screen from the selection bar`
-  - `the batch screen keeps a music choice under a removed sound and runs one task per video`
-  - `batch choices become one task per video`
+  - `the batch screen keeps a music choice under a removed sound and runs one batch of videos`
+  - `batch choices become one batch of per-video tasks`
   - `the batch screen player is the viewer without its two bars`: يفشل بلا الوضع المجرد، لأن شريط المصغّرات يظهر.
   - `no size is shown when no video could be planned`
 

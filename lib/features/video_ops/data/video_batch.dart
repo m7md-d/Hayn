@@ -6,6 +6,7 @@ import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
+import '../../../core/isolates/batch_cursor.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
 import '../../../src/rust/api/video.dart' as rust;
@@ -18,10 +19,12 @@ import 'video_task.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // Processing several videos at once (VID-33). Each video carries its own
 // choices from the batch screen: compress or not, and keep its sound, remove
-// the music, or remove the sound. One task runs per video; a video with both a
-// sound edit and compression runs them as one task, the sound first, so only
-// the final video reaches the library and it keeps the source's date and
-// place (VideoCompressTask saves it).
+// the music, or remove the sound. The videos run one after another in one
+// batch task, which pauses and resumes between videos like the photo batches
+// (docs/36); each video's own task runs whole. A video with both a sound edit
+// and compression runs them as one task, the sound first, so only the final
+// video reaches the library and it keeps the source's date and place
+// (VideoCompressTask saves it).
 // ─────────────────────────────────────────────────────────────────────────────
 
 enum VideoSoundEdit { keep, removeMusic, remove }
@@ -33,18 +36,219 @@ typedef VideoBatchChoice = ({
   VideoSoundEdit sound,
 });
 
-/// The tasks that carry out [choices], one per video that has any work.
-List<MediaTask> videoBatchTasks(Iterable<VideoBatchChoice> choices) => [
-  for (final (:assetId, :compress, :sound) in choices)
-    if (compress != null && sound != VideoSoundEdit.keep)
-      VideoJobTask(assetId: assetId, compress: compress, sound: sound)
-    else if (compress != null)
-      VideoCompressTask(assetId: assetId, request: compress)
-    else if (sound == VideoSoundEdit.remove)
-      RemoveAudioTask(assetId: assetId)
-    else if (sound == VideoSoundEdit.removeMusic)
-      MusicRemovalTask(input: MusicRemovalInput.video(assetId: assetId)),
-];
+/// The task for one video's choices; null when it has no work.
+MediaTask? videoChoiceTask(VideoBatchChoice choice) {
+  final (:assetId, :compress, :sound) = choice;
+  if (compress != null && sound != VideoSoundEdit.keep) {
+    return VideoJobTask(assetId: assetId, compress: compress, sound: sound);
+  }
+  if (compress != null) {
+    return VideoCompressTask(assetId: assetId, request: compress);
+  }
+  return switch (sound) {
+    VideoSoundEdit.remove => RemoveAudioTask(assetId: assetId),
+    VideoSoundEdit.removeMusic => MusicRemovalTask(
+      input: MusicRemovalInput.video(assetId: assetId),
+    ),
+    VideoSoundEdit.keep => null,
+  };
+}
+
+/// What the batch screen enqueues: one video's own task, or a batch for
+/// several (only a batch has Pause, docs/36). Null when nothing has work.
+MediaTask? videoBatchTask(Iterable<VideoBatchChoice> choices) {
+  final working = [
+    for (final c in choices)
+      if (c.compress != null || c.sound != VideoSoundEdit.keep) c,
+  ];
+  if (working.isEmpty) return null;
+  if (working.length == 1) return videoChoiceTask(working.single);
+  return VideoBatchTask(choices: working);
+}
+
+/// Several videos, one after another, resumable between videos (docs/36).
+class VideoBatchTask extends MediaTask with BatchCursor {
+  VideoBatchTask({
+    required this.choices,
+    String? id,
+    MediaTask? Function(VideoBatchChoice)? taskFor,
+  }) : _taskFor = taskFor ?? videoChoiceTask,
+       id =
+           id ??
+           'vbatch-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
+
+  /// Rebuilds a batch from its journal, to go on from its next video.
+  factory VideoBatchTask.fromJournal(
+    String id,
+    Map<String, Object?> data, {
+    MediaTask? Function(VideoBatchChoice)? taskFor,
+  }) => VideoBatchTask(
+    id: id,
+    taskFor: taskFor,
+    choices: [
+      for (final c in (data['choices']! as List).cast<Map<String, Object?>>())
+        _choiceFrom(c),
+    ],
+  )..restoreCursor(data);
+
+  final List<VideoBatchChoice> choices;
+  final MediaTask? Function(VideoBatchChoice) _taskFor;
+
+  @override
+  final String id;
+
+  @override
+  TaskType get type => TaskType.compress;
+
+  @override
+  late final List<String> batchIds = [for (final c in choices) c.assetId];
+
+  @override
+  String get journalKind => 'videoBatch';
+
+  MediaTask? _current;
+  bool _cancelled = false;
+
+  @override
+  Map<String, Object?> toJournal() => {
+    'choices': [for (final c in choices) _choiceTo(c)],
+    ...cursorJournal(),
+  };
+
+  @override
+  MediaTask? retryTask() {
+    if (!canRetry) return null;
+    final left = remainingIds.toSet();
+    return videoBatchTask(choices.where((c) => left.contains(c.assetId)));
+  }
+
+  @override
+  Stream<TaskEvent> run() async* {
+    final total = choices.length;
+    startBatch();
+    while (batchNext < total) {
+      if (_cancelled) return;
+      final choice = choices[batchNext];
+      // Each video runs whole; Pause and a full device stop between videos.
+      if (pauseRequested) {
+        yield const TaskPaused();
+        return;
+      }
+      if (!await hasRoomFor(choice.assetId)) {
+        yield const TaskPaused(PauseReason.noSpace);
+        return;
+      }
+      yield TaskProgress(
+        progress: batchNext / total,
+        phase: '$batchNext/$total',
+      );
+      if (await AssetEntity.fromId(choice.assetId) == null) {
+        skipNotFound(choice.assetId);
+        continue;
+      }
+      final task = _taskFor(choice);
+      if (task == null) {
+        batchSaved++; // nothing asked of this video
+        advance();
+        continue;
+      }
+      _current = task;
+      var succeeded = false;
+      try {
+        await for (final event in task.run()) {
+          switch (event) {
+            case TaskProgress(:final progress):
+              yield TaskProgress(
+                progress: (batchNext + progress) / total,
+                phase: '${batchNext + 1}/$total',
+              );
+            case TaskSucceeded():
+              succeeded = true;
+            case TaskCancelled():
+              if (_cancelled) {
+                yield event;
+                return;
+              }
+            case TaskFailed() || TaskPaused():
+              break;
+          }
+        }
+      } catch (_) {
+        MediaDiagnostics.record(
+          MediaBackend.taskRunner,
+          MediaOperation.task,
+          MediaDiagnosticCode.exception,
+        );
+      } finally {
+        _current = null;
+        await task.cleanup();
+      }
+      if (succeeded) {
+        batchSaved++;
+        outputAssetIds.addAll(task.outputAssetIds);
+        advance();
+      } else {
+        // A video that stopped because the batch was cancelled is not failed.
+        if (_cancelled) return;
+        await skipUnread(choice.assetId);
+      }
+    }
+    if (_cancelled) return;
+    final expected = expectedSaves;
+    yield TaskProgress(progress: 1, phase: '$batchSaved/$total');
+    if (batchSaved != expected) {
+      MediaDiagnostics.record(
+        MediaBackend.taskRunner,
+        MediaOperation.task,
+        MediaDiagnosticCode.incompleteBatch,
+      );
+      if (batchSaved == 0) throw StateError('No video was processed');
+      throw IncompleteBatch(saved: batchSaved, total: expected);
+    }
+    yield const TaskSucceeded();
+  }
+
+  @override
+  Future<void> cancel() async {
+    _cancelled = true;
+    await _current?.cancel();
+  }
+
+  @override
+  Future<void> cleanup() async {} // each video's task is cleaned as it ends
+
+  static Map<String, Object?> _choiceTo(VideoBatchChoice c) => {
+    'assetId': c.assetId,
+    'sound': c.sound.name,
+    if (c.compress case final r?)
+      'compress': {
+        'codec': r.codec.name,
+        'shortSide': r.shortSide,
+        'fps': r.fps,
+        'videoBitrate': r.videoBitrate.toString(),
+        'quality': r.quality.name,
+        'audioBitrate': r.audioBitrate.toString(),
+      },
+  };
+
+  static VideoBatchChoice _choiceFrom(Map<String, Object?> c) {
+    final r = c['compress'] as Map<String, Object?>?;
+    return (
+      assetId: c['assetId']! as String,
+      sound: VideoSoundEdit.values.byName(c['sound']! as String),
+      compress: r == null
+          ? null
+          : rust.VideoCompressRequest(
+              codec: rust.VideoCodec.values.byName(r['codec']! as String),
+              shortSide: r['shortSide']! as int,
+              fps: r['fps']! as int,
+              videoBitrate: BigInt.parse(r['videoBitrate']! as String),
+              quality: rust.VideoQuality.values.byName(r['quality']! as String),
+              audioBitrate: BigInt.parse(r['audioBitrate']! as String),
+            ),
+    );
+  }
+}
 
 /// A sound edit, then compression of its result, as one task.
 class VideoJobTask extends VideoTask {
@@ -76,7 +280,6 @@ class VideoJobTask extends VideoTask {
   MusicRemovalTask? _music;
   VideoCompressTask? _compress;
   bool _cancelled = false;
-
 
   @override
   bool get canRetry => true;

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -19,6 +20,9 @@ import 'package:hayn/features/image_ops/data/native_in_place_editor.dart';
 import 'package:hayn/features/image_ops/data/original_replacement.dart';
 import 'package:hayn/features/image_ops/data/strip_metadata_task.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
+import 'package:hayn/features/video_ops/data/video_batch.dart';
+import 'package:hayn/core/isolates/media_task.dart';
+import 'package:hayn/src/rust/api/video.dart' as rust;
 import 'package:image/image.dart' as img;
 
 // docs/36: a batch pauses after the file in hand and goes on from the next
@@ -123,10 +127,10 @@ void main() {
 
   late MediaIndexDatabase db;
   ProviderContainer container() {
-    db = MediaIndexDatabase(NativeDatabase.memory());
+    final own = db = MediaIndexDatabase(NativeDatabase.memory());
     final c = ProviderContainer(
       overrides: [
-        batchJournalProvider.overrideWithValue(BatchJournal(db)),
+        batchJournalProvider.overrideWithValue(BatchJournal(own)),
         batchRestorersProvider.overrideWithValue({
           'compress': (id, data, ref) =>
               ImageCompressTask.fromJournal(id, data, encode: _encode),
@@ -135,7 +139,7 @@ void main() {
     );
     addTearDown(() async {
       c.dispose();
-      await db.close();
+      await own.close();
     });
     return c;
   }
@@ -293,6 +297,82 @@ void main() {
     expect(again.assetIds, ['a', 'c']);
   });
 
+  group('video batch', () {
+    final request = videoBatchRequest(
+      rust.VideoCodec.hevc,
+      rust.VideoQuality.medium,
+    );
+    late List<String> ran;
+    late Set<String> failing;
+    void Function(String id)? onVideo;
+    MediaTask? fake(VideoBatchChoice c) => _FakeVideo(c.assetId, () {
+      ran.add(c.assetId);
+      onVideo?.call(c.assetId);
+      return !failing.contains(c.assetId);
+    });
+    List<VideoBatchChoice> choices() => [
+      for (final id in ['a', 'b', 'c'])
+        (assetId: id, compress: request, sound: VideoSoundEdit.removeMusic),
+    ];
+    setUp(() {
+      ran = [];
+      failing = {};
+      onVideo = null;
+    });
+
+    test(
+      'pauses between videos; after a restart goes on from the next',
+      () async {
+        final c = container();
+        final runner = c.read(taskRunnerProvider.notifier);
+        final task = VideoBatchTask(choices: choices(), taskFor: fake);
+        onVideo = (_) => runner.pause(task.id);
+        await runner.enqueue(task);
+        expect((await settle(c)).status, TaskStatus.paused);
+        expect(ran, ['a'], reason: 'the video in hand runs whole');
+
+        // A new launch rebuilds it from its journal, choices included.
+        final row = (await BatchJournal(db).all()).single;
+        final again = VideoBatchTask.fromJournal(
+          row.id,
+          jsonDecode(row.data) as Map<String, Object?>,
+          taskFor: fake,
+        );
+        expect(again.choices, choices());
+        onVideo = null;
+        final c2 = container();
+        await c2.read(taskRunnerProvider.notifier).enqueue(again);
+        expect((await settle(c2)).status, TaskStatus.completed);
+        expect(ran, ['a', 'b', 'c']);
+        expect(again.outputAssetIds, ['out-a', 'out-b', 'out-c']);
+      },
+    );
+
+    test('a missing video is listed; Retry redoes the failed one', () async {
+      final c = container();
+      present.remove('b');
+      failing = {'c'};
+      final task = VideoBatchTask(choices: choices(), taskFor: fake);
+      await c.read(taskRunnerProvider.notifier).enqueue(task);
+      final state = await settle(c);
+      expect(state.status, TaskStatus.failed);
+      expect(task.notFound, 1);
+      expect(ran, ['a', 'c']);
+      final retry = task.retryTask();
+      expect(retry, isNot(isA<VideoBatchTask>()), reason: 'one video left');
+      expect(retry!.sourceAssetId, 'c');
+    });
+
+    test('a full device pauses before the next video', () async {
+      final c = container();
+      free = 0;
+      final task = VideoBatchTask(choices: choices(), taskFor: fake);
+      await c.read(taskRunnerProvider.notifier).enqueue(task);
+      expect((await settle(c)).pauseReason, PauseReason.noSpace);
+      expect(ran, isEmpty);
+    });
+  });
+
   group('iOS replace', () {
     late List<List<String>> deletions;
     late InPlaceStatus deleteAnswer;
@@ -373,4 +453,31 @@ void main() {
       expect(await BatchJournal(db).all(), isEmpty);
     });
   });
+}
+
+/// A video's task: runs [body] whole, succeeds when it says so.
+class _FakeVideo extends MediaTask {
+  _FakeVideo(this.assetId, this.body);
+  final String assetId;
+  final bool Function() body;
+
+  @override
+  String get id => 'fake-$assetId';
+  @override
+  TaskType get type => TaskType.compress;
+  @override
+  String? get sourceAssetId => assetId;
+
+  @override
+  Stream<TaskEvent> run() async* {
+    yield const TaskProgress(progress: 0.5, phase: '');
+    if (!body()) throw StateError('encode failed');
+    outputAssetIds.add('out-$assetId');
+    yield const TaskSucceeded();
+  }
+
+  @override
+  Future<void> cancel() async {}
+  @override
+  Future<void> cleanup() async {}
 }

@@ -16,6 +16,7 @@ import '../../../core/isolates/task_progress.dart';
 import '../../../core/isolates/task_runner.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
+import '../../video_ops/data/video_batch.dart';
 import '../../video_ops/data/video_compress_task.dart';
 import '../../video_ops/presentation/video_failure_text.dart';
 import '../../animated/presentation/photo_failure_text.dart';
@@ -217,6 +218,8 @@ String taskTitleFor(MediaTask task, AppLocalizations l) {
   if (task is PhotoAnimationTask && task.type != TaskType.compress) {
     return task.fromVideo ? l.toolAnimateFromVideo : l.toolAnimateFromPhotos;
   }
+  // Several videos, each with its own choices: the batch screen's name.
+  if (task is VideoBatchTask) return l.videoBatchTitle;
   if (task is VideoCompressTask) {
     if (task.sample != null) return l.videoReviewSample;
     if (task.isUpscale) return l.toolUpscaleVideo;

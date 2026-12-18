@@ -4,9 +4,9 @@ import 'dart:typed_data';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/capabilities/format_capabilities.dart';
-import '../../../data/index/media_size_channel.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/heavy_work.dart';
+import '../../../core/isolates/batch_cursor.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
 import '../../settings/providers/preferences_providers.dart';
@@ -35,7 +35,7 @@ import 'current_asset_bytes.dart';
 // isolate, so the async loop here never blocks the UI.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class ImageCompressTask extends MediaTask implements ResumableBatch {
+class ImageCompressTask extends MediaTask with BatchCursor {
   ImageCompressTask({
     required this.assetIds,
     required this.format,
@@ -76,11 +76,7 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
       trash: trash,
       encode: encode,
     );
-    task._next = data['next']! as int;
-    task._saved = data['saved']! as int;
-    task.outputAssetIds.addAll(ids('outputs'));
-    task._notFound.addAll(ids('notFound'));
-    task._failed.addAll(ids('failed'));
+    task.restoreCursor(data);
     task._deletedBytes = data['deletedBytes']! as int;
     task._restoredDeletes.addAll(ids('pendingDeletes'));
     task._pendingBytes.addAll(
@@ -136,19 +132,11 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
   TaskType get type => TaskType.compress;
 
   @override
-  String? get sourceAssetId => assetIds.isNotEmpty ? assetIds.first : null;
-
-  @override
-  int get itemCount => assetIds.length;
+  List<String> get batchIds => assetIds;
 
   bool _cancelled = false;
 
   // ── Resumable batch (docs/36) ──────────────────────────────────────────
-  /// The first file not yet finished; a run starts here.
-  int _next = 0;
-  int _saved = 0;
-  final List<String> _notFound = [];
-  final List<String> _failed = [];
   int _deletedBytes = 0;
 
   /// iOS: originals whose copy took their place, and their sizes, until the
@@ -156,22 +144,12 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
   final Map<String, int> _pendingBytes = {};
   final List<String> _restoredDeletes = [];
   OriginalReplacement? _replacingCache;
-  bool _pauseRequested = false;
-
-  @override
-  void Function()? onCheckpoint;
 
   @override
   String get journalKind => 'compress';
 
   @override
-  int get notFound => _notFound.length;
-
-  @override
   int get deletedBytes => _deletedBytes;
-
-  @override
-  void requestPause() => _pauseRequested = true;
 
   @override
   Map<String, Object?> toJournal() => {
@@ -182,18 +160,11 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
     'keepOriginalTime': keepOriginalTime,
     'bitDepth': bitDepth,
     'replaceOriginal': replaceOriginal,
-    'next': _next,
-    'saved': _saved,
-    'outputs': outputAssetIds,
-    'notFound': _notFound,
-    'failed': _failed,
+    ...cursorJournal(),
     'deletedBytes': _deletedBytes,
     'pendingDeletes': _replacingCache?.pendingDeletes ?? _restoredDeletes,
     'pendingBytes': _pendingBytes,
   };
-
-  /// Kept free on the device besides the file in hand.
-  static const int _reserveBytes = 200 * 1024 * 1024;
 
   OriginalReplacement? _replacing() {
     if (!replaceOriginal) return null;
@@ -204,26 +175,11 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
     return _replacingCache = made;
   }
 
-  /// Room for [assetId]: its export, its encode and the reserve. Unknown
-  /// sizes or free space count as room.
-  Future<bool> _roomFor(String assetId) async {
-    final free = await MediaSizeChannel.freeBytes();
-    if (free == null) return true;
-    final size = (await MediaSizeChannel.getSizes([assetId]))[assetId] ?? 0;
-    return free >= 2 * size + _reserveBytes;
-  }
-
-  /// What is left to do: the files that failed and the ones not reached.
-  List<String> get _remaining => [..._failed, ...assetIds.skip(_next)];
-
   @override
-  bool get canRetry => _remaining.isNotEmpty;
-
-  @override
-  MediaTask? retryTask() => _remaining.isEmpty
+  MediaTask? retryTask() => !canRetry
       ? null
       : ImageCompressTask(
-          assetIds: _remaining,
+          assetIds: remainingIds,
           format: format,
           quality: quality,
           keepMetadata: keepMetadata,
@@ -244,11 +200,11 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
     if (total == 0) {
       throw ArgumentError('No images selected');
     }
-    _pauseRequested = false;
+    startBatch();
     final replacing = _replacing();
     // Android: one prompt for the photos the app does not own (EDIT-15).
     if (replacing != null &&
-        !await replacing.prepare(assetIds.sublist(_next))) {
+        !await replacing.prepare(assetIds.sublist(batchNext))) {
       yield const TaskCancelled();
       return;
     }
@@ -257,16 +213,16 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
 
     var paused = false;
     try {
-      while (_next < total) {
+      while (batchNext < total) {
         if (_cancelled) return;
-        final assetId = assetIds[_next];
+        final assetId = assetIds[batchNext];
         // Pause and resume, and a full device, stop between files (docs/36).
-        if (_pauseRequested) {
+        if (pauseRequested) {
           paused = true;
           yield const TaskPaused();
           return;
         }
-        if (!await _roomFor(assetId)) {
+        if (!await hasRoomFor(assetId)) {
           // iOS: delete the originals whose copies are in place, then wait
           // for the user to empty Recently Deleted.
           if (replacing != null && replacing.pendingDeletes.isNotEmpty) {
@@ -282,13 +238,15 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
           yield const TaskPaused(PauseReason.noSpace);
           return;
         }
-        yield TaskProgress(progress: _next / total, phase: '$_next/$total');
+        yield TaskProgress(
+          progress: batchNext / total,
+          phase: '$batchNext/$total',
+        );
 
         final entity = await AssetEntity.fromId(assetId);
         if (_cancelled) return;
         if (entity == null) {
-          _notFound.add(assetId);
-          _advance();
+          skipNotFound(assetId);
           continue;
         }
 
@@ -299,18 +257,17 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
           src = await _read(entity);
           if (_cancelled) return;
           if (src == null) {
-            await _unread(assetId);
+            await skipUnread(assetId);
             continue;
           }
           if (await isAnimatedImage(src)) {
-            _failed.add(assetId);
-            _advance();
+            skipFailed(assetId);
             continue;
           }
           if (!await replacing.eligible(assetId, src)) {
             // A Live / Motion Photo stays as it is: nothing to do for it.
-            _saved++;
-            _advance();
+            batchSaved++;
+            advance();
             continue;
           }
         }
@@ -327,7 +284,7 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
           src ??= await _read(entity);
           if (_cancelled) return;
           if (src == null) {
-            await _unread(assetId);
+            await skipUnread(assetId);
             continue;
           }
           final encode = _encode;
@@ -370,7 +327,7 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
         }
         if (_cancelled) return;
         if (encoded == null) {
-          _failed.add(assetId);
+          batchFailed.add(assetId);
           await _advanceAndRelease();
           continue;
         }
@@ -399,21 +356,21 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
               case ReplaceOutcome.replaced:
                 irreversibleDone = true;
                 outputAssetIds.add(holder ?? assetId);
-                _saved++;
+                batchSaved++;
                 if (replacing.pendingDeletes.contains(assetId)) {
                   _pendingBytes[assetId] = src.length;
                 }
               case ReplaceOutcome.notSmaller:
               case ReplaceOutcome.skipped:
-                _saved++; // the original already is the smaller photo
+                batchSaved++; // the original already is the smaller photo
               case ReplaceOutcome.declined:
                 if (_cancelled) return;
-                _failed.add(assetId);
+                batchFailed.add(assetId);
             }
           } on InPlaceFailure {
             // Recorded by the replacer; the original is intact or backed up
             // in the trash. The batch goes on and ends incomplete.
-            _failed.add(assetId);
+            batchFailed.add(assetId);
           }
         } else {
           try {
@@ -431,10 +388,10 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
               longitude: keepMetadata ? entity.longitude : null,
             );
             if (asset != null) {
-              _saved++;
+              batchSaved++;
               outputAssetIds.add(asset.id);
             } else {
-              _failed.add(assetId);
+              batchFailed.add(assetId);
             }
           } catch (_) {
             MediaDiagnostics.record(
@@ -442,12 +399,15 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
               MediaOperation.save,
               MediaDiagnosticCode.exception,
             );
-            _failed.add(assetId);
+            batchFailed.add(assetId);
           }
         }
 
         await _advanceAndRelease();
-        yield TaskProgress(progress: _next / total, phase: '$_next/$total');
+        yield TaskProgress(
+          progress: batchNext / total,
+          phase: '$batchNext/$total',
+        );
       }
     } finally {
       // iOS: the replaced originals go in one deletion, also after a cancel,
@@ -459,20 +419,20 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
     await PhotoManager.clearFileCache();
     if (_cancelled) return;
     // Files gone before their turn are not counted against the batch.
-    final expected = total - _notFound.length;
-    if (_saved != expected) {
+    final expected = expectedSaves;
+    if (batchSaved != expected) {
       MediaDiagnostics.record(
         MediaBackend.taskRunner,
         MediaOperation.task,
         MediaDiagnosticCode.incompleteBatch,
       );
     }
-    if (_saved == 0) {
+    if (batchSaved == 0) {
       throw StateError('No image was saved');
     }
-    yield TaskProgress(progress: 1, phase: '$_saved/$total');
-    if (_saved != expected) {
-      throw IncompleteBatch(saved: _saved, total: expected);
+    yield TaskProgress(progress: 1, phase: '$batchSaved/$total');
+    if (batchSaved != expected) {
+      throw IncompleteBatch(saved: batchSaved, total: expected);
     }
     yield const TaskSucceeded();
   }
@@ -487,28 +447,14 @@ class ImageCompressTask extends MediaTask implements ResumableBatch {
     }
   }
 
-  /// A file that could not be read: gone since it was queued, or failed.
-  Future<void> _unread(String assetId) async {
-    (await AssetEntity.fromId(assetId) == null ? _notFound : _failed).add(
-      assetId,
-    );
-    _advance();
-  }
-
-  /// One more file finished: saved in the journal before the next starts.
-  void _advance() {
-    _next++;
-    onCheckpoint?.call();
-  }
-
   Future<void> _advanceAndRelease() async {
-    _advance();
+    advance();
     // Memory hygiene for big batches: on iOS, reading originBytes EXPORTS
     // each original to a tmp file — left unchecked a 10k run piles those
     // up (disk + RAM) and the OS kills us. Release them every batch.
     // Processing is already strictly one-at-a-time, so peak memory stays
     // ~a single image.
-    if (_next % _cacheClearEvery == 0) {
+    if (batchNext % _cacheClearEvery == 0) {
       await PhotoManager.clearFileCache();
     }
   }

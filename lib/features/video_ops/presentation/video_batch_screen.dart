@@ -234,9 +234,9 @@ class _VideoBatchScreenState extends ConsumerState<VideoBatchScreen> {
               : VideoSoundEdit.keep,
         ),
     ];
-    final runner = ref.read(taskRunnerProvider.notifier);
-    for (final task in videoBatchTasks(choices)) {
-      unawaited(runner.enqueue(task));
+    final task = videoBatchTask(choices);
+    if (task != null) {
+      unawaited(ref.read(taskRunnerProvider.notifier).enqueue(task));
     }
     if (mounted) context.pop(true);
   }
