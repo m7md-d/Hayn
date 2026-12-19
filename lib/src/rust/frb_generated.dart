@@ -82,7 +82,7 @@ class DarkLib extends BaseEntrypoint<DarkLibApi, DarkLibApiImpl, DarkLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => -209359991;
+  int get rustContentHash => 1665887679;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -289,6 +289,8 @@ abstract class DarkLibApi extends BaseApi {
   void crateApiVideoVideoEditCancel({required String job});
 
   double crateApiVideoVideoEditProgress({required String job});
+
+  void crateApiVideoVideoEditRegister({required String job});
 
   Future<VideoFacts> crateApiVideoVideoFacts({required String path});
 
@@ -1867,6 +1869,29 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       const TaskConstMeta(debugName: "video_edit_progress", argNames: ["job"]);
 
   @override
+  void crateApiVideoVideoEditRegister({required String job}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(job, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 48)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiVideoVideoEditRegisterConstMeta,
+        argValues: [job],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVideoVideoEditRegisterConstMeta =>
+      const TaskConstMeta(debugName: "video_edit_register", argNames: ["job"]);
+
+  @override
   Future<VideoFacts> crateApiVideoVideoFacts({required String path}) {
     return handler.executeNormal(
       NormalTask(
@@ -1876,7 +1901,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 49,
             port: port_,
           );
         },

@@ -157,7 +157,8 @@ abstract final class ImageEncoder {
           target,
           source.length,
           jpegRoute: route,
-          bitDepth: bitDepth,
+          // The depth the attempts give the engine (G2: the same reservation).
+          bitDepth: depthFor(bitDepth, facts),
           source: ImageProbe.sniff(source),
         ),
         ticket: activeTicket,
@@ -309,7 +310,7 @@ abstract final class ImageEncoder {
           plan,
           fmt,
           input.length,
-          bitDepth: bitDepth,
+          bitDepth: depth,
           source: ImageProbe.sniff(input),
         );
         if (!await HeavyWork.instance.grow(ticket, need)) {
@@ -322,17 +323,44 @@ abstract final class ImageEncoder {
         }
       }
       EncodedImage? encoded;
+      Future<EncodedImage?> attempt({required bool fullFrame}) => _tryEncode(
+        source: input,
+        format: fmt,
+        quality: quality,
+        facts: plan,
+        keepMetadata: keepMetadata,
+        keepOriginalTime: keepOriginalTime,
+        bitDepth: depth,
+        jpegRoute: fmt == target ? jpegRoute : JpegRoute.platform,
+        fullFrameAdmitted: fullFrame,
+      );
       try {
-        encoded = await _tryEncode(
-          source: input,
-          format: fmt,
-          quality: quality,
-          facts: plan,
-          keepMetadata: keepMetadata,
-          keepOriginalTime: keepOriginalTime,
-          bitDepth: depth,
-          jpegRoute: fmt == target ? jpegRoute : JpegRoute.platform,
-        );
+        final sniffed = ImageProbe.sniff(input);
+        try {
+          encoded = await attempt(
+            fullFrame: !tilesOnly(plan, fmt, depth, sniffed),
+          );
+        } on HeicFullFrameNeeded {
+          // The tiles failed, or ImageIO sees what the facts did not (alpha,
+          // a gain map): the full-frame redraw runs only once admitted (G2).
+          final need = memoryEstimate(
+            plan,
+            fmt,
+            input.length,
+            bitDepth: depth,
+            source: sniffed,
+            fullFrame: true,
+          );
+          if (await HeavyWork.instance.grow(ticket, need)) {
+            encoded = await attempt(fullFrame: true);
+          } else {
+            MediaDiagnostics.record(
+              MediaBackend.imageIO,
+              MediaOperation.encode,
+              MediaDiagnosticCode.insufficientMemory,
+            );
+          }
+        }
       } on DarkLibPreservationFailure {
         // Retrying another codec must not turn a preservation veto into success.
         throw ImageEncodingFailure(target, trace.events);
@@ -424,6 +452,7 @@ abstract final class ImageEncoder {
     JpegRoute jpegRoute = JpegRoute.platform,
     int bitDepth = 0,
     SniffedFormat? source,
+    bool fullFrame = false,
   }) {
     // Unknown dimensions plan for the largest image, never for nothing (G1):
     // HeavyWork then refuses what can never fit before anything decodes.
@@ -441,11 +470,8 @@ abstract final class ImageEncoder {
       // gain-map or other sources still take ImageIO's full-frame 16-bit
       // redraw (16 B/px, M-09). A source not given counts as region-capable,
       // as the callers that know it pass it.
-      final byRegion =
-          source == null ||
-          source == SniffedFormat.jpeg ||
-          source == SniffedFormat.heic;
-      if (facts.alpha != true && facts.gainMap != true && byRegion) {
+      // [fullFrame]: the redraw after the tiles failed (G2).
+      if (!fullFrame && tilesOnly(facts, target, bitDepth, source)) {
         return px * 2 + 2 * sourceBytes;
       }
       return px * 16 + 2 * sourceBytes;
@@ -473,6 +499,24 @@ abstract final class ImageEncoder {
         : perPixel;
     return px * budget + 2 * sourceBytes;
   }
+
+  /// Whether [memoryEstimate] admits a 10-bit HEIC for the bounded tiles
+  /// only, not the full-frame redraw ImageIO falls back to (G2).
+  static bool tilesOnly(
+    SourceFacts facts,
+    DefaultFormat target,
+    int bitDepth,
+    SniffedFormat? source,
+  ) =>
+      target == DefaultFormat.heic &&
+      bitDepth == 10 &&
+      (facts.bitDepth ?? 8) <= 8 &&
+      !NativeImageEncoder.android &&
+      facts.alpha != true &&
+      facts.gainMap != true &&
+      (source == null ||
+          source == SniffedFormat.jpeg ||
+          source == SniffedFormat.heic);
 
   /// Ordered formats to attempt: requested first, then alpha-aware fallbacks.
   /// PNG is the final alpha-capable candidate; JPEG is opaque. An
@@ -543,6 +587,7 @@ abstract final class ImageEncoder {
     bool keepOriginalTime = true,
     int bitDepth = 0,
     JpegRoute jpegRoute = JpegRoute.platform,
+    bool fullFrameAdmitted = true,
   }) async {
     final hasAlpha = facts.alpha;
     // An SDR rendition of any HDR source; below iOS 17 a gain map's SDR base.
@@ -849,6 +894,7 @@ abstract final class ImageEncoder {
           // With metadata, ImageIO copies a gain map next to its base; without
           // it the map is dropped, so decode the SDR rendition instead.
           toSdr: toSdr && !keepMetadata,
+          fullFrame: fullFrameAdmitted,
         );
         if (native != null && native.isNotEmpty) {
           final out = canonicalMeta
@@ -856,6 +902,9 @@ abstract final class ImageEncoder {
               : native;
           return EncodedImage(out, format, backend: MediaBackend.imageIO);
         }
+        // The plugin decodes the whole frame, which an admission for the
+        // tiles does not cover; nor can it write the 10 bits asked (G2).
+        if (!fullFrameAdmitted) return null;
       }
 
       // Huge bounds = "keep original dimensions": flutter_image_compress
@@ -873,6 +922,8 @@ abstract final class ImageEncoder {
     } on DarkLibPreservationFailure {
       rethrow;
     } on _StreamDeclined {
+      rethrow;
+    } on HeicFullFrameNeeded {
       rethrow;
     } catch (_) {
       MediaDiagnostics.record(

@@ -1868,7 +1868,10 @@ pub fn edit<R: Read + Seek, W: Write>(
         return Err(Error::Malformed("moov layout did not settle"));
     }
 
-    // Write.
+    // Write. A cancel that came while the tables were read stops here.
+    if !progress(0.0) {
+        return Err(Error::Cancelled);
+    }
     let io = |_| Error::Malformed("write failed");
     let mut written = 0u64;
     let put = |dst: &mut W, b: &[u8], written: &mut u64| -> Result<()> {
@@ -1894,11 +1897,14 @@ pub fn edit<R: Read + Seek, W: Write>(
         put(dst, &h, &mut written)?;
     }
     let mut copied = 0u64;
+    let total = data_len.max(1) as f64;
     let mut buf = vec![0u8; 1 << 20];
     for r in &runs {
         let k = &kept[r.kept];
         let s = &tracks[k.track].tables.samples;
         let any_rewritten = k.rewritten[r.first..r.first + r.count].iter().any(|&x| x);
+        // A run can hold gigabytes: a cancel is seen after each buffer (C1).
+        let mut in_run = 0u64;
         if !any_rewritten {
             src.seek(SeekFrom::Start(r.src_offset))
                 .map_err(|_| Error::Malformed("mp4 read"))?;
@@ -1909,6 +1915,10 @@ pub fn edit<R: Read + Seek, W: Write>(
                     .map_err(|_| Error::Malformed("mp4 read"))?;
                 put(dst, &buf[..n], &mut written)?;
                 left -= n as u64;
+                in_run += n as u64;
+                if left > 0 && !progress((copied + in_run) as f64 / total) {
+                    return Err(Error::Cancelled);
+                }
             }
         } else {
             let c = crop.as_ref().unwrap();
@@ -1930,10 +1940,14 @@ pub fn edit<R: Read + Seek, W: Write>(
                     return Err(Error::Malformed("rewritten sample size changed"));
                 }
                 put(dst, &out, &mut written)?;
+                in_run += out.len() as u64;
+                if !progress((copied + in_run) as f64 / total) {
+                    return Err(Error::Cancelled);
+                }
             }
         }
         copied += r.bytes;
-        if !progress(copied as f64 / data_len.max(1) as f64) {
+        if !progress(copied as f64 / total) {
             return Err(Error::Cancelled);
         }
     }

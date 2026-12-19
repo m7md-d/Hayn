@@ -1,4 +1,7 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/services.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/core/diagnostics/media_diagnostics.dart';
 import 'package:hayn/core/isolates/heavy_work.dart';
@@ -34,6 +37,30 @@ class _Api extends Fake implements DarkLibApi {
     depths.add(bitDepth);
     throw 'unsupported';
   }
+}
+
+/// The plugin: what it was asked to encode.
+class _Plugin extends FlutterImageCompressPlatform {
+  final calls = <CompressFormat>[];
+
+  @override
+  Future<Uint8List> compressWithList(
+    Uint8List image, {
+    int minWidth = 1920,
+    int minHeight = 1080,
+    int quality = 95,
+    int rotate = 0,
+    int inSampleSize = 1,
+    bool autoCorrectionAngle = true,
+    CompressFormat format = CompressFormat.jpeg,
+    bool keepExif = false,
+  }) async {
+    calls.add(format);
+    return Uint8List(0);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -303,5 +330,104 @@ void main() {
       ),
       10,
     );
+  });
+
+  // G2: ImageIO's full-frame 16-bit redraw after the VideoToolbox tiles
+  // failed ran under the tiles' admission (2 B/px), up to 50 MP; and a
+  // null from ImageIO fell through to the plugin's full decode.
+  group('a 48 MP 10-bit HEIC admitted for the tiles', () {
+    const photo = SourceFacts(
+      alpha: false,
+      directHdr: false,
+      gainMap: false,
+      bitDepth: 8,
+      width: 8000,
+      height: 6000,
+    );
+    final jpeg = Uint8List.fromList([0xFF, 0xD8, 0xFF, ...List.filled(29, 7)]);
+    late List<Map<Object?, Object?>> encodes;
+    late _Plugin plugin;
+
+    void phone({required int room, required bool refuse}) {
+      encodes = [];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'memoryInfo':
+            return {'available': room + (100 << 20), 'threshold': 100 << 20};
+          case 'encodeImage':
+            final args = call.arguments as Map<Object?, Object?>;
+            encodes.add(args);
+            // The tiles failed: ImageIO would redraw the whole frame.
+            if (refuse && args['fullFrame'] == false) {
+              throw PlatformException(code: 'needsFullFrame');
+            }
+            return null;
+        }
+        return null;
+      });
+    }
+
+    Future<ImageEncodingFailure> encode() async {
+      try {
+        await ImageEncoder.encode(
+          source: jpeg,
+          target: DefaultFormat.heic,
+          quality: 80,
+          facts: photo,
+          keepMetadata: false,
+          bitDepth: 10,
+        );
+      } on ImageEncodingFailure catch (e) {
+        return e;
+      }
+      fail('no engine here');
+    }
+
+    setUp(() {
+      NativeImageEncoder.onAndroid = false;
+      final old = FlutterImageCompressPlatform.instance;
+      FlutterImageCompressPlatform.instance = plugin = _Plugin();
+      addTearDown(() => FlutterImageCompressPlatform.instance = old);
+    });
+    tearDown(() => NativeImageEncoder.onAndroid = Platform.isAndroid);
+
+    test('the estimates: tiles, then the full frame', () {
+      int mb({required bool fullFrame}) =>
+          ImageEncoder.memoryEstimate(
+            photo,
+            DefaultFormat.heic,
+            jpeg.length,
+            bitDepth: 10,
+            source: SniffedFormat.jpeg,
+            fullFrame: fullFrame,
+          ) >>
+          20;
+      expect(mb(fullFrame: false), 91); // 2 B/px
+      expect(mb(fullFrame: true), 732); // 16 B/px, D-RAM unchanged
+    });
+
+    test('with too little room no redraw and no plugin start', () async {
+      phone(room: 300 << 20, refuse: true);
+      final failure = await encode();
+      expect(encodes.map((e) => e['fullFrame']), [false]);
+      expect(plugin.calls, isEmpty, reason: 'the plugin decodes the frame');
+      expect(
+        failure.diagnostics.map((d) => d.code),
+        contains(MediaDiagnosticCode.insufficientMemory),
+      );
+    });
+
+    test('with room the redraw is asked for once admitted', () async {
+      phone(room: 1 << 30, refuse: true);
+      await encode();
+      expect(encodes.map((e) => e['fullFrame']), [false, null]);
+    });
+
+    test('a null from ImageIO does not start the plugin', () async {
+      phone(room: 300 << 20, refuse: false);
+      await encode();
+      expect(encodes, hasLength(1));
+      expect(plugin.calls, isEmpty);
+    });
   });
 }

@@ -73,6 +73,11 @@ Future<VideoEditResult> videoEdit({
 double videoEditProgress({required String job}) =>
     DarkLib.instance.api.crateApiVideoVideoEditProgress(job: job);
 
+/// Makes `job` known before `video_edit` is sent, so a cancel that comes
+/// while the call is in flight is not lost. `video_edit` removes it.
+void videoEditRegister({required String job}) =>
+    DarkLib.instance.api.crateApiVideoVideoEditRegister(job: job);
+
 /// Asks a running edit to stop; it throws `cancelled` at its next chunk.
 void videoEditCancel({required String job}) =>
     DarkLib.instance.api.crateApiVideoVideoEditCancel(job: job);

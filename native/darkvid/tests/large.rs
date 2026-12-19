@@ -202,3 +202,58 @@ fn a_trim_past_4_gb_writes_64_bit_offsets() {
     assert_eq!(last, first + 44 * SIZE as u64);
     assert!(last > u32::MAX as u64);
 }
+
+#[test]
+fn a_cancel_stops_a_long_run_within_one_buffer() {
+    // C1: one contiguous run of 4.5 GB. Before, the cancel was asked only
+    // after the whole run was copied.
+    let probe = header(0).len() as u64;
+    let head = {
+        let mut h = header(probe + 16);
+        let total = SAMPLES as u64 * SIZE as u64 + 16;
+        h.extend_from_slice(&1u32.to_be_bytes());
+        h.extend_from_slice(b"mdat");
+        h.extend_from_slice(&total.to_be_bytes());
+        h
+    };
+    let len = head.len() as u64 + SAMPLES as u64 * SIZE as u64;
+    let mut src = Virtual { head, len, pos: 0 };
+    let mut dst = Head::default();
+    let plan = EditPlan {
+        trim: Some((1_000_000, 46_000_000)),
+        crop: None,
+        cover: None,
+    };
+    let mut calls = 0;
+    let r = edit(&mut src, &mut dst, &plan, &mut |_| {
+        calls += 1;
+        calls < 3
+    });
+    assert_eq!(r.unwrap_err(), darkvid::Error::Cancelled);
+    assert_eq!(calls, 3, "no call after the cancel");
+    // The header, then two 1 MiB buffers (the first call is before writing).
+    assert!(dst.total < 3 << 20, "{} bytes written", dst.total);
+}
+
+#[test]
+fn a_cancel_before_writing_writes_nothing() {
+    let src = header(0);
+    let len = src.len() as u64;
+    let mut dst = Head::default();
+    let r = edit(
+        &mut Virtual {
+            head: src,
+            len,
+            pos: 0,
+        },
+        &mut dst,
+        &EditPlan {
+            trim: Some((1_000_000, 2_000_000)),
+            crop: None,
+            cover: None,
+        },
+        &mut |_| false,
+    );
+    assert_eq!(r.unwrap_err(), darkvid::Error::Cancelled);
+    assert_eq!(dst.total, 0);
+}

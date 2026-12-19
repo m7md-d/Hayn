@@ -227,6 +227,11 @@ import VideoToolbox
               result(stripped.map { FlutterStandardTypedData(bytes: $0) })
             }
           }
+        // G2 device test: fail the tiles or the metadata copy after them.
+        // Unoptimised (debug) builds only; Runner sets no DEBUG condition.
+        case "debugHeicTilesFailure" where _isDebugAssertConfiguration():
+          ImageEncoderNative.debugFailure = args?["mode"] as? String
+          result(true)
         case "encodeImage":
           guard let typed = args?["bytes"] as? FlutterStandardTypedData,
                 let format = args?["format"] as? String else {
@@ -242,15 +247,24 @@ import VideoToolbox
           let bitDepth = (args?["bitDepth"] as? NSNumber)?.intValue ?? 0
           let toSdr = (args?["toSdr"] as? Bool) ?? false
           let bakeOrientation = (args?["bakeOrientation"] as? Bool) ?? false
+          let fullFrame = (args?["fullFrame"] as? Bool) ?? true
           let data = typed.data
           DispatchQueue.global(qos: .userInitiated).async {
+            var needsFullFrame = false
             let out = ImageEncoderNative.encode(
               data, format: format, quality: quality,
               keepMetadata: keepMetadata, keepOriginalTime: keepTime,
               targetDepth: bitDepth, toSdr: toSdr,
-              bakeOrientation: bakeOrientation)
+              bakeOrientation: bakeOrientation,
+              fullFrameAdmitted: fullFrame, needsFullFrame: &needsFullFrame)
             DispatchQueue.main.async {
-              result(out.map { FlutterStandardTypedData(bytes: $0) })
+              if needsFullFrame {
+                result(FlutterError(
+                  code: "needsFullFrame",
+                  message: "full-frame 16-bit redraw not admitted", details: nil))
+              } else {
+                result(out.map { FlutterStandardTypedData(bytes: $0) })
+              }
             }
           }
         case "probeImage":
@@ -722,11 +736,20 @@ private enum MetadataStripper {
 ///
 /// Returns nil if the source can't be decoded or the format isn't writable on
 /// this OS (e.g. a device with no HEVC encoder) — the Dart side then falls back.
+///
+/// [fullFrameAdmitted]: false when the caller's memory admission covers only
+/// the tiles. A 10-bit HEIC that would need the full-frame 16-bit redraw
+/// then returns nil with [needsFullFrame] set, before drawing, so the caller
+/// can grow its admission first (G2).
 private enum ImageEncoderNative {
+  /// Debug builds only (`debugHeicTilesFailure`): "tiles" or "metadata".
+  static var debugFailure: String?
+
   static func encode(
     _ data: Data, format: String, quality: Int, keepMetadata: Bool,
     keepOriginalTime: Bool, targetDepth: Int, toSdr: Bool,
-    bakeOrientation: Bool = false
+    bakeOrientation: Bool = false,
+    fullFrameAdmitted: Bool, needsFullFrame: inout Bool
   ) -> Data? {
     let wantLazySource = targetDepth == 10 && format.lowercased() == "heic"
     let srcOpts: CFDictionary? = wantLazySource
@@ -781,7 +804,7 @@ private enum ImageEncoderNative {
     if wantTiledHeic10 {
       let srcOri =
         (srcProps?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
-      if let tiled = HeicTilesNative.encode(
+      if Self.debugFailure != "tiles", let tiled = HeicTilesNative.encode(
         source: source, srcProps: srcProps, cropRect: nil,
         orientation: srcOri, quality: quality, tenBit: true
       ) {
@@ -790,7 +813,7 @@ private enum ImageEncoderNative {
             + "\(data.count) → \(tiled.count)")
           return tiled
         }
-        if let withMeta = Self.copyMetadataLossless(
+        if Self.debugFailure != "metadata", let withMeta = Self.copyMetadataLossless(
           from: source, onto: tiled, keepOriginalTime: keepOriginalTime
         ) {
           NSLog("hayn/encode: tiled-heic10+meta q\(quality) ori\(srcOri) "
@@ -807,6 +830,15 @@ private enum ImageEncoderNative {
         return nil
       }
       NSLog("hayn/encode: tiled-heic10 failed; full-frame redraw")
+    }
+
+    // The 16-bit redraw below (with the orientation bake before it) is the
+    // full-frame cost the tiles avoid: only once it was admitted (G2).
+    if targetDepth == 10 && format.lowercased() == "heic"
+      && image.bitsPerComponent <= 8 && !fullFrameAdmitted {
+      NSLog("hayn/encode: full-frame heic10 not admitted at \(image.width)x\(image.height)")
+      needsFullFrame = true
+      return nil
     }
 
     // When DarkLib will carry canonical metadata afterwards, pixels must be
@@ -858,10 +890,13 @@ private enum ImageEncoderNative {
     }
 
     let q = max(0.0, min(1.0, Double(quality) / 100.0))
-    let props = Self.buildProperties(
+    var props = Self.buildProperties(
       srcProps, quality: q,
       keepMetadata: keepMetadata, keepOriginalTime: keepOriginalTime,
       bakeOrientation: bakeOrientation)
+    // The source's Depth (8) copied with its metadata made ImageIO write the
+    // 16-bit redraw as an 8-bit HEIC (IMG-68).
+    if force10Bit { props.removeValue(forKey: kCGImagePropertyDepth) }
     CGImageDestinationAddImage(dest, image, props as CFDictionary)
 
     // The HDR gain map (Apple stores HDR as a base image + this auxiliary) is

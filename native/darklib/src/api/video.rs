@@ -304,7 +304,18 @@ pub fn video_edit(
     start_us: i64,
     end_us: i64,
 ) -> Result<VideoEditResult, String> {
-    jobs().lock().unwrap().insert(job.clone(), (0.0, false));
+    // Registered by `video_edit_register` before the call was sent, so a
+    // cancel that came while it was in flight is already here (C1).
+    if jobs()
+        .lock()
+        .unwrap()
+        .entry(job.clone())
+        .or_insert((0.0, false))
+        .1
+    {
+        jobs().lock().unwrap().remove(&job);
+        return Err(error(video::Error::Cancelled));
+    }
     let plan = EditPlan {
         trim: (end_us > 0).then_some((start_us, end_us)),
         ..EditPlan::default()
@@ -325,6 +336,10 @@ pub fn video_edit(
             }
         })
         .map_err(error)?;
+        // A cancel after the last buffer: no sync, no result.
+        if jobs().lock().unwrap().get(&job).is_none_or(|e| e.1) {
+            return Err(error(video::Error::Cancelled));
+        }
         w.into_inner()
             .map_err(|_| "unsupported:cannot write output".to_string())?
             .sync_all()
@@ -351,6 +366,13 @@ pub fn video_edit(
 #[flutter_rust_bridge::frb(sync)]
 pub fn video_edit_progress(job: String) -> f64 {
     jobs().lock().unwrap().get(&job).map_or(0.0, |e| e.0)
+}
+
+/// Makes `job` known before `video_edit` is sent, so a cancel that comes
+/// while the call is in flight is not lost. `video_edit` removes it.
+#[flutter_rust_bridge::frb(sync)]
+pub fn video_edit_register(job: String) {
+    jobs().lock().unwrap().insert(job, (0.0, false));
 }
 
 /// Asks a running edit to stop; it throws `cancelled` at its next chunk.

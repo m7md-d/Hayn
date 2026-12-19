@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:ffmpeg_kit_flutter_new_min/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/ffprobe_session.dart';
 import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
@@ -28,17 +29,29 @@ import '../../../core/diagnostics/media_diagnostics.dart';
 class FfmpegRun {
   FfmpegRun._(this._sessionId, this._done);
 
+  @visibleForTesting
+  FfmpegRun.forTest(int sessionId, Future<bool> done) : this._(sessionId, done);
+
   final int? _sessionId;
   final Future<bool> _done;
+
+  /// The one cancel worker of this session, shared by every caller (C3).
+  Future<void>? _cancelling;
 
   /// Completes true when FFmpeg returned success (exit 0), false on error OR
   /// cancellation — the caller treats both as "no output produced".
   Future<bool> get success => _done;
 
   /// Ask FFmpeg to stop this session; [success] then completes false.
-  Future<void> cancel() async {
+  Future<void> cancel() {
     final id = _sessionId;
-    if (id == null) return;
+    if (id == null) return Future.value();
+    return _cancelling ??= _cancel(id);
+  }
+
+  Future<void> _cancel(int id) async {
+    // One listener on the session for the whole loop: a Future.any per round
+    // added one each time, held until the session ended (C3).
     var finished = false;
     unawaited(_done.whenComplete(() => finished = true));
     try {
@@ -48,10 +61,8 @@ class FfmpegRun {
       // costs nothing on a running session.
       while (!finished) {
         await FFmpegKit.cancel(id);
-        await Future.any([
-          _done,
-          Future<void>.delayed(const Duration(milliseconds: 50)),
-        ]);
+        if (finished) break;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
       }
     } finally {
       // Even a rejected cancel request must not trigger cleanup while the

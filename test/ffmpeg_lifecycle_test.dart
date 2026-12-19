@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ffmpeg_kit_flutter_new_min/abstract_session.dart';
@@ -153,4 +155,56 @@ void main() {
       expect(returned, isTrue);
     },
   );
+
+  test('a long cancel keeps one listener on the session (C3)', () async {
+    // The callback does not come for 100 rounds of asking.
+    final done = Completer<bool>();
+    final session = _Counting(done.future);
+    final run = FfmpegRun.forTest(++nextId, session);
+    lostCancels = 1 << 30;
+    final cancel = run.cancel();
+    for (var i = 0; i < 400 && cancelCalls < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(cancelCalls, greaterThanOrEqualTo(100));
+    expect(session.listeners, 1, reason: 'listeners grew with the rounds');
+    expect(identical(run.cancel(), cancel), isTrue, reason: 'second worker');
+    done.complete(false);
+    await cancel;
+    expect(await run.success, isFalse);
+  }, timeout: const Timeout(Duration(seconds: 30)));
+}
+
+/// Counts what listens to the session's end.
+class _Counting implements Future<bool> {
+  _Counting(this._inner);
+  final Future<bool> _inner;
+  var listeners = 0;
+
+  @override
+  Future<R> then<R>(FutureOr<R> Function(bool) onValue, {Function? onError}) {
+    listeners++;
+    return _inner.then(onValue, onError: onError);
+  }
+
+  @override
+  Future<bool> whenComplete(FutureOr<void> Function() action) {
+    listeners++;
+    return _inner.whenComplete(action);
+  }
+
+  @override
+  Future<bool> catchError(Function onError, {bool Function(Object)? test}) {
+    listeners++;
+    return _inner.catchError(onError, test: test);
+  }
+
+  @override
+  Future<bool> timeout(
+    Duration limit, {
+    FutureOr<bool> Function()? onTimeout,
+  }) => _inner.timeout(limit, onTimeout: onTimeout);
+
+  @override
+  Stream<bool> asStream() => _inner.asStream();
 }

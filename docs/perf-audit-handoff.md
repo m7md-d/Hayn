@@ -149,6 +149,8 @@
 
 ### G2 · P0-04 · تبدّل كلفة HEIC على iOS
 
+- **الحالة (2026-12-20)** — تُحقق منه في الكود وأُصلح منع السقوط غير المحجوز: [IMG-67](14-ISSUES.md#img-67--p0--إعادة-رسم-heic-الكاملة-خارج-الحجز-على-ios-g2). المعاملات وD-RAM كما هما. نتائج الجهاز في البند نفسه، ومعها عيب سابق ظهر في الاختبار وأُصلح: [IMG-68](14-ISSUES.md#img-68--p1--إعادة-رسم-heic-بعشر-بتات-مع-ميتاداتا-imageio-تخرج-8-بت).
+
 - **المسار** — `lib/features/image_ops/data/image_encoder.dart`، `memoryEstimate → _admitted → _tryEncode` → `lib/features/image_ops/data/native_image_encoder.dart`، `NativeImageEncoder.encode` → `ios/Runner/AppDelegate.swift`، `ImageEncoderNative.encode → HeicTilesNative.encode → redraw16Bit` (~778–848). عند nil راجع `FlutterImageCompress.compressWithList` في Dart أيضًا.
 - **الدليل** — [Verified] حجز 2 بايت/بكسل لمصدر JPEG/HEIC مؤهل، 8 إلى 10 بت. فشل البلاطات أو نسخ البيانات بعدها يسمح بإعادة رسم كاملة حتى 50,000,000 بكسل دون grow. [Calculated] عند 48 MP تكون حصة البكسلات 96 MB، وسطح 64 bpp وحده 384 MB، ومعامل المسار الكامل 768 MB، مع استبعاد حد بايتات المصدر المشترك.
 - **الثابت والنطاق** — اطلب زيادة مؤكدة قبل الرسم أو ارفض المسار المكلف. اجعل رفض الذاكرة نهائيًا عبر الإضافة البديلة أيضًا. لا تغيّر Main10 أو الاتجاه أو حمل gain map أو خيار العمق الصريح. لا توسّع حكم iOS إلى Android.
@@ -297,6 +299,8 @@
 
 ### C1 · P1-07 · إلغاء قص الفيديو بلا ترميز
 
+- **الحالة (2026-12-20)** — تُحقق منه في الكود وأُصلح: [VID-41](14-ISSUES.md#vid-41--p1--إلغاء-قص-الفيديو-يضيع-قبل-التسجيل-والتنظيف-لا-ينتظر-الكاتب-c1). نتائج الجهاز في البند نفسه.
+
 - **المسار** — `lib/features/video_ops/data/video_edit_task.dart`، `VideoEditTask.run → videoFacts → edit` غير المنتظر. يصل `cancel/cleanup` من `lib/core/isolates/task_runner.dart`، `TaskRunner._stopAndClean`. في `native/darklib/src/api/video.rs`، `jobs → video_edit/video_edit_cancel` → `native/darkvid/src/edit.rs`، `edit` (~1867).
 - **الدليل** — [Verified] يفحص Dart الإلغاء قبل facts ثم يمر بانتظارات حتى الإطلاق. لا يغيّر cancel سجلًا غير موجود، ويُدخل Rust سجلًا جديدًا عند البدء. يفحص progress الإلغاء بعد run كامل رغم النسخ بمخزن 1 MiB. قد ينتهي الاشتراك عند yield قبل اكتمال المستقبل المنفصل.
 - **الثابت والنطاق** — اربط الإلغاء بهوية صالحة قبل الإرسال، وأعد الفحص بعد التحضير، وانتظر نهاية الكاتب قبل حذف الخرج أو تحرير المصدر. أضف نقاط توقف في العمل الطويل. احتفظ بنهاية واحدة ورفض الحفظ بعد الإلغاء واحترام irreversibleDone. لا تغيّر خوارزمية القص أو ترتيب العينات.
@@ -316,6 +320,8 @@
 <a id="c3"></a>
 
 ### C3 · P1-07 · انتظار callback من FFmpeg
+
+- **الحالة (2026-12-20)** — أُصلح جزء المستمعين وحده: [VID-42](14-ISSUES.md#vid-42--p1--مستمع-لكل-جولة-في-حلقة-إلغاء-ffmpeg-c3). إثبات نهاية بديلة باقٍ مفتوحًا على D-END.
 
 - **المسار** — `lib/features/video_ops/data/ffmpeg_runner.dart`، `FfmpegRunner.run → FFmpegKit.executeWithArgumentsAsync → FfmpegRun.success/cancel`، FF. المستهلكون M1 وN1 وV3 و`lib/features/video_ops/data/remove_audio_task.dart`، `RemoveAudioTask.cancel`.
 - **الدليل** — [Verified] يعيد cancel الطلب كل 50 ms حتى `_done` وينتظره في finally. كل Future.any يعيد تسجيل then مع المستقبل نفسه. راجعت Dart SDK 3.14.0 المحلي، `lib/async/future.dart`، `Future.any` (~656). لا يوجد في هذا المسار مصدر ثانٍ لإثبات انتهاء الجلسة.

@@ -51,9 +51,12 @@ class VideoEditTask extends VideoTask {
   String? _outPath;
   File? _leasedInput;
 
+  /// The DarkVid call, until it returned: the writer is done with the output
+  /// and the reader with the source only then (C1).
+  Future<void>? _edit;
+
   /// What DarkVid reported, for diagnostics and tests.
   rust.VideoEditResult? result;
-
 
   @override
   bool get canRetry => true;
@@ -104,6 +107,11 @@ class VideoEditTask extends VideoTask {
     );
     _outPath = out;
 
+    // A cancel during the preparation stops here. From the registration on,
+    // a cancel reaches the job even while the call is still on its way (C1).
+    if (_cancelled) return;
+    rust.videoEditRegister(job: id);
+
     // The edit runs on the FRB pool; its progress is polled by job id.
     rust.VideoEditResult? result;
     Object? failure;
@@ -124,7 +132,7 @@ class VideoEditTask extends VideoTask {
       }
     }
 
-    unawaited(edit());
+    _edit = edit();
     while (!done) {
       await Future<void>.delayed(const Duration(milliseconds: 150));
       if (done) break;
@@ -202,6 +210,8 @@ class VideoEditTask extends VideoTask {
 
   @override
   Future<void> cleanup() async {
+    // A cancelled stream ends at a yield while DarkVid may still be copying.
+    await _edit;
     try {
       if (_outPath case final path?) {
         final file = File(path);
