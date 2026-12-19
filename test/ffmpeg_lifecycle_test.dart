@@ -20,6 +20,7 @@ void main() {
   var failCancel = false;
   var lostCancels = 0;
   var cancelCalls = 0;
+  var probeOutput = '{}';
   setUp(() {
     cancelled = false;
     failReturnCode = false;
@@ -30,7 +31,10 @@ void main() {
     messenger.setMockMethodCallHandler(channel, (call) async {
       switch (call.method) {
         case 'ffmpegSession':
+        case 'ffprobeSession':
           return {'sessionId': ++nextId, 'createTime': 0};
+        case 'abstractSessionGetAllLogsAsString':
+          return probeOutput;
         case 'getPlatform':
           return 'test';
         case 'getArch':
@@ -69,6 +73,48 @@ void main() {
       }),
     );
   }
+
+  void finishProbe(int id) {
+    FFmpegKitFactory.getFFprobeSessionCompleteCallback(id)!(
+      AbstractSession.createFFprobeSessionFromMap({
+        'sessionId': id,
+        'command': '-probe',
+      }),
+    );
+  }
+
+  // T1: the fallback index hands over its session, read off the caller.
+  test('the FFprobe index returns the frames from the start', () async {
+    probeOutput =
+        '{"format":{"start_time":"0.5"},"frames":['
+        '{"best_effort_timestamp_time":"0.5"},'
+        '{"best_effort_timestamp_time":"0.6"},'
+        '{"best_effort_timestamp_time":"0.6"}]}';
+    FfmpegRun? run;
+    final times = FfmpegRunner.stillFrameTimes(
+      '/v.mp4',
+      onStarted: (r) => run = r,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(run, isNotNull);
+    finishProbe(nextId);
+    expect(await times, [0, 100000]);
+  });
+
+  test('cancelled, the FFprobe index stops and fails', () async {
+    FfmpegRun? run;
+    final times = FfmpegRunner.stillFrameTimes(
+      '/v.mp4',
+      onStarted: (r) => run = r,
+    ).then<Object>((t) => t, onError: (Object e) => e);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    final cancel = run!.cancel();
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(cancelled, isTrue, reason: 'the session was asked to stop');
+    finishProbe(nextId);
+    await cancel;
+    expect(await times, isFormatException);
+  });
 
   test('cancellation waits for native completion before returning', () async {
     final run = await FfmpegRunner.run(['-test']);

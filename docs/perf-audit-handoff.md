@@ -178,6 +178,9 @@
 
 ### B1 · P1-01 · ذاكرة مقارنة المتحركات
 
+- **قرار المستخدم (2026-12-20)، لا يُفتح** — تجهيز الإطارات كلها قبل التشغيل، وحد العرض 2048 (`_maxEdge`)، مقصودان: سرعة الحركة حقيقية والطرفان متزامنان مهما كانت قوة الجوال أو سرعة فك الصيغة ([ANIM-10](14-ISSUES.md#anim-10--معاينتا-ضغط-الصورة-المتحركة-تخرجان-عن-التزامن)، وقرار 2026-12-12: إطارات جاهزة، وPNG إذا لم تتسع، وجاهزة حيث لا يعطي النظام رقمًا). لا نافذة أزواج ولا تشغيل قبل اكتمال الفك. ما يُطلب من B1: ألا تُقتل العملية بنفاد الذاكرة.
+- **الحالة (2026-12-20)** — أُصلح ضمن القرار: [ANIM-14](14-ISSUES.md#anim-14--p1--تراكم-png-في-مقارنة-التحريك-بلا-سقف-b1). نسخ `_AvifCodec._readFrame` قبل المقاس لم يُمس.
+
 - **المسار** — `lib/features/animated/presentation/compress_animation_screen.dart`، `_CompressAnimationState._refresh → PhotoAnimationTask.preview` → `lib/features/animated/presentation/animation_comparison_player.dart`، `AnimationComparisonPlayer.prepare → _toPng/play/_tick/_load` → `lib/features/animated/data/image_sequence.dart`، `openImageSequence → _BoundedCodec/_AvifCodec`.
 - **الدليل** — [Verified] بعد فحص الزوج الأول يخزن المشغل كل الأزواج كصور أو PNG. عند غياب قراءة الذاكرة يبقيها جاهزة. لا حد لتراكم PNG. يحدّ 2048 ضلع العرض فقط. ينسخ `_AvifCodec._readFrame` بيانات RGBA قبل تطبيق المقاس. [Calculated] 250 زوجًا بالقياس المعروض 1920×1080 تساوي 3.86 GiB خامًا عند 8 بايتات لكل موضع في الزوج.
 - **الثابت والنطاق** — نافذة أزواج محدودة بالبايتات تشمل الجاري فكّه. أبقِ ساعة واحدة، عرض الطرفين بنفس الفهرس، مدد المصدر والتكرار، التخلص والمزج، التخطي عند التأخر، التكبير والمنزلق، وتحرير المقارنة قبل مهمة الحفظ. لا تعِد توقيت الملف ولا تقلّل أبعاد التصدير.
@@ -198,6 +201,8 @@
 
 ### T1 · P1-02 · فهرسة كل إطارات الفيديو
 
+- **الحالة (2026-12-20)** — أُصلح: [VID-43](14-ISSUES.md#vid-43--p1--فهرسة-إطارات-الفيديو-بفك-كل-إطار-t1). تحقق الهاتف في [17-TODO](17-TODO.md).
+
 - **المسار** — `lib/features/video_ops/presentation/widgets/video_trim_controls.dart`، `VideoTrimControls.build` → `lib/features/video_ops/presentation/widgets/video_timeline.dart`، `_VideoTimelineState.initState → _index`. المدخل الثاني `lib/features/animated/presentation/still_frame_screen.dart`، `_StillFrameScreenState._load` → `lib/features/animated/data/still_frame_source.dart`، `StillFrameSource.indexVideo`. يلتقيان في `lib/features/video_ops/data/ffmpeg_runner.dart`، `FfmpegRunner.stillFrameTimes` (~164) → FF.
 - **الدليل** — [Verified] يطلب `show_frames` للملف كاملًا ثم getOutput وjsonDecode والقوائم على isolate المستدعي. لا يُحتفظ بجلسة FFprobe لإيقافها. [Measured] فتح مصدر 1800 إطار استغرق 4.72 ث على iPhone 13 Pro و3.97 ث على Galaxy S25 Edge في [تجربة 7 ديسمبر](features/F4-animated-images.md#L162). موضع القياس `integration_test/animation_qa_test.dart`، `videoIndex`.
 - **الثابت والنطاق** — استخدم فهرس العرض من الحاوية حين يطابق التوقيت، وقيّد المسار الاحتياطي وألغِه عند الخروج. احفظ ترتيب العرض وطرح `start_time` وتمييز VFR وB-frames وedit lists والمسارات المرفقة. يحظر استخراج HDR غير المحوّل مع السماح بفهرسة شريط القص. لا تعتمد متوسط FPS ولا تُعد تصميم المحرر.
@@ -206,6 +211,8 @@
 <a id="t2"></a>
 
 ### T2 · P1-02 · انتظار المصغرات وبدء جلسة لكل طلب
+
+- **الحالة (2026-12-20)** — أُصلح فك الانتظار وتكرار الإطار: [VID-44](14-ISSUES.md#vid-44--p1--مصغرات-شريط-القص-تنتظر-الفهرس-وتُقرأ-مرتين-t2). جمع قراءات الشريط في جلسة واحدة لم يُنفذ، وهو بانتظار المستخدم (البند نفسه).
 
 - **المسار** — `lib/features/video_ops/presentation/widgets/video_timeline.dart`، `_VideoTimelineState._thumbnail → _decoding.then`، أو `lib/features/animated/data/still_frame_source.dart`، `StillFrameSource.read → _videoFrame` → `lib/features/video_ops/data/ffmpeg_runner.dart`، `FfmpegRunner.videoStill`. راجع `lib/features/animated/data/export_still_frame_task.dart`، `ExportStillFrameTask.run`.
 - **الدليل** — [Verified] أول قيمة لـ`_decoding` هي مستقبل الفهرسة. لكل زمن غير مخزّن يبدأ FFmpeg مع seek ويكتب PNG مؤقتًا ثم يقرؤه ويحذفه. سقف 28 مدخلًا لا يختصر الكلفة عند تغير المواضع.
@@ -216,6 +223,8 @@
 
 ### M1 · P1-03 · تخزين التسلسل الوسيط
 
+- **الحالة (2026-12-20)** — أُصلح نسخ PNG لـGIF وحده: [ANIM-16](14-ISSUES.md#anim-16--p1--تسلسل-الفيديو-الوسيط-للصورة-المتحركة-بلا-حد-للقرص-m1). فحص المساحة قبل الاستخراج بانتظار المستخدم (نص رسالة الفشل)، والنافذة المحدودة لم تُنفذ.
+
 - **المسار** — `lib/features/video_ops/presentation/video_editor_screen.dart`، `_VideoEditorScreenState._exportAnimation` → `lib/features/animated/data/photo_animation_task.dart`، `PhotoAnimationTask.fromVideo → run → _readVideoSequence → _ffmpeg → _writeFrame → _encodeFrames → _assemble`. للمتحرك الحالي تبدأ `preview/run` من `_prepareSequence`. يقرأ `native/darklib/src/api/avif_sequence.rs`، `encode → read_frame` ملفات RGBA بالتتابع.
 - **الدليل** — [Verified] يستخرج الفيديو كل PNG قبل أول حجز للتحويل. يقرأ الأول لتحديد الأبعاد، ويعيد نسخ GIF، ويفك PNG إلى ملفات RGBA لـAVIF. تُحذف كل PNG بعد تحويلها. يبقى تسلسل RGBA كاملًا على القرص قبل الترميز. يقرأ `_assemble` ناتج AVIF كاملًا أيضًا، حتى حين يستخدم `run` على iOS مسار الملف عبر `GallerySaver.saveImageFile` في `lib/features/image_ops/data/gallery_saver.dart`. [Calculated] عند 25 fps و1920×1080، حجم RGBA وحده 1.93 GiB لعشر ثوانٍ و11.59 GiB لدقيقة. العشر ثوانٍ اختيار ابتدائي.
 - **الثابت والنطاق** — ابدأ بميزانية قرص قبل الاستخراج ومنع نسخ PNG المكرر لـGIF، ثم عالج كل صيغة في جلسة مستقلة بنافذة إنتاج واستهلاك محدودة. احتفظ بترتيب الإطارات والقص والتدوير وfps ورفض PQ/HLG/Dolby Vision غير المحوّل ومدة آخر إطار والتقدم. لا تحذف ملفًا يقرأه المنتج، ولا تغيّر جودة المرمز. احتفظ باستيراد AVIF كملف في PhotoKit وببايتات المعاينة حيث يلزم.
@@ -224,6 +233,8 @@
 <a id="m2"></a>
 
 ### M2 · P1-03 · تجميع WebP
+
+- **الحالة (2026-12-20)** — أُصلح: [ANIM-15](14-ISSUES.md#anim-15--p1--إطارات-webp-المتحرك-تعبر-الجسر-كاملة-m2). المدخلات باقية في الذاكرة الأصلية حتى الكتابة.
 
 - **المسار** — `lib/features/animated/data/photo_animation_task.dart`، `_assemble`، فرع WebP → `muxPhotoWebp` عبر FB → `native/darklib/src/api/animation.rs`، `mux_photo_webp → WebPMuxPushFrame → WebPMuxAssemble`.
 - **الدليل** — [Verified] تجمع Dart جميع الإطارات المضغوطة، ويمرّرها FB إلى متجهات Rust. يستعير libwebp-sys البيانات مع `copy_data` صفرًا حتى التجميع. تُنسخ النتيجة قبل WebPDataClear. تقدير `animationEncodeEstimate` يحسب حجم الإطارات في هذه الصيغة.
@@ -398,6 +409,8 @@
 
 ### R1 · P2-02 · هرم AVIF كامل على القرص
 
+- **الحالة (2026-12-20)** — أُصلحت إعادة القراءة: [IMG-69](14-ISSUES.md#img-69--p2--هرم-avif-يُقرأ-من-القرص-لبناء-كل-مستوى-r1). تقييد القرص وإيقاف البناء عند الإغلاق لم يُنفذا (يحتاجان الجسر).
+
 - **المسار** — `lib/features/library/presentation/asset_detail_screen.dart`، `_AssetPageState._loadFullRes` → `lib/features/image_ops/data/region_image.dart`، `RegionImage.open → _DarkLibRegion.open → RegionImage._tempFile` → `lib/core/darklib/darklib.dart`، `DarkLibCore.openRegion` → `native/darklib/src/api/region.rs`، `RegionReader::open` → `native/darklib/src/engine/codec/region.rs`، `AvifRegion::open → open_whole → PyramidWriter::rows/finish`.
 - **الدليل** — [Verified] تُكتب البايتات المضغوطة ثم يقرأها Rust كاملة. يكتب العنصر المفرد RGBA ويقرأ المستوى السابق لتصغير التالي حتى `PYRAMID_FLOOR`=256. للشبكة `open_grid` مختلف. [Calculated] للأبعاد العادية يقترب المجموع من 4×(1+¼+…) ≈ 5.33 بايت/بكسل، نحو 244 MiB عند 48 MP. [Measured] فتح 4032×3024 على S25 Edge استغرق 537 ms وارتفعت الذاكرة 100 MB [في تجربة العرض](18-PERFORMANCE.md#L186).
 - **الثابت والنطاق** — قلّل إعادة قراءة المستويات بتغذيتها من الأشرطة أو أجّل المستويات غير المستخدمة. قيّد القرص وأوقف البناء المتقادم. حافظ على التقريب للأبعاد الفردية ووزن ألفا وICC والاتجاه والإحداثيات والعرض في مستويات التكبير. لا تدّعِ فكًا عشوائيًا لعنصر AV1 مفرد ولا تغيّر cache الشبكة.
@@ -464,6 +477,8 @@
 <a id="v3"></a>
 
 ### V3 · P2-05 · تطبيع الفيلم المجزأ لكل معاينة
+
+- **الحالة (2026-12-20)** — لم يُنفذ، بانتظار المستخدم. إعادة الاستعمال تجعل النسخة المطبّعة تعيش بعد المهمة، فتحتاج مالكًا جديدًا. على Android ‏`VideoSource.retain/release` لا يعدّ شيئًا، لأن الملف ملف المعرض نفسه. والمدة إما جلسة المحرر أو حتى مسح آخر معاينة من المهام، وفي الحالتين نسخة كاملة من الفيديو تبقى على القرص أطول. والوصف الحالي: تُحذف عند انتهاء المهمة ([27-VIDEO-RESEARCH](27-VIDEO-RESEARCH.md)).
 
 - **المسار** — `lib/features/video_ops/presentation/video_editor_screen.dart`، `_VideoEditorScreenState._prepareReview` → `lib/features/video_ops/data/video_compress_task.dart`، `VideoCompressTask.run → encode → FfmpegRunner.run → rust.videoFacts → VideoEncoderChannel` (~333–427). ملكية المصدر في `lib/features/video_ops/data/video_source.dart`، `VideoSource.current/verifyRevision/retain/release`.
 - **الدليل** — [Verified] عند fragmented على Android، أو على iOS مع صوت، يعيد FF تغليف كل المسارات مع copyts قبل تطبيق نطاق المعاينة لدى المرمّز. يُحذف مجلد التطبيع في finally. طلب نطاق ثانٍ يبدأ تطبيعًا جديدًا.

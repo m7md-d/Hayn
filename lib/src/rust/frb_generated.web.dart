@@ -159,9 +159,6 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
-  List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
-
-  @protected
   List<MetaKind> dco_decode_list_meta_kind(dynamic raw);
 
   @protected
@@ -172,6 +169,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   Int32List dco_decode_list_prim_i_32_strict(dynamic raw);
+
+  @protected
+  Int64List dco_decode_list_prim_i_64_strict(dynamic raw);
 
   @protected
   List<int> dco_decode_list_prim_u_32_loose(dynamic raw);
@@ -213,6 +213,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   VideoCompressRegion? dco_decode_opt_box_autoadd_video_compress_region(
     dynamic raw,
   );
+
+  @protected
+  Int64List? dco_decode_opt_list_prim_i_64_strict(dynamic raw);
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
@@ -408,11 +411,6 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
-  List<Uint8List> sse_decode_list_list_prim_u_8_strict(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<MetaKind> sse_decode_list_meta_kind(SseDeserializer deserializer);
 
   @protected
@@ -423,6 +421,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   Int32List sse_decode_list_prim_i_32_strict(SseDeserializer deserializer);
+
+  @protected
+  Int64List sse_decode_list_prim_i_64_strict(SseDeserializer deserializer);
 
   @protected
   List<int> sse_decode_list_prim_u_32_loose(SseDeserializer deserializer);
@@ -468,6 +469,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   VideoCompressRegion? sse_decode_opt_box_autoadd_video_compress_region(
     SseDeserializer deserializer,
   );
+
+  @protected
+  Int64List? sse_decode_opt_list_prim_i_64_strict(SseDeserializer deserializer);
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
@@ -693,12 +697,6 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_list_prim_u_8_strict(
-    List<Uint8List> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_meta_kind(List<MetaKind> self, SseSerializer serializer);
 
   @protected
@@ -716,6 +714,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   @protected
   void sse_encode_list_prim_i_32_strict(
     Int32List self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_i_64_strict(
+    Int64List self,
     SseSerializer serializer,
   );
 
@@ -785,6 +789,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_video_compress_region(
     VideoCompressRegion? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_list_prim_i_64_strict(
+    Int64List? self,
     SseSerializer serializer,
   );
 

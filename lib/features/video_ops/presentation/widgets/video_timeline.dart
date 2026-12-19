@@ -9,6 +9,7 @@ import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
 import '../../../../core/diagnostics/media_diagnostics.dart';
 import '../../data/ffmpeg_runner.dart';
+import '../../data/frame_times.dart';
 
 class VideoTimeline extends StatefulWidget {
   const VideoTimeline({
@@ -50,8 +51,11 @@ class _VideoTimelineState extends State<VideoTimeline> {
   late List<double> _boundaries = [0, widget.duration];
   bool _indexed = false;
   final _thumbnails = <int, Future<Uint8List?>>{};
+  // FFmpeg and FFprobe sessions here run one after another (UI follow-up,
+  // 2026-12-08); the index from the tables is not one of them (T2).
   Future<void> _decoding = Future.value();
   FfmpegRun? _decodingFrame;
+  FfmpegRun? _indexing;
 
   int? _pointer;
   bool? _opening;
@@ -79,28 +83,52 @@ class _VideoTimelineState extends State<VideoTimeline> {
   @override
   void initState() {
     super.initState();
-    if (widget.path case final path?) {
-      _decoding = _index(path);
-    }
+    if (widget.path case final path?) unawaited(_index(path));
   }
 
   Future<void> _index(String path) async {
     try {
-      final timestamps = await FfmpegRunner.stillFrameTimes(
-        path,
-        allowHdr: true,
-      );
-      if (!mounted || timestamps.isEmpty) return;
+      var timestamps = await VideoFrameTimes.fromTables(path, allowHdr: true);
+      if (timestamps == null && mounted) {
+        // FFprobe decodes every frame: after the thumbnails already asked
+        // for, and before the next, cancelled when the strip goes (T1).
+        final probe = _decoding.then<List<int>>(
+          (_) => mounted
+              ? FfmpegRunner.stillFrameTimes(
+                  path,
+                  allowHdr: true,
+                  onStarted: (run) {
+                    _indexing = run;
+                    if (!mounted) unawaited(run.cancel());
+                  },
+                )
+              : const <int>[],
+        );
+        _decoding = probe.then<void>((_) {}, onError: (_) {});
+        try {
+          timestamps = await probe;
+        } finally {
+          _indexing = null;
+        }
+      }
+      final times = timestamps;
+      if (!mounted || times == null || times.isEmpty) return;
       final duration = widget.duration;
       setState(() {
         _boundaries = [
           0,
-          for (final time in timestamps)
+          for (final time in times)
             if (time > 0 && time / Duration.microsecondsPerSecond < duration)
               time / Duration.microsecondsPerSecond,
           duration,
         ];
         _indexed = true;
+        // What was asked by time is now the frame it showed (T2).
+        final asked = Map.of(_thumbnails);
+        _thumbnails.clear();
+        for (final MapEntry(:key, :value) in asked.entries) {
+          _thumbnails.putIfAbsent(_frameKey(key), () => value);
+        }
       });
       if (_pointer != null) _waitForHold();
     } catch (_) {
@@ -263,18 +291,35 @@ class _VideoTimelineState extends State<VideoTimeline> {
     return next;
   }
 
-  Future<Uint8List?> _thumbnail(double seconds) {
-    final timestamp = math.max(
+  /// The thumbnail's key, and the time read: a microsecond before [us],
+  /// which FFmpeg answers with the first frame at or after it. Once indexed,
+  /// that frame's own time, so the strip and the zoomed frames share one
+  /// image of the same frame (T2).
+  int _frameKey(int us) {
+    if (!_indexed) return us;
+    final at = _atOrAfter(us / Duration.microsecondsPerSecond);
+    // The last boundary is the end of the video, not a frame.
+    if (at >= _boundaries.length - 1) return us;
+    return math.max(
       0,
-      (seconds * Duration.microsecondsPerSecond).round() - 1,
+      (_boundaries[at] * Duration.microsecondsPerSecond).round() - 1,
+    );
+  }
+
+  Future<Uint8List?> _thumbnail(double seconds) {
+    final timestamp = _frameKey(
+      math.max(0, (seconds * Duration.microsecondsPerSecond).round() - 1),
     );
     final cached = _thumbnails.remove(timestamp);
     if (cached != null) {
       _thumbnails[timestamp] = cached;
       return cached;
     }
-    final next = _decoding.then((_) async {
-      if (!mounted || !_thumbnails.containsKey(timestamp)) return null;
+    // Still wanted while in the cache, under its time or, once indexed, its
+    // frame: a position scrolled away is not read.
+    late final Future<Uint8List?> next;
+    next = _decoding.then((_) async {
+      if (!mounted || !_thumbnails.containsValue(next)) return null;
       try {
         return await FfmpegRunner.videoStill(
           widget.path!,
@@ -302,6 +347,7 @@ class _VideoTimelineState extends State<VideoTimeline> {
   void dispose() {
     _hold?.cancel();
     unawaited(_decodingFrame?.cancel());
+    unawaited(_indexing?.cancel());
     super.dispose();
   }
 

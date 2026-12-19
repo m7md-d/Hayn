@@ -6,12 +6,17 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-Future<Uint8List> muxPhotoWebp({
-  required List<Uint8List> frames,
+/// The stills are read here from their files and the animation written to
+/// `out_path`, so the frames never cross the bridge (M2). They stay in
+/// memory here until the result is written: about twice their size.
+Future<void> muxPhotoWebp({
+  required List<String> framePaths,
   required List<int> delaysMs,
   required int loopCount,
+  required String outPath,
 }) => DarkLib.instance.api.crateApiAnimationMuxPhotoWebp(
-  frames: frames,
+  framePaths: framePaths,
   delaysMs: delaysMs,
   loopCount: loopCount,
+  outPath: outPath,
 );

@@ -766,3 +766,63 @@ fn inspect_facts_match_the_rows() {
         }
     }
 }
+
+// T1: presentation times from the tables, as ffprobe decodes them
+// (tool/video_research/check_frame_times.py compares a wider corpus).
+#[test]
+fn frame_times_follow_presentation_order_and_the_edit_list() {
+    // B-frames: decode order differs, presentation is every 1/30 s.
+    let src = fixture("video_x264_bf.mp4");
+    let times = darkvid::frame_times(&mut Cursor::new(&src))
+        .unwrap()
+        .unwrap();
+    assert_eq!(times.len(), 90);
+    for (i, t) in times.iter().enumerate() {
+        assert!((t - i as i64 * 1_000_000 / 30).abs() <= 1, "frame {i}: {t}");
+    }
+    // A trim hides frames before its media time and past its length; the
+    // first shown is at 0.
+    let (out, report) = run(
+        &src,
+        &EditPlan {
+            trim: Some((1_000_000, 2_000_000)),
+            crop: None,
+            cover: None,
+        },
+    );
+    let trimmed = darkvid::frame_times(&mut Cursor::new(&out))
+        .unwrap()
+        .unwrap();
+    assert_eq!(trimmed[0], 0);
+    assert_eq!(trimmed.len(), 30, "{report:?}");
+    assert!(trimmed.windows(2).all(|w| w[0] < w[1]));
+}
+
+#[test]
+fn frame_times_leave_a_delayed_track_to_a_decoder() {
+    // An empty edit moves ffmpeg's start: not settled by the tables.
+    let src = fixture("video_x264_bf.mp4");
+    let mut boxes = Node::parse_all(&src).unwrap();
+    let moov = boxes.iter_mut().find(|n| &n.typ == b"moov").unwrap();
+    let trak = moov
+        .children_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|t| &t.typ == b"trak")
+        .unwrap();
+    let mut elst = vec![0u8, 0, 0, 0, 0, 0, 0, 2];
+    elst.extend_from_slice(&500u32.to_be_bytes()); // empty, 0.5 s at 1000
+    elst.extend_from_slice(&(-1i32).to_be_bytes());
+    elst.extend_from_slice(&[0, 1, 0, 0]);
+    elst.extend_from_slice(&3000u32.to_be_bytes());
+    elst.extend_from_slice(&0u32.to_be_bytes());
+    elst.extend_from_slice(&[0, 1, 0, 0]);
+    let children = trak.children_mut().unwrap();
+    children.retain(|c| &c.typ != b"edts");
+    children.insert(1, Node::container(b"edts", vec![Node::data(b"elst", elst)]));
+    let bytes: Vec<u8> = boxes.iter().flat_map(Node::to_bytes).collect();
+    assert_eq!(
+        darkvid::frame_times(&mut Cursor::new(&bytes)).unwrap(),
+        None
+    );
+}

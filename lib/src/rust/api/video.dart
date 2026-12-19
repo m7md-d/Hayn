@@ -52,6 +52,12 @@ Future<VideoCompressPlan> videoCompressPlan({
 Future<VideoFacts> videoFacts({required String path}) =>
     DarkLib.instance.api.crateApiVideoVideoFacts(path: path);
 
+/// When each video frame is shown (microseconds, presentation order), read
+/// from the sample tables; `None` where they do not settle it and a decoder
+/// must (T1, `darkvid::frame_times`).
+Future<Int64List?> videoFrameTimes({required String path}) =>
+    DarkLib.instance.api.crateApiVideoVideoFrameTimes(path: path);
+
 /// Trims (`start_us`..`end_us`, both 0 for no trim) and/or crops `input` into
 /// a new file at `output`. A failed or cancelled edit deletes `output` and
 /// throws (`cancelled` when cancelled).

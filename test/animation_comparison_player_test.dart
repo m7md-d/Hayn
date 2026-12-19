@@ -59,6 +59,27 @@ void main() {
     ))!;
     addTearDown(player.dispose);
     expect(player.frames, ComparisonFrames.png);
+    // B1: the PNG frames count against the same figure.
+    expect(player.heldPngBytes, inExclusiveRange(0, 15999));
+  });
+
+  // B1: PNG frames were kept whatever their size, so a long, detailed
+  // animation could still exhaust the memory the ready check protected.
+  testWidgets('frames read from the files when even PNG exceeds it', (
+    tester,
+  ) async {
+    final player = (await tester.runAsync(
+      () => AnimationComparisonPlayer.prepare(
+        gif(),
+        gif(width: 20, height: 10),
+        room: () async => 200, // under the PNG frames of two pairs
+      ),
+    ))!;
+    addTearDown(player.dispose);
+    expect(player.frames, ComparisonFrames.stream);
+    expect(player.heldPngBytes, 0);
+    expect(player.frameCount, 4);
+    expect(player.frameAt(const Duration(milliseconds: 250)), 2);
   });
 
   testWidgets('no figure from the device (simulator): ready frames', (
@@ -135,7 +156,11 @@ void main() {
         () => AnimationComparisonPlayer.prepare(
           gif(),
           gif(width: 20, height: 10),
-          room: () async => mode == ComparisonFrames.ready ? null : 0,
+          room: () async => switch (mode) {
+            ComparisonFrames.ready => null,
+            ComparisonFrames.png => 15999,
+            ComparisonFrames.stream => 1,
+          },
         ),
       ))!;
       addTearDown(player.dispose);
@@ -159,7 +184,8 @@ void main() {
       // 20 steps of 50 ms: two and a half plays.
       for (var step = 0; step < 20; step++) {
         await tester.pump(const Duration(milliseconds: 50));
-        // PNG decodes are real work: let them land before this frame.
+        // PNG decodes and file reads are real work: let them land before
+        // this frame.
         await tester.runAsync(() => Future<void>.delayed(Duration.zero));
         await tester.pump();
         // Handles of our own: the player drops a PNG frame once the next
@@ -194,7 +220,7 @@ void main() {
 
     Future<ui.Image> picture() async {
       final codec = await ui.instantiateImageCodec(
-        Uint8List.fromList(img.encodePng(img.Image(width: 4, height: 4))),
+        Uint8List.fromList(img.encodePng(img.Image(width: 64, height: 64))),
       );
       final image = (await codec.getNextFrame()).image;
       codec.dispose();
@@ -209,6 +235,7 @@ void main() {
       int? failFrameSide,
       int failAt = 0,
       Duration openDelay = Duration.zero,
+      int repetitions = 0,
     }) {
       var side = 0;
       return (bytes, {maxEdge}) async {
@@ -216,6 +243,7 @@ void main() {
         await Future<void>.delayed(me == 0 ? openDelay : Duration.zero);
         if (me == failOpenSide) throw StateError('open $me');
         final codec = _Codec(
+          repetitionCount: repetitions,
           frameAt: (i) async {
             if (me == failFrameSide && i == failAt) {
               throw StateError('frame $me');
@@ -292,7 +320,8 @@ void main() {
             final player = await AnimationComparisonPlayer.prepare(
               Uint8List(0),
               Uint8List(0),
-              room: () async => 0, // PNG frames
+              // Ready frames 131072 bytes, PNG ones far under.
+              room: () async => 100000,
               open: opener(),
               decodePng: (png) async {
                 final side = call++ % 2;
@@ -317,6 +346,52 @@ void main() {
           expect(errors.single, isStateError);
         });
       }
+    }
+
+    // B1: in stream mode the player owns codecs of its own, opened again at
+    // each play; nothing stays open or undisposed after it.
+    for (final disposeWhile in ['shown', 'reading']) {
+      testWidgets('stream mode releases everything (disposed while '
+          '$disposeWhile)', (tester) async {
+        final player = (await tester.runAsync(
+          () => AnimationComparisonPlayer.prepare(
+            Uint8List(0),
+            Uint8List(0),
+            room: () async => 1,
+            open: opener(repetitions: -1),
+          ),
+        ))!;
+        expect(player.frames, ComparisonFrames.stream);
+        expect(codecs, hasLength(2), reason: 'the prepare pass');
+        player.play(const TestVSync());
+        Future<void> run(int steps) async {
+          for (var step = 0; step < steps; step++) {
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 5)),
+            );
+          }
+        }
+
+        // 4 frames of 100 ms: past one play, so the codecs reopened.
+        await run(14);
+        expect(codecs.length, greaterThanOrEqualTo(6), reason: 'reopened');
+        expect(player.before, isNotNull);
+        if (disposeWhile == 'reading') {
+          // The next read waits on its frame.
+          final last = codecs.last;
+          last.hold = Completer<void>();
+          await run(3);
+          player.dispose();
+          last.hold!.complete();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+        } else {
+          player.dispose();
+        }
+        allReleased();
+      });
     }
 
     testWidgets('reading the memory left fails on the first frame', (
@@ -348,17 +423,25 @@ class _Frame implements ui.FrameInfo {
 }
 
 class _Codec implements ui.Codec {
-  _Codec({required this.frameAt});
+  _Codec({required this.frameAt, this.repetitionCount = 0});
   final Future<ui.FrameInfo> Function(int index) frameAt;
   int disposed = 0;
   int _next = 0;
 
+  /// Holds the next frame until completed.
+  Completer<void>? hold;
+
   @override
   int get frameCount => 4;
   @override
-  int get repetitionCount => 0;
+  final int repetitionCount;
   @override
-  Future<ui.FrameInfo> getNextFrame() => frameAt(_next++);
+  Future<ui.FrameInfo> getNextFrame() async {
+    final index = _next++;
+    await hold?.future;
+    return frameAt(index);
+  }
+
   @override
   void dispose() => disposed++;
 }

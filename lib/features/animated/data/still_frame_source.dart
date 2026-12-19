@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -7,6 +8,7 @@ import 'package:photo_manager/photo_manager.dart';
 
 import '../../image_ops/data/current_asset_bytes.dart';
 import '../../video_ops/data/ffmpeg_runner.dart';
+import '../../video_ops/data/frame_times.dart';
 import '../../video_ops/data/video_source.dart';
 import 'image_sequence.dart';
 
@@ -29,6 +31,7 @@ class StillFrameSource {
   ui.Codec? _codec;
   int _next = 0;
   FfmpegRun? _reading;
+  FfmpegRun? _indexing;
   bool _disposed = false;
 
   int get count => _imageFrameCount ?? times.length;
@@ -74,7 +77,25 @@ class StillFrameSource {
   Future<void> indexVideo() async {
     final file = video;
     if (file == null) return;
-    final times = await FfmpegRunner.stillFrameTimes(file.path);
+    // From the sample tables; FFprobe decodes every frame where they do not
+    // settle it, cancelled with the screen (T1).
+    final List<int> times;
+    try {
+      final fromTables = await VideoFrameTimes.fromTables(file.path);
+      // Closed while the tables were read: no FFprobe session to start.
+      if (fromTables == null && _disposed) return;
+      times =
+          fromTables ??
+          await FfmpegRunner.stillFrameTimes(
+            file.path,
+            onStarted: (run) {
+              _indexing = run;
+              if (_disposed) unawaited(run.cancel());
+            },
+          );
+    } finally {
+      _indexing = null;
+    }
     if (times.isEmpty) throw const FormatException('Missing video timestamps');
     if (!_disposed) _times = times;
   }
@@ -131,7 +152,7 @@ class StillFrameSource {
 
   Future<void> cancel() async {
     _disposed = true;
-    await _reading?.cancel();
+    await Future.wait([?_reading?.cancel(), ?_indexing?.cancel()]);
   }
 
   Future<void> close() async {

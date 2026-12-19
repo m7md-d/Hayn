@@ -1401,6 +1401,63 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
     })
 }
 
+/// When each video frame is shown, in microseconds from the start of the
+/// movie, in presentation order: what ffprobe's `best_effort_timestamp_time`
+/// less the format's `start_time` gives, read from the sample tables instead
+/// of decoding every frame (T1). `None` where the tables alone do not settle
+/// it, and the caller asks a decoder: a fragmented file, more or fewer than
+/// one video track, an edit list beyond the editor's form, any track delayed
+/// by an empty edit, or a first frame not at 0 (ffmpeg then moves the start).
+/// B-frames and variable frame rates are the tables' own: presentation time
+/// is decode time plus composition offset, sorted. Frames the edit list
+/// hides, before its media time or past its length, are not shown.
+pub fn frame_times<R: Read + Seek>(src: &mut R) -> Result<Option<Vec<i64>>> {
+    let layout = scan(src)?;
+    if !layout.fragments.is_empty() {
+        return Ok(None);
+    }
+    let (moov, ts, _) = movie(&layout)?;
+    // Every track's handler and edits, without rows; then the video's times.
+    let mut budget = MAX_SAMPLES;
+    let tracks = match tracks(&moov, &mut budget, false) {
+        Ok(tracks) => tracks,
+        Err(Error::Unsupported(_)) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let mut videos = tracks.iter().filter(|t| t.is_video());
+    let (Some(video), None) = (videos.next(), videos.next()) else {
+        return Ok(None);
+    };
+    if tracks.iter().any(|t| t.edit.empty != 0) {
+        return Ok(None);
+    }
+    let shown = video
+        .edit
+        .seg
+        .map(|seg| rescale(seg, ts, video.timescale, Round::Nearest));
+    let stbl = moov.children()[video.at]
+        .path(&[b"mdia", b"minf", b"stbl"])
+        .ok_or(Error::Malformed("stbl"))?;
+    // The walk above spent its samples; this one is bounded by itself.
+    let mut own = MAX_SAMPLES;
+    let mut times: Vec<i64> = tables::presentation_times(stbl, &mut own)?
+        .into_iter()
+        .map(|pts| pts - video.edit.media_time)
+        .filter(|&t| t >= 0 && shown.is_none_or(|end| t < end))
+        .collect();
+    times.sort_unstable();
+    times.dedup();
+    if times.first() != Some(&0) {
+        return Ok(None);
+    }
+    Ok(Some(
+        times
+            .into_iter()
+            .map(|t| rescale(t, video.timescale, 1_000_000, Round::Nearest))
+            .collect(),
+    ))
+}
+
 /// One track's part of the output.
 struct Kept {
     track: usize,

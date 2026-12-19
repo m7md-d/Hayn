@@ -155,3 +155,10 @@ fn rejects_fragment_samples_outside_mdat_and_discontinuous_decode_time() {
         Err(Error::Unsupported(_))
     ));
 }
+
+#[test]
+fn frame_times_leave_a_fragmented_file_to_a_decoder() {
+    // T1: fragments are not read for the frame index.
+    let file = fragments(false, false, false);
+    assert_eq!(darkvid::frame_times(&mut Cursor::new(&file)).unwrap(), None);
+}

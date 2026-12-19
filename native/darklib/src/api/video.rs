@@ -294,6 +294,14 @@ pub fn video_facts(path: String) -> Result<VideoFacts, String> {
     })
 }
 
+/// When each video frame is shown (microseconds, presentation order), read
+/// from the sample tables; `None` where they do not settle it and a decoder
+/// must (T1, `darkvid::frame_times`).
+pub fn video_frame_times(path: String) -> Result<Option<Vec<i64>>, String> {
+    let f = File::open(&path).map_err(|_| "unsupported:unreadable file".to_string())?;
+    video::frame_times(&mut BufReader::new(f)).map_err(error)
+}
+
 /// Trims (`start_us`..`end_us`, both 0 for no trim) and/or crops `input` into
 /// a new file at `output`. A failed or cancelled edit deletes `output` and
 /// throws (`cancelled` when cancelled).

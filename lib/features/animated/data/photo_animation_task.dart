@@ -415,15 +415,16 @@ class PhotoAnimationTask extends MediaTask {
       body: () async {
         for (var i = 0; i < pngs.length; i++) {
           if (_cancelled) throw HeavyWorkWithdrawn();
-          final png = await pngs[i].readAsBytes();
           final file = File('${dir.path}/$i.${_frameExtension(format)}');
           switch (format) {
             case PhotoFormat.gif:
-              await file.writeAsBytes(png);
+              // FFmpeg's PNG is the GIF's input: moved, not copied (M1).
+              await pngs[i].rename(file.path);
             case PhotoFormat.webp:
-              await _writeFrame(file, png);
+              await _writeFrame(file, await pngs[i].readAsBytes());
+              await pngs[i].delete();
             case PhotoFormat.avif:
-              final image = await _decodePng(png);
+              final image = await _decodePng(await pngs[i].readAsBytes());
               try {
                 if (image.width != width || image.height != height) {
                   throw PhotoExportFailure(PhotoExportStage.source, i + 1);
@@ -443,8 +444,8 @@ class PhotoAnimationTask extends MediaTask {
               } finally {
                 image.dispose();
               }
+              await pngs[i].delete();
           }
-          await pngs[i].delete();
           files.add(file);
         }
       },
@@ -529,15 +530,14 @@ class PhotoAnimationTask extends MediaTask {
         ]);
         bytes = await out.readAsBytes();
       case PhotoFormat.webp:
-        final stills = <Uint8List>[];
-        for (final file in frames) {
-          stills.add(await file.readAsBytes());
-        }
-        bytes = await muxPhotoWebp(
-          frames: stills,
+        // DarkLib reads the stills from their files (M2).
+        await muxPhotoWebp(
+          framePaths: [for (final file in frames) file.path],
           delaysMs: timeline.delays,
           loopCount: timeline.totalPlays,
+          outPath: out.path,
         );
+        bytes = await out.readAsBytes();
       case PhotoFormat.avif:
         final useQuality = _recompress || fromVideo;
         final inputs = await _encodeAvifDarkLib(

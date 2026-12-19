@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
@@ -172,12 +173,17 @@ abstract final class FfmpegRunner {
 
   /// Presentation timestamps from decoded frames. In particular this does
   /// not infer a frame number from average FPS on variable-rate video.
+  ///
+  /// Decodes every frame: the fallback where the sample tables do not settle
+  /// the times (`VideoFrameTimes`, T1). [onStarted] gets the session, to be
+  /// cancelled when its screen goes; the JSON is read off this isolate.
   static Future<List<int>> stillFrameTimes(
     String path, {
     bool allowHdr = false,
+    void Function(FfmpegRun run)? onStarted,
   }) async {
     final completion = Completer<FFprobeSession>();
-    await FFprobeKit.executeWithArgumentsAsync([
+    final started = await FFprobeKit.executeWithArgumentsAsync([
       '-v',
       'error',
       '-select_streams',
@@ -189,11 +195,24 @@ abstract final class FfmpegRunner {
       'json',
       path,
     ], completion.complete);
+    onStarted?.call(
+      FfmpegRun._(
+        started.getSessionId(),
+        completion.future.then(
+          (s) async => ReturnCode.isSuccess(await s.getReturnCode()),
+        ),
+      ),
+    );
     final session = await completion.future;
     if (!ReturnCode.isSuccess(await session.getReturnCode())) {
       throw const FormatException('Video frame timeline unavailable');
     }
-    final json = jsonDecode(await session.getOutput() ?? '{}') as Map;
+    final output = await session.getOutput() ?? '{}';
+    return Isolate.run(() => _frameTimes(output, allowHdr: allowHdr));
+  }
+
+  static List<int> _frameTimes(String output, {required bool allowHdr}) {
+    final json = jsonDecode(output) as Map;
     final streams = json['streams'] as List?;
     final transfer = streams?.firstOrNull?['color_transfer'];
     if (!allowHdr && (transfer == 'smpte2084' || transfer == 'arib-std-b67')) {

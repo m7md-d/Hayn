@@ -195,14 +195,23 @@ impl<'a> Runs<'a> {
 /// (samples, and one per sample for each grouping) every track and fragment
 /// may still take; it is spent before anything is expanded (V2).
 pub fn read(stbl: &Node, budget: &mut u64) -> Result<Tables> {
-    walk(stbl, budget, true).map(|(tables, _)| tables)
+    walk(stbl, budget, true, None).map(|(tables, _)| tables)
 }
 
 /// The same table checked the same way, its [`Facts`] gathered without a
 /// row per sample: what `inspect` needs. `budget` is the samples every track
 /// may still have walked, so tens of tracks cannot each take the whole limit.
 pub fn facts(stbl: &Node, budget: &mut u64) -> Result<Facts> {
-    walk(stbl, budget, false).map(|(_, facts)| facts)
+    walk(stbl, budget, false, None).map(|(_, facts)| facts)
+}
+
+/// Each sample's presentation time (decode time plus composition offset),
+/// in decode order, checked like [`read`] but without its rows or groupings:
+/// 8 bytes a sample for the frame index (T1).
+pub fn presentation_times(stbl: &Node, budget: &mut u64) -> Result<Vec<i64>> {
+    let mut times = Vec::new();
+    walk(stbl, budget, false, Some(&mut times))?;
+    Ok(times)
 }
 
 fn spend(budget: &mut u64, rows: u64) -> Result<()> {
@@ -212,7 +221,12 @@ fn spend(budget: &mut u64, rows: u64) -> Result<()> {
 
 /// Reads and checks `stbl`, spending its samples from `budget` before
 /// anything per sample is allocated or walked; builds its rows when `build`.
-fn walk(stbl: &Node, budget: &mut u64, build: bool) -> Result<(Tables, Facts)> {
+fn walk(
+    stbl: &Node,
+    budget: &mut u64,
+    build: bool,
+    mut times: Option<&mut Vec<i64>>,
+) -> Result<(Tables, Facts)> {
     for c in stbl.children() {
         if !KNOWN.contains(&&c.typ) {
             return Err(Error::Unsupported("video sample table box"));
@@ -225,6 +239,9 @@ fn walk(stbl: &Node, budget: &mut u64, build: bool) -> Result<(Tables, Facts)> {
     let mut durs = Runs::new(stts, 8, count(stts, 4, 8, "stts")?);
     let total = durs.total(MAX_SAMPLES, "stts")? as usize;
     spend(budget, total as u64)?;
+    if let Some(t) = times.as_deref_mut() {
+        t.reserve_exact(total);
+    }
 
     // Sizes (stsz).
     let stsz = p(b"stsz").ok_or(Error::Unsupported("video sample sizes"))?;
@@ -328,6 +345,9 @@ fn walk(stbl: &Node, budget: &mut u64, build: bool) -> Result<(Tables, Facts)> {
                 let (size, dur) = (size(i), durs.next().ok_or(bad("stts"))?);
                 let cto = ctos.as_mut().and_then(Runs::next).unwrap_or(0) as i32 as i64;
                 facts.add(dts, dur, cto, size);
+                if let Some(t) = times.as_deref_mut() {
+                    t.push(dts + cto);
+                }
                 if build {
                     samples.push(Sample {
                         offset: off,
