@@ -286,6 +286,7 @@ object InPlaceWriter {
             }
             FileInputStream(backup).use { input ->
                 val expected = input.channel.size()
+                if (expected <= 0L) return Outcome.Damaged("$why; empty backup")
                 val out = ctx.contentResolver.openOutputStream(uri, "wt")
                     ?: throw IllegalStateException("openOutputStream returned null")
                 // A failed close throws here, before anything is reported.

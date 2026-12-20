@@ -62,7 +62,11 @@ abstract final class ImageFormatPolicy {
 
   /// Whether a [width]×[height] source is giant; unknown size is not.
   static bool isGiant({int? width, int? height}) =>
-      width != null && height != null && width * height > giantPixels;
+      width != null &&
+      height != null &&
+      width > 0 &&
+      height > 0 &&
+      plannedPixels(width, height) > giantPixels;
 
   /// Whether [format] is offered for a source. A giant one gets JPEG and HEIC,
   /// which run on the platforms' encoders (user decision 2026-10-02): software

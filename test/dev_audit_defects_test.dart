@@ -689,7 +689,11 @@ void main() {
           .read(taskRunnerProvider)
           .where((t) => t.task.id == task.id)
           .first;
-      expect(state.status, TaskStatus.cancelled);
+      expect(
+        state.status,
+        TaskStatus.cancelled,
+        reason: 'error=${state.error}',
+      );
       expect(state.error, isNull);
     },
   );
@@ -1067,7 +1071,11 @@ void main() {
           .read(taskRunnerProvider)
           .where((t) => t.task.id == task.id)
           .first;
-      expect(state.status, TaskStatus.cancelled);
+      expect(
+        state.status,
+        TaskStatus.cancelled,
+        reason: 'error=${state.error}',
+      );
     },
   );
 
@@ -1102,7 +1110,11 @@ void main() {
           .read(taskRunnerProvider)
           .where((t) => t.task.id == task.id)
           .first;
-      expect(state.status, TaskStatus.cancelled);
+      expect(
+        state.status,
+        TaskStatus.cancelled,
+        reason: 'error=${state.error}',
+      );
     },
   );
 
@@ -1198,6 +1210,7 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('Pause'), findsNothing);
     },
   );

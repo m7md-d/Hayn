@@ -497,7 +497,7 @@ class _TaskCard extends StatelessWidget {
         ];
       case TaskStatus.running:
         return [
-          if (task is ResumableBatch) ...[
+          if (task is ResumableBatch && task.itemCount > 1) ...[
             TextButton.icon(
               onPressed: () {
                 HapticFeedback.lightImpact();

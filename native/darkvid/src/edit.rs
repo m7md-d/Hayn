@@ -342,17 +342,19 @@ fn edit_map(trak: &Node) -> Result<EditMap> {
     let mut normal: Option<(i64, i64)> = None;
     for i in 0..n {
         let o = 8 + i * size;
-        let (seg, mt, rate) = if v == 1 {
+        let (seg, mt, rate, rate_frac) = if v == 1 {
             (
                 u64_at(elst, o).unwrap() as i64,
                 u64_at(elst, o + 8).unwrap() as i64,
                 u16_at(elst, o + 16).unwrap(),
+                u16_at(elst, o + 18).unwrap(),
             )
         } else {
             (
                 u32_at(elst, o).unwrap() as i64,
                 u32_at(elst, o + 4).unwrap() as i32 as i64,
                 u16_at(elst, o + 8).unwrap(),
+                u16_at(elst, o + 10).unwrap(),
             )
         };
         if mt == -1 {
@@ -361,7 +363,7 @@ fn edit_map(trak: &Node) -> Result<EditMap> {
             }
             empty += seg;
         } else {
-            if normal.is_some() || rate != 1 {
+            if normal.is_some() || rate != 1 || rate_frac != 0 {
                 return Err(Error::Unsupported("edit list"));
             }
             normal = Some((seg, mt));

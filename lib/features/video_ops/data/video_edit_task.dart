@@ -48,6 +48,7 @@ class VideoEditTask extends VideoTask {
   String? get sourceAssetId => assetId;
 
   bool _cancelled = false;
+  bool _registered = false;
   String? _outPath;
   File? _leasedInput;
 
@@ -77,6 +78,7 @@ class VideoEditTask extends VideoTask {
       throw VideoFailure.engineUnavailable;
     }
     final entity = await AssetEntity.fromId(assetId);
+    if (_cancelled) return;
     if (entity == null) throw VideoFailure.missing;
     final revision = sourceRevision ?? await VideoSource.revision(entity);
     if (saveOriginal &&
@@ -111,6 +113,7 @@ class VideoEditTask extends VideoTask {
     // a cancel reaches the job even while the call is still on its way (C1).
     if (_cancelled) return;
     rust.videoEditRegister(job: id);
+    _registered = true;
 
     // The edit runs on the FRB pool; its progress is polled by job id.
     rust.VideoEditResult? result;
@@ -205,7 +208,7 @@ class VideoEditTask extends VideoTask {
   @override
   Future<void> cancel() async {
     _cancelled = true;
-    rust.videoEditCancel(job: id);
+    if (_registered) rust.videoEditCancel(job: id);
   }
 
   @override

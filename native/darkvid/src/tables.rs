@@ -331,10 +331,10 @@ fn walk(
         if first == 0 || (r > 0 && first <= runs[r - 1].0) {
             return Err(bad("stsc order"));
         }
-        let last = runs
-            .get(r + 1)
-            .map(|x| x.0 - 1)
-            .unwrap_or(offsets.len() as u32);
+        let last = match runs.get(r + 1) {
+            Some(x) => x.0.checked_sub(1).ok_or(bad("stsc order"))?,
+            None => offsets.len() as u32,
+        };
         for chunk in first..=last {
             let base = *offsets.get(chunk as usize - 1).ok_or(bad("stsc chunk"))?;
             let mut off = base;
@@ -360,7 +360,9 @@ fn walk(
                         sdi,
                     });
                 }
-                off += size as u64;
+                off = off
+                    .checked_add(size as u64)
+                    .ok_or(bad("stco/co64 offset"))?;
                 dts += dur as i64;
                 i += 1;
             }

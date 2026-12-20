@@ -91,27 +91,27 @@
 
 ---
 
-## 4. إصلاحات بسيطة (سطر إلى سطرين — مناسبة لكوميت واحد سريع)
+## 4. إصلاحات بسيطة (سطر إلى سطرين) — **طُبّقت الـ15 جميعًا وتحوّلت اختباراتها إلى GREEN**
 
-الجدول التالي يجمع **15 إصلاحًا موضعيًا صغيرًا** لا يحتاج إعادة تصميم، ويمكن تجميعها في كوميت واحد عند موافقة المستخدم:
+طُبّقت الإصلاحات الموضعية الـ15 أدناه (مع سطر إضافي `if (_cancelled) return;` في `VideoEditTask.run()` بعد `AssetEntity.fromId` رصده اختبار `REV-14` المحسّن). **تحوّلت كل الاختبارات الـ14 المقابلة إلى GREEN، وبُني `MainActivity.kt` بنجاح مع تقييد دوال `debug*` بـ`FLAG_DEBUGGABLE`:**
 
-| # | البند | الملف | التغيير المختصر (سطر إلى سطرين) |
-|---|---|---|---|
-| 1 | `REV-01` | [image_crop_task.dart](../lib/features/image_ops/data/image_crop_task.dart) | احسب `giant` في `memoryEstimate` من الأبعاد المعروفة فقط (`facts.width != null && facts.height != null && outPixels > ImageFormatPolicy.giantPixels`)، مع `>` بدل `>=`. |
-| 2 | `REV-27` | [image_format_policy.dart](../lib/features/image_ops/domain/image_format_policy.dart) | في `isGiant`: افحص `width > 0 && height > 0` واستخدم `plannedPixels(width, height) > giantPixels` (أو قلّم قبل الضرب). |
-| 3 | `REV-11` | [AppDelegate.swift](../ios/Runner/AppDelegate.swift) | غيّر `if force10Bit` عند حذف `kCGImagePropertyDepth` إلى `if force10Bit || force8Bit`. |
-| 4 | `REV-14` | [video_edit_task.dart](../lib/features/video_ops/data/video_edit_task.dart) | أضف `bool _registered = false;`، اضبطه بعد `videoEditRegister`، ولا تستدعِ `videoEditCancel` إلا إذا كان `true`. |
-| 5 | `REV-15` | [ffmpeg_runner.dart](../lib/features/video_ops/data/ffmpeg_runner.dart) | غلّف `await s.getReturnCode()` في `stillFrameTimes` بـ`try/catch` (أو استخدم `_done.then((_) => finished = true, onError: (_) => finished = true)` في `_cancel`). |
-| 6 | `REV-08` | [compress_screen.dart](../lib/features/image_ops/presentation/compress_screen.dart) | ألغِ `_debounce?.cancel()` قبل استدعاء `_runEncode()` في فرع `_previews.end()`. |
-| 7 | `REV-17b` | [video_timeline.dart](../lib/features/video_ops/presentation/widgets/video_timeline.dart) | في `catch (_)` داخل `_index`: أضف `if (!mounted) return;` قبل تسجيل `MediaDiagnosticCode.exception`. |
-| 8 | `REV-17a` | [edit.rs](../native/darkvid/src/edit.rs) | في `edit_map`: تحقّق أن `media_rate_fraction == 0` بجانب `media_rate_integer == 1`. |
-| 9 | `REV-24` | [tables.rs](../native/darkvid/src/tables.rs) | استبدل `x.0 - 1` بـ`x.0.checked_sub(1).ok_or(Error::Malformed("stsc"))?`، و`off += size as u64` بـ`off = off.checked_add(size as u64).ok_or(Error::Malformed("offset"))?`. |
-| 10 | `REV-23` | [region.rs](../native/darklib/src/engine/codec/region.rs) | في `open_grid`: افحص `u64::from(grid.width) * u64::from(grid.height) <= super::MAX_DECODE_PIXELS` قبل التخصيص، وأعد `DarkError::TooLarge` عند التجاوز. |
-| 11 | `REV-09a` | [avif_dav1d.rs](../native/darklib/src/engine/codec/avif_dav1d.rs) | في `is_damaged`: أضف فحص `u64::from(grid.width) * u64::from(grid.height) <= super::MAX_DECODE_PIXELS` قبل فحص بلاطات الشبكة. |
-| 12 | `REV-26` | [MainActivity.kt](../android/app/src/main/kotlin/app/naqaa/hayn/MainActivity.kt) | قيّد `debugInjectInPlaceFailure` (وبقية دوال `debug*`) بشرط `isDebuggable` نفسه المستعمل في `debugMusicHooks`. |
-| 13 | `REV-17c` | [InPlaceWriter.kt](../android/app/src/main/kotlin/app/naqaa/hayn/InPlaceWriter.kt) | في `restore`: ارفض `if (expected <= 0L) return Outcome.Damaged(...)` قبل فتح الوجهة. |
-| 14 | `REV-22c` | [tasks_screen.dart](../lib/features/tasks/presentation/tasks_screen.dart) | غيّر `if (task is ResumableBatch)` إلى `if (task is ResumableBatch && task.itemCount > 1)` لإخفاء زر «إيقاف» عن الصورة الواحدة (إن أكد المستخدم الالتزام بـ[36](36-RESUME-RECOVERY.md)). |
-| 15 | `REV-28b` | [music_removal_task.dart](../lib/features/audio/data/music_removal_task.dart) | اضبط `irreversibleDone = true;` فور نجاح `GallerySaver.saveVideo` قبل فحص `if (_cancelled)` واحفظ `saved.id` في `outputAssetIds`. |
+| # | البند | الملف | التغيير المطبّق | الحالة بعد التطبيق |
+|---|---|---|---|---|
+| 1 | `REV-01` | [image_crop_task.dart](../lib/features/image_ops/data/image_crop_task.dart) | حساب `giant` في `memoryEstimate` من الأبعاد المعروفة فقط مع `>` بدل `>=`. | **GREEN** |
+| 2 | `REV-27` | [image_format_policy.dart](../lib/features/image_ops/domain/image_format_policy.dart) | في `isGiant`: فحص `width > 0 && height > 0` واستعمال `plannedPixels(width, height) > giantPixels`. | **GREEN** |
+| 3 | `REV-11` | [AppDelegate.swift](../ios/Runner/AppDelegate.swift) | تغيير `if force10Bit` إلى `if force10Bit || force8Bit` عند حذف `kCGImagePropertyDepth`. | **GREEN** (محاكي iOS 27.2) |
+| 4 | `REV-14` | [video_edit_task.dart](../lib/features/video_ops/data/video_edit_task.dart) | إضافة `bool _registered = false;` قبل `videoEditCancel` + `if (_cancelled) return;` بعد `AssetEntity.fromId`. | **GREEN** |
+| 5 | `REV-15` | [ffmpeg_runner.dart](../lib/features/video_ops/data/ffmpeg_runner.dart) | تغليف `await s.getReturnCode()` في `stillFrameTimes` بـ`try/catch` يعيد `false`. | **GREEN** |
+| 6 | `REV-08` | [compress_screen.dart](../lib/features/image_ops/presentation/compress_screen.dart) | اشتراط `!(_debounce?.isActive ?? false)` قبل `_runEncode()` في فرع `_previews.end()`. | **GREEN** |
+| 7 | `REV-17b` | [video_timeline.dart](../lib/features/video_ops/presentation/widgets/video_timeline.dart) | إضافة `if (!mounted) return;` داخل `catch (_)` في `_index` قبل تسجيل `MediaDiagnosticCode.exception`. | **GREEN** |
+| 8 | `REV-17a` | [edit.rs](../native/darkvid/src/edit.rs) | التحقق من `media_rate_fraction == 0` بجانب `media_rate_integer == 1` في `edit_map`. | **GREEN** (DarkVid + Host) |
+| 9 | `REV-24` | [tables.rs](../native/darkvid/src/tables.rs) | استعمال `checked_sub(1)` في `stsc` و`checked_add(...)` لإزاحات `co64`. | **GREEN** (×2) |
+| 10 | `REV-23` | [region.rs](../native/darklib/src/engine/codec/region.rs) | فحص `MAX_DECODE_PIXELS` على `grid` في `open_grid` وإعادة `DarkError::TooLarge`. | **GREEN** |
+| 11 | `REV-09a` | [avif_dav1d.rs](../native/darklib/src/engine/codec/avif_dav1d.rs) | فحص `MAX_DECODE_PIXELS` على `grid` داخل `is_damaged`. | **GREEN** |
+| 12 | `REV-26` | [MainActivity.kt](../android/app/src/main/kotlin/app/naqaa/hayn/MainActivity.kt) | تقييد `debugVideoProbe` و`debugVideoEncoders` و`debugMediaRow` و`debugInjectInPlaceFailure` بشرط `FLAG_DEBUGGABLE`. | **Compile OK** (يحتاج فحص release يدويًا) |
+| 13 | `REV-17c` | [InPlaceWriter.kt](../android/app/src/main/kotlin/app/naqaa/hayn/InPlaceWriter.kt) | رفض `if (expected <= 0L) return Outcome.Damaged(...)` في `restore`. | **GREEN** (محاكي Android API 35) |
+| 14 | `REV-22c` | [tasks_screen.dart](../lib/features/tasks/presentation/tasks_screen.dart) | تغيير شرط زر «إيقاف» إلى `task is ResumableBatch && task.itemCount > 1`. | **GREEN** |
+| 15 | `REV-28b` | [music_removal_task.dart](../lib/features/audio/data/music_removal_task.dart) | ضبط `irreversibleDone = true;` وحفظ `saved.id` في `outputAssetIds` فور نجاح `GallerySaver.saveVideo` قبل فحص `if (_cancelled)`. | **GREEN** |
 
 ---
 
@@ -163,6 +163,17 @@ source ~/.config/hayn-development.zsh && flutter test --no-pub test_native/dev_a
    ```sh
    source ~/.config/hayn-development.zsh && bash tool/test_ios_preservation.sh integration_test/dev_audit_ios_guard_test.dart
    ```
+
+### 5.3 نتائج التشغيل بعد تطبيق الإصلاحات الـ15
+
+- `DarkVid` (`dev_audit_defects.rs`): **3 passed** (`REV-17a`، `REV-24` ×2) / **1 failed** (`REV-04`)؛ الاختبارات القائمة **53 / 53** ناجحة (`lib` 29 + `edit` 18 + `fragments` 3 + `large` 3)؛ `fmt`/`clippy -D warnings`/`MSRV 1.88` نظيفة.
+- `DarkLib` (`dev_audit_defects.rs`): **2 passed** (`REV-09a`، `REV-23`) / **2 failed** (`REV-09b`، `REV-10`)؛ اختبارات `lib` القائمة **159 / 159** ناجحة؛ `fmt`/`clippy -D warnings`/`MSRV 1.88` نظيفة.
+- الجسر الحقيقي على الماك: `darklib_host_test.dart` **22 / 22** ناجحة؛ `dev_audit_regressions_host_test.dart` **1 passed** (`REV-17a`) / **2 failed** (`REV-03`، `REV-04`).
+- Flutter (`dev_audit_regressions_test.dart`): **2 passed** (`REV-08`، `REV-17b`) / **1 failed** (`REV-02a`).
+- Flutter (`dev_audit_defects_test.dart`): **6 passed** (`REV-01`، `REV-14`، `REV-15`، `REV-22c`، `REV-27`، `REV-28b`) / **12 failed** (البنود الأكبر غير المشمولة في الـ15).
+- الاختبارات القائمة المتأثرة (9 ملفات): **94 / 94** ناجحة، و`video_edit_cancel_test.dart` أُعيد بعد تعديل `REV-14` ونجح **3 / 3**؛ `flutter analyze`: **0 أخطاء و0 تحذيرات** (`info` فقط لتقادم `material.dart` وبعض `unnecessary_import` السابقة).
+- Android: `:app:compileDebugKotlin` **نجح**؛ `dev_audit_android_defects_test.dart` (`REV-17c`) **1 / 1 GREEN** على محاكي `Pixel_API_35_arm64`.
+- iOS: `dev_audit_ios_guard_test.dart` (`REV-11`) **1 / 1 GREEN** على محاكي iOS 27.2.
 
 ### بنود أصلية (Swift / Kotlin / نظام ملفات) تحتاج تحققًا يدويًا أو أصليًا عند الإصلاح
 - **`REV-18` (`MusicRemoverNative.swift`):** اختبار على iOS لحالة فشل `AVAssetWriter` أثناء الكتابة (امتلاء قرص/خطأ كاتب) للتأكد من عدم التعليق أو انهيار `NSInternalInconsistencyException` وإغلاق `reader`/`writer` عبر `defer`، مع عينة `CMBlockBuffer` غير متصلة لاختبار `lengthAtOffset`.

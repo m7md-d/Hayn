@@ -126,6 +126,9 @@ impl AvifRegion {
         if w == 0 || h == 0 || grid.tiles.is_empty() {
             return bad("avif grid: bad canvas size");
         }
+        if u64::from(w) * u64::from(h) > super::MAX_DECODE_PIXELS {
+            return Err(DarkError::TooLarge);
+        }
         let alpha = match isobmff::primary_alpha(&self.bytes) {
             None => return bad("avif: alpha references unreadable"),
             Some(PrimaryAlpha::None) => GridAlpha::None,

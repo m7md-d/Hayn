@@ -341,12 +341,15 @@ class MusicRemovalTask extends MediaTask {
             filename: '${p.basenameWithoutExtension(sourceName)}_no_music.mp4',
             creationDate: DateTime.now(),
           );
+          if (saved != null) {
+            irreversibleDone = true;
+            savedAssetId = saved.id;
+            outputAssetIds.add(saved.id);
+          }
           if (_cancelled) return;
           if (saved == null) {
             throw StateError('Cleaned video could not be saved to gallery');
           }
-          savedAssetId = saved.id;
-          outputAssetIds.add(saved.id);
         }
       }
     } finally {

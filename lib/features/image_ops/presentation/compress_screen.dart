@@ -689,7 +689,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
         if (!_isSingle) _runEstimate();
       }
     } finally {
-      if (_previews.end() && mounted) unawaited(_runEncode());
+      if (_previews.end() && mounted && !(_debounce?.isActive ?? false)) {
+        unawaited(_runEncode());
+      }
     }
   }
 

@@ -132,6 +132,7 @@ class _VideoTimelineState extends State<VideoTimeline> {
       });
       if (_pointer != null) _waitForHold();
     } catch (_) {
+      if (!mounted) return;
       MediaDiagnostics.record(
         MediaBackend.ffmpeg,
         MediaOperation.probe,

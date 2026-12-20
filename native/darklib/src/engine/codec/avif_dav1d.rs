@@ -242,7 +242,8 @@ pub fn is_damaged(bytes: &[u8]) -> bool {
                 // refuses, not damaged data; decoding them all could take
                 // thousands of tiles past the canvas.
                 Some(grid) => {
-                    grid_cell(bytes, &grid, &grid.tiles).is_some()
+                    u64::from(grid.width) * u64::from(grid.height) <= super::MAX_DECODE_PIXELS
+                        && grid_cell(bytes, &grid, &grid.tiles).is_some()
                         && grid
                             .tiles
                             .iter()

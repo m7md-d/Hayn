@@ -504,32 +504,50 @@ class MainActivity : FlutterActivity() {
                     // Test only (docs/27): how Android's readers see a
                     // research video, and the device's video encoders.
                     "debugVideoProbe" -> {
-                        val path = call.argument<String>("path")
-                        val times = call.argument<List<Number>>("timesUs")?.map { it.toLong() } ?: emptyList()
-                        if (path == null) {
-                            result.success(null)
+                        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+                            result.error("unavailable", "debug builds only", null)
                         } else {
-                            decodeExecutor.execute {
-                                val probe = VideoProbe.probe(path, times)
-                                mainHandler.post { result.success(probe) }
+                            val path = call.argument<String>("path")
+                            val times = call.argument<List<Number>>("timesUs")?.map { it.toLong() } ?: emptyList()
+                            if (path == null) {
+                                result.success(null)
+                            } else {
+                                decodeExecutor.execute {
+                                    val probe = VideoProbe.probe(path, times)
+                                    mainHandler.post { result.success(probe) }
+                                }
                             }
                         }
                     }
-                    "debugVideoEncoders" -> result.success(VideoProbe.encoders())
-                    "debugMediaRow" -> {
-                        val id = call.argument<String>("id")?.toLongOrNull()
-                        if (id == null) {
-                            result.success(null)
+                    "debugVideoEncoders" -> {
+                        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+                            result.error("unavailable", "debug builds only", null)
                         } else {
-                            sizeExecutor.execute {
-                                val row = runCatching { mediaRow(id) }.getOrNull()
-                                mainHandler.post { result.success(row) }
+                            result.success(VideoProbe.encoders())
+                        }
+                    }
+                    "debugMediaRow" -> {
+                        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+                            result.error("unavailable", "debug builds only", null)
+                        } else {
+                            val id = call.argument<String>("id")?.toLongOrNull()
+                            if (id == null) {
+                                result.success(null)
+                            } else {
+                                sizeExecutor.execute {
+                                    val row = runCatching { mediaRow(id) }.getOrNull()
+                                    mainHandler.post { result.success(row) }
+                                }
                             }
                         }
                     }
                     "debugInjectInPlaceFailure" -> {
-                        InPlaceWriter.injectFailure = call.argument<String>("mode")
-                        result.success(true)
+                        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+                            result.error("unavailable", "debug builds only", null)
+                        } else {
+                            InPlaceWriter.injectFailure = call.argument<String>("mode")
+                            result.success(true)
+                        }
                     }
                     else -> result.notImplemented()
                 }

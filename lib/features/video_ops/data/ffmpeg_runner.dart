@@ -198,9 +198,13 @@ abstract final class FfmpegRunner {
     onStarted?.call(
       FfmpegRun._(
         started.getSessionId(),
-        completion.future.then(
-          (s) async => ReturnCode.isSuccess(await s.getReturnCode()),
-        ),
+        completion.future.then((s) async {
+          try {
+            return ReturnCode.isSuccess(await s.getReturnCode());
+          } catch (_) {
+            return false;
+          }
+        }),
       ),
     );
     final session = await completion.future;

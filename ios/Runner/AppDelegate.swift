@@ -896,7 +896,7 @@ private enum ImageEncoderNative {
       bakeOrientation: bakeOrientation)
     // The source's Depth (8) copied with its metadata made ImageIO write the
     // 16-bit redraw as an 8-bit HEIC (IMG-68).
-    if force10Bit { props.removeValue(forKey: kCGImagePropertyDepth) }
+    if force10Bit || force8Bit { props.removeValue(forKey: kCGImagePropertyDepth) }
     CGImageDestinationAddImage(dest, image, props as CFDictionary)
 
     // The HDR gain map (Apple stores HDR as a base image + this auxiliary) is

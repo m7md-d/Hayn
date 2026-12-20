@@ -364,7 +364,10 @@ class ImageCropTask extends MediaTask {
       choice: format,
       hasAlpha: facts.alpha,
       caps: effectiveCaps,
-      giant: outPixels >= ImageFormatPolicy.giantPixels,
+      giant:
+          facts.width != null &&
+          facts.height != null &&
+          outPixels > ImageFormatPolicy.giantPixels,
     ).format;
     final byRegion =
         source == SniffedFormat.jpeg || source == SniffedFormat.heic;
