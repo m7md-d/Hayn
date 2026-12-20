@@ -232,6 +232,7 @@ tool/test_performance.sh [معرّف الجهاز]
 - **الإبقاء على التطبيق:** `flutter drive` يحذف التطبيق بعد التشغيل ما لم يُمرَّر `--keep-app-running`. الحذف يمسح بيانات صاحب الهاتف، فالخيار إلزامي هنا.
 - **ومثله `flutter test`:** على جهاز حقيقي يحذف التطبيق بعد التشغيل افتراضيًا، فـ`--no-uninstall` إلزامي. شُغّل مرة بدونه على الآيفون (2026-12-19)، فانحذف هين وبياناته.
 - **اختبارات التكامل واحدًا واحدًا في نسخة المستودع:** `flutter test` لملف من `integration_test` يكتب نقطة دخول مولدة مشتركة. تشغيل Android وiOS معًا (2026-12-20) جعل بناء Xcode، وهو الأبطأ، يلتقط ملف الطرف الآخر: خطوة `heic` شغّلت اختبارات `video_edit_cancel_test`. البناء بلا اختبار يجوز بالتوازي، والاختبار لا.
+- **محاكي Android وإذن الصور:** `flutter test` على المحاكي لا يمنح الإذن، فيتعلق كل اختبار يطلب المعرض عند نافذة الإذن حتى مهلة 12 دقيقة (2026-12-20). امنحه قبل التشغيل: `adb -s <serial> shell pm grant app.naqaa.hayn android.permission.READ_MEDIA_IMAGES`، ومثله `READ_MEDIA_VIDEO`. ضع لكل تشغيل مهلة (`--timeout`) حتى لا يتعلق.
 - **الاستعادة:** يثبّت السكربت نسخة release فوق نسخة الاختبار، بلا `--no-pub` حتى لا تبقى إضافة `integration_test` في `GeneratedPluginRegistrant`. `HAYN_RESTORE_APP=0` يتخطى الاستعادة.
 - **التقرير:** `build/performance/<المنصة>-<الوقت>/report.json` و`summary.txt`.
 

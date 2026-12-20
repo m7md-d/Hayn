@@ -87,8 +87,9 @@ pub struct VideoInfo {
     /// Average bit rates of the stored samples, bits per second (0 = none).
     pub video_bitrate: u64,
     pub audio_bitrate: u64,
-    /// CICP transfer from `colr` or HEVC VUI: 16 PQ, 18 HLG, 1 BT.709;
-    /// 0 for absent or 2 for unspecified when neither gives a value.
+    /// CICP transfer from `colr` or the H.264/HEVC SPS VUI: 16 PQ, 18 HLG,
+    /// 1 BT.709; 2 when they signal none; 0 when neither could be read
+    /// (another codec, no SPS in the configuration), so not known.
     pub transfer: u8,
     /// A Dolby Vision configuration (`dvcC`/`dvvC`) is present.
     pub dolby_vision: bool,
@@ -96,7 +97,9 @@ pub struct VideoInfo {
     pub ten_bit: bool,
 }
 
-fn transfer_of(e: &Entry, hevc_sps: Option<&[u8]>) -> u8 {
+/// 0 only when nothing says: no `colr` value and no SPS to read. A stream
+/// that signals no transfer gives 2, as FFprobe's "unknown" did (REV-03).
+fn transfer_of(e: &Entry, sps: Option<(Codec, &[u8])>) -> u8 {
     let container = e
         .children
         .iter()
@@ -111,10 +114,11 @@ fn transfer_of(e: &Entry, hevc_sps: Option<&[u8]>) -> u8 {
         return container;
     }
     // "Unspecified" does not override a transfer signalled by the stream.
-    hevc_sps
-        .and_then(|nal| sps::hevc_transfer(nal).ok().flatten())
-        .filter(|&transfer| !matches!(transfer, 0 | 2))
-        .unwrap_or(container)
+    match sps.map(|(codec, nal)| sps::transfer(codec, nal)) {
+        Some(Ok(Some(t))) if !matches!(t, 0 | 2) => t,
+        Some(Ok(_)) => 2,
+        Some(Err(_)) | None => container,
+    }
 }
 
 /// Bit depth above 8 from the decoder configuration.
@@ -1347,7 +1351,6 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
         }
         _ => 1,
     };
-    let hevc_sps = first_sps.filter(|_| codec == Some(Codec::Hevc));
     let frame = video.facts.first_dur as i64;
     let media = video.facts.dur_sum;
     let fps = if media > 0 {
@@ -1394,7 +1397,7 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
         fps,
         video_bitrate: track_bitrate(video),
         audio_bitrate,
-        transfer: transfer_of(&e, hevc_sps),
+        transfer: transfer_of(&e, codec.zip(first_sps)),
         dolby_vision: e
             .children
             .iter()
@@ -1442,7 +1445,17 @@ pub fn frame_times<R: Read + Seek>(src: &mut R) -> Result<Option<Vec<i64>>> {
         .ok_or(Error::Malformed("stbl"))?;
     // The walk above spent its samples; this one is bounded by itself.
     let mut own = MAX_SAMPLES;
-    let mut times: Vec<i64> = tables::presentation_times(stbl, &mut own)?
+    let pts = tables::presentation_times(stbl, &mut own)?;
+    // An edit list cuts what comes before its media time, as FFmpeg drops
+    // it. Without one, nothing is cut: a frame before 0 is shown, and
+    // FFprobe's times count from it (REV-04).
+    let listed = moov.children()[video.at]
+        .path(&[b"edts", b"elst"])
+        .is_some();
+    if !listed && pts.iter().any(|&t| t < 0) {
+        return Ok(None);
+    }
+    let mut times: Vec<i64> = pts
         .into_iter()
         .map(|pts| pts - video.edit.media_time)
         .filter(|&t| t >= 0 && shown.is_none_or(|end| t < end))

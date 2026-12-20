@@ -91,6 +91,9 @@ class PhotoAnimationTask extends MediaTask {
   Directory? _dir;
   final _ticket = HeavyWorkTicket();
   bool _cancelled = false;
+
+  /// Ends the AVIF encode at once, as running out of memory does (REV-07).
+  void Function()? _stopEncode;
   FfmpegRun? _run;
 
   @override
@@ -605,6 +608,9 @@ class PhotoAnimationTask extends MediaTask {
       if (!done.isCompleted) done.completeError(error);
     }
 
+    _stopEncode = () => fail(HeavyWorkWithdrawn());
+    if (_cancelled) fail(HeavyWorkWithdrawn());
+
     final encoding =
         encodeAvifSequence(
           frames: [for (final f in frames) f.path],
@@ -643,6 +649,7 @@ class PhotoAnimationTask extends MediaTask {
     try {
       await done.future;
     } finally {
+      _stopEncode = null;
       watch.stop();
       // Closing the stream stops the encoder at its next frame.
       await encoding.cancel();
@@ -689,6 +696,7 @@ class PhotoAnimationTask extends MediaTask {
   Future<void> cancel() async {
     _cancelled = true;
     _ticket.withdraw();
+    _stopEncode?.call();
     await _run?.cancel();
   }
 

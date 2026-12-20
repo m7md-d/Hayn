@@ -33,6 +33,10 @@ class StillFrameSource {
   FfmpegRun? _reading;
   FfmpegRun? _indexing;
   bool _disposed = false;
+  Future<void>? _closing;
+
+  /// Index and reads under way: the video stays until each ends (REV-05).
+  final _busy = <Future<void>>{};
 
   int get count => _imageFrameCount ?? times.length;
 
@@ -74,9 +78,11 @@ class StillFrameSource {
     );
   }
 
-  Future<void> indexVideo() async {
+  Future<void> indexVideo() => _using(_indexVideo);
+
+  Future<void> _indexVideo() async {
     final file = video;
-    if (file == null) return;
+    if (file == null || _disposed) return;
     // From the sample tables; FFprobe decodes every frame where they do not
     // settle it, cancelled with the screen (T1).
     final List<int> times;
@@ -101,7 +107,10 @@ class StillFrameSource {
   }
 
   /// Return PNG for one displayed frame. Calls are serialized by the owner.
-  Future<Uint8List> read(int index, {int? previewEdge}) async {
+  Future<Uint8List> read(int index, {int? previewEdge}) =>
+      _using(() => _read(index, previewEdge));
+
+  Future<Uint8List> _read(int index, int? previewEdge) async {
     if (_disposed || index < 0 || index >= count) {
       throw RangeError.range(index, 0, count - 1, 'index');
     }
@@ -155,9 +164,22 @@ class StillFrameSource {
     await Future.wait([?_reading?.cancel(), ?_indexing?.cancel()]);
   }
 
-  Future<void> close() async {
-    await cancel();
-    _codec?.dispose();
-    await VideoSource.release(video);
+  /// Runs [work] while the video and codec are kept: [close] waits for it.
+  Future<T> _using<T>(Future<T> Function() work) {
+    final result = work();
+    final settled = result.then<void>((_) {}, onError: (_) {});
+    _busy.add(settled);
+    unawaited(settled.whenComplete(() => _busy.remove(settled)));
+    return result;
   }
+
+  /// Stops what runs, waits for it, then lets the video go; once, however
+  /// often it is called (the task closes in run and in cleanup).
+  Future<void> close() => _closing ??= () async {
+    await cancel();
+    await Future.wait([..._busy]);
+    _codec?.dispose();
+    _codec = null;
+    await VideoSource.release(video);
+  }();
 }

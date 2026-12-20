@@ -190,7 +190,8 @@ abstract final class FfmpegRunner {
       'V:0',
       '-show_frames',
       '-show_entries',
-      'frame=best_effort_timestamp_time:format=start_time:stream=color_transfer',
+      'frame=best_effort_timestamp_time,color_transfer'
+          ':format=start_time:stream=color_transfer',
       '-of',
       'json',
       path,
@@ -218,8 +219,14 @@ abstract final class FfmpegRunner {
   static List<int> _frameTimes(String output, {required bool allowHdr}) {
     final json = jsonDecode(output) as Map;
     final streams = json['streams'] as List?;
-    final transfer = streams?.firstOrNull?['color_transfer'];
-    if (!allowHdr && (transfer == 'smpte2084' || transfer == 'arib-std-b67')) {
+    // The decoded frame carries what the stream signals; the stream entry
+    // can hold only the container's "unspecified" (FFmpegKit 8.1.2, VID-45).
+    final frames = json['frames'] as List?;
+    final hdr = [
+      frames?.firstOrNull?['color_transfer'],
+      streams?.firstOrNull?['color_transfer'],
+    ].any((t) => t == 'smpte2084' || t == 'arib-std-b67');
+    if (!allowHdr && hdr) {
       throw UnsupportedError('HDR still frame requires tone mapping');
     }
     final start = double.tryParse('${json['format']?['start_time']}') ?? 0;

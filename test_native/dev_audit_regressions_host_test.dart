@@ -151,19 +151,17 @@ Uint8List _patchFractionalMediaRate(Uint8List src) {
   return _encodeAll(boxes);
 }
 
-String _framesJson({
-  required String transfer,
-  required List<double> seconds,
-}) => jsonEncode({
-  'streams': [
-    {'color_transfer': transfer},
-  ],
-  'format': {'start_time': '0.000000'},
-  'frames': [
-    for (final s in seconds)
-      {'best_effort_timestamp_time': s.toStringAsFixed(6)},
-  ],
-});
+String _framesJson({required String transfer, required List<double> seconds}) =>
+    jsonEncode({
+      'streams': [
+        {'color_transfer': transfer},
+      ],
+      'format': {'start_time': '0.000000'},
+      'frames': [
+        for (final s in seconds)
+          {'best_effort_timestamp_time': s.toStringAsFixed(6)},
+      ],
+    });
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -216,8 +214,7 @@ void main() {
           return null;
         case 'abstractSessionGetReturnCode':
           return 0;
-        case 'abstractSessionGetOutput' ||
-            'abstractSessionGetAllLogsAsString':
+        case 'abstractSessionGetOutput' || 'abstractSessionGetAllLogsAsString':
           return probeOutput;
         case 'getPlatform' || 'getArch':
           return 'test';
@@ -239,7 +236,14 @@ void main() {
   test(
     'REV-03 (T1): StillFrameSource.open rejects avc1 HDR video without colr box',
     () async {
-      final file = File('${tempDir.path}/rev03.mp4')..writeAsBytesSync(baseMp4);
+      // PQ in the H.264 SPS VUI, no `colr` (native/darkvid/tests/fixtures):
+      // refused whether DarkVid reads the stream or FFprobe does.
+      final file = File('${tempDir.path}/rev03.mp4')
+        ..writeAsBytesSync(
+          File(
+            'native/darkvid/tests/fixtures/avc_pq_no_colr.mp4',
+          ).readAsBytesSync(),
+        );
       probeOutput = _framesJson(
         transfer: 'smpte2084',
         seconds: const [0.0, 0.033333],
@@ -270,7 +274,8 @@ void main() {
     'REV-17a (T1): StillFrameSource.open defers fractional media_rate (1.5x) edit list to FFprobe',
     () async {
       final patched = _patchFractionalMediaRate(baseMp4);
-      final file = File('${tempDir.path}/rev17a.mp4')..writeAsBytesSync(patched);
+      final file = File('${tempDir.path}/rev17a.mp4')
+        ..writeAsBytesSync(patched);
       probeOutput = _framesJson(
         transfer: 'bt709',
         seconds: [for (var i = 0; i < 90; i++) i / 45.0],

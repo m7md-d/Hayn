@@ -225,6 +225,7 @@ class AnimationComparisonPlayer extends ChangeNotifier {
   int _index = 0;
   (ui.Image, ui.Image)? _decoded; // PNG and stream: the pair on screen
   int? _decoding; // PNG and stream: the frame being decoded
+  int _wanted = 0; // PNG and stream: the frame the clock last asked for
   bool _disposed = false;
 
   int get frameCount => _durations.length;
@@ -248,8 +249,11 @@ class AnimationComparisonPlayer extends ChangeNotifier {
   void play(TickerProvider vsync) {
     _ticker?.dispose();
     _index = 0;
+    _wanted = 0;
     _ticker = vsync.createTicker(_tick)..start();
-    if (frames != ComparisonFrames.ready) _load(0);
+    // A decode under way finishes first, then loads frame 0 (one reader on
+    // the codecs at a time).
+    if (frames != ComparisonFrames.ready && _decoding == null) _load(0);
     notifyListeners();
   }
 
@@ -271,11 +275,15 @@ class AnimationComparisonPlayer extends ChangeNotifier {
 
   void _tick(Duration elapsed) {
     final next = frameAt(elapsed);
-    if (_repetitions >= 0 &&
-        elapsed.inMicroseconds ~/ _ends.last.inMicroseconds > _repetitions) {
-      _ticker?.stop();
+    final ended =
+        _repetitions >= 0 &&
+        elapsed.inMicroseconds ~/ _ends.last.inMicroseconds > _repetitions;
+    if (ended) _ticker?.stop();
+    if (next == _index) {
+      // Ended on the frame shown: nothing more is read (REV-13).
+      if (ended && _decoding == null) _closeCodecs();
+      return;
     }
-    if (next == _index) return;
     switch (frames) {
       case ComparisonFrames.ready:
         _index = next;
@@ -283,6 +291,7 @@ class AnimationComparisonPlayer extends ChangeNotifier {
       case ComparisonFrames.png || ComparisonFrames.stream:
         // The clock runs on: a frame that decodes late is skipped, so the
         // speed stays the real one.
+        _wanted = next;
         if (_decoding == null) _load(next);
     }
   }
@@ -316,6 +325,13 @@ class AnimationComparisonPlayer extends ChangeNotifier {
       notifyListeners();
     } finally {
       _decoding = null;
+    }
+    // Reached only once shown. The clock moved on while this decoded: show where it is now, even
+    // after it stopped at the end of the last play (REV-13).
+    if (_wanted != i) {
+      unawaited(_load(_wanted));
+    } else if (!(_ticker?.isActive ?? false)) {
+      _closeCodecs(); // the last play ended on its last frame
     }
   }
 

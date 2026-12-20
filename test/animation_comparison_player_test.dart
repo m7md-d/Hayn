@@ -394,6 +394,31 @@ void main() {
       });
     }
 
+    // REV-13: a play that ends shows the last frame and lets the files go.
+    testWidgets('stream mode, plays run out: last frame, codecs closed', (
+      tester,
+    ) async {
+      final player = (await tester.runAsync(
+        () => AnimationComparisonPlayer.prepare(
+          Uint8List(0),
+          Uint8List(0),
+          room: () async => 1,
+          open: opener(),
+        ),
+      ))!;
+      addTearDown(player.dispose);
+      player.play(const TestVSync());
+      for (var step = 0; step < 12; step++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+      }
+      expect(player.index, 3);
+      expect(codecs.every((c) => c.disposed == 1), isTrue);
+      expect(player.before, isNotNull, reason: 'the last frame stays shown');
+    });
+
     testWidgets('reading the memory left fails on the first frame', (
       tester,
     ) async {

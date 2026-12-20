@@ -31,7 +31,8 @@ pub struct VideoFacts {
     /// Average stored bit rates, bits per second.
     pub video_bitrate: u64,
     pub audio_bitrate: u64,
-    /// CICP transfer (16 PQ, 18 HLG, 0 unknown).
+    /// CICP transfer (16 PQ, 18 HLG; 2 none signalled; 0 not known: no
+    /// `colr` value and no SPS read, as for VP9 or AV1).
     pub transfer: u8,
     pub dolby_vision: bool,
     pub ten_bit: bool,

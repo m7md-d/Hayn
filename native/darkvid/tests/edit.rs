@@ -137,6 +137,22 @@ fn explicit_container_transfer_keeps_its_precedence() {
     }
 }
 
+/// REV-03: PQ signalled only in the H.264 SPS VUI (no `colr`), as FFprobe
+/// reads it; a stream that signals nothing is 2; with no SPS to read the
+/// transfer is not known (0), not SDR.
+#[test]
+fn transfer_comes_from_the_h264_sps_and_is_unknown_when_unread() {
+    let pq = fixture("avc_pq_no_colr.mp4");
+    assert!(!pq.windows(4).any(|b| b == b"colr"));
+    assert_eq!(inspect(&mut Cursor::new(&pq)).unwrap().transfer, 16);
+    let sdr = inspect(&mut Cursor::new(fixture("video_x264_bf.mp4"))).unwrap();
+    assert_eq!(sdr.transfer, 2);
+    let mut unread = pq.clone();
+    let avcc = unread.windows(4).position(|b| b == b"avcC").unwrap();
+    unread[avcc..avcc + 4].copy_from_slice(b"free");
+    assert_eq!(inspect(&mut Cursor::new(&unread)).unwrap().transfer, 0);
+}
+
 #[test]
 fn sdr_still_gets_an_sdr_crop_plan_with_hdr_encoders() {
     for name in ["video_x264_bf.mp4", "video_vt_hevc_rot90.mov"] {

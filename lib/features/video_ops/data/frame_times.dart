@@ -13,8 +13,10 @@ import '../../../src/rust/api/video.dart' as rust;
 abstract final class VideoFrameTimes {
   /// The times, or null where the caller must ask FFprobe: the tables do
   /// not settle them, or DarkLib cannot read the file (recorded). Without
-  /// [allowHdr] a PQ or HLG video is refused, as FFprobe's index refused it
-  /// for still frames that would need tone mapping.
+  /// [allowHdr] a PQ, HLG or Dolby Vision video is refused, as still frames
+  /// would need tone mapping; and where DarkVid cannot tell the transfer
+  /// (no `colr` value and no SPS it reads), FFprobe, which reads it from the
+  /// stream, decides (REV-03).
   static Future<List<int>?> fromTables(
     String path, {
     bool allowHdr = false,
@@ -25,10 +27,11 @@ abstract final class VideoFrameTimes {
       final times = (await rust.videoFrameTimes(path: path))?.inner;
       if (times == null || times.isEmpty) return _fallback();
       if (!allowHdr) {
-        final transfer = (await rust.videoFacts(path: path)).transfer;
-        if (transfer == 16 || transfer == 18) {
+        final facts = await rust.videoFacts(path: path);
+        if (facts.transfer == 16 || facts.transfer == 18 || facts.dolbyVision) {
           throw UnsupportedError('HDR still frame requires tone mapping');
         }
+        if (facts.transfer == 0) return _fallback();
       }
       return times;
     } on UnsupportedError {

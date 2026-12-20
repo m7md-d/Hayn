@@ -374,7 +374,8 @@ class VideoFacts {
   final BigInt videoBitrate;
   final BigInt audioBitrate;
 
-  /// CICP transfer (16 PQ, 18 HLG, 0 unknown).
+  /// CICP transfer (16 PQ, 18 HLG; 2 none signalled; 0 not known: no
+  /// `colr` value and no SPS read, as for VP9 or AV1).
   final int transfer;
   final bool dolbyVision;
   final bool tenBit;
