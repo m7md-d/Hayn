@@ -129,7 +129,7 @@
 **على الأجهزة الأربعة (2026-12-20):** محاكي iPhone 18 Pro، ومحاكي Android 15، وGalaxy S25 Edge، وiPhone 13 Pro. التفاصيل في كل بند من [14-ISSUES](14-ISSUES.md).
 - [audit_group1_device_test.dart](../integration_test/audit_group1_device_test.dart): البنود الخمسة نجحت على كل جهاز، بملفات حقيقية وDarkLib وFFprobe وrav1e الحقيقية. عيناته من `tool/video_research/make_audit_fixtures.py`.
   - كشف أيضًا ثغرة في حارس FFprobe، وأُصلحت ضمن VID-45: قيمة الحاوية «غير محددة» كانت تُقرأ على أنها SDR.
-  - وكشف أن FFprobe لا يتوقف عند الإلغاء ([VID-47](14-ISSUES.md)). هذا مفتوح، والاختبار يفشل عليه بالقصد.
+  - وكشف أن FFprobe لا يتوقف عند الإلغاء ([VID-47](14-ISSUES.md)). أُصلح بقرار المستخدم: الفهرس يقرأ طوابع الحزم بلا فك، ونجح على الأجهزة الأربعة.
 - **المجموعات القائمة المتأثرة:** نجحت كلها.
 
   | المجموعة | محاكي iOS | محاكي Android | Galaxy | iPhone |

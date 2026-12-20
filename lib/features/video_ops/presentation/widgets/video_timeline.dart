@@ -90,8 +90,8 @@ class _VideoTimelineState extends State<VideoTimeline> {
     try {
       var timestamps = await VideoFrameTimes.fromTables(path, allowHdr: true);
       if (timestamps == null && mounted) {
-        // FFprobe decodes every frame: after the thumbnails already asked
-        // for, and before the next, cancelled when the strip goes (T1).
+        // FFprobe after the thumbnails already asked for, and before the
+        // next; cancelled when the strip goes (T1, VID-47).
         final probe = _decoding.then<List<int>>(
           (_) => mounted
               ? FfmpegRunner.stillFrameTimes(

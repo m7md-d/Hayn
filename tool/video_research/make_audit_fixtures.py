@@ -9,7 +9,15 @@ REV-04, REV-05 in docs/37-DEV-AUDIT-REVIEW.md), into one served folder.
   mdat, so its new size moves no sample.
 - frac_rate_elst.mp4: the same file, edit list rate 1 + 0x8000/0x10000.
 - long_frag.mp4: long-run.mp4 remuxed fragmented: DarkVid leaves it to
-  FFprobe, which decodes every one of its frames (REV-05's window).
+  FFprobe, whose packet index must not decode it (VID-47).
+- long_avi.avi: long-run.mp4 played three times, 60 s of 1080p MPEG-4 with
+  B-frames: AVI keeps no presentation time for them, so FFprobe decodes
+  every frame, the one slow index left (REV-05's window: about 1 s on the
+  Mac, where 20 s of 720p was gone before the test could close).
+- other containers a library may hold, DarkVid leaving them to FFprobe:
+  mkv_x264_bframes.mkv, webm_vp9.webm, avi_mpeg4_bframes.avi; and
+  copy_cut_midgop.mp4, a cut without re-encoding from mid-GOP (an edit list
+  whose first packets are decoded, not shown).
 - dolby_vision.mov: an iPhone Dolby Vision (HLG base) recording, copied.
 - heavy_twice.gif: 8 frames of 1600x1600 noise, 20 ms each, played twice
   (loop count 1); frame f carries colour (f&1?0:255, f&2?0:255, f&4?0:255)
@@ -143,6 +151,17 @@ def main():
         check=True,
     )
     heavy_gif(out / "heavy_twice.gif")
+    lavfi = ["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "4"]
+    for name, args in {
+        "long_avi.avi": ["-stream_loop", "2", "-i", str(long_run), "-an",
+                         "-c:v", "mpeg4", "-q:v", "6", "-bf", "2"],
+        "avi_mpeg4_bframes.avi": [*lavfi, "-c:v", "mpeg4", "-bf", "2"],
+        "mkv_x264_bframes.mkv": [*lavfi, "-c:v", "libx264", "-bf", "3"],
+        "webm_vp9.webm": [*lavfi, "-c:v", "libvpx-vp9", "-b:v", "500k"],
+        "copy_cut_midgop.mp4": ["-ss", "1.3", "-i", str(FIXTURES / "video_x264_bf.mp4"),
+                                "-c", "copy"],
+    }.items():
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *args, str(out / name)], check=True)
     for name in ["video_x264_bf.mp4", "video_vt_hevc_rot90.mov",
                  "hevc_pq_colr_unspecified.mp4", "avc_pq_no_colr.mp4"]:
         shutil.copy(FIXTURES / name, out / name)

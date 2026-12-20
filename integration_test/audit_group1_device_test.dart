@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:ffmpeg_kit_flutter_new_min/ffprobe_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_min/ffprobe_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,42 +90,71 @@ void main() {
     await _dropFixtures();
   });
 
-  // ── REV-03 / REV-04 ───────────────────────────────────────────────────
-  // DarkVid answers only where its times are FFprobe's; what it leaves goes
-  // to FFprobe. Either way "extract a frame" must end with FFprobe's times,
-  // or refuse what FFprobe refuses, on every sample.
+  // ── REV-03 / REV-04, VID-47 ───────────────────────────────────────────
+  // The reference is every frame FFprobe decodes on this device. The app's
+  // index (DarkVid's tables, else FFprobe's packets, else its decoding)
+  // must give the same frames, the packet index alone too; and a still
+  // must be refused where the stream is PQ, HLG or Dolby Vision.
   const samples = {
     'video_x264_bf.mp4': (tables: true, hdr: false),
     'video_vt_hevc_rot90.mov': (tables: true, hdr: false),
     'iphone_recording.mp4': (tables: true, hdr: false),
+    'copy_cut_midgop.mp4': (tables: true, hdr: false),
     'hevc_pq_colr_unspecified.mp4': (tables: true, hdr: true),
     // PQ only in the H.264 SPS VUI, no colr (REV-03).
     'avc_pq_no_colr.mp4': (tables: true, hdr: true),
+    'dolby_vision.mov': (tables: true, hdr: true),
     // No edit list, first frame before 0 (REV-04).
     'neg_pts_no_elst.mp4': (tables: false, hdr: false),
     'frac_rate_elst.mp4': (tables: false, hdr: false),
-    'dolby_vision.mov': (tables: true, hdr: true),
+    'mkv_x264_bframes.mkv': (tables: false, hdr: false),
+    'webm_vp9.webm': (tables: false, hdr: false),
+    // No presentation time in AVI packets for B-frames: decoded.
+    'avi_mpeg4_bframes.avi': (tables: false, hdr: false),
   };
   for (final MapEntry(key: name, value: expected) in samples.entries) {
-    testWidgets('$name: the index and HDR verdict are FFprobe\'s', (_) async {
+    testWidgets('$name: the frames and HDR verdict match a full decode', (
+      _,
+    ) async {
       final file = await sample(name);
-      // FFprobe decoding every frame on this device: the reference.
-      final reference = await FfmpegRunner.stillFrameTimes(
-        file.path,
-        allowHdr: true,
-      );
+      final (decoded, transfer, attached) = await _decoded(file.path);
+      // Made by rewriting ctts against its bitstream (no muxer writes a
+      // time before 0 without an edit list): the decoder outputs the
+      // container's 90 times out of order, and two of them give way to
+      // FFmpeg's guess (one past the end). The packets keep the 90 the
+      // decoder attaches to the frames it outputs.
+      final contradicts = name == 'neg_pts_no_elst.mp4';
       final tables = await VideoFrameTimes.fromTables(
         file.path,
         allowHdr: true,
       );
       expect(tables != null, expected.tables, reason: 'who answers');
-      if (tables != null) expect(tables, reference, reason: 'DarkVid times');
+      if (tables != null) expect(tables, decoded, reason: 'DarkVid');
+      final packets = await FfmpegRunner.stillFrameTimes(
+        file.path,
+        allowHdr: true,
+      );
+      if (contradicts) {
+        expect(decoded, hasLength(88));
+        expect(packets, hasLength(90));
+        expect(packets, attached, reason: 'the frames the decoder outputs');
+      } else {
+        expect(packets, decoded, reason: 'FFprobe index');
+      }
 
       String verdict(Object? e) => e == null
           ? 'shown'
           : e is UnsupportedError
           ? 'refused (HDR)'
           : 'failed: $e';
+      final want = expected.hdr ? 'refused (HDR)' : 'shown';
+      if (name != 'dolby_vision.mov') {
+        // The decoded frame's own transfer agrees with the sample.
+        expect(
+          transfer == 'smpte2084' || transfer == 'arib-std-b67',
+          expected.hdr,
+        );
+      }
       Object? ffError, appError;
       try {
         await FfmpegRunner.stillFrameTimes(file.path);
@@ -136,18 +167,18 @@ void main() {
       } catch (e) {
         appError = e;
       }
-      expect(verdict(appError), expected.hdr ? 'refused (HDR)' : 'shown');
-      // Dolby Vision is refused by the app (a still needs tone mapping)
-      // whatever FFprobe reports for its base layer.
+      expect(verdict(appError), want, reason: 'the app');
+      // Dolby Vision is the app's refusal (a still needs tone mapping),
+      // whatever its base layer signals.
       if (name != 'dolby_vision.mov') {
-        expect(verdict(appError), verdict(ffError), reason: 'FFprobe agrees');
+        expect(verdict(ffError), want, reason: 'FFprobe on its own');
       }
       if (source != null) {
-        expect(source.times, reference, reason: 'the frames offered');
+        expect(source.times, packets, reason: 'the frames offered');
         await source.close();
       }
       debugPrint(
-        'REV-03/04 $name: ${reference.length} frames, '
+        'INDEX $name: ${packets.length} frames, '
         '${tables != null ? 'DarkVid' : 'FFprobe'} index, '
         'app ${verdict(appError)}, FFprobe ${verdict(ffError)}',
       );
@@ -163,12 +194,13 @@ void main() {
     // deletes it there.
     final copy = Directory('${work.path}/hayn-video-source-audit')
       ..createSync();
-    final video = await sample('long_frag.mp4', into: copy);
+    // AVI with B-frames: the one index FFprobe still decodes, for seconds.
+    final video = await sample('long_avi.avi', into: copy);
 
     final full = Stopwatch()..start();
     final all = await FfmpegRunner.stillFrameTimes(video.path);
     full.stop();
-    expect(all, hasLength(600));
+    expect(all, (await _decoded(video.path)).$1);
 
     final source = await open(video, defer: true);
     final events = <String>[];
@@ -176,15 +208,20 @@ void main() {
       (_) => events.add('index done'),
       onError: (Object e) => events.add('index ${e.runtimeType}'),
     );
-    // FFprobe is decoding: a session of ours is running.
+    // The index reaches its decoding session (after the first frame and
+    // the packets): close now, while it decodes.
+    late FFprobeSession decoding;
     await _until(() async {
       final sessions = await FFprobeKit.listFFprobeSessions();
-      return sessions.isNotEmpty &&
-          (await sessions.last.getState()).name == 'running';
+      if (sessions.isEmpty) return false;
+      decoding = sessions.last;
+      return (decoding.getArguments() ?? const <String>[]).contains(
+        'frame=best_effort_timestamp_time:format=start_time',
+      );
     });
-    await Future<void>.delayed(const Duration(milliseconds: 300));
 
     final closing = Stopwatch()..start();
+    final stateAtClose = (await decoding.getState()).name;
     var closed = false;
     final close = source.close().then((_) {
       closing.stop();
@@ -203,6 +240,11 @@ void main() {
       'REV-05: full index ${full.elapsedMilliseconds} ms; close while '
       'indexing ${closing.elapsedMilliseconds} ms; ${events.join(' → ')}',
     );
+    expect(
+      stateAtClose,
+      anyOf('created', 'running'),
+      reason: 'closed while FFprobe decodes',
+    );
     expect(missing, 0, reason: 'the file went while FFprobe read it');
     expect(events.first, startsWith('index'), reason: 'closed first');
     expect(events.last, 'closed');
@@ -211,7 +253,7 @@ void main() {
     // Closed before FFprobe starts: no session at all.
     final copy2 = Directory('${work.path}/hayn-video-source-audit2')
       ..createSync();
-    final video2 = await sample('long_frag.mp4', into: copy2);
+    final video2 = await sample('long_avi.avi', into: copy2);
     final before = (await FFprobeKit.listFFprobeSessions()).length;
     final source2 = await open(video2, defer: true);
     final indexing2 = source2.indexVideo().then((_) {}, onError: (_) {});
@@ -223,37 +265,52 @@ void main() {
     if (copy2.existsSync()) copy2.deleteSync(recursive: true);
   });
 
-  // T2 / D-END: FFprobe's own stop, when the index is cancelled.
-  testWidgets('a cancelled FFprobe index stops before decoding it all', (
+  // VID-47: a long file DarkVid leaves to FFprobe is indexed from its
+  // packets, not decoded: nothing long to cancel when the screen goes.
+  testWidgets('a long fragmented file is indexed without decoding it', (
     _,
   ) async {
     final video = await sample('long_frag.mp4');
-    final full = Stopwatch()..start();
-    await FfmpegRunner.stillFrameTimes(video.path);
-    full.stop();
-    FfmpegRun? run;
-    final clock = Stopwatch()..start();
-    final index =
-        FfmpegRunner.stillFrameTimes(
-          video.path,
-          onStarted: (r) => run = r,
-        ).then<Object>(
-          (t) => 'finished, ${t.length} frames',
-          onError: (Object e) => e,
-        );
-    await _until(() async => run != null);
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    final asked = clock.elapsed;
-    await run!.cancel();
-    final outcome = await index;
-    clock.stop();
+    final decoding = Stopwatch()..start();
+    final (reference, _, _) = await _decoded(video.path);
+    decoding.stop();
+    Future<List<FFprobeSession>> sessions() => FFprobeKit.listFFprobeSessions();
+    final known = {for (final s in await sessions()) s.getSessionId()};
+    final indexing = Stopwatch()..start();
+    final times = await FfmpegRunner.stillFrameTimes(video.path);
+    indexing.stop();
+    expect(times, reference);
+    // What the index ran: the first frame for its transfer, then packets.
+    final ran = [
+      for (final s in await sessions())
+        if (!known.contains(s.getSessionId())) s.getArguments() ?? <String>[],
+    ];
+    final took = [
+      for (final s in await sessions())
+        if (!known.contains(s.getSessionId())) await s.getDuration(),
+    ];
+    expect(ran, hasLength(2));
+    expect(ran.first, containsAllInOrder(['-read_intervals', '%+#1']));
+    expect(ran.last, contains('-show_packets'));
+    expect(ran.last, isNot(contains('-show_frames')));
+
+    // "Extract a frame" closed right after it starts indexing: once closed,
+    // no FFprobe session is left running.
+    final source = await open(video, defer: true);
+    final index = source.indexVideo().then((_) {}, onError: (_) {});
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final closing = Stopwatch()..start();
+    await source.close();
+    closing.stop();
+    for (final s in await sessions()) {
+      expect((await s.getState()).name, isNot('running'));
+    }
+    await index;
     debugPrint(
-      'T2: full ${full.elapsedMilliseconds} ms; cancel at '
-      '${asked.inMilliseconds} ms, ended at ${clock.elapsedMilliseconds} '
-      'ms: $outcome',
+      'VID-47: decoding ${decoding.elapsedMilliseconds} ms, index '
+      '${indexing.elapsedMilliseconds} ms (sessions ${took.join(' + ')} ms), close '
+      'while indexing ${closing.elapsedMilliseconds} ms',
     );
-    expect(outcome, isFormatException, reason: 'ran to the end');
-    expect(clock.elapsed, lessThan(full.elapsed * .6));
     await video.delete();
   });
 
@@ -389,6 +446,43 @@ Future<int> _centre(ui.Image image) async {
     }
   }
   return -1;
+}
+
+/// Every frame FFprobe decodes on this device: its times less the start,
+/// sorted, duplicates dropped; the first frame's transfer; and the pts the
+/// decoder attached to each frame, the same way.
+Future<(List<int>, String?, List<int>)> _decoded(String path) async {
+  final session = await FFprobeKit.executeWithArguments([
+    '-v',
+    'error',
+    '-select_streams',
+    'V:0',
+    '-show_frames',
+    '-show_entries',
+    'frame=pts_time,best_effort_timestamp_time,color_transfer'
+        ':format=start_time',
+    '-of',
+    'json',
+    path,
+  ]);
+  final json = jsonDecode(await session.getOutput() ?? '{}') as Map;
+  final start = double.tryParse('${json['format']?['start_time']}') ?? 0;
+  final frames = json['frames'] as List? ?? [];
+  List<int> times(String key) {
+    final kept = <int>{};
+    for (final frame in frames) {
+      final t = double.tryParse('${frame[key]}');
+      final us = t == null ? -1 : ((t - start) * 1000000).round();
+      if (us >= 0) kept.add(us);
+    }
+    return kept.toList()..sort();
+  }
+
+  return (
+    times('best_effort_timestamp_time'),
+    frames.firstOrNull?['color_transfer'] as String?,
+    times('pts_time'),
+  );
 }
 
 Future<void> _until(

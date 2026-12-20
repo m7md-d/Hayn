@@ -3,9 +3,8 @@ import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../src/rust/api/video.dart' as rust;
 
 /// When each video frame is shown, from the file's sample tables (T1): the
-/// times ffprobe gave by decoding every frame (`FfmpegRunner.stillFrameTimes`,
-/// best_effort_timestamp_time less start_time, in microseconds), without the
-/// decode, the JSON or the FFprobe session. DarkVid answers only where the
+/// times ffprobe gives by decoding every frame (best_effort_timestamp_time
+/// less start_time, in microseconds), without an FFprobe session. DarkVid answers only where the
 /// tables settle them (one video track, the editor's edit lists, nothing
 /// delayed, the first frame at 0); tool/video_research/check_frame_times.py
 /// compares it with ffprobe on CFR, VFR, B-frames, edit lists and phone

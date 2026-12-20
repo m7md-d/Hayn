@@ -171,27 +171,70 @@ abstract final class FfmpegRunner {
     );
   }
 
-  /// Presentation timestamps from decoded frames. In particular this does
-  /// not infer a frame number from average FPS on variable-rate video.
+  /// Presentation timestamps of the first video stream, in microseconds
+  /// from its start. In particular this does not infer a frame number from
+  /// average FPS on variable-rate video.
   ///
-  /// Decodes every frame: the fallback where the sample tables do not settle
-  /// the times (`VideoFrameTimes`, T1). [onStarted] gets the session, to be
-  /// cancelled when its screen goes; the JSON is read off this isolate.
+  /// The fallback where the sample tables do not settle the times
+  /// (`VideoFrameTimes`, T1). Read from the container's packets, not by
+  /// decoding (VID-47): milliseconds for a long video, so a closed screen
+  /// leaves nothing running (FFprobe ignores a cancel). Only where packets
+  /// carry no presentation time (AVI with B-frames) are the frames decoded.
+  /// Without [allowHdr] the first frame alone is decoded, for the transfer
+  /// the stream signals (VID-45). [onStarted] gets each session.
   static Future<List<int>> stillFrameTimes(
     String path, {
     bool allowHdr = false,
     void Function(FfmpegRun run)? onStarted,
   }) async {
+    if (!allowHdr) {
+      final first = await _probe(path, [
+        '-read_intervals',
+        '%+#1',
+        '-show_frames',
+        '-show_entries',
+        'frame=color_transfer:stream=color_transfer',
+      ], onStarted);
+      if (await Isolate.run(() => _hdr(first))) {
+        throw UnsupportedError('HDR still frame requires tone mapping');
+      }
+    }
+    final packets = await _probe(path, [
+      '-show_packets',
+      '-show_entries',
+      'packet=pts_time,flags:format=start_time',
+    ], onStarted);
+    final times = await Isolate.run(() => _packetTimes(packets));
+    if (times != null) return times;
+    MediaDiagnostics.record(
+      MediaBackend.ffmpeg,
+      MediaOperation.probe,
+      MediaDiagnosticCode.unsupportedSource,
+    );
+    final frames = await _probe(path, [
+      '-show_frames',
+      '-show_entries',
+      'frame=best_effort_timestamp_time:format=start_time',
+    ], onStarted);
+    return Isolate.run(() => _decodedTimes(frames));
+  }
+
+  /// One FFprobe run on the first video stream, as JSON text. On Android
+  /// `getOutput` waits for the logs to arrive, about 500 ms a session on
+  /// the Galaxy; FFprobe's `-o` would skip that, but FFmpegKit 8.1.2 keeps
+  /// the first session's file name and refuses every later one (VID-47).
+  static Future<String> _probe(
+    String path,
+    List<String> args,
+    void Function(FfmpegRun run)? onStarted,
+  ) async {
     final completion = Completer<FFprobeSession>();
     final started = await FFprobeKit.executeWithArgumentsAsync([
       '-v',
       'error',
       '-select_streams',
       'V:0',
-      '-show_frames',
-      '-show_entries',
-      'frame=best_effort_timestamp_time,color_transfer'
-          ':format=start_time:stream=color_transfer',
+      ...args,
       '-of',
       'json',
       path,
@@ -212,23 +255,39 @@ abstract final class FfmpegRunner {
     if (!ReturnCode.isSuccess(await session.getReturnCode())) {
       throw const FormatException('Video frame timeline unavailable');
     }
-    final output = await session.getOutput() ?? '{}';
-    return Isolate.run(() => _frameTimes(output, allowHdr: allowHdr));
+    return await session.getOutput() ?? '{}';
   }
 
-  static List<int> _frameTimes(String output, {required bool allowHdr}) {
+  /// PQ or HLG: the decoded frame carries what the stream signals; the
+  /// stream entry can hold only the container's "unspecified" (FFmpegKit
+  /// 8.1.2, VID-45).
+  static bool _hdr(String output) {
     final json = jsonDecode(output) as Map;
-    final streams = json['streams'] as List?;
-    // The decoded frame carries what the stream signals; the stream entry
-    // can hold only the container's "unspecified" (FFmpegKit 8.1.2, VID-45).
-    final frames = json['frames'] as List?;
-    final hdr = [
-      frames?.firstOrNull?['color_transfer'],
-      streams?.firstOrNull?['color_transfer'],
+    return [
+      (json['frames'] as List?)?.firstOrNull?['color_transfer'],
+      (json['streams'] as List?)?.firstOrNull?['color_transfer'],
     ].any((t) => t == 'smpte2084' || t == 'arib-std-b67');
-    if (!allowHdr && hdr) {
-      throw UnsupportedError('HDR still frame requires tone mapping');
+  }
+
+  /// Each shown packet's time, sorted; packets an edit list drops are
+  /// flagged D. Null when one has no presentation time.
+  static List<int>? _packetTimes(String output) {
+    final json = jsonDecode(output) as Map;
+    final start = double.tryParse('${json['format']?['start_time']}') ?? 0;
+    final times = <int>{};
+    for (final packet in (json['packets'] as List? ?? [])) {
+      if ('${packet['flags']}'.contains('D')) continue;
+      final time = double.tryParse('${packet['pts_time']}');
+      if (time == null || !time.isFinite) return null;
+      final us = ((time - start) * 1000000).round();
+      if (us >= 0) times.add(us);
     }
+    return times.toList()..sort();
+  }
+
+  /// The decoder's times, in output order, kept while they increase.
+  static List<int> _decodedTimes(String output) {
+    final json = jsonDecode(output) as Map;
     final start = double.tryParse('${json['format']?['start_time']}') ?? 0;
     final times = <int>[];
     for (final frame in (json['frames'] as List? ?? [])) {

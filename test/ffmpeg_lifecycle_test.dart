@@ -83,22 +83,26 @@ void main() {
     );
   }
 
-  // T1: the fallback index hands over its session, read off the caller.
-  test('the FFprobe index returns the frames from the start', () async {
+  // VID-47: the fallback index reads packets in decode order; an edit list
+  // flags what it drops D; times count from the stream's start.
+  test('the FFprobe index sorts the shown packets from the start', () async {
     probeOutput =
-        '{"format":{"start_time":"0.5"},"frames":['
-        '{"best_effort_timestamp_time":"0.5"},'
-        '{"best_effort_timestamp_time":"0.6"},'
-        '{"best_effort_timestamp_time":"0.6"}]}';
-    FfmpegRun? run;
+        '{"format":{"start_time":"0.5"},"packets":['
+        '{"pts_time":"0.4","flags":"K_D"},'
+        '{"pts_time":"0.5","flags":"K__"},'
+        '{"pts_time":"0.7","flags":"___"},'
+        '{"pts_time":"0.6","flags":"___"},'
+        '{"pts_time":"0.6","flags":"___"}]}';
+    final runs = <FfmpegRun>[];
     final times = FfmpegRunner.stillFrameTimes(
       '/v.mp4',
-      onStarted: (r) => run = r,
+      allowHdr: true,
+      onStarted: runs.add,
     );
     await Future<void>.delayed(const Duration(milliseconds: 10));
-    expect(run, isNotNull);
+    expect(runs, hasLength(1), reason: 'packets only: no frame decoded');
     finishProbe(nextId);
-    expect(await times, [0, 100000]);
+    expect(await times, [0, 100000, 200000]);
   });
 
   test('cancelled, the FFprobe index stops and fails', () async {

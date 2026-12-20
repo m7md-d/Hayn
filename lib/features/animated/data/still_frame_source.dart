@@ -83,8 +83,8 @@ class StillFrameSource {
   Future<void> _indexVideo() async {
     final file = video;
     if (file == null || _disposed) return;
-    // From the sample tables; FFprobe decodes every frame where they do not
-    // settle it, cancelled with the screen (T1).
+    // From the sample tables, else FFprobe; cancelled with the screen (T1,
+    // VID-47).
     final List<int> times;
     try {
       final fromTables = await VideoFrameTimes.fromTables(file.path);
