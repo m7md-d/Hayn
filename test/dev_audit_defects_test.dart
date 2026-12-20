@@ -36,7 +36,6 @@ import 'package:hayn/features/audio/presentation/separate_audio_screen.dart';
 import 'package:hayn/features/image_ops/data/image_compress_task.dart';
 import 'package:hayn/features/image_ops/data/image_crop_task.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
-import 'package:hayn/features/image_ops/data/image_probe.dart';
 import 'package:hayn/features/image_ops/data/native_image_encoder.dart';
 import 'package:hayn/features/image_ops/data/native_in_place_editor.dart';
 import 'package:hayn/features/image_ops/data/original_replacement.dart';
@@ -84,6 +83,8 @@ class _AuditDarkLib extends Fake implements DarkLibApi {
   Stream<AvifSequenceProgress> Function(String colorIvf, String alphaIvf)?
   onEncodeAvif;
   int videoEditCancelCalls = 0;
+  int transcodeCalls = 0;
+  void Function(String job)? onVideoEditCancel;
 
   @override
   Future<Facts> crateApiInspectInspectImage({required List<int> bytes}) async =>
@@ -133,19 +134,23 @@ class _AuditDarkLib extends Fake implements DarkLibApi {
     required int maxEdge,
     required bool keepMetadata,
     required int bitDepth,
-  }) async => Transcoded(
-    bytes: Uint8List.fromList([
-      0x52, 0x49, 0x46, 0x46, // RIFF
-      0x04, 0x00, 0x00, 0x00,
-      0x57, 0x45, 0x42, 0x50, // WEBP
-    ]),
-    hdr: HdrOutcome.none,
-    dropped: const [],
-  );
+  }) async {
+    transcodeCalls++;
+    return Transcoded(
+      bytes: Uint8List.fromList([
+        0x52, 0x49, 0x46, 0x46, // RIFF
+        0x04, 0x00, 0x00, 0x00,
+        0x57, 0x45, 0x42, 0x50, // WEBP
+      ]),
+      hdr: HdrOutcome.none,
+      dropped: const [],
+    );
+  }
 
   @override
   void crateApiVideoVideoEditCancel({required String job}) {
     videoEditCancelCalls++;
+    onVideoEditCancel?.call(job);
   }
 
   @override
@@ -328,7 +333,9 @@ void main() {
       ..onVideoFacts = null
       ..onMuxWebp = null
       ..onEncodeAvif = null
-      ..videoEditCancelCalls = 0;
+      ..videoEditCancelCalls = 0
+      ..transcodeCalls = 0
+      ..onVideoEditCancel = null;
     HeavyWork.instance = HeavyWork(memory: () async => null);
     SharedPreferences.setMockInitialValues({});
     AppTempCleanup.setTempDirProviderForTest(() async => tempDir);
@@ -356,8 +363,13 @@ void main() {
   });
 
   test(
-    'REV-01 (G1): unknown crop dimensions must not trigger giant: true for WebP',
-    () {
+    'REV-01 (G1): unknown-size WebP crop must be refused by HeavyWork instead of entering transcode',
+    () async {
+      // 1 GiB budget: admits buggy giant HEIC estimate (~512 MiB) but must
+      // reject full-path WebP estimate (~5.25 GiB on plannedPixels).
+      HeavyWork.instance = HeavyWork(
+        memory: () async => const DeviceMemory(available: 1 << 30, reserve: 0),
+      );
       const caps = FormatCapabilities(
         supportsAvifHardware: false,
         supportsHeic: true,
@@ -365,22 +377,51 @@ void main() {
         supportsWebp: true,
         heicTenBit: true,
       );
-      final estimate = ImageCropTask.memoryEstimate(
-        const SourceFacts(
-          alpha: false,
-          directHdr: false,
-          gainMap: false,
-          width: null,
-          height: null,
+      // 16-byte JPEG-sniffed stub whose header dimensions cannot be parsed.
+      final jpegStub = Uint8List(16)
+        ..[0] = 0xFF
+        ..[1] = 0xD8
+        ..[2] = 0xFF
+        ..[3] = 0xE0;
+      api.onInspect = (bytes) => bytes.length == 16
+          ? const Facts(
+              transfer: Transfer.noHdrSignal,
+              gainMap: Presence.absent,
+              alpha: Presence.absent,
+              width: 0,
+              height: 0,
+              orientation: 1,
+              bitDepth: 8,
+            )
+          : const Facts(
+              transfer: Transfer.noHdrSignal,
+              gainMap: Presence.absent,
+              alpha: Presence.absent,
+              width: 8,
+              height: 6,
+              orientation: 1,
+              bitDepth: 8,
+            );
+      messenger.setMockMethodCallHandler(metadata, (call) async {
+        if (call.method == 'cropImage') return _tinyPng;
+        return null;
+      });
+
+      await expectLater(
+        ImageCropTask.crop(
+          jpegStub,
+          rotationQuarters: 0,
+          flipH: false,
+          flipV: false,
+          cropFraction: const Rect.fromLTWH(0, 0, 1, 1),
+          format: DefaultFormat.webp,
+          quality: 80,
+          keepMetadata: false,
+          caps: caps,
         ),
-        1 << 20,
-        format: DefaultFormat.webp,
-        caps: caps,
-        source: SniffedFormat.jpeg,
-        android: false,
+        throwsA(isA<InsufficientMemory>()),
       );
-      // Full path is 21 B/px on plannedPixels (1 << 28); giant HEIC was 2 B/px.
-      expect(estimate, greaterThanOrEqualTo((1 << 28) * 21));
+      expect(api.transcodeCalls, 0);
     },
   );
 
@@ -424,34 +465,88 @@ void main() {
   );
 
   test(
-    'REV-27: ImageFormatPolicy.isGiant must not overflow on huge dimensions',
+    'REV-27: overflowed dimensions in SourceFacts must still route WebP to HEIC via giant policy',
     () {
-      expect(
-        ImageFormatPolicy.isGiant(width: 0xFFFFFFFF, height: 0xFFFFFFFF),
-        isTrue,
+      const caps = FormatCapabilities(
+        supportsAvifHardware: false,
+        supportsHeic: true,
+        supportsHeif: false,
+        supportsWebp: true,
+        heicTenBit: true,
       );
+      const facts = SourceFacts(
+        alpha: false,
+        directHdr: false,
+        gainMap: false,
+        width: 0xFFFFFFFF,
+        height: 0xFFFFFFFF,
+      );
+      final resolved = ImageFormatPolicy.resolve(
+        choice: DefaultFormat.webp,
+        hasAlpha: facts.alpha,
+        caps: caps,
+        giant: facts.giant,
+      );
+      expect(resolved.format, DefaultFormat.heic);
     },
   );
 
   test(
-    'REV-12 (G2): 10-bit direct HDR HEIC to 10-bit HEIC on iOS reserves 16 B/px',
-    () {
+    'REV-12 (G2): 10-bit direct HDR HEIC to 10-bit HEIC must be refused before fullFrame redraw under 200 MiB',
+    () async {
       NativeImageEncoder.onAndroid = false;
-      final estimate = ImageEncoder.memoryEstimate(
-        const SourceFacts(
-          alpha: false,
-          directHdr: true,
-          gainMap: false,
-          width: 8000,
-          height: 6000,
-          bitDepth: 10,
-        ),
-        DefaultFormat.heic,
-        10 << 20,
-        bitDepth: 10,
-        source: SniffedFormat.heic,
+      // 200 MiB budget: admits buggy 1 B/px (~69 MiB) estimate, cannot fit
+      // 48 MP 16-bit full-frame redraw (768 MiB).
+      HeavyWork.instance = HeavyWork(
+        memory: () async =>
+            const DeviceMemory(available: 200 << 20, reserve: 0),
       );
-      expect(estimate, greaterThanOrEqualTo(8000 * 6000 * 16));
+      final heicStub = Uint8List.fromList([
+        0, 0, 0, 20, // box size
+        0x66, 0x74, 0x79, 0x70, // ftyp
+        0x68, 0x65, 0x69, 0x63, // heic
+        0, 0, 0, 0, // minor version
+        0x6d, 0x69, 0x66, 0x31, // mif1
+      ]);
+      var encodeCalled = false;
+      var fullFrameRequested = false;
+      messenger.setMockMethodCallHandler(metadata, (call) async {
+        if (call.method == 'bakeUpright') return _tinyPng;
+        if (call.method == 'encodeImage') {
+          encodeCalled = true;
+          fullFrameRequested = (call.arguments as Map?)?['fullFrame'] != false;
+          return _tinyPng;
+        }
+        return null;
+      });
+
+      ImageEncodingFailure? failure;
+      try {
+        await ImageEncoder.encode(
+          source: heicStub,
+          target: DefaultFormat.heic,
+          quality: 85,
+          facts: const SourceFacts(
+            alpha: false,
+            directHdr: true,
+            gainMap: false,
+            width: 8000,
+            height: 6000,
+            bitDepth: 10,
+          ),
+          keepMetadata: true,
+          bitDepth: 10,
+        );
+      } on ImageEncodingFailure catch (e) {
+        failure = e;
+      }
+      expect(
+        encodeCalled && fullFrameRequested,
+        isFalse,
+        reason:
+            'fullFrame 16-bit redraw started under a 200 MiB budget without 16 B/px reservation',
+      );
+      expect(failure, isNotNull);
     },
   );
 
@@ -551,14 +646,51 @@ void main() {
   );
 
   test(
-    'REV-14 (C1): VideoEditTask.cancel must not call videoEditCancel before registration',
+    'REV-14 (C1): TaskRunner.cancel before registration must end cancelled, not failed',
     () async {
+      final fetchStarted = Completer<void>();
+      final fetchRelease = Completer<void>();
+      addTearDown(() {
+        if (!fetchRelease.isCompleted) fetchRelease.complete();
+      });
+      messenger.setMockMethodCallHandler(photos, (call) async {
+        if (call.method == 'fetchEntityProperties') {
+          if (!fetchStarted.isCompleted) fetchStarted.complete();
+          await fetchRelease.future;
+          return {'id': 'v', 'type': 2, 'width': 64, 'height': 64};
+        }
+        return null;
+      });
+      api.onVideoEditCancel = (_) =>
+          throw StateError('flutter_rust_bridge has not been initialized');
+
+      final container = ProviderContainer(
+        overrides: [
+          mediaIndexDatabaseProvider.overrideWithValue(
+            MediaIndexDatabase(NativeDatabase.memory()),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
       final task = VideoEditTask(
         assetId: 'v',
         trim: (start: Duration.zero, end: const Duration(seconds: 2)),
       );
-      await task.cancel();
-      expect(api.videoEditCancelCalls, 0);
+      final runner = container.read(taskRunnerProvider.notifier);
+      await runner.enqueue(task);
+      await fetchStarted.future.timeout(const Duration(seconds: 5));
+
+      final cancelling = runner.cancel(task.id);
+      fetchRelease.complete();
+      await cancelling;
+
+      final state = container
+          .read(taskRunnerProvider)
+          .where((t) => t.task.id == task.id)
+          .first;
+      expect(state.status, TaskStatus.cancelled);
+      expect(state.error, isNull);
     },
   );
 

@@ -48,7 +48,7 @@
 | **REV-14** | **P2** · `C1` | خطأ مرجّح (تحليل) | [video_edit_task.dart](../lib/features/video_ops/data/video_edit_task.dart) (`cancel`) | يستدعي `rust.videoEditCancel(job: id)` بلا شرط حتى قبل اكتمال `DarkLibCore.ensureReady()` أو قبل التسجيل، ما يرمي `StateError` داخل `cancel()` فيقلب `TaskRunner` حالة المهمة من `cancelled` إلى `failed`. | `test/dev_audit_defects_test.dart` (`REV-14`، RED) |
 | **REV-15** | **P2** · `C3` | خطأ مرجّح (تحليل) | [ffmpeg_runner.dart](../lib/features/video_ops/data/ffmpeg_runner.dart) (`stillFrameTimes`, `FfmpegRun._cancel`) | لا يغلّف `stillFrameTimes` استدعاء `s.getReturnCode()` داخل `try/catch` (عكس `FfmpegRunner.run`)؛ فإن رمى `PlatformException` يُطلق `unawaited(_done.whenComplete(...))` خطأً غير ملتقط في Dart Zone. | `test/dev_audit_defects_test.dart` (`REV-15`، RED) |
 | **REV-16** | **P2** · `N3` | خطأ مرجّح (تحليل) | [MusicRemover.kt](../android/app/src/main/kotlin/app/naqaa/hayn/MusicRemover.kt) (`pumpDecoder`, `StreamingWavWriter.finish`) | `getOutputBuffer` و`releaseOutputBuffer` و`outputFormat` خارج غلاف `source("decode")`، فأي `CodecException` فيها يخرج كـ`process` بدل `source` ويتخطى بديل FFmpeg. وفي `StreamingWavWriter.finish()` قد يرمي `out.close()` قبل تسجيل `MusicRemoverDebug.closed("wav")` ويخفي استثناء `flush`. | تحقق يدوي / حقن Kotlin (انظر §5) |
-| **REV-17** | **P2** · `T1`/`T2`/`W1`/`V4` | خطأ مرجّح (**`أ` و`ب` مثبتان عمليًا `57c0385 → HEAD`**) | [edit.rs](../native/darkvid/src/edit.rs)، [video_timeline.dart](../lib/features/video_ops/presentation/widgets/video_timeline.dart)، [InPlaceWriter.kt](../android/app/src/main/kotlin/app/naqaa/hayn/InPlaceWriter.kt)، [app_temp_cleanup.dart](../lib/core/storage/app_temp_cleanup.dart) | (أ) `edit_map` يفحص `media_rate_integer == 1` ويهمل `media_rate_fraction` (فـ1.5× يُقبل كـ1.0× بدل السقوط لـFFprobe). (ب) إلغاء FFprobe عند إغلاق `VideoTimeline` يسجل `MediaDiagnosticCode.exception` وهميًا لغياب `if (mounted)`. (ج) `InPlaceWriter.restore` يقبل نسخة احتياطية 0 بايت (`expected == 0`) ويعيد `Restored`. (د) `AppTempCleanup` يلتقط `DateTime.now()` بعد `addPostFrameCallback` و`getTemporaryDirectory()` وتتعرض مقارنة `mtime` لانزياح `CLOCK_REALTIME_COARSE` على Linux/Android. | `(أ)`: `test_native/dev_audit_regressions_host_test.dart` و`native/darkvid/tests/dev_audit_defects.rs`؛ `(ب)`: `test/dev_audit_regressions_test.dart`؛ `(ج/د)`: تحقق يدوي |
+| **REV-17** | **P2** · `T1`/`T2`/`W1`/`V4` | خطأ مرجّح (**`أ` و`ب` مثبتان عمليًا `57c0385 → HEAD`؛ `ج` مثبت على محاكي Android API 35**) | [edit.rs](../native/darkvid/src/edit.rs)، [video_timeline.dart](../lib/features/video_ops/presentation/widgets/video_timeline.dart)، [InPlaceWriter.kt](../android/app/src/main/kotlin/app/naqaa/hayn/InPlaceWriter.kt)، [app_temp_cleanup.dart](../lib/core/storage/app_temp_cleanup.dart) | (أ) `edit_map` يفحص `media_rate_integer == 1` ويهمل `media_rate_fraction` (فـ1.5× يُقبل كـ1.0× بدل السقوط لـFFprobe). (ب) إلغاء FFprobe عند إغلاق `VideoTimeline` يسجل `MediaDiagnosticCode.exception` وهميًا لغياب `if (mounted)`. (ج) `InPlaceWriter.restore` يقبل نسخة احتياطية 0 بايت (`expected == 0`) ويكتب 0 بايت فوق الصورة الأصلية ثم يعيد `Restored`. (د) `AppTempCleanup` يلتقط `DateTime.now()` بعد `addPostFrameCallback` و`getTemporaryDirectory()` وتتعرض مقارنة `mtime` لانزياح `CLOCK_REALTIME_COARSE` على Linux/Android. | `(أ)`: `test_native/dev_audit_regressions_host_test.dart` و`native/darkvid/tests/dev_audit_defects.rs`؛ `(ب)`: `test/dev_audit_regressions_test.dart`؛ `(ج)`: `integration_test/dev_audit_android_defects_test.dart` (**RED** على `Pixel_API_35_arm64`)؛ `(د)`: تحقق يدوي |
 
 ### المجموعة ج — أخطاء حقيقية غير مكتشفة ولا مسجّلة في `14-ISSUES.md` (سابقة لـ`57c0385`)
 
@@ -138,9 +138,9 @@ cargo build --manifest-path native/darklib/Cargo.toml --locked
 source ~/.config/hayn-development.zsh && flutter test --no-pub test_native/dev_audit_regressions_host_test.dart --dart-define=DARKLIB_TEST_LIBRARY=$PWD/native/darklib/target/debug/libdarklib.dylib --reporter expanded --timeout 15s
 ```
 
-### 5.2 اختبارات عيوب سابقة / فجوات متبقية وحارس iOS (4 ملفات، 26 اختبار RED + 1 حارس GREEN)
+### 5.2 اختبارات عيوب سابقة / فجوات متبقية وحارس iOS (5 ملفات، 27 اختبار RED + 1 حارس GREEN)
 
-حُفظت منفصلةً حتى لا تختلط بإثبات انحدار `57c0385 → HEAD`، وتبقى جاهزة لاستعمالها عند الإصلاح:
+حُفظت منفصلةً حتى لا تختلط بإثبات انحدار `57c0385 → HEAD`، وتبقى جاهزة لاستعمالها عند الإصلاح. رُفعت اختبارات `REV-01` و`REV-12` و`REV-14` و`REV-27` لقياس الأثر الفعلي عبر `HeavyWork` و`TaskRunner` و`ImageFormatPolicy.resolve`، وأُضيف اختبار MediaStore حقيقي لـ`REV-17c`:
 
 1. **`DarkLib` (4 / 4 RED — `REV-09` ×2، `REV-10`، `REV-23`):** [dev_audit_defects.rs](../native/darklib/tests/dev_audit_defects.rs)
    ```sh
@@ -154,7 +154,12 @@ source ~/.config/hayn-development.zsh && flutter test --no-pub test_native/dev_a
    ```sh
    source ~/.config/hayn-development.zsh && flutter test --no-pub test/dev_audit_defects_test.dart --reporter expanded --timeout 15s
    ```
-4. **حارس iOS (`REV-11` — 1 / 1 GREEN على محاكي iOS 27.2):** [dev_audit_ios_guard_test.dart](../integration_test/dev_audit_ios_guard_test.dart)
+4. **محاكي Android MediaStore (`REV-17c` — 1 / 1 RED على `Pixel_API_35_arm64`):** [dev_audit_android_defects_test.dart](../integration_test/dev_audit_android_defects_test.dart)
+   ```sh
+   source ~/.config/hayn-development.zsh && flutter test --no-pub integration_test/dev_audit_android_defects_test.dart -d emulator-5554 --reporter expanded
+   ```
+   *(أعاد `InPlaceStatus.restored` فعليًا بعد الكتابة فوق الصورة الأصلية بملف `0` بايت.)*
+5. **حارس iOS (`REV-11` — 1 / 1 GREEN على محاكي iOS 27.2):** [dev_audit_ios_guard_test.dart](../integration_test/dev_audit_ios_guard_test.dart)
    ```sh
    source ~/.config/hayn-development.zsh && bash tool/test_ios_preservation.sh integration_test/dev_audit_ios_guard_test.dart
    ```
@@ -163,6 +168,5 @@ source ~/.config/hayn-development.zsh && flutter test --no-pub test_native/dev_a
 - **`REV-18` (`MusicRemoverNative.swift`):** اختبار على iOS لحالة فشل `AVAssetWriter` أثناء الكتابة (امتلاء قرص/خطأ كاتب) للتأكد من عدم التعليق أو انهيار `NSInternalInconsistencyException` وإغلاق `reader`/`writer` عبر `defer`، مع عينة `CMBlockBuffer` غير متصلة لاختبار `lengthAtOffset`.
 - **`REV-16` (`MusicRemover.kt`):** توسيع `integration_test/music_resources_test.dart` بحقن فشل في `getOutputBuffer`/`outputFormat` (يجب أن يرجع `source`) وفشل `out.flush()` في `StreamingWavWriter.finish()` (يجب أن يسجل `closed("wav")` ويحافظ على الاستثناء الأصلي).
 - **`REV-26` (`MainActivity.kt`):** بناء release لـAndroid ومحاولة استدعاء `debugInjectInPlaceFailure` على قناة `hayn/metadata` والتأكد من رفضه.
-- **`REV-17c` (`InPlaceWriter.kt`):** اختبار استرداد بملف نسخة احتياطية 0 بايت على Android والتأكد من إعادة `Damaged` لا `Restored`.
 - **`REV-17d` (`AppTempCleanup`):** اختبار على Android يضبط `mtime` في نفس tick أو ينشئ مجلدًا قبل `getTemporaryDirectory()` للتأكد من عدم حذف مجلد حي.
 - **`REV-28a` (`MusicRemovalTask`):** اختبار مزج فيديو MKV يحتوي على ترجمة SRT/ASS إلى `.mp4` والتأكد من عدم فشل العملية بسبب `-c:s copy`.
