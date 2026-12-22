@@ -995,60 +995,65 @@ void main() {
     },
   );
 
-  test('REV-19: an upscale whose deletion is declined asks once', () async {
-    api.onInspect = (_) => const Facts(
-      transfer: Transfer.noHdrSignal,
-      gainMap: Presence.absent,
-      alpha: Presence.absent,
-      width: 48,
-      height: 32,
-      orientation: 1,
-      bitDepth: 8,
-    );
-    const metadata = MethodChannel('hayn/metadata');
-    final origFile = File('${tempDir.path}/rev19u.jpg')
-      ..writeAsBytesSync(_noisyJpeg);
-    var deleteCalls = 0;
-    messenger.setMockMethodCallHandler(
-      photos,
-      (call) async => switch (call.method) {
-        'fetchEntityProperties' => {
-          'id': 'a',
-          'type': 1,
-          'width': 48,
-          'height': 32,
-        },
-        'getTitleAsync' => 'a.jpg',
-        'systemVersion' => '35',
-        'getFullFile' => origFile.path,
-        'getOriginBytes' => _noisyJpeg,
-        _ => null,
+  for (final answer in ['denied', 'ok']) {
+    test(
+      'REV-19: an upscale asks to delete once when the answer is $answer',
+      () async {
+        api.onInspect = (_) => const Facts(
+          transfer: Transfer.noHdrSignal,
+          gainMap: Presence.absent,
+          alpha: Presence.absent,
+          width: 48,
+          height: 32,
+          orientation: 1,
+          bitDepth: 8,
+        );
+        const metadata = MethodChannel('hayn/metadata');
+        final origFile = File('${tempDir.path}/rev19u.jpg')
+          ..writeAsBytesSync(_noisyJpeg);
+        var deleteCalls = 0;
+        messenger.setMockMethodCallHandler(
+          photos,
+          (call) async => switch (call.method) {
+            'fetchEntityProperties' => {
+              'id': 'a',
+              'type': 1,
+              'width': 48,
+              'height': 32,
+            },
+            'getTitleAsync' => 'a.jpg',
+            'systemVersion' => '35',
+            'getFullFile' => origFile.path,
+            'getOriginBytes' => _noisyJpeg,
+            _ => null,
+          },
+        );
+        messenger.setMockMethodCallHandler(metadata, (call) async {
+          switch (call.method) {
+            case 'replaceWithCopy':
+              return {'status': 'ok', 'newId': 'new-a'};
+            case 'deleteAssets':
+              deleteCalls++;
+              return answer;
+            default:
+              return null;
+          }
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(metadata, null));
+
+        final task = ImageUpscaleTask(
+          sourceAssetId: 'a',
+          replaceOriginal: true,
+          precomputed: EncodedImage(_noisyJpeg, DefaultFormat.jpeg),
+        );
+        final events = await task.run().toList();
+        await task.cleanup();
+        expect(events.last, isA<TaskSucceeded>());
+        expect(task.outputAssetIds, ['new-a']);
+        expect(deleteCalls, 1);
       },
     );
-    messenger.setMockMethodCallHandler(metadata, (call) async {
-      switch (call.method) {
-        case 'replaceWithCopy':
-          return {'status': 'ok', 'newId': 'new-a'};
-        case 'deleteAssets':
-          deleteCalls++;
-          return 'denied';
-        default:
-          return null;
-      }
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(metadata, null));
-
-    final task = ImageUpscaleTask(
-      sourceAssetId: 'a',
-      replaceOriginal: true,
-      precomputed: EncodedImage(_noisyJpeg, DefaultFormat.jpeg),
-    );
-    final events = await task.run().toList();
-    await task.cleanup();
-    expect(events.last, isA<TaskSucceeded>());
-    expect(task.outputAssetIds, ['new-a']);
-    expect(deleteCalls, 1);
-  });
+  }
 
   test(
     'REV-20: cancelling a multi-photo replaceOriginal batch after photo 1 reports cancelled',

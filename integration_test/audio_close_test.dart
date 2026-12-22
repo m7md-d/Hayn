@@ -24,7 +24,7 @@ void main() {
     final audio = File('${dir.path}/hayn_audio_rev25.m4a');
     final made = await FfmpegRunner.run([
       '-v', 'error', '-y', //
-      '-f', 'lavfi', '-i', 'sine=f=330:d=300:sample_rate=44100',
+      '-f', 'lavfi', '-i', 'sine=f=330:d=60:sample_rate=44100',
       '-c:a', 'aac', '-b:a', '128k', audio.path,
     ]);
     expect(await made.success, isTrue);
@@ -45,10 +45,11 @@ void main() {
     await tester.pump();
     await tester.tap(find.byIcon(Icons.music_off_rounded));
 
-    // Past 0%: the engine has read part of the file.
-    final percent = RegExp(r'\b([1-9]\d?)\s?%');
+    // Past 30%: the bar creeps on its own while the model loads (14 s on an
+    // iPhone's first run), so a small number says nothing about the engine.
+    final percent = RegExp(r'\b([3-9]\d)\s?%');
     var shown = '';
-    for (var i = 0; i < 300 && shown.isEmpty; i++) {
+    for (var i = 0; i < 600 && shown.isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 100));
       shown = tester
           .widgetList<Text>(find.byType(Text))
