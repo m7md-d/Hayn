@@ -4,6 +4,7 @@ import CoreMedia
 import CoreML
 import Flutter
 import Foundation
+import os
 import UIKit
 import UniformTypeIdentifiers
 
@@ -340,6 +341,9 @@ final class MusicRemoverNative: NSObject {
   private var progressMap: [String: Double] = [:]
   private var cancelledIds: Set<String> = []
   private var cachedEngine: TigerCoreMLEngine?
+  /// Ends a job that waits for the engine; a cancel takes it (VID-53).
+  private var waiting: [String: () -> Void] = [:]
+  private static let log = Logger(subsystem: "app.naqaa.hayn", category: "models")
 
   // Document picker callback retained only while picker is presented.
   private var pendingPickerResult: FlutterResult?
@@ -375,10 +379,44 @@ final class MusicRemoverNative: NSObject {
     return progressMap[id] ?? 0.0
   }
 
+  /// A job that still waits for the engine ends now, before it opened a file;
+  /// the load goes on for the next one. A running one ends after its chunk.
   func cancel(id: String) {
     stateLock.lock()
-    cancelledIds.insert(id)
+    let end = waiting.removeValue(forKey: id)
+    if end == nil { cancelledIds.insert(id) }
     stateLock.unlock()
+    end?()
+  }
+
+  /// iOS builds a model for the Neural Engine the first time an installed
+  /// copy of the app loads it (14 s for the music model on an iPhone 13 Pro)
+  /// and keeps the result. Done once here after an install or an update of
+  /// the app or iOS, so no tool makes the user wait for it (VID-53).
+  func prepareModels() {
+    guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+    else { return }
+    // Beside what iOS built: if the system empties Caches, both go.
+    let stamp = caches.appendingPathComponent("hayn-models-prepared")
+    let copy = Bundle.main.bundlePath + "\n" + ProcessInfo.processInfo.operatingSystemVersionString
+    if (try? String(contentsOf: stamp, encoding: .utf8)) == copy { return }
+    queue.async(qos: .utility, flags: .enforceQoS) {
+      do {
+        try autoreleasepool {
+          try UpscaleNative.shared.hold()
+          defer { UpscaleNative.shared.release() }
+          _ = try QuickSRNetVideo.loadModel()
+          guard let dir = Self.modelsDirectoryURL() else {
+            throw MusicRemoverError.modelsMissing("Models/tiger_dnr not bundled")
+          }
+          _ = try TigerCoreMLEngine(modelsDirectory: dir)
+        }
+        try copy.write(to: stamp, atomically: true, encoding: .utf8)
+      } catch {
+        // The tools load their models themselves; the next launch tries again.
+        Self.log.error("models not prepared: \(String(describing: error), privacy: .public)")
+      }
+    }
   }
 
   private func isCancelled(_ id: String) -> Bool {
@@ -419,11 +457,24 @@ final class MusicRemoverNative: NSObject {
     completion: @escaping (_ result: [String: Any]?, _ code: String?, _ message: String?) -> Void
   ) {
     setProgress(id, 0.0)
+    stateLock.lock()
+    waiting[id] = { [weak self] in
+      self?.clearState(id)
+      DispatchQueue.main.async { completion(nil, "cancelled", "cancelled") }
+    }
+    stateLock.unlock()
     queue.async { [weak self] in
       guard let self = self else { return }
       let t0 = CFAbsoluteTimeGetCurrent()
+      let engine = Result { try self.getOrLoadEngine() }
+      self.stateLock.lock()
+      let owned = self.waiting.removeValue(forKey: id) != nil
+      self.stateLock.unlock()
+      guard owned else { return }  // cancelled while it waited
       do {
         let stats = try self.processStreaming(
+          engine: engine.get(),
+          loadTime: UInt64((CFAbsoluteTimeGetCurrent() - t0) * 1_000_000_000),
           id: id,
           inputPath: inputPath,
           outputAudioPath: outputAudioPath,
@@ -447,15 +498,14 @@ final class MusicRemoverNative: NSObject {
   }
 
   private func processStreaming(
+    engine: TigerCoreMLEngine,
+    loadTime: UInt64,
     id: String,
     inputPath: String,
     outputAudioPath: String,
     strength: Float
   ) throws -> [String: Any] {
     let clock = { DispatchTime.now().uptimeNanoseconds }
-    let loadStart = clock()
-    let engine = try getOrLoadEngine()
-    let loadTime = clock() - loadStart
     var readTime: UInt64 = 0
     var inferenceTime: UInt64 = 0
     var writeTime: UInt64 = 0

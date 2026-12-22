@@ -38,15 +38,25 @@ final class UpscaleNative {
             }
           }
         case "release":
-          self.queue.async {
-            self.model = nil
-            self.input = nil
-            DispatchQueue.main.async { result(nil) }
-          }
+          self.release { DispatchQueue.main.async { result(nil) } }
         default:
           result(FlutterMethodNotImplemented)
         }
       }
+  }
+
+  /// Loaded now and kept until [release]: while iOS builds another model for
+  /// the Neural Engine, a load waits for it (8.5 s measured, VID-53).
+  func hold() throws {
+    _ = try queue.sync { try loaded() }
+  }
+
+  func release(_ done: @escaping () -> Void = {}) {
+    queue.async {
+      self.model = nil
+      self.input = nil
+      done()
+    }
   }
 
   private enum Failure: Error {

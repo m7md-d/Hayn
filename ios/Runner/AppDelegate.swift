@@ -14,6 +14,7 @@ import VideoToolbox
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    MusicRemoverNative.shared.prepareModels()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

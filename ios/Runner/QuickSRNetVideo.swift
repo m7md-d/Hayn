@@ -13,7 +13,7 @@ final class QuickSRNetVideo {
   private let features: MLDictionaryFeatureProvider
   private let pool: CVPixelBufferPool
 
-  init(width: Int, height: Int) throws {
+  static func loadModel() throws -> MLModel {
     guard let url = Bundle.main.url(
       forResource: "quicksrnet_x2", withExtension: "mlmodelc", subdirectory: "Models/QuickSRNet"
     ) else { throw Self.error(1) }
@@ -24,7 +24,11 @@ final class QuickSRNetVideo {
     } else {
       configuration.computeUnits = .all
     }
-    model = try MLModel(contentsOf: url, configuration: configuration)
+    return try MLModel(contentsOf: url, configuration: configuration)
+  }
+
+  init(width: Int, height: Int) throws {
+    model = try Self.loadModel()
     input = try MLMultiArray(shape: [1, 3, NSNumber(value: Self.side), NSNumber(value: Self.side)],
                              dataType: .float32)
     features = try MLDictionaryFeatureProvider(dictionary: ["frame": MLFeatureValue(multiArray: input)])
