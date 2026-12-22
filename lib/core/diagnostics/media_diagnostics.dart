@@ -22,6 +22,9 @@ enum MediaBackend {
 
   /// Fallin Soft on Core ML (iOS) or the LiteRT GPU (Android), docs/28.
   upscaleModel,
+
+  /// The platform's video encoder: Media3 (Android), AVAssetWriter (iOS).
+  videoEncoder,
 }
 
 enum MediaOperation {
@@ -120,6 +123,10 @@ enum MediaDiagnosticCode {
   /// An in-place output that did not read back at the expected size or did
   /// not decode: refused before the original was touched (EDIT-02).
   verificationFailed,
+
+  /// The encoder took no picture as small as planned and wrote the smallest
+  /// it takes, at the planned shape; kept (VID-51, user decision 2026-12-22).
+  encoderResized,
 
   /// An in-place edit the platform cannot take for this asset (a Live Photo,
   /// HEIC before iOS 17): saved as a new copy instead (EDIT-06/07).

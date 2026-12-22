@@ -540,6 +540,14 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
       );
     }
     encoderReport = report;
+    if (encoderResizedTarget(targetMedia!, report!) case final resized?) {
+      targetMedia = resized;
+      MediaDiagnostics.record(
+        MediaBackend.videoEncoder,
+        MediaOperation.encode,
+        MediaDiagnosticCode.encoderResized,
+      );
+    }
     if (reviewBeforeSave) {
       yield TaskProgress(
         progress: 0.92,

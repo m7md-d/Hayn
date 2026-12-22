@@ -23,6 +23,8 @@ import 'package:video_player/video_player.dart';
 //  2. A file with `stps` (Apple's software encoder, from native/darkvid/
 //     tests/fixtures) trims without re-encoding and plays.
 //  3. The same file with a box no table knows trims re-encoded.
+//  4. VID-51: a picture smaller than the hardware encoder takes (S25 Edge:
+//     160×96 came out 214×128) is kept at the encoder's size.
 // The gallery is faked: nothing is saved to the phone. The `stps` fixture
 // comes from Documents/video-tables/ (iPhone) or HAYN_FIXTURES.
 void main() {
@@ -253,5 +255,51 @@ void main() {
     expect((read.width, read.height), (320, 180));
     expect(read.durationUs, closeTo(500000, 40000));
     expect(await played(out), isNot(Duration.zero));
+  });
+
+  testWidgets('a picture smaller than the encoder takes is not refused', (
+    _,
+  ) async {
+    if (!hasEncoder()) return;
+    final tiny = File('${work.path}/tiny.mp4');
+    final make = await FfmpegRunner.run([
+      '-y', '-f', 'lavfi', '-i', 'testsrc2=s=160x96:r=30:d=2', //
+      '-c:v', 'mpeg4', '-q:v', '3', tiny.path,
+    ]);
+    expect(await make.success, isTrue);
+    final facts = await rust.videoFacts(path: tiny.path);
+    gallery(facts);
+    for (final task in [
+      VideoCompressTask(
+        assetId: 'tiny',
+        stagedInput: tiny,
+        request: rust.VideoCompressRequest(
+          codec: rust.VideoCodec.avc,
+          shortSide: 0,
+          fps: 0,
+          videoBitrate: BigInt.zero,
+          quality: rust.VideoQuality.high,
+          audioBitrate: BigInt.zero,
+        ),
+      ),
+      VideoCompressTask.crop(
+        assetId: 'tiny',
+        stagedInput: tiny,
+        selection: const VideoSelection(
+          trim: (start: Duration.zero, end: Duration(seconds: 1)),
+        ),
+      ),
+    ]) {
+      final out = await run(task);
+      final read = await rust.videoFacts(path: out.path);
+      debugPrint(
+        'VTABLES tiny ${task.type}: ${read.width}x${read.height}, '
+        'resized ${task.encoderReport?['encoderResized']}',
+      );
+      // The planned 160×96, or the encoder's larger size at its shape.
+      expect(read.width, greaterThanOrEqualTo(160));
+      expect((read.width * 96 - read.height * 160).abs(), lessThan(520));
+      expect(await played(out), isNot(Duration.zero));
+    }
   });
 }

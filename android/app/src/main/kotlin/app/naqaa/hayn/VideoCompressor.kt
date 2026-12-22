@@ -37,6 +37,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.TransformationRequest
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import com.google.common.collect.ImmutableList
@@ -314,6 +315,8 @@ object VideoCompressor {
                 else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL,
             )
             .build()
+        // The encoder's fallback took a larger size than planned (VID-51).
+        var resized = false
         val transformer = Transformer.Builder(context.applicationContext)
             .setVideoMimeType(if (hevc) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
             .apply {
@@ -322,6 +325,14 @@ object VideoCompressor {
             }
             .setEncoderFactory(encoders)
             .addListener(object : Transformer.Listener {
+                override fun onFallbackApplied(
+                    c: Composition,
+                    original: TransformationRequest,
+                    fallback: TransformationRequest,
+                ) {
+                    if (fallback.outputHeight != original.outputHeight) resized = true
+                }
+
                 override fun onCompleted(c: Composition, r: ExportResult) {
                     if (jobs.remove(id) == null) return
                     job.done(
@@ -334,6 +345,7 @@ object VideoCompressor {
                             "height" to r.height,
                             "averageVideoBitrate" to r.averageVideoBitrate,
                             "averageAudioBitrate" to r.averageAudioBitrate,
+                            "encoderResized" to resized,
                         ),
                         null,
                     )
