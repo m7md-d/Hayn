@@ -44,6 +44,7 @@ class MainActivity : FlutterActivity() {
     override fun onFlutterUiDisplayed() {
         super.onFlutterUiDisplayed()
         upscale?.prepare()
+        ModelPreparation.start(applicationContext, ModelPreparation.MUSIC)
     }
 
     override fun onDestroy() {

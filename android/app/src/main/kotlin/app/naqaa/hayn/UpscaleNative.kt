@@ -73,7 +73,12 @@ internal class UpscaleNative(private val context: Context) {
             if (engine != null) return@execute
             // Warm the dispatcher after Flutter's first frame. Do not retain NPU memory
             // while the user is browsing the library.
-            openNpu()?.use { Log.i(TAG, "Fallin Soft NPU ready") }
+            val npu = openNpu()
+            if (npu != null) {
+                npu.use { Log.i(TAG, "Fallin Soft NPU ready") }
+            } else {
+                ModelPreparation.start(context, ModelPreparation.UPSCALE)
+            }
         }
     }
 
@@ -138,12 +143,17 @@ internal class UpscaleNative(private val context: Context) {
         val options = CompiledModel.Options(Accelerator.GPU)
         options.gpuOptions = CompiledModel.GpuOptions(
             precision = CompiledModel.GpuOptions.Precision.FP16,
-            serializationDir = File(context.cacheDir, "litert_gpu_cache").apply { mkdirs() }.absolutePath,
+            serializationDir = gpuCacheDir(context).absolutePath,
             modelCacheKey = "fallin_x2_608",
             serializeProgramCache = true,
         )
-        return Engine(CompiledModel.create(context.assets, MODEL, options))
+        return withGpuCache(context, ModelPreparation.UPSCALE) {
+            Engine(CompiledModel.create(context.assets, MODEL, options))
+        }
     }
+
+    /** Called in [ModelPreparation]'s process. */
+    fun fillGpuCache() = openGpu().close()
 
     /** 608×608 RGB (8-bit, row-major) in, 1216×1216 RGB out. */
     private fun run(tile: ByteArray): ByteArray {

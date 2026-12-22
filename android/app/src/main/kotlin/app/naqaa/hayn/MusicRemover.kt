@@ -87,6 +87,9 @@ object MusicRemover {
     private val progressMap = ConcurrentHashMap<String, Double>()
     private val cancelledIds = ConcurrentHashMap.newKeySet<String>()
 
+    /** Ends a job that waits for the engine; a cancel takes it (VID-53). */
+    private val waiting = ConcurrentHashMap<String, () -> Unit>()
+
     @Volatile
     private var engine: TigerLiteRtEngine? = null
 
@@ -109,8 +112,18 @@ object MusicRemover {
 
     fun progress(id: String): Double = progressMap[id] ?: 0.0
 
+    /**
+     * A job that still waits for the engine ends now, before it opened a file;
+     * the load goes on for the next one. A running one ends after its chunk.
+     */
     fun cancel(id: String) {
-        cancelledIds.add(id)
+        val end = waiting.remove(id)
+        if (end != null) end() else cancelledIds.add(id)
+    }
+
+    /** Called in [ModelPreparation]'s process. GPU only: the CPU has no programs to build. */
+    fun fillGpuCache(context: Context) = withGpuCache(context, ModelPreparation.MUSIC) {
+        TigerLiteRtEngine.MODELS.forEach { TigerLiteRtEngine.open(context, it, arrayOf(Accelerator.GPU)).close() }
     }
 
     fun start(
@@ -125,11 +138,20 @@ object MusicRemover {
     ) {
         val appContext = context.applicationContext
         progressMap[id] = 0.0
+        waiting[id] = {
+            clearState(id)
+            onComplete(null, "cancelled", "cancelled")
+        }
         executor.execute {
             val t0 = System.nanoTime()
+            val loaded = runCatching { getOrLoadEngine(appContext) }
+            val loadTime = System.nanoTime() - t0
+            waiting.remove(id) ?: return@execute // cancelled while it waited
             try {
                 val stats = processStreaming(
                     context = appContext,
+                    eng = loaded.getOrThrow(),
+                    loadTime = loadTime,
                     id = id,
                     inputPath = inputPath,
                     outputAudioPath = outputAudioPath,
@@ -192,21 +214,20 @@ object MusicRemover {
     @Synchronized
     private fun getOrLoadEngine(context: Context): TigerLiteRtEngine {
         engine?.let { return it }
-        val loaded = TigerLiteRtEngine(context)
+        val loaded = withGpuCache(context, ModelPreparation.MUSIC) { TigerLiteRtEngine(context) }
         engine = loaded
         return loaded
     }
 
     private fun processStreaming(
         context: Context,
+        eng: TigerLiteRtEngine,
+        loadTime: Long,
         id: String,
         inputPath: String,
         outputAudioPath: String,
         strength: Float,
     ): Map<String, Any> {
-        val loadStart = System.nanoTime()
-        val eng = getOrLoadEngine(context)
-        val loadTime = System.nanoTime() - loadStart
         var readTime = 0L
         var inferenceTime = 0L
         var writeTime = 0L
@@ -561,20 +582,6 @@ private class TigerLiteRtEngine(context: Context) {
     val acceleratorLabel: String
 
     init {
-        val gpuCacheDir = File(context.cacheDir, "litert_gpu_cache").apply { mkdirs() }.absolutePath
-        fun buildOptions(accelerators: Array<Accelerator>, cacheKey: String?): CompiledModel.Options {
-            val opts = CompiledModel.Options(*accelerators)
-            if (cacheKey != null && accelerators.contains(Accelerator.GPU)) {
-                opts.gpuOptions = CompiledModel.GpuOptions(
-                    precision = CompiledModel.GpuOptions.Precision.FP16,
-                    serializationDir = gpuCacheDir,
-                    modelCacheKey = cacheKey,
-                    serializeProgramCache = true,
-                )
-            }
-            return opts
-        }
-
         val candidates = listOf(
             "LiteRT (NPU+GPU+CPU)" to arrayOf(Accelerator.NPU, Accelerator.GPU, Accelerator.CPU),
             "LiteRT (GPU+CPU)" to arrayOf(Accelerator.GPU, Accelerator.CPU),
@@ -589,22 +596,10 @@ private class TigerLiteRtEngine(context: Context) {
         for ((label, accelerators) in candidates) {
             val created = mutableListOf<CompiledModel>()
             try {
-                val e = CompiledModel.create(
-                    context.assets,
-                    "models/tiger_dnr/tiger_enc_T256.tflite",
-                    buildOptions(accelerators, "tiger_enc_T256"),
-                ).also(created::add).also { MusicRemoverDebug.created("model") }
+                val e = open(context, MODELS[0], accelerators).also(created::add).also { MusicRemoverDebug.created("model") }
                 MusicRemoverDebug.fail("model-2")
-                val s = CompiledModel.create(
-                    context.assets,
-                    "models/tiger_dnr/tiger_sep_step_T256.tflite",
-                    buildOptions(accelerators, "tiger_sep_step_T256"),
-                ).also(created::add).also { MusicRemoverDebug.created("model") }
-                val d = CompiledModel.create(
-                    context.assets,
-                    "models/tiger_dnr/tiger_dec_T256.tflite",
-                    buildOptions(accelerators, "tiger_dec_T256"),
-                ).also(created::add).also { MusicRemoverDebug.created("model") }
+                val s = open(context, MODELS[1], accelerators).also(created::add).also { MusicRemoverDebug.created("model") }
+                val d = open(context, MODELS[2], accelerators).also(created::add).also { MusicRemoverDebug.created("model") }
                 encModel = e
                 sepModel = s
                 decModel = d
@@ -669,6 +664,23 @@ private class TigerLiteRtEngine(context: Context) {
         sepInOdd = listOf(sepPong, sepIn[1], flagNextBuf)
         sepOutEven = listOf(sepPong)
         sepOutOdd = listOf(sepPing)
+    }
+
+    companion object {
+        val MODELS = listOf("tiger_enc_T256", "tiger_sep_step_T256", "tiger_dec_T256")
+
+        fun open(context: Context, name: String, accelerators: Array<Accelerator>): CompiledModel {
+            val options = CompiledModel.Options(*accelerators)
+            if (accelerators.contains(Accelerator.GPU)) {
+                options.gpuOptions = CompiledModel.GpuOptions(
+                    precision = CompiledModel.GpuOptions.Precision.FP16,
+                    serializationDir = gpuCacheDir(context).absolutePath,
+                    modelCacheKey = name,
+                    serializeProgramCache = true,
+                )
+            }
+            return CompiledModel.create(context.assets, "models/tiger_dnr/$name.tflite", options)
+        }
     }
 
     fun removeMusicChunk(chunk: FloatArray, strength: Float): FloatArray {
