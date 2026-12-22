@@ -316,9 +316,11 @@ class ImageUpscaleTask extends MediaTask {
       }
       final eligible = await replacing.eligible(sourceAssetId, source);
       if (eligible) {
+        final ReplaceOutcome outcome;
         try {
           final expectedSize = await InPlaceReplacer.uprightSize(encoded.bytes);
-          final (outcome, holder) = await replacing.replace(
+          final String? holder;
+          (outcome, holder) = await replacing.replace(
             original: InPlaceOriginal(
               assetId: sourceAssetId,
               filename: await asset.titleAsync,
@@ -343,20 +345,21 @@ class ImageUpscaleTask extends MediaTask {
             expectedSize: expectedSize,
             forceCarryDate: usedPlatformDecode,
           );
-          if (outcome == ReplaceOutcome.declined) {
-            await replacing.finish();
-            yield const TaskCancelled();
-            return;
-          }
           if (outcome == ReplaceOutcome.replaced) {
             irreversibleDone = true;
             outputAssetIds.add(holder ?? sourceAssetId);
-            await replacing.finish();
-            yield const TaskSucceeded();
-            return;
           }
         } finally {
+          // Once: declined, the original stays and is not asked for again.
           await replacing.finish();
+        }
+        if (outcome == ReplaceOutcome.declined) {
+          yield const TaskCancelled();
+          return;
+        }
+        if (outcome == ReplaceOutcome.replaced) {
+          yield const TaskSucceeded();
+          return;
         }
       }
     }

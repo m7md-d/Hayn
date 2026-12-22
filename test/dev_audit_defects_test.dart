@@ -36,6 +36,7 @@ import 'package:hayn/features/audio/presentation/separate_audio_screen.dart';
 import 'package:hayn/features/image_ops/data/image_compress_task.dart';
 import 'package:hayn/features/image_ops/data/image_crop_task.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
+import 'package:hayn/features/image_ops/data/image_upscale_task.dart';
 import 'package:hayn/features/image_ops/data/native_image_encoder.dart';
 import 'package:hayn/features/image_ops/data/native_in_place_editor.dart';
 import 'package:hayn/features/image_ops/data/original_replacement.dart';
@@ -98,6 +99,11 @@ class _AuditDarkLib extends Fake implements DarkLibApi {
         orientation: 1,
         bitDepth: 8,
       );
+
+  @override
+  Future<bool> crateApiMetadataHasMotionVideo({
+    required List<int> bytes,
+  }) async => false;
 
   @override
   Future<Int64List?> crateApiVideoVideoFrameTimes({required String path}) =>
@@ -989,6 +995,61 @@ void main() {
     },
   );
 
+  test('REV-19: an upscale whose deletion is declined asks once', () async {
+    api.onInspect = (_) => const Facts(
+      transfer: Transfer.noHdrSignal,
+      gainMap: Presence.absent,
+      alpha: Presence.absent,
+      width: 48,
+      height: 32,
+      orientation: 1,
+      bitDepth: 8,
+    );
+    const metadata = MethodChannel('hayn/metadata');
+    final origFile = File('${tempDir.path}/rev19u.jpg')
+      ..writeAsBytesSync(_noisyJpeg);
+    var deleteCalls = 0;
+    messenger.setMockMethodCallHandler(
+      photos,
+      (call) async => switch (call.method) {
+        'fetchEntityProperties' => {
+          'id': 'a',
+          'type': 1,
+          'width': 48,
+          'height': 32,
+        },
+        'getTitleAsync' => 'a.jpg',
+        'systemVersion' => '35',
+        'getFullFile' => origFile.path,
+        'getOriginBytes' => _noisyJpeg,
+        _ => null,
+      },
+    );
+    messenger.setMockMethodCallHandler(metadata, (call) async {
+      switch (call.method) {
+        case 'replaceWithCopy':
+          return {'status': 'ok', 'newId': 'new-a'};
+        case 'deleteAssets':
+          deleteCalls++;
+          return 'denied';
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(metadata, null));
+
+    final task = ImageUpscaleTask(
+      sourceAssetId: 'a',
+      replaceOriginal: true,
+      precomputed: EncodedImage(_noisyJpeg, DefaultFormat.jpeg),
+    );
+    final events = await task.run().toList();
+    await task.cleanup();
+    expect(events.last, isA<TaskSucceeded>());
+    expect(task.outputAssetIds, ['new-a']);
+    expect(deleteCalls, 1);
+  });
+
   test(
     'REV-20: cancelling a multi-photo replaceOriginal batch after photo 1 reports cancelled',
     () async {
@@ -1151,8 +1212,58 @@ void main() {
       await tester.pump();
       expect(find.text('Remove'), findsNothing);
       expect(find.text('Resume'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      expect(find.text('Paused: not enough space'), findsOneWidget);
     },
   );
+
+  for (final (status, shown, hidden) in [
+    (TaskStatus.running, ['Pause', 'Cancel'], ['Resume', 'Retry', 'Remove']),
+    (TaskStatus.failed, ['Retry', 'Remove'], ['Resume', 'Pause', 'Cancel']),
+    (TaskStatus.cancelled, ['Retry', 'Remove'], ['Resume', 'Pause', 'Cancel']),
+    (TaskStatus.completed, ['Remove'], ['Resume', 'Pause', 'Cancel', 'Retry']),
+  ]) {
+    testWidgets('REV-22a: a ${status.name} batch has its card actions', (
+      tester,
+    ) async {
+      final task = ImageCompressTask(
+        id: 'rev22a-${status.name}',
+        assetIds: const ['a', 'b'],
+        format: DefaultFormat.jpeg,
+        quality: 80,
+        keepMetadata: true,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            taskRunnerProvider.overrideWith(
+              () => _FixedRunner([
+                TaskState(
+                  task: task,
+                  status: status,
+                  enqueuedAt: DateTime(2026, 12, 20),
+                ),
+              ]),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: TaskDetailScreen(taskId: task.id),
+          ),
+        ),
+      );
+      await tester.pump();
+      for (final label in shown) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      for (final label in hidden) {
+        expect(find.text(label), findsNothing, reason: label);
+      }
+    });
+  }
 
   testWidgets('REV-22b: TasksTabIcon indicates a paused batch', (tester) async {
     final task = _PausedBatchTask(id: 'rev22b');
@@ -1297,6 +1408,17 @@ void main() {
         existsWhileRunning,
         isTrue,
         reason: 'dispose deleted picked audio while process was still running',
+      );
+      for (var i = 0; i < 50 && audioFile.existsSync(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(
+        audioFile.existsSync(),
+        isFalse,
+        reason: 'the picked audio stayed after the engine closed it',
       );
     },
   );

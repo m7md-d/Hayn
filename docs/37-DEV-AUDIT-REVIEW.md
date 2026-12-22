@@ -216,6 +216,13 @@ source ~/.config/hayn-development.zsh && flutter test --no-pub test_native/dev_a
 - Flutter: `REV-02a` و`REV-02b` و`REV-12` و`REV-22c` ناجحة. الباقي من `dev_audit_defects_test.dart` ستة بنود المجموعة الثالثة: `REV-19` و`REV-20` و`REV-21` و`REV-22a` و`REV-22b` و`REV-25`. والمجموعة الكاملة 626 ناجحة و6 فاشلة هي هذه.
 - `hdr_plan_test.dart` كان يثبت قراءة Dart لأبعاد GIF وBMP وTIFF، وهي ما أزالته `REV-02`؛ صار يثبت أن ما لا تعطيه DarkLib يبقى مجهولًا، والقراءة نفسها في اختبار الجسر الحقيقي.
 
+### 5.5 المجموعة الثالثة (2026-12-22)
+
+أُصلحت `REV-19` و`REV-20` و`REV-21` و`REV-22` و`REV-25`، وتفاصيلها وقرارات المستخدم في [14-ISSUES](14-ISSUES.md): EDIT-18 وRUN-18 وRUN-19 وUI-70 وVID-52. الجزء (4) من `REV-21` لم يثبت عيبًا.
+
+- Flutter: المجموعة كاملة **650 / 650**؛ لا اختبار فاشل باقٍ في `dev_audit_defects_test.dart`. و`flutter analyze` بلا أخطاء أو تحذيرات.
+- الأجهزة: `batch_resume_device_test.dart` (الدفعات والسباقات) على Galaxy S25 Edge وiPhone 13 Pro ومحاكيي iOS 27.2 وAndroid 15؛ و`audio_close_test.dart` على الثلاثة الأولى؛ ونافذة الحذف الحقيقية على محاكي iOS.
+
 ### بنود أصلية (Swift / Kotlin / نظام ملفات) تحتاج تحققًا يدويًا أو أصليًا عند الإصلاح
 - **`REV-18` (`MusicRemoverNative.swift`):** اختبار على iOS لحالة فشل `AVAssetWriter` أثناء الكتابة (امتلاء قرص/خطأ كاتب) للتأكد من عدم التعليق أو انهيار `NSInternalInconsistencyException` وإغلاق `reader`/`writer` عبر `defer`، مع عينة `CMBlockBuffer` غير متصلة لاختبار `lengthAtOffset`.
 - **`REV-16` (`MusicRemover.kt`):** توسيع `integration_test/music_resources_test.dart` بحقن فشل في `getOutputBuffer`/`outputFormat` (يجب أن يرجع `source`) وفشل `out.flush()` في `StreamingWavWriter.finish()` (يجب أن يسجل `closed("wav")` ويحافظ على الاستثناء الأصلي).

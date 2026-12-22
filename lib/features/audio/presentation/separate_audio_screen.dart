@@ -104,14 +104,15 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
   void dispose() {
     _ticker.dispose();
     unawaited(_activeTask?.cancel());
-    final audioPath = widget.audioFile?.path;
-    if (audioPath != null) {
-      unawaited(_cleanupPickedAudio(audioPath));
-    }
+    // A running task still reads the picked file: [_start] deletes it once
+    // the engine and FFmpeg have closed it.
+    if (_activeTask == null) unawaited(_cleanupPickedAudio());
     super.dispose();
   }
 
-  Future<void> _cleanupPickedAudio(String path) async {
+  Future<void> _cleanupPickedAudio() async {
+    final path = widget.audioFile?.path;
+    if (path == null) return;
     try {
       final tmpDir = await AppTempCleanup.temporaryDirectory();
       if (AppTempCleanup.isHaynTempAudioFile(path, tmpDir)) {
@@ -196,6 +197,7 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
       HaynSnack.error(context, l.audioFailed);
     } finally {
       if (!handedOver) await task.cleanup();
+      if (!mounted) await _cleanupPickedAudio();
     }
   }
 

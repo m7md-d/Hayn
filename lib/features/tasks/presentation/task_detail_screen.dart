@@ -22,6 +22,7 @@ import '../../animated/presentation/photo_failure_text.dart';
 import '../../animated/data/photo_animation_task.dart';
 import 'tasks_screen.dart'
     show
+        batchNotes,
         taskTitleFor,
         taskIconFor,
         taskPhaseLabel,
@@ -31,8 +32,8 @@ import 'tasks_screen.dart'
         TaskOpenResult;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// TaskDetailScreen — live progress, phase tail log, and the right action for
-// the current status (Cancel / Retry / View output).
+// TaskDetailScreen — live progress, phase tail log, and the actions of the
+// task's card in the queue (Pause / Resume / Cancel / Retry / View output).
 //
 // When the task disappears from the runner (e.g. cleared), we route back to
 // the tasks list automatically.
@@ -195,6 +196,13 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                     HaynStatusBadge(kind: statusKind, label: statusLabel),
                   ],
                 ),
+                for (final note in batchNotes(task, l)) ...[
+                  const SizedBox(height: AppSpacing.s2),
+                  Text(
+                    note,
+                    style: theme.textTheme.bodySmall?.copyWith(color: hc.text2),
+                  ),
+                ],
                 if (progress != null &&
                     task.status == TaskStatus.running &&
                     preparingReview == null) ...[
@@ -312,7 +320,45 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           const SizedBox(height: AppSpacing.md),
 
           // ── Action ─────────────────────────────────────────────────────
-          if (task.status == TaskStatus.running)
+          if (task.status == TaskStatus.running &&
+              task.task is ResumableBatch &&
+              task.task.itemCount > 1) ...[
+            HaynSecondaryButton(
+              label: l.taskPauseButton,
+              icon: Icons.pause_rounded,
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                ref.read(taskRunnerProvider.notifier).pause(task.task.id);
+              },
+            ),
+            const SizedBox(height: AppSpacing.s2),
+          ],
+          if (task.status == TaskStatus.paused) ...[
+            HaynPrimaryButton(
+              label: l.taskResumeButton,
+              icon: Icons.play_arrow_rounded,
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                ref.read(taskRunnerProvider.notifier).resume(task.task.id);
+              },
+            ),
+            const SizedBox(height: AppSpacing.s2),
+          ],
+          if ((task.status == TaskStatus.failed ||
+                  task.status == TaskStatus.cancelled) &&
+              task.task.canRetry) ...[
+            HaynPrimaryButton(
+              label: l.taskRetryButton,
+              icon: Icons.refresh_rounded,
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                ref.read(taskRunnerProvider.notifier).retry(task.task.id);
+              },
+            ),
+            const SizedBox(height: AppSpacing.s2),
+          ],
+          if (task.status == TaskStatus.running ||
+              task.status == TaskStatus.paused)
             HaynDestructiveButton(
               label: l.taskCancelButton,
               icon: Icons.close_rounded,

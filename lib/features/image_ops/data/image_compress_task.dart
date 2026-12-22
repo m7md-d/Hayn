@@ -152,6 +152,11 @@ class ImageCompressTask extends MediaTask with BatchCursor {
 
   bool _cancelled = false;
 
+  /// A cancel is too late only when every photo was done: one that leaves
+  /// photos is a cancel, with Retry for them (REV-20).
+  @override
+  bool get irreversibleDone => super.irreversibleDone && remainingIds.isEmpty;
+
   // ── Resumable batch (docs/36) ──────────────────────────────────────────
   int _deletedBytes = 0;
 
@@ -227,211 +232,201 @@ class ImageCompressTask extends MediaTask with BatchCursor {
     // An edited original keeps its capture time.
     final keepTime = replaceOriginal || keepOriginalTime;
 
-    var paused = false;
-    try {
-      while (batchNext < total) {
-        if (_cancelled) return;
-        final assetId = assetIds[batchNext];
-        // Pause and resume, and a full device, stop between files (docs/36).
-        if (pauseRequested) {
-          paused = true;
-          _releaseLargePreview();
-          yield const TaskPaused();
-          return;
-        }
-        if (!await hasRoomFor(assetId)) {
-          // iOS: delete the originals whose copies are in place, then wait
-          // for the user to empty Recently Deleted.
-          if (replacing != null && replacing.pendingDeletes.isNotEmpty) {
-            final pending = replacing.pendingDeletes;
-            if (await replacing.finish() == InPlaceStatus.ok) {
-              for (final id in pending) {
-                _deletedBytes += _pendingBytes.remove(id) ?? 0;
-              }
-            }
-          }
-          paused = true;
-          _releaseLargePreview();
-          onCheckpoint?.call();
-          yield const TaskPaused(PauseReason.noSpace);
-          return;
-        }
-        yield TaskProgress(
-          progress: batchNext / total,
-          phase: '$batchNext/$total',
-        );
-
-        final entity = await AssetEntity.fromId(assetId);
-        if (_cancelled) return;
-        if (entity == null) {
-          skipNotFound(assetId);
-          continue;
-        }
-
-        // A replace needs the original's bytes (its backup, its size, and
-        // whether it carries a video) even when the preview's encode is reused.
-        Uint8List? src;
-        if (replacing != null) {
-          src = await _read(entity);
-          if (_cancelled) return;
-          if (src == null) {
-            await skipUnread(assetId);
-            continue;
-          }
-          if (await isAnimatedImage(src)) {
-            skipFailed(assetId);
-            continue;
-          }
-          if (!await replacing.eligible(assetId, src)) {
-            // A Live / Motion Photo stays as it is: nothing to do for it.
-            batchSaved++;
-            advance();
-            continue;
-          }
-        }
-
-        // Reuse the preview's finished encode for the active image; otherwise
-        // load + probe + encode. The reuse path skips `originBytes` when not
-        // replacing, so it neither re-exports the original nor encodes again.
-        EncodedImage? encoded;
-        final reuse = _precomputed;
-        if (reuse != null && assetId == precomputedId) {
-          encoded = reuse;
-          _precomputed = null;
-        } else {
-          src ??= await _read(entity);
-          if (_cancelled) return;
-          if (src == null) {
-            await skipUnread(assetId);
-            continue;
-          }
-          final encode = _encode;
-          if (encode != null) {
-            encoded = await encode(src);
-          } else if (!await isAnimatedImage(src)) {
-            final facts = await SourceInspector.inspect(src);
-            // A giant image gets JPEG or HEIC whatever the batch's format
-            // (RUN-01); always at full size.
-            final target = ImageFormatPolicy.resolve(
-              choice: format,
-              hasAlpha: facts.alpha,
-              caps: _caps,
-              giant: facts.giant,
-            );
-            if (_cancelled) return;
-            try {
-              encoded = await ImageEncoder.encode(
-                source: src,
-                target: target.format,
-                allowFormatFallback: format == DefaultFormat.auto,
-                quality: quality,
-                facts: facts,
-                keepMetadata: keepMetadata,
-                keepOriginalTime: keepTime,
-                bitDepth: bitDepth,
-                ticket: _ticket = HeavyWorkTicket(),
-              );
-            } on HeavyWorkWithdrawn {
-              return; // cancelled while it waited its turn
-            } catch (_) {
-              MediaDiagnostics.record(
-                MediaBackend.taskRunner,
-                MediaOperation.encode,
-                MediaDiagnosticCode.exception,
-              );
-              encoded = null;
+    while (batchNext < total) {
+      if (_cancelled) return;
+      final assetId = assetIds[batchNext];
+      // Pause and resume, and a full device, stop between files (docs/36).
+      if (pauseRequested) {
+        _releaseLargePreview();
+        yield const TaskPaused();
+        return;
+      }
+      if (!await hasRoomFor(assetId)) {
+        // iOS: delete the originals whose copies are in place, then wait
+        // for the user to empty Recently Deleted.
+        if (replacing != null && replacing.pendingDeletes.isNotEmpty) {
+          final pending = replacing.pendingDeletes;
+          if (await replacing.finish() == InPlaceStatus.ok) {
+            for (final id in pending) {
+              _deletedBytes += _pendingBytes.remove(id) ?? 0;
             }
           }
         }
+        _releaseLargePreview();
+        onCheckpoint?.call();
+        yield const TaskPaused(PauseReason.noSpace);
+        return;
+      }
+      yield TaskProgress(
+        progress: batchNext / total,
+        phase: '$batchNext/$total',
+      );
+
+      final entity = await AssetEntity.fromId(assetId);
+      if (_cancelled) return;
+      if (entity == null) {
+        skipNotFound(assetId);
+        continue;
+      }
+
+      // A replace needs the original's bytes (its backup, its size, and
+      // whether it carries a video) even when the preview's encode is reused.
+      Uint8List? src;
+      if (replacing != null) {
+        src = await _read(entity);
         if (_cancelled) return;
-        if (encoded == null) {
-          batchFailed.add(assetId);
-          await _advanceAndRelease();
+        if (src == null) {
+          await skipUnread(assetId);
           continue;
         }
+        if (await isAnimatedImage(src)) {
+          skipFailed(assetId);
+          continue;
+        }
+        if (!await replacing.eligible(assetId, src)) {
+          // A Live / Motion Photo stays as it is: nothing to do for it.
+          batchSaved++;
+          advance();
+          continue;
+        }
+      }
 
-        if (replacing != null) {
+      // Reuse the preview's finished encode for the active image; otherwise
+      // load + probe + encode. The reuse path skips `originBytes` when not
+      // replacing, so it neither re-exports the original nor encodes again.
+      EncodedImage? encoded;
+      final reuse = _precomputed;
+      if (reuse != null && assetId == precomputedId) {
+        encoded = reuse;
+        _precomputed = null;
+      } else {
+        src ??= await _read(entity);
+        if (_cancelled) return;
+        if (src == null) {
+          await skipUnread(assetId);
+          continue;
+        }
+        final encode = _encode;
+        if (encode != null) {
+          encoded = await encode(src);
+        } else if (!await isAnimatedImage(src)) {
+          final facts = await SourceInspector.inspect(src);
+          // A giant image gets JPEG or HEIC whatever the batch's format
+          // (RUN-01); always at full size.
+          final target = ImageFormatPolicy.resolve(
+            choice: format,
+            hasAlpha: facts.alpha,
+            caps: _caps,
+            giant: facts.giant,
+          );
+          if (_cancelled) return;
           try {
-            final (outcome, holder) = await replacing.replace(
-              original: InPlaceOriginal(
-                assetId: assetId,
-                filename: await entity.titleAsync,
-                createdDateMs: entity.createDateTime.millisecondsSinceEpoch,
-                modifiedDateMs: entity.modifiedDateTime.millisecondsSinceEpoch,
-                latitude: entity.latitude,
-                longitude: entity.longitude,
-                mimeType: entity.mimeType,
-                width: entity.width,
-                height: entity.height,
-              ),
-              source: src!,
-              encoded: encoded,
-              filename: await outputFilename(entity, encoded.extension),
+            encoded = await ImageEncoder.encode(
+              source: src,
+              target: target.format,
+              allowFormatFallback: format == DefaultFormat.auto,
+              quality: quality,
+              facts: facts,
               keepMetadata: keepMetadata,
-              cancelled: () => _cancelled,
+              keepOriginalTime: keepTime,
+              bitDepth: bitDepth,
+              ticket: _ticket = HeavyWorkTicket(),
             );
-            switch (outcome) {
-              case ReplaceOutcome.replaced:
-                irreversibleDone = true;
-                outputAssetIds.add(holder ?? assetId);
-                batchSaved++;
-                if (replacing.pendingDeletes.contains(assetId)) {
-                  _pendingBytes[assetId] = src.length;
-                }
-              case ReplaceOutcome.notSmaller:
-              case ReplaceOutcome.skipped:
-                batchSaved++; // the original already is the smaller photo
-              case ReplaceOutcome.declined:
-                if (_cancelled) return;
-                batchFailed.add(assetId);
-            }
-          } on InPlaceFailure {
-            // Recorded by the replacer; the original is intact or backed up
-            // in the trash. The batch goes on and ends incomplete.
-            batchFailed.add(assetId);
-          }
-        } else {
-          try {
-            final asset = await GallerySaver.saveImage(
-              encoded.bytes,
-              filename: await outputFilename(entity, encoded.extension),
-              // Time + location are independent choices. When the user opts
-              // OUT of keeping the original time we must pass `now`
-              // EXPLICITLY, not null — PhotoKit falls back to the file's
-              // embedded EXIF date on null, which is why an AVIF copy kept its
-              // original time. `now` forces the asset to the top of the
-              // timeline regardless of any in-file date.
-              creationDate: keepTime ? entity.createDateTime : DateTime.now(),
-              latitude: keepMetadata ? entity.latitude : null,
-              longitude: keepMetadata ? entity.longitude : null,
-            );
-            if (asset != null) {
-              batchSaved++;
-              outputAssetIds.add(asset.id);
-            } else {
-              batchFailed.add(assetId);
-            }
+          } on HeavyWorkWithdrawn {
+            return; // cancelled while it waited its turn
           } catch (_) {
             MediaDiagnostics.record(
-              MediaBackend.gallery,
-              MediaOperation.save,
+              MediaBackend.taskRunner,
+              MediaOperation.encode,
               MediaDiagnosticCode.exception,
             );
-            batchFailed.add(assetId);
+            encoded = null;
           }
         }
-
-        await _advanceAndRelease();
-        yield TaskProgress(
-          progress: batchNext / total,
-          phase: '$batchNext/$total',
-        );
       }
-    } finally {
-      // iOS: the replaced originals go in one deletion, also after a cancel,
-      // so no photo is left twice. Declined, both stay. A pause keeps them
-      // for the rest of the batch.
-      if (!paused) await replacing?.finish();
+      if (_cancelled) return;
+      if (encoded == null) {
+        batchFailed.add(assetId);
+        await _advanceAndRelease();
+        continue;
+      }
+
+      if (replacing != null) {
+        try {
+          final (outcome, holder) = await replacing.replace(
+            original: InPlaceOriginal(
+              assetId: assetId,
+              filename: await entity.titleAsync,
+              createdDateMs: entity.createDateTime.millisecondsSinceEpoch,
+              modifiedDateMs: entity.modifiedDateTime.millisecondsSinceEpoch,
+              latitude: entity.latitude,
+              longitude: entity.longitude,
+              mimeType: entity.mimeType,
+              width: entity.width,
+              height: entity.height,
+            ),
+            source: src!,
+            encoded: encoded,
+            filename: await outputFilename(entity, encoded.extension),
+            keepMetadata: keepMetadata,
+            cancelled: () => _cancelled,
+          );
+          switch (outcome) {
+            case ReplaceOutcome.replaced:
+              irreversibleDone = true;
+              outputAssetIds.add(holder ?? assetId);
+              batchSaved++;
+              if (replacing.pendingDeletes.contains(assetId)) {
+                _pendingBytes[assetId] = src.length;
+              }
+            case ReplaceOutcome.notSmaller:
+            case ReplaceOutcome.skipped:
+              batchSaved++; // the original already is the smaller photo
+            case ReplaceOutcome.declined:
+              if (_cancelled) return;
+              batchFailed.add(assetId);
+          }
+        } on InPlaceFailure {
+          // Recorded by the replacer; the original is intact or backed up
+          // in the trash. The batch goes on and ends incomplete.
+          batchFailed.add(assetId);
+        }
+      } else {
+        try {
+          final asset = await GallerySaver.saveImage(
+            encoded.bytes,
+            filename: await outputFilename(entity, encoded.extension),
+            // Time + location are independent choices. When the user opts
+            // OUT of keeping the original time we must pass `now`
+            // EXPLICITLY, not null — PhotoKit falls back to the file's
+            // embedded EXIF date on null, which is why an AVIF copy kept its
+            // original time. `now` forces the asset to the top of the
+            // timeline regardless of any in-file date.
+            creationDate: keepTime ? entity.createDateTime : DateTime.now(),
+            latitude: keepMetadata ? entity.latitude : null,
+            longitude: keepMetadata ? entity.longitude : null,
+          );
+          if (asset != null) {
+            batchSaved++;
+            outputAssetIds.add(asset.id);
+          } else {
+            batchFailed.add(assetId);
+          }
+        } catch (_) {
+          MediaDiagnostics.record(
+            MediaBackend.gallery,
+            MediaOperation.save,
+            MediaDiagnosticCode.exception,
+          );
+          batchFailed.add(assetId);
+        }
+      }
+
+      await _advanceAndRelease();
+      yield TaskProgress(
+        progress: batchNext / total,
+        phase: '$batchNext/$total',
+      );
     }
 
     await PhotoManager.clearFileCache();
@@ -484,8 +479,10 @@ class ImageCompressTask extends MediaTask with BatchCursor {
     _ticket?.withdraw();
   }
 
-  /// A paused batch that is cancelled still deletes, on iOS, the originals
-  /// whose copies took their place, so no photo stays twice.
+  /// iOS: the replaced originals go in one deletion here, however the batch
+  /// ended (a cancel included), so no photo is left twice. Declined, both stay
+  /// and are not asked for again. A pause does not come here: it keeps them
+  /// for the rest of the batch.
   @override
   Future<void> cleanup() async {
     // Released however the task ended (L1), before the step that may throw;

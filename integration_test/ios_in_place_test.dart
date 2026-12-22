@@ -2,12 +2,14 @@ import 'dart:io';
 import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/core/isolates/task_progress.dart';
+import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/features/image_ops/data/current_asset_bytes.dart';
 import 'package:hayn/features/image_ops/data/gallery_saver.dart';
 import 'package:hayn/features/image_ops/data/image_compress_task.dart';
@@ -230,11 +232,13 @@ void main() {
     // simulator, the runner) can answer it: a limit, so an unanswered prompt
     // fails the test instead of leaving it waiting.
     debugPrint('EDIT-15: answer the delete prompt (Delete) within 2 minutes');
-    final events = await task.run().toList().timeout(
+    final events = await task.run().toList();
+    expect(events.last, isA<TaskSucceeded>());
+    // The runner cleans up after every run; the deletion is there (REV-19).
+    await task.cleanup().timeout(
       const Duration(minutes: 2),
       onTimeout: () => fail('the delete prompt was not answered'),
     );
-    expect(events.last, isA<TaskSucceeded>());
 
     final copyId = task.outputAssetIds.single;
     expect(copyId, isNot(target));
@@ -254,5 +258,39 @@ void main() {
     final summary = meta.readMetadataSummary(bytes: bytes);
     expect(summary.hasDate, isTrue);
     expect(summary.hasCamera, isTrue);
+  });
+
+  testWidgets('a declined deletion is asked for once (REV-19)', (_) async {
+    final documents = await getApplicationDocumentsDirectory();
+    final camera = await File(
+      '${documents.path}/preservation-fixtures/photo-12mp.jpg',
+    ).readAsBytes();
+    final original = (await GallerySaver.saveImage(
+      camera,
+      filename: 'hayn-test-ios-declined.jpg',
+    ))!;
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final task = ImageCompressTask(
+      assetIds: [original.id],
+      format: DefaultFormat.heic,
+      quality: 50,
+      keepMetadata: true,
+      replaceOriginal: true,
+    );
+    debugPrint("REV-19: answer the one prompt (Don't Allow) within 2 minutes");
+    await container.read(taskRunnerProvider.notifier).enqueue(task);
+    TaskState state() => container.read(taskRunnerProvider).single;
+    // A second prompt would hold the task here until the limit.
+    for (var i = 0; i < 1200 && state().status == TaskStatus.running; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(state().status, TaskStatus.completed);
+    expect(await AssetEntity.fromId(original.id), isNotNull);
+    expect(
+      await AssetEntity.fromId(task.outputAssetIds.single),
+      isNotNull,
+      reason: 'declined, both stay',
+    );
   });
 }

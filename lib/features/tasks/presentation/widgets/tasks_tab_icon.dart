@@ -23,6 +23,7 @@ class TasksTabIcon extends ConsumerWidget {
         )
         .length;
     final failed = tasks.where((t) => t.status == TaskStatus.failed).length;
+    final paused = tasks.where((t) => t.status == TaskStatus.paused).length;
     // The green "all done" dot is a NOTIFICATION — once the user has opened the
     // queue (acknowledged), it clears and the button goes neutral.
     final allDone =
@@ -34,9 +35,14 @@ class TasksTabIcon extends ConsumerWidget {
         ? (hc.warningColor, running, false)
         : failed > 0
         ? (hc.dangerColor, failed, false)
+        : paused > 0
+        ? (color, paused, false)
         : allDone
         ? (hc.successColor, 0, true)
         : (color, 0, false);
+
+    // Paused waits for the user: a neutral badge, the icon as it was.
+    final neutral = running == 0 && failed == 0;
 
     return Stack(
       clipBehavior: Clip.none,
@@ -50,15 +56,15 @@ class TasksTabIcon extends ConsumerWidget {
               constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
               padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
-                color: tint,
+                color: neutral ? hc.text2 : tint,
                 borderRadius: BorderRadius.circular(AppRadius.full),
                 border: Border.all(color: hc.surface, width: 1.5),
               ),
               alignment: Alignment.center,
               child: Text(
                 count > 99 ? '99+' : '$count',
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: neutral ? hc.surface : Colors.white,
                   fontSize: 9,
                   fontWeight: FontWeight.w700,
                   height: 1,
