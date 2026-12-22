@@ -277,6 +277,8 @@
 
 ### M3 · P1-03 · ألفا الفيديو المعتم في AVIF
 
+- **الحالة (2026-12-22)** — قيس: نحو 10% من وقت الترميز، وصار يُرمَّز بالتوازي مع اللون فلا يضيف وقتًا يُذكر. المسار باقٍ في الملف. [ANIM-20](14-ISSUES.md).
+
 - **المسار** — `lib/features/animated/data/photo_animation_task.dart`، `PhotoAnimationTask._encodeAvifDarkLib` → `native/darklib/src/api/avif_sequence.rs`، `encode_avif_sequence → encode → Stream::new/send → drain` ثم خريطتا IVF في `_assemble`.
 - **الدليل** — [Verified] ينشئ Rust سياقي لون وألفا ويرسل مستوى الألفا لكل إطار ويقيس التقدم على ضعف العدد. يطلب mux المسارين دائمًا. لا يوجد قياس منفصل لكلفة ألفا معتمة.
 - **الثابت والنطاق** — **توقف قبل تغيير شكل الناتج.** افحص شرط البصمات في `integration_test/avif_sequence_encode_test.dart` ودليل [ANIM-11](14-ISSUES.md#L1096). لا تسمح بإسقاط المسار مع شفافية مجهولة أو متأخرة. لا تغيّر عقد العينات أو واجهة التقدم ضمن تحسين النقل.
@@ -305,6 +307,8 @@
 <a id="a3"></a>
 
 ### A3 · P1-04 · كلفة المرمّز المتحرك
+
+- **الحالة (2026-12-22)** — أُصلح: ثلث الوقت السابق على الهاتفين، والذاكرة أقل. [ANIM-20](14-ISSUES.md).
 
 - **المسار** — `lib/features/animated/data/photo_animation_task.dart`، `preview → _prepareSequence → _encodeFrames → _assemble → _encodeAvifDarkLib` و`animationEncodeEstimate` → `native/darklib/src/api/avif_sequence.rs`، `encode → Stream::new/send/step → drain` → RE. تتابع `lib/core/isolates/heavy_work.dart`، `HeavyWork.watch` فرق RSS للعملية.
 - **الدليل** — [Measured] معاينة 20 إطارًا 1280×720 في عملية منفصلة لكل حالة استغرقت 122.2 ث وزادت الذروة 525 MB على iPhone 13 Pro، و77.3 ث و491 MB على S25 Edge [ANIM-11](14-ISSUES.md#L1123). المرمّز وحده لـ148 إطار فيديو 720×1280 بلغ 655 و648 MB [ANIM-12](14-ISSUES.md#L1153). [Verified] تُقرأ الملفات بالتتابع، ويؤخر rav1e إخراج أول حزمة. التقدير الحالي 160 MiB + 640 بايتًا للبكسل، والمراقبة كل 250 ms لفرق ذاكرة العملية بما فيها الأعمال المتداخلة.

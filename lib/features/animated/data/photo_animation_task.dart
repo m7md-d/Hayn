@@ -37,7 +37,7 @@ class PhotoExportFailure implements Exception {
 }
 
 class PhotoAnimationTask extends MediaTask {
-  PhotoAnimationTask(PhotoAnimation plan)
+  PhotoAnimationTask(PhotoAnimation plan, {this.smallAvif = false})
     : _plan = plan,
       sourceAssetId = plan.frames.first.id,
       format = plan.format,
@@ -51,6 +51,7 @@ class PhotoAnimationTask extends MediaTask {
     required this.format,
     required this.maxEdge,
     required this.quality,
+    this.smallAvif = false,
   }) : _recompress = true,
        _video = null;
 
@@ -64,6 +65,7 @@ class PhotoAnimationTask extends MediaTask {
     required this.format,
     required this.maxEdge,
     required this.quality,
+    this.smallAvif = false,
   }) : _recompress = false,
        _video = (input: stagedInput, selection: selection, fps: fps);
 
@@ -75,6 +77,10 @@ class PhotoAnimationTask extends MediaTask {
   final PhotoFormat format;
   final int? maxEdge;
   final int quality;
+
+  /// Animated AVIF 10 to 25% smaller in two to three times the time
+  /// (ANIM-20): the advanced setting.
+  final bool smallAvif;
   @override
   final String id = 'photos-${DateTime.now().microsecondsSinceEpoch}';
   @override
@@ -109,8 +115,9 @@ class PhotoAnimationTask extends MediaTask {
           format: format,
           maxEdge: maxEdge,
           quality: quality,
+          smallAvif: smallAvif,
         )
-      : PhotoAnimationTask(plan);
+      : PhotoAnimationTask(plan, smallAvif: smallAvif);
 
   @override
   Stream<TaskEvent> run() async* {
@@ -631,6 +638,7 @@ class PhotoAnimationTask extends MediaTask {
       case PhotoFormat.avif:
         final useQuality = _recompress || fromVideo;
         final (minQ, maxQ) = _avifQuantizers(timeline, useQuality);
+        final speed = smallAvif ? 8 : 10;
         final color = '${dir.path}/color.ivf';
         final alpha = '${dir.path}/alpha.ivf';
         if (_video != null) {
@@ -659,8 +667,8 @@ class PhotoAnimationTask extends MediaTask {
                 height: timeline.height,
                 delayMs: timeline.delays.first,
                 expectedFrames: timeline.delays.length,
-                speed: 8,
-                threads: 2,
+                speed: speed,
+                threads: _avifThreads,
                 minQuantizer: minQ,
                 maxQuantizer: maxQ,
                 colorIvf: color,
@@ -681,10 +689,8 @@ class PhotoAnimationTask extends MediaTask {
               width: timeline.width,
               height: timeline.height,
               delaysMs: timeline.delays,
-              speed: 8,
-              // More threads gain nothing without tiles, which change the
-              // output.
-              threads: 2,
+              speed: speed,
+              threads: _avifThreads,
               minQuantizer: minQ,
               maxQuantizer: maxQ,
               colorIvf: color,
@@ -908,6 +914,10 @@ Stream<TaskProgress> trackEncode<T>(
   }
   onDone(await encoding);
 }
+
+/// Threads for a frame's tiles, and so the number of tiles: the same on every
+/// phone, so the output is too (ANIM-20).
+const _avifThreads = 4;
 
 /// Quantizers on libavif's 0..=63 scale, as flutter_avif took them (ANIM-11).
 (int, int) _avifQuantizers(PhotoAnimation plan, bool useQuality) =>

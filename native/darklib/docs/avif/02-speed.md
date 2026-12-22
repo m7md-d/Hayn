@@ -1,5 +1,36 @@
 # Speed: where the time goes and how to cut it
 
+## Done on 2026-12-22 (Hayn ANIM-20)
+
+Four of the options below were taken: rav1e 0.8.1, four tiles, colour and alpha
+at once, and speed 10. Speed 8 stays as a user setting, off by default: 10 to
+25% smaller files on real clips for 2.3 to 3 times the time.
+
+The preview of the 20-frame 1280×720 GIF, end to end, both phones at once:
+
+| | Before | Now, speed 8 (the setting) | Now, speed 10 (the default) |
+|---|---|---|---|
+| iPhone 13 Pro | 80.3 s | 27.0 s | 9.9 s |
+| Galaxy S25 Edge | 65.9 s | 25.5 s | 7.8 s |
+| File | 7079 KB | 7086 KB | 7246 KB |
+
+The encoder alone on 20 frames of a real 720×1280 video, quality 75:
+
+| | iPhone 13 Pro | Galaxy S25 Edge | Size | SSIM |
+|---|---|---|---|---|
+| Before | 32.6 s | 25.8 s | 270 KB | 0.99504 |
+| rav1e 0.8.1 alone | 18.1 s | 15.4 s | the same bytes | |
+| Now, speed 8 | 8.9 s | 6.7 s | 274 KB | 0.99502 |
+| Now, speed 10 | 3.0 s | 3.5 s | 321 KB | 0.99371 |
+
+- **rav1e 0.8.1:** 0.6.6 has no arm64 assembly for the forward transforms and
+  SATD, which led the profile. 0.8 does, with the same output.
+- **Four tiles at every size:** 1 to 3% larger on real video from 180×320 to
+  1080×1920, 5% on a smooth synthetic picture. Eight gained another 2 to 17% in
+  time on the phones.
+
+The rest of this page is the study from before, on rav1e 0.6.6.
+
 Measured 2026-12-13. Phone numbers are Hayn's profile builds; host numbers are
 an Apple Silicon Mac running a stand-alone rav1e 0.6.6 bench (release, `asm`)
 with DarkLib's settings, colour stream only. The host shows the *shape* of

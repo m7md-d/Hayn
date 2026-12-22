@@ -854,6 +854,29 @@ void main() {
     },
   );
 
+  test(
+    'retrying an animated AVIF keeps the smaller-file setting (ANIM-20)',
+    () {
+      for (final small in [false, true]) {
+        for (final task in [
+          PhotoAnimationTask.recompress(
+            sourceAssetId: 'a',
+            format: PhotoFormat.avif,
+            maxEdge: null,
+            quality: 75,
+            smallAvif: small,
+          ),
+          PhotoAnimationTask(
+            PhotoAnimation(frames: const [PhotoFrame('a'), PhotoFrame('b')]),
+            smallAvif: small,
+          ),
+        ]) {
+          expect((task.retryTask()! as PhotoAnimationTask).smallAvif, small);
+        }
+      }
+    },
+  );
+
   testWidgets(
     'REV-13 (B1): finite stream comparison shows final frame when last decode ends past loop',
     (tester) async {

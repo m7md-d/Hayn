@@ -13,6 +13,7 @@ import '../../../shared/file_size.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../image_ops/data/image_probe.dart';
 import '../../library/presentation/widgets/animated_asset_image.dart';
+import '../../settings/providers/advanced_preferences.dart';
 import '../data/image_sequence.dart';
 import '../data/photo_animation.dart';
 import '../data/photo_animation_task.dart';
@@ -87,6 +88,7 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
     format: _format,
     maxEdge: _edge,
     quality: _quality.round(),
+    smallAvif: ref.read(advancedSettingsProvider).smallAvif,
   );
 
   void _refresh([VoidCallback? change]) {

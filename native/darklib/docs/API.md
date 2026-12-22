@@ -428,7 +428,8 @@ fn encode_avif_sequence(frames: Vec<String>, width, height, delays_ms: Vec<u32>,
 Raw straight-RGBA frame files (`width * height * 4` bytes each), read one at a
 time, encoded with rav1e as libavif 0.11.1 did (8-bit 4:4:4 full range,
 BT.601 coefficients signalled unspecified, quantizers 0..=63 rescaled, alpha
-always as a lossless 4:0:0 stream). Writes two IVF files, time base 1/1000;
+always as a lossless 4:0:0 stream), each frame split into `threads` tiles, so
+`threads` decides the output. Writes two IVF files, time base 1/1000;
 IVF has no last-frame duration, so the muxer supplies it. Sends
 `{done, total, finished}` for every coded frame of the two streams (total is
 twice the frame count; rav1e codes most of a short sequence in the final

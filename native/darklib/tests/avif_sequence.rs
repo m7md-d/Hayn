@@ -14,7 +14,7 @@ fn settings() -> Settings {
         width: W,
         height: H,
         speed: 8,
-        threads: 2,
+        threads: 4,
         min_quantizer: 20,
         max_quantizer: 28,
     }
@@ -325,3 +325,47 @@ fn a_reader_waiting_for_a_writer_that_never_comes_is_let_go() {
     release_pipe(d.join("none").to_string_lossy().into_owned());
     assert!(!d.join("none").exists());
 }
+
+/// Still AVIF bytes as rav1e 0.6.6 wrote them under the same ravif (ANIM-20):
+/// a newer encoder must not change the photos the app writes. Under 2×128²
+/// pixels ravif uses one tile, so the bytes do not follow the core count.
+#[test]
+fn still_avif_bytes_are_pinned() {
+    use darklib::engine::codec::{encode, Decoded, Target};
+    let image = |alpha: bool| Decoded {
+        width: 160,
+        height: 120,
+        rgba: (0..160 * 120u32)
+            .flat_map(|i| {
+                let (x, y) = (i % 160, i / 160);
+                let noise = i.wrapping_mul(2654435761) >> 28;
+                let a = if alpha { (x * 255 / 159) as u8 } else { 255 };
+                [(x + noise) as u8, (y * 2) as u8, (x * y / 80) as u8, a]
+            })
+            .collect(),
+    };
+    let fnv = |bytes: &[u8]| {
+        bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| {
+            (h ^ b as u64).wrapping_mul(0x100000001b3)
+        })
+    };
+    let mut got = Vec::new();
+    for alpha in [false, true] {
+        for (quality, depth) in [(40, None), (75, None), (75, Some(8)), (95, None)] {
+            let bytes = encode(&image(alpha), Target::Avif { quality, depth }).unwrap();
+            got.push((bytes.len(), fnv(&bytes)));
+        }
+    }
+    assert_eq!(got, PINNED);
+}
+
+const PINNED: [(usize, u64); 8] = [
+    (573, 16002367095600103475),
+    (991, 878029801716996066),
+    (971, 8458218486669261640),
+    (4321, 15442722163993511547),
+    (765, 5153295572554949676),
+    (1021, 8431439635864491459),
+    (1021, 8431439635864491459),
+    (3035, 9859530524706656737),
+];

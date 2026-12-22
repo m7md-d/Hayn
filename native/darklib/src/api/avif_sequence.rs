@@ -1,6 +1,7 @@
 //! Animated AVIF frames encoded with rav1e one at a time (Hayn ANIM-10), so
 //! the encode reports real progress and holds one source frame at a time.
-//! It reproduces what flutter_avif (libavif 0.11.1 with rav1e) did: 8-bit
+//! It reproduces what flutter_avif (libavif 0.11.1 with rav1e) did, except
+//! that each frame is split into tiles coded at once (ANIM-20): 8-bit
 //! 4:4:4, full range, BT.601 coefficients from straight RGBA with libavif's
 //! float maths, signalled as libavif's default image does (all unspecified),
 //! the alpha plane as a separate 4:0:0 full-range stream, and libavif's
@@ -11,6 +12,8 @@
 //! mux.
 use std::fs::File;
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, sync_channel, Receiver, Sender};
 
 use rav1e::prelude::*;
 
@@ -30,8 +33,9 @@ pub struct AvifSequenceProgress {
 /// Encodes the straight-RGBA frames in [frames] (one raw file each,
 /// `width * height * 4` bytes) into [color_ivf], and their alpha into
 /// [alpha_ivf]. [delays_ms] are the frame
-/// durations; the IVF time base is milliseconds. Quantizers are libavif's
-/// 0..=63. Fails on a frame of the wrong size or bad settings. When the
+/// durations; the IVF time base is milliseconds. [threads] is also how many
+/// tiles a frame is split into, so it decides the output. Quantizers are
+/// libavif's 0..=63. Fails on a frame of the wrong size or bad settings. When the
 /// listener on [sink] has gone (cancelled), stops and returns without an
 /// error: nobody is waiting for it, and the bridge would raise it unhandled.
 #[allow(clippy::too_many_arguments)]
@@ -247,7 +251,7 @@ fn check(settings: &Settings) -> Result<(), String> {
 fn encode_frames(
     settings: &Settings,
     expected: u32,
-    start_of: &dyn Fn(u64) -> Option<u64>,
+    start_of: &(dyn Fn(u64) -> Option<u64> + Sync),
     next: &mut dyn FnMut(&mut [u8]) -> Result<bool, String>,
     color_ivf: &str,
     alpha_ivf: &str,
@@ -262,6 +266,7 @@ fn encode_frames(
     let mut color = Stream::new(settings, false, color_ivf)?;
     let mut alpha = Stream::new(settings, true, alpha_ivf)?;
     let mut read = 0u32;
+    let mut done = 0u32;
     let mut report = |done: u32, read: u32| {
         progress(AvifSequenceProgress {
             done,
@@ -270,29 +275,63 @@ fn encode_frames(
         })
     };
 
-    let mut rgba = vec![0u8; frame_bytes];
-    let (mut y, mut u, mut v) = (vec![0u8; pixels], vec![0u8; pixels], vec![0u8; pixels]);
-    let mut a = vec![0u8; pixels];
-    while next(&mut rgba)? {
-        read = read.checked_add(1).ok_or("too many frames")?;
-        rgb_to_yuv444(&rgba, &mut y, &mut u, &mut v);
-        color.send(&[&y, &u, &v], w as usize)?;
-        for (out, p) in a.iter_mut().zip(rgba.as_chunks::<4>().0) {
-            *out = p[3];
+    // The two streams are encoded at once, each on its own thread (ANIM-20).
+    // This one reads and converts the frames, and reports what they code. A
+    // stream is at most one frame behind what was read, so memory does not
+    // grow with the length.
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let (coded, codings) = channel();
+        let (color_frames, frames) = sync_channel(1);
+        let color_run = {
+            let (coded, stream, stop) = (coded.clone(), &mut color, &stop);
+            scope.spawn(move || stream.run(frames, start_of, coded, stop))
+        };
+        let (alpha_frames, frames) = sync_channel(1);
+        let alpha_run = {
+            let (stream, stop) = (&mut alpha, &stop);
+            scope.spawn(move || stream.run(frames, start_of, coded, stop))
+        };
+
+        let feed = || -> Result<(), String> {
+            let mut rgba = vec![0u8; frame_bytes];
+            while next(&mut rgba)? {
+                read = read.checked_add(1).ok_or("too many frames")?;
+                let (mut y, mut u, mut v) =
+                    (vec![0u8; pixels], vec![0u8; pixels], vec![0u8; pixels]);
+                rgb_to_yuv444(&rgba, &mut y, &mut u, &mut v);
+                let a = rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+                // Refused only by a stream that failed: its error is below.
+                if color_frames.send(vec![y, u, v]).is_err() || alpha_frames.send(vec![a]).is_err()
+                {
+                    return Ok(());
+                }
+                for () in codings.try_iter() {
+                    done += 1;
+                    report(done, read)?;
+                }
+            }
+            drop((color_frames, alpha_frames));
+            for () in codings {
+                done += 1;
+                report(done, read)?;
+            }
+            Ok(())
+        };
+        let fed = feed(); // drops the senders, so both streams end
+        if fed.is_err() {
+            stop.store(true, Ordering::Relaxed);
         }
-        alpha.send(&[&a], w as usize)?;
-        drain(&mut color, &mut alpha, start_of, false, &mut |d| {
-            report(d, read)
-        })?;
-    }
+        let ran = [color_run.join(), alpha_run.join()];
+        fed?;
+        for result in ran {
+            result.map_err(|_| "encoder panicked".to_string())??;
+        }
+        Ok::<(), String>(())
+    })?;
     if read == 0 {
         return Err("no frames".into());
     }
-    color.context.flush();
-    alpha.context.flush();
-    drain(&mut color, &mut alpha, start_of, true, &mut |d| {
-        report(d, read)
-    })?;
     color.close()?;
     alpha.close()?;
     if color.packets != read || alpha.packets != read {
@@ -305,33 +344,6 @@ fn encode_frames(
         finished: true,
     })?;
     Ok(read)
-}
-
-/// Takes what both encoders have ready, one step of each in turn so they
-/// advance together, reporting every coded frame. When [flushing], until
-/// both are done.
-fn drain(
-    color: &mut Stream,
-    alpha: &mut Stream,
-    start_of: &dyn Fn(u64) -> Option<u64>,
-    flushing: bool,
-    report: &mut dyn FnMut(u32) -> Result<(), String>,
-) -> Result<(), String> {
-    let mut idle = [false, false];
-    while !(idle[0] && idle[1]) {
-        for (index, done) in idle.iter_mut().enumerate() {
-            if *done {
-                continue;
-            }
-            let stream = if index == 0 { &mut *color } else { &mut *alpha };
-            match stream.step(start_of, flushing)? {
-                Step::Coded => report(color.packets + alpha.packets)?,
-                Step::Working => {}
-                Step::Idle => *done = true,
-            }
-        }
-    }
-    Ok(())
 }
 
 /// The next whole frame from [pipe] into [into]: false at its end, an error
@@ -398,7 +410,7 @@ fn unorm(value: f32) -> u8 {
 /// One rav1e encoder and the IVF file its packets go to.
 struct Stream {
     context: Context<u8>,
-    planes: usize,
+    width: usize,
     out: BufWriter<File>,
     packets: u32,
 }
@@ -432,6 +444,9 @@ impl Stream {
             }),
             min_quantizer: (min_q * 255 / 63) as u8,
             quantizer: (max_q * 255 / 63) as usize,
+            // rav1e shares a frame's work between tiles only. Four cost 1 to
+            // 3% in size on real video and take under half the time (ANIM-20).
+            tiles: s.threads as usize,
             speed_settings: SpeedSettings::from_preset(s.speed),
             ..Default::default()
         };
@@ -444,16 +459,60 @@ impl Stream {
         write_ivf_header(&mut out, s.width as u16, s.height as u16, 0)?;
         Ok(Self {
             context,
-            planes: if alpha { 1 } else { 3 },
+            width: s.width as usize,
             out,
             packets: 0,
         })
     }
 
-    fn send(&mut self, planes: &[&Vec<u8>], width: usize) -> Result<(), String> {
+    /// Encodes [frames] (a frame's planes each) until they end, then what is
+    /// left inside rav1e, telling [coded] of each packet written. A failure
+    /// raises [stop], which ends the other stream; raised, this one ends
+    /// after the frame it is on.
+    fn run(
+        &mut self,
+        frames: Receiver<Vec<Vec<u8>>>,
+        start_of: &(dyn Fn(u64) -> Option<u64> + Sync),
+        coded: Sender<()>,
+        stop: &AtomicBool,
+    ) -> Result<(), String> {
+        let encode = || {
+            for planes in frames {
+                self.send(&planes)?;
+                self.drain(start_of, false, &coded, stop)?;
+            }
+            self.context.flush();
+            self.drain(start_of, true, &coded, stop)
+        };
+        let result = encode();
+        if result.is_err() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        result
+    }
+
+    fn drain(
+        &mut self,
+        start_of: &dyn Fn(u64) -> Option<u64>,
+        flushing: bool,
+        coded: &Sender<()>,
+        stop: &AtomicBool,
+    ) -> Result<(), String> {
+        while !stop.load(Ordering::Relaxed) {
+            match self.step(start_of, flushing)? {
+                // Nobody listens once the reading side has failed.
+                Step::Coded => drop(coded.send(())),
+                Step::Working => {}
+                Step::Idle => break,
+            }
+        }
+        Ok(())
+    }
+
+    fn send(&mut self, planes: &[Vec<u8>]) -> Result<(), String> {
         let mut frame = self.context.new_frame();
-        for (plane, data) in frame.planes.iter_mut().zip(planes).take(self.planes) {
-            plane.copy_from_raw_u8(data, width, 1);
+        for (plane, data) in frame.planes.iter_mut().zip(planes) {
+            plane.copy_from_raw_u8(data, self.width, 1);
         }
         self.context
             .send_frame(frame)

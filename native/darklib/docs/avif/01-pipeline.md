@@ -1,13 +1,15 @@
 # How AVIF encoding works in DarkLib
 
-DarkLib has two AVIF encode paths, both on rav1e 0.6.6: still images through
+DarkLib has two AVIF encode paths, both on rav1e 0.8.1: still images through
 `ravif`, and animated images frame by frame (Hayn ANIM-11).
 
 ## Still images (`ravif`)
 
 - Where: `encode_avif`, `encode_avif_single` and `encode_avif_grid` in
   [codec/mod.rs](../../src/engine/codec/mod.rs).
-- `ravif` 0.11.3 at speed 8, 10-bit unless 8 is asked for.
+- `ravif` 0.11.3 at speed 8, 10-bit unless 8 is asked for. It is vendored to
+  run on rav1e 0.8.1 and writes the bytes it wrote on 0.6.6
+  ([HAYN.md](../../vendor/ravif/HAYN.md)).
 - **Huge images:** above 16 MP and fully opaque, the image is split into an
   ImageGrid of 1024×1024 cells, each encoded on its own, so the peak is the
   source plus one cell.
@@ -27,7 +29,8 @@ Where: [avif_sequence.rs](../../src/api/avif_sequence.rs), called by
 2. **DarkLib** reads one frame at a time:
    - converts it to 8-bit full-range YUV 4:4:4;
    - splits the alpha channel into a 4:0:0 plane;
-   - sends both to two separate rav1e encoders, colour and alpha.
+   - sends both to two separate rav1e encoders, colour and alpha, each on its
+     own thread and at most one frame behind the reading.
 3. Each packet an encoder returns is appended to that stream's IVF file,
    timestamped in milliseconds from the frame durations.
 4. **FFmpeg** muxes both IVF files into an animated AVIF without re-encoding
@@ -41,9 +44,9 @@ Where: [avif_sequence.rs](../../src/api/avif_sequence.rs), called by
 
 ### Matching flutter_avif
 
-The path is built to write, byte for byte, what flutter_avif (libavif 0.11.1 +
-rav1e) wrote, so replacing it changed neither size nor quality. What that
-takes:
+With one tile the path writes, byte for byte, what flutter_avif (libavif
+0.11.1 + rav1e) wrote. Since Hayn ANIM-20 (user decision 2026-12-22) a frame
+is split into four tiles, which changes the bytes and nothing else below:
 
 | Item | Value | Source in libavif |
 |---|---|---|
@@ -54,7 +57,7 @@ takes:
 | Chroma sample position | Unknown (0) | |
 | Quantizers | 0..63 → 0..255 as `q × 255 / 63` (integer division) | `codec_rav1e.c` |
 | Alpha | A stream for every sequence, opaque or not, lossless (quantizers 0) | `write.c`: a later frame may fade |
-| Speed, threads | 8 and 2, no tiles | Hayn's former Dart settings |
+| Speed, threads | 10 (8 with Hayn's "smaller files" setting) and 4, one tile a thread | Dart (`_avifThreads`): fixed, so every phone writes the same bytes |
 
 The settings come from Dart (`_avifQuantizers`):
 
@@ -69,19 +72,10 @@ The settings come from Dart (`_avifQuantizers`):
   therefore happens in the final `flush`.
 - So DarkLib sends one progress event per packet out of either encoder, twice
   the frame count in all.
-- The two encoders advance in turn, one step each.
+- The two encoders advance at once; the reading thread reports for both.
 - Closing the listener in Dart cancels the encode.
 - In Dart:
   - `trackEncode` places progress between where the bar was and 95%, with the
     time left (`encodeRemaining`) measured from the rate since the first coded
     frame;
   - the preview screen uses the same function.
-
-### What the animated path does not do yet
-
-- It does not split frames into tiles, so extra threads gain nothing (see
-  [02-speed.md](02-speed.md)).
-- It does not encode colour and alpha at the same time: they take turns on one
-  thread.
-
-Both are for the byte-for-byte match with flutter_avif.

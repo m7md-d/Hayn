@@ -1,5 +1,10 @@
 # Memory
 
+Since Hayn ANIM-20 (2026-12-22, rav1e 0.8.1, four tiles, both streams at once)
+the peaks are a little lower: the 1280×720 preview 480 MB on the iPhone 13 Pro
+and 466 MB on the Galaxy S25 Edge, and the encoder alone at 1920×1080 947 and
+954 MB. What follows was measured before.
+
 Measured 2026-12-13: peak process RSS above its start, sampled every 10 ms,
 one case per fresh process (see [04-defects.md](04-defects.md) for why a shared
 process lies).

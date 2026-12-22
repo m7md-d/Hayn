@@ -23,6 +23,14 @@ the engine API may change between minor versions.
   differ in canvas, tiling, tile size or orientation, or files holding more
   than the grid, are refused. `isobmff::items` lists a file's items.
 
+### Changed
+- `rav1e` 0.6.6 → 0.8.1, whose arm64 assembly covers the forward transforms and
+  SATD (Hayn ANIM-20). `ravif` 0.11.3 is vendored to use it, and still images
+  keep their bytes. 42 fewer crates in the lock file.
+- `encode_avif_sequence` and `encode_avif_sequence_pipe` split each frame into
+  `threads` tiles and encode colour and alpha at once: about a third of the
+  time on phones, and no longer flutter_avif's bytes above one tile.
+
 ### Fixed
 - AVIF samples are converted with the matrix and range of the container's
   `nclx`, which governs over the AV1 stream (Hayn IMG-57). The stream's were

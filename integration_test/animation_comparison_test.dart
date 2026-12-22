@@ -14,6 +14,7 @@ import 'package:hayn/features/animated/data/photo_animation.dart';
 import 'package:hayn/features/animated/data/photo_animation_task.dart';
 import 'package:hayn/features/animated/presentation/animation_comparison_player.dart';
 import 'package:hayn/features/animated/presentation/compress_animation_screen.dart';
+import 'package:hayn/features/settings/providers/advanced_preferences.dart';
 import 'package:hayn/shared/file_size.dart';
 import 'package:hayn/shared/widgets/comparison_viewer.dart';
 import 'package:image/image.dart' as img;
@@ -284,9 +285,52 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('the smaller AVIF setting reaches the encoder (ANIM-20)', (
+    tester,
+  ) async {
+    final source = _busyGif(edge: 200, frames: 6);
+    final dimensions = await animationDimensions(source);
+    final sizes = <String>[];
+    for (final small in [false, true]) {
+      final task = PhotoAnimationTask.recompress(
+        sourceAssetId: 'fixture',
+        format: PhotoFormat.avif,
+        maxEdge: null,
+        quality: 75,
+        smallAvif: small,
+      );
+      sizes.add(
+        formatFileSize((await task.preview(source, dimensions)).length),
+      );
+    }
+    expect(sizes[0], isNot(sizes[1]));
+    for (final small in [false, true]) {
+      await tester.pumpWidget(
+        _screen(source, advanced: AdvancedSettings(smallAvif: small)),
+      );
+      final avifChip = find.widgetWithText(ChoiceChip, 'AVIF');
+      await _pumpUntil(tester, () => avifChip.evaluate().isNotEmpty);
+      await tester.ensureVisible(avifChip);
+      await tester.tap(avifChip);
+      await _pumpUntil(
+        tester,
+        () => find.text(sizes[small ? 1 : 0]).evaluate().isNotEmpty,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
 }
 
-Widget _screen(Uint8List source) => ProviderScope(
+Widget _screen(
+  Uint8List source, {
+  AdvancedSettings advanced = const AdvancedSettings(),
+}) => ProviderScope(
+  overrides: [
+    advancedSettingsProvider.overrideWith(
+      () => AdvancedSettingsNotifier(initial: advanced),
+    ),
+  ],
   child: MaterialApp(
     theme: AppTheme.light,
     locale: const Locale('en'),
@@ -306,13 +350,13 @@ Uint8List _wideGif() {
   return encoder.finish()!;
 }
 
-/// 16 detailed 480×480 frames: AVIF takes seconds, frame by frame.
-Uint8List _busyGif() {
+/// Detailed square frames, 16 of 480 px unless told: AVIF takes seconds, frame by frame.
+Uint8List _busyGif({int edge = 480, int frames = 16}) {
   final encoder = img.GifEncoder(samplingFactor: 30);
-  for (var f = 0; f < 16; f++) {
-    final frame = img.Image(width: 480, height: 480);
-    for (var y = 0; y < 480; y++) {
-      for (var x = 0; x < 480; x++) {
+  for (var f = 0; f < frames; f++) {
+    final frame = img.Image(width: edge, height: edge);
+    for (var y = 0; y < edge; y++) {
+      for (var x = 0; x < edge; x++) {
         frame.setPixelRgb(
           x,
           y,

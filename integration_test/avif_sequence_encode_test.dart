@@ -1,8 +1,8 @@
 // ANIM-11: animated AVIF from DarkLib (rav1e frame by frame, FFmpeg mux).
-// The coded samples must stay byte for byte what flutter_avif (libavif 0.11.1
-// + rav1e 0.6.6) wrote for the same frames and settings, measured before it
-// was replaced: the same on the iOS simulator, iPhone 13 Pro and Galaxy S25
-// Edge. Also checks structure and progress, and prints time and peak memory.
+// The coded samples are pinned: the same bytes on every device, since a frame
+// is split into the same four tiles on all (ANIM-20). Before the tiles they
+// were byte for byte what flutter_avif (libavif 0.11.1 + rav1e 0.6.6) wrote.
+// Also checks structure and progress, and prints time and peak memory.
 // Rust optimised in a debug build:
 //   CARGO_PROFILE_DEV_OPT_LEVEL=3 flutter test integration_test/avif_sequence_encode_test.dart -d <device>
 // On a phone, profile:
@@ -28,8 +28,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:hayn/src/rust/api/avif_sequence.dart';
 
-// samples: flutter_avif's MD5 per track (colour, alpha) over its coded AV1
-// samples, from FFmpeg's md5 muxer.
+// samples, fast: MD5 per track (colour, alpha) over the coded AV1 samples, from
+// FFmpeg's md5 muxer, with the "smaller files" setting on and off.
 const _cases = [
   (
     name: 'wide',
@@ -38,7 +38,8 @@ const _cases = [
     frames: 30,
     alpha: false,
     samples:
-        '8bb699b1083d7381a1e203edd503aa01 3c8adc9a2ff452edaf8c5a30626ce5f9',
+        '7acbe23e588c39b6f4d63d2d76fd4d83 07d030f51c827e7f53159610bc51f201',
+    fast: '6444f5b886f9d3d98b85715f2b36bdde dce5ee6b5aa363e6c6419590ad537880',
   ),
   (
     name: 'sticker',
@@ -47,7 +48,8 @@ const _cases = [
     frames: 20,
     alpha: true,
     samples:
-        'ff45e1ffff450ed4b51d7b0ce951a3b9 14bb75c93c1444636f7779694fef2c46',
+        '03caea923baaeef5978c4a005df46b73 0f5562a237bd1816f7a5e643c7182ae4',
+    fast: '1217871084d9b8f11f9c324a35f335e4 750481f2a37fdbe4cbc0b3838ca2cf34',
   ),
   (
     name: 'hd',
@@ -56,7 +58,8 @@ const _cases = [
     frames: 20,
     alpha: false,
     samples:
-        'c13e4b040b3742e85660ce072d2536ac 42e42ebccc35f8e0b85ffef56f104bec',
+        '382bb5b324a921c42cfd4612f22d262a 5cf1ccf58502c3b9b91959970b3613af',
+    fast: '63a0a8c559cee30766bb4a97a2e2781b 30db6b86639dfb65d8b1dd2af677b22a',
   ),
 ];
 
@@ -70,6 +73,7 @@ const _peakOnly = [
     frames: 20,
     alpha: false,
     samples: '',
+    fast: '',
   ),
   (
     name: 'hd60',
@@ -78,6 +82,7 @@ const _peakOnly = [
     frames: 60,
     alpha: false,
     samples: '',
+    fast: '',
   ),
 ];
 
@@ -147,7 +152,7 @@ void main() {
             height: height,
             delaysMs: [for (final _ in frames) 67],
             speed: 8,
-            threads: 2,
+            threads: 4,
             minQuantizer: 0,
             maxQuantizer: 16,
             colorIvf: '${dir.path}/c.ivf',
@@ -200,7 +205,7 @@ void main() {
             height: c.height,
             delaysMs: [for (var f = 0; f < c.frames; f++) 40 + f % 3 * 10],
             speed: 8,
-            threads: 2,
+            threads: 4,
             minQuantizer: 0,
             maxQuantizer: 16,
             colorIvf: '${dir.path}/c.ivf',
@@ -222,41 +227,59 @@ void main() {
 
   for (final c in _cases) {
     if (solo.isNotEmpty && solo != c.name) continue;
-    testWidgets('animated AVIF is what flutter_avif wrote (${c.name})', (
-      tester,
-    ) async {
-      await tester.runAsync(() async {
-        final gif = _gif(c.width, c.height, c.frames, alpha: c.alpha);
-        final run = await _encode(
-          gif,
-          ui.Size(c.width.toDouble(), c.height.toDouble()),
-        );
-        final facts = await _facts(run.bytes);
-        final source = await openImageSequence(gif);
-        final repetitions = source.repetitionCount;
-        source.dispose();
-        // ignore: avoid_print
-        print(
-          'AVIFSEQ ${jsonEncode({'case': c.name, 'size': '${c.width}x${c.height}', 'frames': c.frames, 'ms': run.ms, 'peakMB': run.peakMb, 'kB': run.bytes.lengthInBytes ~/ 1024, 'progressEvents': run.progress.length})}',
-        );
+    for (final fast in [false, true]) {
+      testWidgets(
+        'animated AVIF is unchanged (${c.name}${fast ? ', fast' : ''})',
+        (tester) async {
+          await tester.runAsync(() async {
+            final gif = _gif(c.width, c.height, c.frames, alpha: c.alpha);
+            final run = await _encode(
+              gif,
+              ui.Size(c.width.toDouble(), c.height.toDouble()),
+              fast: fast,
+            );
+            final facts = await _facts(run.bytes);
+            final source = await openImageSequence(gif);
+            final repetitions = source.repetitionCount;
+            source.dispose();
+            // ignore: avoid_print
+            print(
+              'AVIFSEQ ${jsonEncode({'case': c.name, 'fast': fast, 'size': '${c.width}x${c.height}', 'frames': c.frames, 'ms': run.ms, 'peakMB': run.peakMb, 'kB': run.bytes.lengthInBytes ~/ 1024, 'progressEvents': run.progress.length})}',
+            );
 
-        expect(await _samples(run.bytes, c.frames), c.samples);
-        expect(facts.size, ui.Size(c.width.toDouble(), c.height.toDouble()));
-        expect(facts.frames, c.frames);
-        expect(facts.delays, [
-          for (var f = 0; f < c.frames; f++) 40 + f % 3 * 10,
-        ]);
-        expect(facts.repetitions, repetitions);
-        expect(facts.tracks, 2, reason: 'colour and alpha, as libavif wrote');
+            expect(
+              await _samples(run.bytes, c.frames),
+              fast ? c.fast : c.samples,
+            );
+            expect(
+              facts.size,
+              ui.Size(c.width.toDouble(), c.height.toDouble()),
+            );
+            expect(facts.frames, c.frames);
+            expect(facts.delays, [
+              for (var f = 0; f < c.frames; f++) 40 + f % 3 * 10,
+            ]);
+            expect(facts.repetitions, repetitions);
+            expect(
+              facts.tracks,
+              2,
+              reason: 'colour and alpha, as libavif wrote',
+            );
 
-        // Progress: per frame, never back, ending at 1.
-        expect(run.progress.length, greaterThanOrEqualTo(c.frames));
-        expect(run.progress.last, 1);
-        for (var i = 1; i < run.progress.length; i++) {
-          expect(run.progress[i], greaterThanOrEqualTo(run.progress[i - 1]));
-        }
-      });
-    }, timeout: const Timeout(Duration(minutes: 20)));
+            // Progress: per frame, never back, ending at 1.
+            expect(run.progress.length, greaterThanOrEqualTo(c.frames));
+            expect(run.progress.last, 1);
+            for (var i = 1; i < run.progress.length; i++) {
+              expect(
+                run.progress[i],
+                greaterThanOrEqualTo(run.progress[i - 1]),
+              );
+            }
+          });
+        },
+        timeout: const Timeout(Duration(minutes: 20)),
+      );
+    }
   }
 }
 
@@ -270,7 +293,7 @@ class _Run {
 
 /// One preview encode, timed, with the process's peak resident memory above
 /// where it started (sampled every 10 ms).
-Future<_Run> _encode(Uint8List gif, ui.Size size) async {
+Future<_Run> _encode(Uint8List gif, ui.Size size, {required bool fast}) async {
   // Let the previous run's memory go first.
   await Future<void>.delayed(const Duration(seconds: 1));
   final base = ProcessInfo.currentRss;
@@ -284,6 +307,7 @@ Future<_Run> _encode(Uint8List gif, ui.Size size) async {
     format: PhotoFormat.avif,
     maxEdge: null,
     quality: 75,
+    smallAvif: !fast,
   )..onEncodeProgress = progress.add;
   final clock = Stopwatch()..start();
   final bytes = await task.preview(gif, size);

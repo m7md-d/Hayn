@@ -168,6 +168,8 @@
   "advancedSectionPhotos": "الصور",
   "advancedLowQuality": "جودة الضغط حتى 1٪",
   "advancedLowQualityHint": "الحد الأدنى الافتراضي 30٪",
+  "advancedSmallAvif": "تقليل حجم صور AVIF المتحركة",
+  "advancedSmallAvifHint": "\u061C130–200٪ أبطأ، حجم 10–25٪ أقل",
   "advancedSectionVideo": "الفيديو",
   "advancedSectionInterface": "الواجهة",
   "advancedHaptics": "الاهتزاز",

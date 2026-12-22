@@ -22,6 +22,7 @@ import '../../animated/data/photo_animation_task.dart';
 import '../../image_ops/presentation/widgets/aspect_ratio_chips.dart';
 import '../../image_ops/presentation/widgets/crop_canvas.dart';
 import '../../library/presentation/widgets/asset_video_player.dart';
+import '../../settings/providers/advanced_preferences.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../data/video_compress_task.dart';
 import '../data/video_edit_task.dart';
@@ -403,6 +404,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
         format: _format,
         maxEdge: _edge,
         quality: _quality.round(),
+        smallAvif: ref.read(advancedSettingsProvider).smallAvif,
       ),
       input,
       l.animatedExportQueued,

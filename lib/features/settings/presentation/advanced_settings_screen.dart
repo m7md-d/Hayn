@@ -11,8 +11,8 @@ import '../providers/preferences_providers.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AdvancedSettingsScreen (SET-01) — opened from a row in Settings: the
-// viewer's toolbar, compressing photos down to quality 1, upscaling large
-// videos, and haptics.
+// viewer's toolbar, compressing photos down to quality 1, smaller animated
+// AVIF, upscaling large videos, and haptics.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class AdvancedSettingsScreen extends ConsumerWidget {
@@ -57,6 +57,12 @@ class AdvancedSettingsScreen extends ConsumerWidget {
                 description: l.advancedLowQualityHint,
                 value: settings.lowQuality,
                 onChanged: notifier.setLowQuality,
+              ),
+              HaynToggleRow(
+                label: l.advancedSmallAvif,
+                description: l.advancedSmallAvifHint,
+                value: settings.smallAvif,
+                onChanged: notifier.setSmallAvif,
               ),
             ],
           ),

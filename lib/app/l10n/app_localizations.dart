@@ -932,6 +932,18 @@ abstract class AppLocalizations {
   /// **'The default minimum is 30%'**
   String get advancedLowQualityHint;
 
+  /// No description provided for @advancedSmallAvif.
+  ///
+  /// In en, this message translates to:
+  /// **'Smaller animated AVIF files'**
+  String get advancedSmallAvif;
+
+  /// Arabic starts with U+061C: without it the first percent sign lands between the numbers.
+  ///
+  /// In en, this message translates to:
+  /// **'130–200% slower, 10–25% smaller files'**
+  String get advancedSmallAvifHint;
+
   /// No description provided for @advancedSectionVideo.
   ///
   /// In en, this message translates to:

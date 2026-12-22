@@ -76,6 +76,7 @@ void main() {
         barSlots: 5,
         tools: {ViewerKind.video: _videoMusicFirst},
         lowQuality: true,
+        smallAvif: true,
         haptics: false,
       );
       final read = AdvancedSettings.decode(settings.encode());
@@ -86,12 +87,14 @@ void main() {
         defaultViewerTools[ViewerKind.photo],
       );
       expect(read.lowQuality, isTrue);
+      expect(read.smallAvif, isTrue);
       expect(read.haptics, isFalse);
 
       for (final raw in [null, 'not json', '[]', '{"barSlots": 9}']) {
         final fallback = AdvancedSettings.decode(raw);
         expect(fallback.barSlots, 4, reason: raw);
         expect(fallback.haptics, isTrue, reason: raw);
+        expect(fallback.smallAvif, isFalse, reason: raw);
       }
     });
   });
@@ -337,6 +340,23 @@ void main() {
     expect(HapticsGate.enabled, isFalse);
     expect((await AdvancedSettings.load()).haptics, isFalse);
   });
+
+  testWidgets(
+    'smaller animated AVIF is off until turned on, and stays (ANIM-20)',
+    (tester) async {
+      final state = await pump(tester, const AdvancedSettingsScreen());
+      final l = AppLocalizations.of(
+        tester.element(find.byType(AdvancedSettingsScreen)),
+      );
+      expect(state.read(advancedSettingsProvider).smallAvif, isFalse);
+      await tester.tap(find.text(l.advancedSmallAvif));
+      await tester.pumpAndSettle();
+      expect((await AdvancedSettings.load()).smallAvif, isTrue);
+      // Resetting the toolbar is not resetting this.
+      await state.read(advancedSettingsProvider.notifier).resetTools();
+      expect(state.read(advancedSettingsProvider).smallAvif, isTrue);
+    },
+  );
 }
 
 const _videoMusicFirst = ViewerToolOrder(

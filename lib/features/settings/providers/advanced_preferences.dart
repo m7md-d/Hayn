@@ -11,8 +11,8 @@ import '../../../app/l10n/app_localizations.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // Advanced settings (SET-01): the viewer's tools for each kind of asset (which
 // show, in what order, and how many cells the bar has), compressing photos
-// down to quality 1, and haptics. Read before the first frame (main.dart) so
-// the bar never changes under the user once the app is up.
+// down to quality 1, smaller animated AVIF, and haptics. Read before the first
+// frame (main.dart) so the bar never changes under the user once the app is up.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// What the viewer shows: its tools differ for each.
@@ -160,6 +160,7 @@ class AdvancedSettings {
     this.barSlots = 4,
     this.tools = const {},
     this.lowQuality = false,
+    this.smallAvif = false,
     this.haptics = true,
   });
 
@@ -171,6 +172,9 @@ class AdvancedSettings {
 
   /// The compress slider starts at 1 instead of 30.
   final bool lowQuality;
+
+  /// Animated AVIF encodes slower into a smaller file (ANIM-20).
+  final bool smallAvif;
   final bool haptics;
 
   static const slotChoices = [4, 5];
@@ -182,11 +186,13 @@ class AdvancedSettings {
     int? barSlots,
     Map<ViewerKind, ViewerToolOrder>? tools,
     bool? lowQuality,
+    bool? smallAvif,
     bool? haptics,
   }) => AdvancedSettings(
     barSlots: barSlots ?? this.barSlots,
     tools: tools ?? this.tools,
     lowQuality: lowQuality ?? this.lowQuality,
+    smallAvif: smallAvif ?? this.smallAvif,
     haptics: haptics ?? this.haptics,
   );
 
@@ -199,6 +205,7 @@ class AdvancedSettings {
         key.name: value.toJson(),
     },
     'lowQuality': lowQuality,
+    'smallAvif': smallAvif,
     'haptics': haptics,
   });
 
@@ -226,6 +233,7 @@ class AdvancedSettings {
               ),
       },
       lowQuality: json['lowQuality'] == true,
+      smallAvif: json['smallAvif'] == true,
       haptics: json['haptics'] != false,
     );
   }
@@ -261,10 +269,16 @@ class AdvancedSettingsNotifier extends Notifier<AdvancedSettings> {
 
   /// Back to the shipped tools and cell count.
   Future<void> resetTools() => _save(
-    AdvancedSettings(lowQuality: state.lowQuality, haptics: state.haptics),
+    AdvancedSettings(
+      lowQuality: state.lowQuality,
+      smallAvif: state.smallAvif,
+      haptics: state.haptics,
+    ),
   );
 
   Future<void> setLowQuality(bool on) => _save(state.copyWith(lowQuality: on));
+
+  Future<void> setSmallAvif(bool on) => _save(state.copyWith(smallAvif: on));
 
   Future<void> setHaptics(bool on) => _save(state.copyWith(haptics: on));
 }

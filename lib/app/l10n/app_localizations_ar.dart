@@ -498,6 +498,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get advancedLowQualityHint => 'الحد الأدنى الافتراضي 30٪';
 
   @override
+  String get advancedSmallAvif => 'تقليل حجم صور AVIF المتحركة';
+
+  @override
+  String get advancedSmallAvifHint => '؜130–200٪ أبطأ، حجم 10–25٪ أقل';
+
+  @override
   String get advancedSectionVideo => 'الفيديو';
 
   @override

@@ -484,6 +484,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get advancedLowQualityHint => 'The default minimum is 30%';
 
   @override
+  String get advancedSmallAvif => 'Smaller animated AVIF files';
+
+  @override
+  String get advancedSmallAvifHint => '130–200% slower, 10–25% smaller files';
+
+  @override
   String get advancedSectionVideo => 'Video';
 
   @override
