@@ -2774,6 +2774,18 @@ abstract class AppLocalizations {
   /// **'Could not start saving the video.'**
   String get videoEditQueueFailed;
 
+  /// No description provided for @videoLosslessTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'This can\'t be done without re-encoding'**
+  String get videoLosslessTooLong;
+
+  /// No description provided for @videoLosslessTooLongNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Seriously? A {duration} video on a phone?!'**
+  String videoLosslessTooLongNote(String duration);
+
   /// No description provided for @videoFullscreen.
   ///
   /// In en, this message translates to:

@@ -559,6 +559,8 @@
   "videoDownloadAction": "تنزيل الفيديو",
   "videoDownloading": "جارٍ تنزيل الفيديو من iCloud…",
   "videoEditQueueFailed": "تعذّر بدء حفظ الفيديو.",
+  "videoLosslessTooLong": "لا يمكن تنفيذ العملية بدون إعادة ترميز",
+  "videoLosslessTooLongNote": "من جدك انت جايب فديو مدته {duration} على جوال!؟",
   "videoFullscreen": "ملء الشاشة",
   "videoExitFullscreen": "الخروج من ملء الشاشة",
   "videoPlaybackReadFailed": "تعذّرت قراءة ملف الفيديو للتشغيل.",

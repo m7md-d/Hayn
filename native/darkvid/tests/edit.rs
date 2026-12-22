@@ -777,8 +777,19 @@ fn inspect_facts_match_the_rows() {
             let stbl = t.path(&[b"mdia", b"minf", b"stbl"]).unwrap();
             let rows = tables::read(stbl, &mut { u64::MAX }).unwrap();
             let facts = tables::facts(stbl, &mut { u64::MAX }).unwrap();
-            assert_eq!(facts, tables::Facts::of(&rows.samples), "{name}");
+            let of_rows = tables::Facts::of(&rows.samples);
+            assert_eq!(
+                tables::Facts {
+                    group_rows: 0,
+                    ..facts
+                },
+                of_rows,
+                "{name}"
+            );
             assert!(facts.count > 0, "{name}");
+            // The groupings' rows the editor builds, counted without them (VID-48).
+            let groups = rows.groupings.len() as u64 + u64::from(rows.dropped_groups);
+            assert_eq!(facts.group_rows, groups * facts.count as u64, "{name}");
         }
     }
 }

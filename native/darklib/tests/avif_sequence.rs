@@ -2,7 +2,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use darklib::api::avif_sequence::{encode, rgb_to_yuv444, AvifSequenceProgress, Settings};
+use darklib::api::avif_sequence::{
+    encode, encode_pipe, release_pipe, rgb_to_yuv444, AvifSequenceProgress, Settings,
+};
 
 const W: u32 = 64;
 const H: u32 = 32;
@@ -218,4 +220,108 @@ fn a_closed_listener_cancels_the_encode() {
     );
     assert!(result.unwrap_err().starts_with("cancelled"));
     assert_eq!(calls, 2, "stops at once");
+}
+
+/// A named pipe, as FFmpegKit's registerNewFFmpegPipe makes.
+fn fifo(d: &Path) -> String {
+    let path = d.join("pipe");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    path.to_string_lossy().into_owned()
+}
+
+fn run_pipe(pipe: &str, delay: u32, expected: u32, d: &Path) -> (Result<u32, String>, Vec<Event>) {
+    let mut events = Vec::new();
+    let result = encode_pipe(
+        pipe,
+        delay,
+        expected,
+        &settings(),
+        &d.join("pc.ivf").to_string_lossy(),
+        &d.join("pa.ivf").to_string_lossy(),
+        &mut |p: AvifSequenceProgress| {
+            events.push((p.done, p.total, p.finished));
+            Ok(())
+        },
+    );
+    (result, events)
+}
+
+// M1: the frames FFmpeg writes into a pipe give the same streams, byte for
+// byte, as the same frames read from files; the pipe's end is the last
+// frame, whatever count was expected.
+#[test]
+fn piped_frames_encode_as_the_same_frames_from_files() {
+    let d = dir("pipe");
+    let f = frames(&d, &[255, 255, 200, 255, 0, 255, 255]);
+    assert!(run(&f, &[40; 7], &d).0.is_ok());
+    let pipe = fifo(&d);
+    let writer = {
+        let (pipe, f) = (pipe.clone(), f.clone());
+        std::thread::spawn(move || {
+            let mut out = std::fs::OpenOptions::new().write(true).open(pipe).unwrap();
+            for path in f {
+                std::io::Write::write_all(&mut out, &std::fs::read(path).unwrap()).unwrap();
+            }
+        })
+    };
+    let (result, events) = run_pipe(&pipe, 40, 5, &d);
+    writer.join().unwrap();
+    assert_eq!(result, Ok(7));
+    for (file, piped) in [("color.ivf", "pc.ivf"), ("alpha.ivf", "pa.ivf")] {
+        assert!(
+            std::fs::read(d.join(file)).unwrap() == std::fs::read(d.join(piped)).unwrap(),
+            "{file} differs"
+        );
+    }
+    // More frames than expected: the total follows what was read.
+    assert!(events.iter().all(|&(done, total, _)| done <= total));
+    assert_eq!(events.last(), Some(&(14, 14, true)));
+}
+
+#[test]
+fn a_pipe_that_ends_inside_a_frame_fails() {
+    let d = dir("pipe-partial");
+    let f = frames(&d, &[255, 255]);
+    let pipe = fifo(&d);
+    let writer = {
+        let (pipe, first) = (pipe.clone(), f[0].clone());
+        std::thread::spawn(move || {
+            let mut out = std::fs::OpenOptions::new().write(true).open(pipe).unwrap();
+            let bytes = std::fs::read(first).unwrap();
+            std::io::Write::write_all(&mut out, &bytes).unwrap();
+            std::io::Write::write_all(&mut out, &bytes[..9]).unwrap();
+        })
+    };
+    let err = run_pipe(&pipe, 40, 2, &d).0.unwrap_err();
+    writer.join().unwrap();
+    assert!(err.contains("inside a frame"), "{err}");
+}
+
+// FFmpeg failed before it opened its output: the reader waiting to open the
+// pipe is let go, and reports no frames, not success.
+#[test]
+fn a_reader_waiting_for_a_writer_that_never_comes_is_let_go() {
+    let d = dir("pipe-release");
+    let pipe = fifo(&d);
+    let reader = {
+        let (pipe, d) = (pipe.clone(), d.clone());
+        std::thread::spawn(move || run_pipe(&pipe, 40, 2, &d).0)
+    };
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!reader.is_finished(), "waits for a writer");
+    let start = std::time::Instant::now();
+    while !reader.is_finished() {
+        release_pipe(pipe.clone());
+        assert!(start.elapsed().as_secs() < 5, "still waiting");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(reader.join().unwrap(), Err("no frames".into()));
+    // No reader: returns at once, no file made.
+    release_pipe(pipe.clone());
+    release_pipe(d.join("none").to_string_lossy().into_owned());
+    assert!(!d.join("none").exists());
 }

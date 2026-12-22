@@ -251,17 +251,24 @@ import VideoToolbox
           let data = typed.data
           DispatchQueue.global(qos: .userInitiated).async {
             var needsFullFrame = false
+            var metadataPending = false
             let out = ImageEncoderNative.encode(
               data, format: format, quality: quality,
               keepMetadata: keepMetadata, keepOriginalTime: keepTime,
               targetDepth: bitDepth, toSdr: toSdr,
               bakeOrientation: bakeOrientation,
-              fullFrameAdmitted: fullFrame, needsFullFrame: &needsFullFrame)
+              fullFrameAdmitted: fullFrame, needsFullFrame: &needsFullFrame,
+              metadataPending: &metadataPending)
             DispatchQueue.main.async {
               if needsFullFrame {
                 result(FlutterError(
                   code: "needsFullFrame",
                   message: "full-frame 16-bit redraw not admitted", details: nil))
+              } else if metadataPending, let tiles = out {
+                result(FlutterError(
+                  code: "metadataPending",
+                  message: "tiles without the metadata ImageIO refused",
+                  details: FlutterStandardTypedData(bytes: tiles)))
               } else {
                 result(out.map { FlutterStandardTypedData(bytes: $0) })
               }
@@ -741,6 +748,11 @@ private enum MetadataStripper {
 /// the tiles. A 10-bit HEIC that would need the full-frame 16-bit redraw
 /// then returns nil with [needsFullFrame] set, before drawing, so the caller
 /// can grow its admission first (G2).
+///
+/// [metadataPending]: the tiles came out but ImageIO refused to copy the
+/// metadata onto them. The tiles are returned as they are, for DarkLib to
+/// write the metadata: a metadata failure is not a reason to redraw the
+/// pixels at eight times the memory (G2, user decision 2026-12-20).
 private enum ImageEncoderNative {
   /// Debug builds only (`debugHeicTilesFailure`): "tiles" or "metadata".
   static var debugFailure: String?
@@ -749,7 +761,8 @@ private enum ImageEncoderNative {
     _ data: Data, format: String, quality: Int, keepMetadata: Bool,
     keepOriginalTime: Bool, targetDepth: Int, toSdr: Bool,
     bakeOrientation: Bool = false,
-    fullFrameAdmitted: Bool, needsFullFrame: inout Bool
+    fullFrameAdmitted: Bool, needsFullFrame: inout Bool,
+    metadataPending: inout Bool
   ) -> Data? {
     let wantLazySource = targetDepth == 10 && format.lowercased() == "heic"
     let srcOpts: CFDictionary? = wantLazySource
@@ -820,6 +833,9 @@ private enum ImageEncoderNative {
             + "keepTime:\(keepOriginalTime) \(data.count) → \(withMeta.count)")
           return withMeta
         }
+        NSLog("hayn/encode: tiled-heic10 metadata copy refused; tiles returned")
+        metadataPending = true
+        return tiled
       }
       // VideoToolbox Main10 failed (e.g. unsupported runtime): ImageIO's
       // redraw16Bit below holds the whole frame at 16 bytes a pixel, which the

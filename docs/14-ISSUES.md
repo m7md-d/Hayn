@@ -2820,7 +2820,9 @@
 - **الإصلاح:** `cleanup` يصفّرها عند كل نهاية، وقبل خطوة الاستبدال التي قد ترمي. `retryTask` يبني مهمة تقرأ المصدر، فلا يتأثر.
 - **الاختبارات:** مجموعة `a finished task holds no preview payload` في [task_runner_test.dart](../test/task_runner_test.dart): رفع دقة وقص لا يُقرأ مصدرهما، ودفعة تُلغى قبل عنصر معاينتها. فشل اختبار الدفعة بلا الإصلاح.
 - **لم يُتحقق منه:** مسارات الاحتفاظ على الجهاز (D-UI).
-- **قرار المستخدم (2026-12-20)، لم يُنفذ:** معاينة دفعة الضغط تبقى أثناء الإيقاف المؤقت إن كانت 10 MB أو أقل، وتُحرَّر إن كانت أكبر ([L1](perf-audit-handoff.md#l1)).
+- **قرار المستخدم (2026-12-20):** معاينة دفعة الضغط تبقى أثناء الإيقاف المؤقت إن كانت 10 MB أو أقل، وتُحرَّر إن كانت أكبر ([L1](perf-audit-handoff.md#l1)).
+- **نُفذ (2026-12-22):** `ImageCompressTask._releaseLargePreview` قبل كل إيقاف مؤقت، والحد `keptPreviewBytes` = 10,000,000 بايت.
+- **الاختبارات:** في [batch_resume_test.dart](../test/batch_resume_test.dart): معاينة بـ10 MB تبقى ولا يُرمَّز عنصرها من جديد عند الاستئناف، وبـ10 MB وبايت تُحرَّر ويُرمَّز من مصدره.
 
 ### ANIM-13 · P1 · مقارنة التحريك لا تحرر الطرف الناجح عند فشل الآخر (B2)
 
@@ -2946,7 +2948,13 @@
   - البلاطات فاشلة وذاكرة 300 MiB: رُفض خلال 5 مللي ثانية بـ`insufficientMemory`، بلا رسم ولا إضافة.
   - البلاطات فاشلة والذاكرة تكفي: رُسم بعد الزيادة، 8000×6000 بعشر بتات (0.8 ثانية).
   - 51 ميقابكسل والبلاطات فاشلة: لا رسم ولا إضافة (`emptyOutput`).
-- **قرار المستخدم (2026-12-20)، لم يُنفذ:** فشل نسخ الميتاداتا بعد نجاح البلاطات لا يعيد ترميز البكسلات. يُسلَّم ناتج البلاطات وتكتب DarkLib الميتاداتا فيه (`isobmff::inject`)، وإن فشلت تفشل العملية. التفاصيل وشرط الإثبات قبل التنفيذ في [G2](perf-audit-handoff.md#g2).
+- **قرار المستخدم (2026-12-20):** فشل نسخ الميتاداتا بعد نجاح البلاطات لا يعيد ترميز البكسلات. يُسلَّم ناتج البلاطات وتكتب DarkLib الميتاداتا فيه (`isobmff::inject`)، وإن فشلت تفشل العملية. التفاصيل في [G2](perf-audit-handoff.md#g2).
+- **نُفذ (2026-12-22):**
+  - Swift: إن رفض ImageIO نسخ الميتاداتا بعد البلاطات، يعود `ImageEncoderNative.encode` بالبلاطات وعلامة `metadataPending`، والقناة تردّها خطأ `metadataPending` يحمل البايتات. لا رسم كامل.
+  - Dart: `HeicMetadataPending` في [native_image_encoder.dart](../lib/features/image_ops/data/native_image_encoder.dart)، ثم `carryMetadata` من DarkLib، ثم `stripDates` إن كان «الوقت الأصلي» مطفأً كما كان نسخ Swift يفعل. إن فشل أحدهما تفشل المحاولة بـ`preservationRejected`. وتشخيص جديد `metadataByDarkLib` عند النجاح.
+- **الاختبارات:** مجموعة `metadata refused after the tiles` في [encoder_memory_test.dart](../test/encoder_memory_test.dart): DarkLib تكتب الميتاداتا على البلاطات نفسها، وتُحذف التواريخ، وطلب واحد بلا `fullFrame`؛ وإن فشلت DarkLib فلا ملف ولا رسم ولا إضافة.
+- **على الأجهزة:** حالة `metadata copy failed after the tiles` في [heic_full_frame_test.dart](../integration_test/heic_full_frame_test.dart) صارت: ذاكرة تكفي البلاطات وحدها، وJPEG بـEXIF (كاميرا وتواريخ وGPS واتجاه 6)، والناتج يقرؤه DarkLib: الكاميرا وGPS باقيان، والتاريخ محذوف، و`irot` باتجاه 6. **لا تعمل على المحاكي:** VideoToolbox فيه يرفض Main10 (`hayn/heic-tiles: profile or quality refused`) فلا بلاطات أصلًا، فتُتخطى هناك. نجح الباقي 5/5 على محاكي iPhone 18 Pro (iOS 27.2).
+- **على iPhone 13 Pro (2026-12-22، debug لأن خطاف الفشل في debug وحده):** نجح الملف 8/8. حالة الميتاداتا: ذاكرة 300 MiB (الرسم الكامل لا يتسع)، والناتج 8000×6000 بعشر بتات في 10.8 ثانية، وفيه الكاميرا وGPS، والتاريخ محذوف، و`irot` باتجاه 6 وEXIF باتجاه 1 (فلا يُدار مرتين)، والتشخيص `metadataByDarkLib`. و`flutter test` بوضع debug على الآيفون علق عند «Dart VM Service was not discovered»، و`flutter drive --debug` عمل.
   - نسخ الميتاداتا فاشل بعد البلاطات (`keepMetadata` مع `keepOriginalTime: false`): رفض، ثم زيادة، ثم رسم كامل (سجل `hayn/encode`)، 8000×6000 بعشر بتات. وأخذ 20.3 ثانية على الآيفون: إعادة المحاولة تشغّل البلاطات مرة ثانية قبل الرسم، وهذا في مسار الفشل وحده.
   - مصدر gain map بالميتاداتا (حالة IMG-68).
   - قبل إصلاح IMG-68 فشلت الحالتان الأخيرتان بـ`depthMismatch`.
@@ -2995,7 +3003,9 @@
 - **الاختبارات:** `a long cancel keeps one listener on the session (C3)` في [ffmpeg_lifecycle_test.dart](../test/ffmpeg_lifecycle_test.dart): بعد 100 جولة بلا callback، مستمع واحد، وكان 101 على الكود السابق. والاستدعاء الثاني يعيد العامل نفسه.
 - **تحقق على الأجهزة (2026-12-20):** [ffmpeg_cancel_test.dart](../integration_test/ffmpeg_cancel_test.dart) نجح 6/6 على Galaxy S25 Edge وiPhone 13 Pro والمحاكيين: الإلغاء في المنتصف وفورًا ومرتين معًا وبعد النهاية، والأمر المرفوض، وخمس جلسات معًا.
 - **مفتوح:** الانتظار ما زال بلا حد إن لم يصل callback أبدًا؛ إثبات نهاية بديلة على D-END.
-- **قرار المستخدم (2026-12-20)، لم يُنفذ:** `Timer.periodic` يعيد طلب الإلغاء، و`_cancel` ينتظر النهاية مرة واحدة. فلا يتأخر الإغلاق حتى 50 ms بعد انتهاء الجلسة كما يفعل `Future.delayed` اليوم ([C3](perf-audit-handoff.md#c3)).
+- **قرار المستخدم (2026-12-20):** `Timer.periodic` يعيد طلب الإلغاء، و`_cancel` ينتظر النهاية مرة واحدة. فلا يتأخر الإغلاق حتى 50 ms بعد انتهاء الجلسة ([C3](perf-audit-handoff.md#c3)).
+- **نُفذ (2026-12-22):** `FfmpegRun._cancel` بمؤقت دوري كل 50 ms لا يطلب وطلب سابق معلّق، وانتظار واحد لـ`_done`. طلب إلغاء مرفوض يُحفظ ويُرمى بعد النهاية، والمؤقت يُلغى في `finally`.
+- **الاختبارات:** `a cancel returns when the session ends, not at the next ask (C3)` في [ffmpeg_lifecycle_test.dart](../test/ffmpeg_lifecycle_test.dart) فشل على الحلقة القديمة. ونجح الملف كله 10/10.
 
 ### ANIM-14 · P1 · تراكم PNG في مقارنة التحريك بلا سقف (B1)
 
@@ -3046,7 +3056,9 @@
 - **الاختبارات:** [video_timeline_index_test.dart](../test/video_timeline_index_test.dart). فشلا على الكود السابق:
   - مصغّر قبل اكتمال الفهرس، بلا FFprobe، ثم 8 قراءات فقط بعد الفهرس.
   - مع السقوط إلى FFprobe: جلسته بعد المصغرات المطلوبة، ولا جلسة FFmpeg أثناءها، وتُلغى بإزالة الشريط.
-- **قرار المستخدم (2026-12-20)، لم يُنفذ:** مصغرات الشريط هي الإطارات المفتاحية نفسها (`-noaccurate_seek -skip_frame nokey`)، فيُفك إطار واحد لكل مصغّر بدل الفك من المفتاحي حتى الثانية المطلوبة. على الماك: 3 ms مقابل 538 ms من وقت المعالج لطلب واحد. جمع القراءات في جلسة واحدة رُفض: مدخل واحد مع `select` يفك الفيديو كله، وثمانية مدخلات تحجز ثمانية مفككات. التكبير عند المقبض يبقى بالإطار الدقيق (قرار المستخدم). التفاصيل والإثبات في [T2](perf-audit-handoff.md#t2).
+- **نُفذ (2026-12-22):** `FfmpegRunner.videoStill(keyframe: true)` لمصغرات الشريط، بذاكرة مستقلة `_keyframes`؛ والتكبير عند الضغط المطوّل على المقبض يقرأ الإطار الدقيق كما قرر المستخدم. **وظهر في اختبار الجهاز:** `-noaccurate_seek` وحده يعطي المفتاحي **التالي** لا السابق، لأن طابع المفتاحي السابق قبل `-ss` فيُسقطه كاتب الصور. أُضيف `-copyts`، فصار المفتاحي عند الوقت أو قبله، وتُحقق على المضيف لسبع عينات منها طوابع سالبة وقوائم تعديل.
+- **الاختبارات:** `the zoom reads exact frames, the strip keyframes` في [video_timeline_index_test.dart](../test/video_timeline_index_test.dart)؛ و`a strip thumbnail is the keyframe before its time` في [audit_group1_device_test.dart](../integration_test/audit_group1_device_test.dart): مصغّر 16.5 ث في `long_frag.mp4` (مفتاحي كل 8.33 ث) يطابق إطار 8.33 ث بكسلًا بكسلًا (فرق 0)، ويختلف عن إطار 16.5 ث. 42 ms مقابل 199 ms للإطار الدقيق على محاكي Android 15، و54 مقابل 107 على محاكي iOS 27.2، و55 مقابل 294 في التشغيل الكامل على Android. وعلى الهاتفين (2026-12-22) فرق 0 أيضًا: 52 مقابل 303 ms على Galaxy S25 Edge (debug)، و27 مقابل 254 ms على iPhone 13 Pro (profile).
+- **قرار المستخدم (2026-12-20):** مصغرات الشريط هي الإطارات المفتاحية نفسها (`-noaccurate_seek -skip_frame nokey`)، فيُفك إطار واحد لكل مصغّر بدل الفك من المفتاحي حتى الثانية المطلوبة. على الماك: 3 ms مقابل 538 ms من وقت المعالج لطلب واحد. جمع القراءات في جلسة واحدة رُفض: مدخل واحد مع `select` يفك الفيديو كله، وثمانية مدخلات تحجز ثمانية مفككات. التكبير عند المقبض يبقى بالإطار الدقيق (قرار المستخدم). التفاصيل والإثبات في [T2](perf-audit-handoff.md#t2).
 
 ### IMG-69 · P2 · هرم AVIF يُقرأ من القرص لبناء كل مستوى (R1)
 
@@ -3085,12 +3097,32 @@
   - لـAVIF يصير RGBA خامًا: 1.93 GiB لعشر ثوانٍ بدقة 1080p و25 إطارًا في الثانية.
   - ولـGIF كانت كل PNG تُقرأ ثم تُكتب نسخةً ثم تُحذف.
 - **أُصلح:** PNG في GIF تُنقل إلى اسمها (`rename`) بدل نسخها. التسلسل نفسه، بلا قراءة وكتابة لكل إطار.
-- **قرار المستخدم (2026-12-20)، لم يُنفذ:** يحجز صنع الصورة المتحركة من الفيديو عددًا قليلًا من الإطارات ويعالجها ويضع الجديد مكانها، ولا يتعلق الحجز بالمدة. وسُحب فحص المساحة قبل الاستخراج.
+- **نُفذ (2026-12-22):**
+  - **الحجم أولًا:** يفك FFmpeg الإطار الأول وحده (`-frames:v 1`) ويُقرأ حجمه من ترويسة PNG، لأن المرمّزات تحتاجه قبل أول إطار. وعدد الإطارات تقدير من المدة وfps للتقدم فقط، والعدد الحقيقي ما يخرج.
+  - **GIF:** أمر FFmpeg واحد من الفيديو: `format=` بصيغ مرمّز PNG بترتيبها (فالتحويل هو نفسه الذي كانت تمر به PNG)، ثم `settb=1/100,setpts=N*<مدة الإطار>` فكل إطار بمدة الخطة كما كان `ffconcat` يعطيها، ثم اللوحة لكل إطار.
+  - **AVIF:** FFmpeg يكتب RGBA خامًا في pipe من `FFmpegKitConfig.registerNewFFmpegPipe`، وDarkLib تقرؤه إطارًا إطارًا (`encodeAvifSequencePipe`، وهي و`encodeAvifSequence` على قلب واحد `encode_frames`). إطار ناقص في النهاية فشل. وإن انتهى FFmpeg قبل أن يفتح الـpipe (فشل أو إلغاء) يطلق `releasePipe` القارئ المنتظر: يفتح الـpipe للكتابة بلا انتظار ويغلقه، ولا يفعل شيئًا إن لم يكن هناك قارئ.
+  - **WebP:** FFmpeg يكتب PNG متتالية في pipe (`image2pipe`)، ويقطعها `PngStreamSplitter` بحدود المقاطع، وكل PNG تُرمَّز WebP فور وصولها كما كانت. ثم `muxPhotoWebp` كما هو.
+  - **الضغط الخلفي:** القارئ يأخذ إطارًا ثم يطلب التالي، فيتوقف FFmpeg عند امتلاء الـpipe. وقارئ يفشل أو يُلغى يغلق طرفه فيفشل FFmpeg في الكتابة التالية، ويُلغى أيضًا.
+  - **الفحص والحفظ من الملف:** `readAnimationFileFacts` في [animation_files.dart](../lib/features/animated/data/animation_files.dart) يقرأ ترويسات GIF وWebP وحدها ويتخطى البيانات، بدل قراءة الملف كله وفكه بـpackage:image. والحفظ بـ`GallerySaver.saveImageFile` في الصيغ الثلاث على المنصتين. والمعاينة وحدها تقرأ الناتج إلى الذاكرة لأنها تعرضه.
+- **الاختبارات:**
+  - Rust: `piped_frames_encode_as_the_same_frames_from_files` (تيارا IVF متطابقان بايتًا بايتًا بين الـpipe والملفات، والعدد ما خرج لا ما قُدّر)، و`a_pipe_that_ends_inside_a_frame_fails`، و`a_reader_waiting_for_a_writer_that_never_comes_is_let_go`.
+  - Dart: [animation_files_test.dart](../test/animation_files_test.dart) (القاطع بقراءات من بايت إلى الملف كله، والقطع داخل PNG، وGIF مقابل `GifDecoder`)، و[animation_files_host_test.dart](../test_native/animation_files_host_test.dart) (WebP من DarkLib مقابل `WebPDecoder`).
+  - الأجهزة ([animation_stream_test.dart](../integration_test/animation_stream_test.dart) و[photo_animation_test.dart](../integration_test/photo_animation_test.dart)): نجح 19/19 على محاكي Android 15 ومحاكي iOS 27.2، و3/3 لحالات الإلغاء.
+    - **نفس البكسلات:** لمصدرين بثمانية بتات (MJPEG وMPEG-4): RGBA من الـpipe يساوي فك Flutter لـPNG تمامًا (0 من 4,608,000 قيمة)، وPNG من الـpipe هي بايتات ملفات PNG، وGIF الأمر الواحد يطابق GIF الإطارات بايتًا بايتًا. **لمصدر بعشر بتات (FFV1):** GIF متطابق، لكن RGBA يختلف في 1,772,089 قيمة بفرق أقصاه 3: تقريب swscale من 16 إلى 8 بتات غير تقريب Skia حين يفك PNG بـ16 بتًا. وWebP لا يتأثر (يأخذ PNG نفسها).
+    - **60 ث مقابل 10 ث (128×72، 10 fps):** ما على القرص بجانب الناتج هو أجزاء الناتج: لـWebP إطاراته (246 KiB ثم 1480 KiB لناتج 247 ثم 1487)، ولـAVIF تياراه (145 ثم 861 لناتج 146 ثم 856)، ولـGIF لا شيء. وكان المسار السابق يضع 21 MiB من RGBA لـAVIF الستين ثانية قبل الترميز. والذاكرة لم تكبر مع المدة: WebP ‏5 ثم 3 MiB، وGIF ‏3 ثم 3، وAVIF ‏37 ثم 42 على Android و22 ثم 6 على iOS.
+    - **الإلغاء:** في منتصف مقطع 60 ث انتهى التشغيل خلال 6 ms لـGIF وWebP و1.4 ث لـAVIF (إطار rav1e في بناء debug)، بلا جلسة FFmpeg جارية ولا ملف ولا حفظ. وANIM-12 (نفاد الذاكرة أثناء AVIF) نجح بالـpipe.
+  - زمن AVIF على المحاكيين (0.7 ث للإطار بحجم 128×72) من بناء Rust بوضع debug في `flutter test`، لا من الـpipe: يتناسب مع عدد البكسلات (2.8 ث لـ320×180).
+- **على الهاتفين (2026-12-22):** نجح `animation_stream_test` ‏13/13 و`photo_animation_test` ‏15/15 على Galaxy S25 Edge (Android 17) وعلى iPhone 13 Pro.
+  - نفس البكسلات كما على المحاكيين: 0 فرق لمصدري الثمانية بتات، وGIF متطابق، والفرق نفسه لمصدر العشر بتات (أقصاه 3).
+  - 10 ث ثم 60 ث على الآيفون (profile): AVIF ‏3.7 ث ثم 21.2 ث والذاكرة 13 ثم 21 MiB؛ WebP ‏0.3 ث ثم 2.6 ث والذاكرة 6 ثم 4؛ GIF ‏1.0 ث ثم 5.5 ث والذاكرة 1 ثم 9. وعلى Galaxy (debug): AVIF ‏34 ثم 35 MiB، وWebP ‏4 ثم 5، وGIF ‏3 ثم 0. وما على القرص بجانب الناتج هو نفسه على الجهازين (أجزاء الناتج، ولا شيء لـGIF).
+  - الإلغاء في المنتصف: 1 و22 و6 ms على الآيفون، و10 و1354 و13 ms على Galaxy (debug)، بلا بقايا ولا جلسة.
+  - ANIM-12: توقف بعد 391 ms على الآيفون و568 ms على Galaxy (profile)، والترميز الكامل بعده 13.7 و13.0 ثانية.
+- **قرار المستخدم (2026-12-20):** يحجز صنع الصورة المتحركة من الفيديو عددًا قليلًا من الإطارات ويعالجها ويضع الجديد مكانها، ولا يتعلق الحجز بالمدة. وسُحب فحص المساحة قبل الاستخراج.
   - GIF: أمر FFmpeg واحد من الفيديو، بالجودة نفسها. **تصحيح:** ما كُتب هنا قبل القرار، أن GIF يحتاج تغيير اللوحة والجودة، خطأ. `palettegen=stats_mode=single` يُخرج لوحة لكل إطار فور وصوله، فلا يحتفظ FFmpeg بالتسلسل.
   - AVIF وWebP: إطارات خام من FFmpeg في pipe يقرؤها المرمّز إطارًا إطارًا، وFFmpeg يتوقف إذا لم يُقرأ. ويحتاج AVIF تغيير واجهة DarkLib.
   - الناتج يُفحص ويُحفظ من ملفه بلا قراءته كاملًا.
   - التفاصيل والإثبات في [M1](perf-audit-handoff.md#m1).
-- **الاختبارات:** `integration_test/photo_animation_test.dart` على محاكي iOS نجح 13/13 (2026-12-20)، ومنها مقطع الفيديو بكل صيغة.
+- **الاختبارات (قبل التنفيذ):** `integration_test/photo_animation_test.dart` على محاكي iOS نجح 13/13 (2026-12-20)، ومنها مقطع الفيديو بكل صيغة.
 
 ### VID-45 · P1 · دالة نقل غير مقروءة تُعامل كأنها SDR (REV-03)
 
@@ -3255,20 +3287,79 @@
 - **قرار المستخدم (2026-12-20)، لم يُنفذ:**
   - `inspect` يعدّ كما يعدّ `edit`، فيُعرف الحد قبل أي عمل.
   - رسالة «لا يمكن تنفيذ العملية بدون إعادة ترميز» (This can't be done without re-encoding)، وتحتها سطر صغير بنص المستخدم «من جدك انت جايب فديو مدته N على جوال!؟» (Seriously? An N video on a phone?!)، وN مدة الفيديو. النصوص في [V2](perf-audit-handoff.md#v2).
-- **معيار الإغلاق:** ملف مصنوع بصفوف `csgm` تتجاوز الحد وعيناته دونه: `inspect` يرفضه كما يرفضه `edit` (اختبار Rust)، والواجهة تعرض الرسالة بمدته قبل بدء أي مهمة (اختبار widget).
+- **الإصلاح (2026-12-22):** `inspect` يعدّ صفوف المجموعات دون أن يخصمها، فلا يُرفض الفيديو لما يُعاد ترميزه، ويقول في `VideoFacts.losslessEdit` إن كان القص بلا إعادة ترميز يتسع. والمحرر يعرض الرسالة بدل وضع المهمة إذا كان القص بلا قص مكاني ولا يتسع. وأُضيف `showHaynNotice` (حوار بزر واحد) إلى [dialogs.dart](../lib/shared/widgets/dialogs.dart).
+- **الاختبارات:** `rows_and_groupings_share_one_budget` و`inspect_facts_match_the_rows` (DarkVid)؛ و[video_lossless_limit_test.dart](../test/video_lossless_limit_test.dart): الرسالة بنصها ومدتها `3:12:05` ولا مهمة، وفي الحد تُوضع المهمة.
+- **الحالة:** أُصلح ومختبر محليًا. لا عينة على الأجهزة تتجاوز الحد؛ الحساب نفسه في Rust.
 
 ### UI-68 · P2 · صورة واحدة في الضغط وحذف الميتاداتا تُعرض بزر «إيقاف» (REV-22c)
 
 - **الموضع:** `TasksScreen` في [tasks_screen.dart](../lib/features/tasks/presentation/tasks_screen.dart)، و`ImageCompressTask` و`StripMetadataTask` (تنفّذان `ResumableBatch` حتى لملف واحد).
 - **السبب:** [36-RESUME-RECOVERY](36-RESUME-RECOVERY.md) يقصر الإيقاف المؤقت على العمليات بأكثر من ملف، وهكذا يعمل الفيديو. والصور تعرض «إيقاف» لملف واحد.
-- **قرار المستخدم (2026-12-20):** خطأ. لا «إيقاف» لعملية بملف واحد. لم يُنفذ.
+- **قرار المستخدم (2026-12-20):** خطأ. لا «إيقاف» لعملية بملف واحد.
+- **الإصلاح (2026-12-22):** الزر كان قد أُخفي لملف واحد، لكن الملف الواحد ظل يُكتب في السجل ويتوقف عند الخروج من التطبيق. `TaskRunner._batch` يقصر السجل والإيقاف (اليدوي وعند الخروج) على أكثر من ملف.
+- **الاختبارات:** `REV-22c`، و`a single file is neither journaled nor paused` في [batch_resume_test.dart](../test/batch_resume_test.dart) (فشل قبل الإصلاح).
 - **معيار الإغلاق:** `REV-22c` في [dev_audit_defects_test.dart](../test/dev_audit_defects_test.dart) أخضر: ضغط صورة واحدة وتنظيف صورة واحدة بلا زر إيقاف، ودفعة بملفين معه.
 
 ### UI-69 · P2 · دفعة كل ملفاتها مفقودة: «فشلت» في الصور و«نجحت» في الفيديو
 
 - **الموضع:** `ImageCompressTask` و`StripMetadataTask` (`expectedSaves == 0` يعطي `failed` بلا إعادة)، و`VideoBatchTask` (يعطي `succeeded`).
-- **قرار المستخدم (2026-12-20):** الاختلاف خطأ. الدفعة التي لم يُعثر على أي من ملفاتها تنتهي «نجحت»، مع قائمة «تعذّر العثور على» كالمعتاد، في الدفعات الثلاث. وسُجل في [36-RESUME-RECOVERY](36-RESUME-RECOVERY.md). لم يُنفذ.
+- **قرار المستخدم (2026-12-20):** الاختلاف خطأ. الدفعة التي لم يُعثر على أي من ملفاتها تنتهي «نجحت»، مع قائمة «تعذّر العثور على» كالمعتاد، في الدفعات الثلاث. وسُجل في [36-RESUME-RECOVERY](36-RESUME-RECOVERY.md).
+- **الإصلاح (2026-12-22):** الضغط والتنظيف لا يرميان «لا شيء حُفظ» إلا إذا كان هناك ما يُتوقع حفظه.
+- **الاختبارات:** `a batch whose files are all gone succeeds with them listed` (فشل قبل الإصلاح) و`a strip batch whose files are all gone succeeds too (UI-69)`.
 - **معيار الإغلاق:** اختبار في [batch_resume_test.dart](../test/batch_resume_test.dart) لكل دفعة من الثلاث، كل ملفاتها محذوفة قبل البدء: النتيجة `succeeded`، وكل الملفات في «تعذّر العثور على».
+
+### IMG-70 · P1 · بلاطات HEIF المكررة تُرفض، والمكررة بلا حد تضخّم التدفق (REV-06، REV-10)
+
+- **الموضع:** `extract_hevc_frames` و`layout` في [heif_alpha.rs](../native/darklib/src/engine/codec/heif_alpha.rs)، ويستدعيه [heif_hlg.rs](../native/darklib/src/engine/codec/heif_hlg.rs)؛ و`validate_inject` في [isobmff.rs](../native/darklib/src/engine/metadata/isobmff.rs).
+- **السبب (تُحقق منه):**
+  - ميزانية واحدة بحجم الملف تُخصم لكل خلية في الشبكة، فشبكة سليمة تعيد ذكر البلاطة نفسها (ألفا معتمة موحّدة مثلًا) تتجاوزها وتُرفض (REV-06).
+  - `hvcC` يُضاف لكل خلية بلا حد، و`layout` لا يفرض ألا تزيد الخلايا على اللوحة: ملف صغير بشبكة خلايا 1×1 يتضخم تدفقه إلى مئات الميقابايت (REV-10).
+  - `validate_inject` يقرأ كل عنصر قراءة كاملة جديدة ويعيد تحليل `iloc` لكل عنصر: عناصر `idat` كثيرة على المنطقة نفسها تضاعف العمل.
+- **الإصلاح:**
+  - البلاطة المكررة تُقرأ مرة ويُنسخ إطارها، فالميزانية للعناصر المختلفة.
+  - التدفق لا يتجاوز حجم الملف زائد بايت لكل بكسل يُفك إليه.
+  - `layout` يفرض شرط `cells_fit` نفسه في AVIF: كل صف وعمود يدخل اللوحة.
+  - `validate_inject` يقارن الامتدادات زوجًا زوجًا في مكانها كما يفعل `validate` في الحذف: `iloc` يُحلَّل مرة، والزوج المثبت لا يُقرأ ثانية، والقراءات المختلفة ضمن حجم المصدر.
+- **الاختبارات:** `rev06_heif_alpha_grid_with_deduplicated_tiles_is_accepted` و`rev10_heif_alpha_grid_hvcc_amplification_is_refused` و`rev10_repeated_parameter_sets_on_a_fitting_grid_are_refused` (الأخير يفشل بلا حد التدفق) و`inject_compares_shared_idat_data_once` و`inject_refuses_distinct_idat_reads_past_the_file` (الأخير فشل على التحقق القديم). ترسانة AVIF في Rust نجحت.
+
+### IMG-71 · P1 · ألفا AVIF الأكبر من حد الفك تُفك لتقرير التلف، والشبكة تعيد التحليل لكل بلاطة (REV-09)
+
+- **الموضع:** `is_damaged` و`grid_cell` في [avif_dav1d.rs](../native/darklib/src/engine/codec/avif_dav1d.rs).
+- **السبب (تُحقق منه):** عنصر الألفا لا يُقارن بحد الفك كما يُقارن الأساسي، فيُفك كاملًا ليُعرف إن كان تالفًا. و`grid_cell` يستدعي `item_extent` لكل بلاطة، وكل استدعاء يحلل `ipma` من جديد.
+- **الإصلاح:** ألفا فوق `MAX_DECODE_PIXELS` «كبيرة جدًا» لا «تالفة» ولا تُفك. و`item_extents` يقرأ مقاسات العناصر من تحليل واحد.
+- **الاختبارات:** `rev09_avif_damaged_caps_oversized_alpha_item` (فشل قبل الإصلاح) و`rev09_avif_damaged_caps_grid_canvas_even_when_ispe_is_small` و`rev23_…`. ترسانة AVIF في Rust نجحت.
+
+### IMG-72 · P1 · أبعاد GIF وBMP وTIFF تُقرأ بمفكك Dart على خيط الواجهة (REV-02)
+
+- **الموضع:** `SourceInspector.inspect` في [source_facts.dart](../lib/features/image_ops/data/source_facts.dart)، و`ImageProbe.alphaOf` في [image_probe.dart](../lib/features/image_ops/data/image_probe.dart)، و`header_dimensions` في [codec/mod.rs](../native/darklib/src/engine/codec/mod.rs).
+- **السبب (تُحقق منه):** ما لا تعطيه DarkLib حجمه كان يُقرأ بـ`findDecoderForData` من package:image على خيط الواجهة. قارئ TGA بلا توقيع يقبل أي ملف تقريبًا فيخترع أبعادًا صغيرة تهزم حماية G1، وقارئ TIFF يتبع سلسلة IFD بلا سجل زيارات فيعلق على حلقة، وGIF وPNG يُمسحان كاملين. والفحص الاحتياطي للألفا كان يفك TIFF كاملًا بالمكتبة نفسها.
+- **الإصلاح:**
+  - DarkLib تقرأ أبعاد GIF وBMP من الترويسة، وTIFF من أول IFD فقط. وIFD مصغّر (`NewSubfileType` بت 0، معاينة DNG) لا يُعد حجم الصورة.
+  - ألفا TIFF من `ExtraSamples` في أول IFD.
+  - حُذف قارئ Dart، وما لا تعرفه DarkLib يبقى مجهولًا (G1). ولا يُفك TIFF في Dart للألفا.
+- **الاختبارات:** `tiff_size_is_read_from_the_first_ifd_alone` و`tiff_alpha_is_its_declared_extra_sample` و`gif_and_bmp_sizes_are_read_from_their_headers` و`a_file_without_a_signature_has_no_size` (Rust)؛ `REV-02a` و`REV-02b` (الآن يشغّل `SourceInspector` نفسه في isolate يُقتل إن علق، بعد أن كان يختبر المكتبة مباشرة)؛ ومجموعة `REV-02` في [dev_audit_regressions_host_test.dart](../test_native/dev_audit_regressions_host_test.dart) بـDarkLib الحقيقية.
+
+### IMG-73 · P1 · نسخة SDR من مصدر HDR تُرمَّز بحجز المصدر (REV-12)
+
+- **الموضع:** `ImageEncoder._admitted` في [image_encoder.dart](../lib/features/image_ops/data/image_encoder.dart).
+- **السبب (تُحقق منه):** الحجز يُحسب من حقائق المصدر (10 بت، بايت للبكسل في HEIC)، لكن المحركات تأخذ نسخة SDR بثمانية بتات. فـHEIC بعشر بتات منها هو إعادة الرسم الكاملة (16 بايتًا للبكسل) تحت حجز بايت واحد.
+- **الإصلاح:** إذا أخذت المحركات غير المصدر (نسخة SDR أو PNG مسطّح)، يُطلب حجز ما تحتاجه هي قبل المحاولة، كما للصيغة البديلة (RV-03). وإن لم يتسع: `insufficientMemory`.
+- **الاختبارات:** `REV-12` في [dev_audit_defects_test.dart](../test/dev_audit_defects_test.dart).
+
+### VID-49 · P2 · كل معاينة لفيديو مجزأ تعيد تطبيعه (V3)
+
+- **الموضع:** `VideoCompressTask.encode` في [video_compress_task.dart](../lib/features/video_ops/data/video_compress_task.dart)، و`_VideoEditorScreenState` في [video_editor_screen.dart](../lib/features/video_ops/presentation/video_editor_screen.dart).
+- **السبب (تُحقق منه):** النسخة بحاوية عادية (Android دائمًا، وiOS عند وجود صوت مجزأ) تُصنع في مجلد مؤقت لكل مهمة وتُحذف بانتهائها، فكل معاينة وكل تصدير من المحرر ينسخ الفيديو كله من جديد.
+- **قرار المستخدم (2026-12-20):** النسخة تعيش طوال جلسة المحرر وتُحذف بعد الخروج منه ([V3](perf-audit-handoff.md#v3)).
+- **الإصلاح:** `NormalizedSource` يملكه المحرر حين يكون الفيديو مجزأً: عدّاد مستخدمين، و`path(make)` تصنع النسخة مرة وتنسى المحاولة الفاشلة أو الملغاة، و`release` يحذف المجلد عند آخر مستخدم. المعاينات والتصدير والقص المكاني تأخذه، وكل مهمة تحجزه أثناء عملها، فلا يُحذف تحت مهمة ما زالت تقرؤه بعد إغلاق المحرر. والمهمة بلا مالك (خارج المحرر) كما كانت.
+- **الاختبارات:** [normalized_source_test.dart](../test/normalized_source_test.dart): نسخة واحدة لمستخدمين، والحذف عند آخر مستخدم، ومحاولة فاشلة لا تُحفظ. و`two previews of a fragmented video re-wrap it once` في [audit_group1_device_test.dart](../integration_test/audit_group1_device_test.dart) على محاكي iOS 27.2: معاينتان، جلسة تطبيع واحدة (وبلا المالك المشترك جلستان)، والمجلد باقٍ حتى `release` ثم يزول. على محاكي Android لا مرمّز فيديو فيُتخطى. وعلى الهاتفين (2026-12-22): جلسة تطبيع واحدة لمعاينتين على Galaxy S25 Edge (Android 17) وعلى iPhone 13 Pro.
+
+### VID-50 · P3 · ناتج AVFoundation لمعاينة عينة من MP4 مجزأ بـx264 لا تقرؤه DarkVid على المحاكي
+
+- **الدليل (2026-12-22):** عينة 640×360 من `testsrc2` بـlibx264 (`-g 30`، إطارات B) وصوت AAC، مجزأة بـ`frag_keyframe+empty_moov+default_base_moof`. معاينة ثانية واحدة على محاكي iPhone 18 Pro (iOS 27.2) تنتهي بـ`VideoFailure.outputUnreadable` من `verifyVideoOutput`، **مع النسخة المشتركة وبدونها**، فليس من VID-49. وعينة `video-fragments/audio.mov` تنجح. وعلى الماك يعطي `avconvert` للنسخة نفسها ناتجًا سليمًا (ثانية واحدة، 31 إطارًا).
+- **الفرق الظاهر:** يبدأ مسار الفيديو في النسخة عند 0.0667 ث (إزاحة إطارات B) والصوت عند 0.
+- **الحالة:** مفتوح، لم يُحدَّد السبب. لم يُجرَّب على الآيفون.
+- **معيار الإغلاق:** معرفة ما ترفضه DarkVid في ناتج المحاكي (يُسحب الملف)، ثم اختبار بالعينة نفسها.
 
 ## أمور أُصلحت أو استُبعدت — لا تُفتح من جديد بلا دليل
 

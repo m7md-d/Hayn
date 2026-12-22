@@ -92,6 +92,9 @@ pub struct Facts {
     pub head_end: Option<i64>,
     /// The last sample's presentation time and duration.
     pub last: Option<(i64, u32)>,
+    /// Rows the editor would add for the `sbgp`/`csgm` groupings, one per
+    /// sample each; counted by `inspect`, which builds none (VID-48).
+    pub group_rows: u64,
 }
 
 impl Facts {
@@ -391,7 +394,10 @@ fn walk(
         let n = count(d, at, 8, "sbgp")?;
         Runs::new(d, at + 4, n).total(total as u64, "sbgp count")?;
         if !build {
-            continue; // checked; its index is the editor's
+            // Checked; its index is the editor's, which `inspect` reports
+            // whether it fits (VID-48).
+            facts.group_rows += total as u64;
+            continue;
         }
         spend(budget, total as u64)?;
         let mut index = Vec::with_capacity(total);
@@ -409,13 +415,15 @@ fn walk(
     }
 
     let mut dropped_groups = 0;
-    if build {
-        for c in stbl.children().iter().filter(|c| &c.typ == b"csgm") {
-            spend(budget, total as u64)?;
-            match parse_csgm(c.payload().unwrap(), total) {
-                Some(g) => groupings.push(g),
-                None => dropped_groups += 1,
-            }
+    for c in stbl.children().iter().filter(|c| &c.typ == b"csgm") {
+        if !build {
+            facts.group_rows += total as u64; // as for `sbgp` (VID-48)
+            continue;
+        }
+        spend(budget, total as u64)?;
+        match parse_csgm(c.payload().unwrap(), total) {
+            Some(g) => groupings.push(g),
+            None => dropped_groups += 1,
         }
     }
 
@@ -736,6 +744,16 @@ mod budget_tests {
         let t = read(&table, &mut budget).unwrap();
         assert_eq!((t.samples.len(), t.groupings.len(), budget), (600, 2, 0));
         assert_eq!(read(&table, &mut 1799).err(), Some(Error::TooLarge));
+        // Inspecting counts the rows the editor's groupings would take,
+        // without spending them: the video still opens for what re-encodes,
+        // and the editor's limit is known before the user edits (VID-48).
+        let mut budget = 600;
+        assert_eq!(facts(&table, &mut budget).unwrap().group_rows, 1200);
+        assert_eq!(budget, 0);
+        let csgm = Node::data(b"csgm", vec![0; 8]); // unreadable: still counted
+        let apple = stbl(600, 512, vec![csgm.clone(), csgm]);
+        assert_eq!(read(&apple, &mut 1799).err(), Some(Error::TooLarge));
+        assert_eq!(facts(&apple, &mut 600).unwrap().group_rows, 1200);
         // Two tracks from one budget: the second does not fit.
         let mut budget = 1000;
         assert!(read(&stbl(600, 512, vec![]), &mut budget).is_ok());

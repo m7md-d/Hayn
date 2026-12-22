@@ -205,10 +205,35 @@ fn build_oversized_avif_grid(with_missing_tiles: bool) -> Vec<u8> {
 /// `heif_alpha::layout` does not enforce `cells_fit`.
 #[test]
 fn rev10_heif_alpha_grid_hvcc_amplification_is_refused() {
-    let hvcc = synthetic_hvcc_with_vps_len(4000);
     // 64x64 = 4096 cells of 1x1 on a 1x1 canvas -> violates cells_fit and amplifies hvcC to ~16 MiB.
-    let desc = grid_descriptor(64, 64, 1, 1);
-    let tiles = vec![3u16; 64 * 64];
+    let file = heif_alpha_grid_of_one_tile(64, 64, 1, 1);
+    let result = alpha_stream(&file);
+    assert!(
+        result.is_err() || matches!(result, Ok(Some(ref s)) if s.hevc.len() <= file.len() * 4),
+        "expected hvcC amplification to be refused or bounded; file={} bytes, result={:?}",
+        file.len(),
+        result.map(|o| o.map(|s| s.hevc.len()))
+    );
+}
+
+/// REV-10: a grid that fits its canvas (255x255 cells of 1x1) still may not
+/// repeat one item's 4 KiB parameter sets into a ~250 MiB stream.
+#[test]
+fn rev10_repeated_parameter_sets_on_a_fitting_grid_are_refused() {
+    let file = heif_alpha_grid_of_one_tile(255, 255, 255, 255);
+    let result = alpha_stream(&file).map(|o| o.map(|s| s.hevc.len()));
+    assert!(
+        matches!(result, Err(darklib::engine::error::DarkError::TooLarge)),
+        "file={} bytes, result={result:?}",
+        file.len()
+    );
+}
+
+/// An alpha `grid` whose every cell names one 1x1 `hvc1` item with a 4 KiB VPS.
+fn heif_alpha_grid_of_one_tile(rows: u8, cols: u8, w: u32, h: u32) -> Vec<u8> {
+    let hvcc = synthetic_hvcc_with_vps_len(4000);
+    let desc = grid_descriptor(rows, cols, w, h);
+    let tiles = vec![3u16; rows as usize * cols as usize];
 
     let mut iref_p = Vec::new();
     iref_p.extend_from_slice(&iref_single(b"auxl", 2, &[1]));
@@ -217,14 +242,15 @@ fn rev10_heif_alpha_grid_hvcc_amplification_is_refused() {
 
     let iprp = iprp_box(
         &[
-            ispe_box(1, 1),           // 1: canvas and tile size
+            ispe_box(1, 1),           // 1: tile size
             auxc_box(AUX_ALPHA_HEVC), // 2: alpha auxC
             hvcc,                     // 3: 4 KiB VPS
+            ispe_box(w, h),           // 4: canvas
         ],
-        &[(1, &[1]), (2, &[1, 2]), (3, &[1, 3])],
+        &[(1, &[4]), (2, &[4, 2]), (3, &[1, 3])],
     );
     let iloc = iloc_v1_box(&[(1, 0, 0, 0), (2, 1, 0, desc.len() as u32), (3, 0, 0, 0)]);
-    let file = build_container(
+    build_container(
         b"heic",
         &[
             hdlr_pict(),
@@ -240,15 +266,7 @@ fn rev10_heif_alpha_grid_hvcc_amplification_is_refused() {
             iloc,
         ],
         &[],
-    );
-
-    let result = alpha_stream(&file);
-    assert!(
-        result.is_err() || matches!(result, Ok(Some(ref s)) if s.hevc.len() <= file.len() * 4),
-        "expected hvcC amplification to be refused or bounded; file={} bytes, result={:?}",
-        file.len(),
-        result.map(|o| o.map(|s| s.hevc.len()))
-    );
+    )
 }
 
 /// REV-09 (D1 / IMG-59): `avif_damaged` must enforce `MAX_DECODE_PIXELS` on the

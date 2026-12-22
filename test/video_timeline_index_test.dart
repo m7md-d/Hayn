@@ -38,6 +38,7 @@ void main() {
   late Directory temp;
   var nextId = 500;
   late List<int> stills;
+  late List<List<String>> stillArgs;
   late List<int> probes;
   late List<int> cancels;
   final finished = <int>{};
@@ -53,6 +54,7 @@ void main() {
   setUp(() {
     api.times = Completer();
     stills = [];
+    stillArgs = [];
     probes = [];
     cancels = [];
     finished.clear();
@@ -61,6 +63,9 @@ void main() {
     messenger.setMockMethodCallHandler(ffmpeg, (call) async {
       switch (call.method) {
         case 'ffmpegSession':
+          stillArgs.add(
+            ((call.arguments as Map)['arguments'] as List).cast<String>(),
+          );
           stills.add(++nextId);
           return {'sessionId': nextId, 'createTime': 0};
         case 'ffprobeSession':
@@ -139,9 +144,43 @@ void main() {
       Int64List.fromList([for (var i = 0; i < 300; i++) i * 33333]),
     );
     await settle(tester, rounds: 20);
-    // The 8 strip positions, each read once: the index re-keys them to
-    // their frames instead of reading them again.
+    // The 8 strip positions, each read once, the index does not read them
+    // again: each is the keyframe before its time, one frame decoded.
     expect(stills, hasLength(8));
+    expect(
+      stillArgs,
+      everyElement(
+        containsAllInOrder(['-noaccurate_seek', '-skip_frame', 'nokey', '-ss']),
+      ),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // T2 (user decision 2026-12-20): holding a handle zooms to single frames,
+  // which the user asks for to trim to the frame: those are exact.
+  testWidgets('the zoom reads exact frames, the strip keyframes', (
+    tester,
+  ) async {
+    await pumpStrip(tester);
+    api.times.complete(
+      Int64List.fromList([for (var i = 0; i < 300; i++) i * 33333]),
+    );
+    await settle(tester, rounds: 20);
+    final strip = stillArgs.length;
+    final hold = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('trim-start'))),
+    );
+    await tester.pump(const Duration(milliseconds: 450));
+    await settle(tester, rounds: 20);
+    final zoom = stillArgs.skip(strip).toList();
+    expect(zoom, isNotEmpty, reason: 'the hold did not zoom');
+    expect(zoom, everyElement(isNot(contains('-skip_frame'))));
+    // Ten distinct frames around the handle, not one keyframe ten times.
+    expect(
+      zoom.map((a) => a[a.indexOf('-ss') + 1]).toSet().length,
+      zoom.length,
+    );
+    await hold.up();
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

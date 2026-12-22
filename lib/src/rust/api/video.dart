@@ -380,6 +380,9 @@ class VideoFacts {
   final bool dolbyVision;
   final bool tenBit;
 
+  /// A trim without re-encoding fits the editor's row limit (VID-48).
+  final bool losslessEdit;
+
   const VideoFacts({
     required this.durationUs,
     required this.fragmented,
@@ -397,6 +400,7 @@ class VideoFacts {
     required this.transfer,
     required this.dolbyVision,
     required this.tenBit,
+    required this.losslessEdit,
   });
 
   @override
@@ -416,7 +420,8 @@ class VideoFacts {
       audioBitrate.hashCode ^
       transfer.hashCode ^
       dolbyVision.hashCode ^
-      tenBit.hashCode;
+      tenBit.hashCode ^
+      losslessEdit.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -438,7 +443,8 @@ class VideoFacts {
           audioBitrate == other.audioBitrate &&
           transfer == other.transfer &&
           dolbyVision == other.dolbyVision &&
-          tenBit == other.tenBit;
+          tenBit == other.tenBit &&
+          losslessEdit == other.losslessEdit;
 }
 
 enum VideoQuality { high, medium, low }

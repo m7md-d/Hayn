@@ -63,12 +63,106 @@ pub fn header_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
             crate::engine::metadata::isobmff::primary_extent(bytes)
         }
         ImageFormat::Jpeg => jpeg_dimensions(bytes),
+        // Formats the `image` crate is built without, read from their headers
+        // here rather than by a Dart decoder on the UI thread (REV-02).
+        ImageFormat::Gif => {
+            let at = |i: usize| {
+                Some(u32::from(u16::from_le_bytes([
+                    *bytes.get(i)?,
+                    *bytes.get(i + 1)?,
+                ])))
+            };
+            Some((at(6)?, at(8)?))
+        }
+        ImageFormat::Bmp => bmp_dimensions(bytes),
+        ImageFormat::Tiff => {
+            let w = tiff_ifd0_values(bytes, 256)?;
+            let h = tiff_ifd0_values(bytes, 257)?;
+            Some((*w.first()?, *h.first()?))
+        }
         _ => image::ImageReader::new(Cursor::new(bytes))
             .with_guessed_format()
             .ok()?
             .into_dimensions()
             .ok(),
     }
+}
+
+/// A BMP's size from its DIB header: 16-bit fields in the old 12-byte core
+/// header, signed 32-bit ones after it (a negative height is top-down).
+fn bmp_dimensions(b: &[u8]) -> Option<(u32, u32)> {
+    let u32_at = |i: usize| Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?));
+    if u32_at(14)? == 12 {
+        let u16_at = |i: usize| {
+            Some(u32::from(u16::from_le_bytes(
+                b.get(i..i + 2)?.try_into().ok()?,
+            )))
+        };
+        return Some((u16_at(18)?, u16_at(20)?));
+    }
+    let w = u32_at(18)? as i32;
+    let h = u32_at(22)? as i32;
+    (w > 0).then_some((w as u32, h.checked_abs()? as u32))
+}
+
+/// The SHORT or LONG values of `tag` in a TIFF's first IFD (empty without
+/// it), which only that IFD is read for: its next-IFD chain can loop (REV-02).
+/// `None` when the IFD or the tag is unreadable, or the IFD is a reduced-
+/// resolution one (`NewSubfileType` bit 0, a DNG's preview), whose facts are
+/// not the image's.
+pub(crate) fn tiff_ifd0_values(b: &[u8], tag: u16) -> Option<Vec<u32>> {
+    let le = b.get(0..2)? == b"II";
+    let u16_at = |i: usize| {
+        let x: [u8; 2] = b.get(i..i.checked_add(2)?)?.try_into().ok()?;
+        Some(if le {
+            u16::from_le_bytes(x)
+        } else {
+            u16::from_be_bytes(x)
+        })
+    };
+    let u32_at = |i: usize| {
+        let x: [u8; 4] = b.get(i..i.checked_add(4)?)?.try_into().ok()?;
+        Some(if le {
+            u32::from_le_bytes(x)
+        } else {
+            u32::from_be_bytes(x)
+        })
+    };
+    let ifd = u32_at(4)? as usize;
+    let entries = usize::from(u16_at(ifd)?);
+    let values = |e: usize| -> Option<Vec<u32>> {
+        let (kind, count) = (u16_at(e + 2)?, u32_at(e + 4)? as usize);
+        let width = match kind {
+            3 => 2,
+            4 => 4,
+            _ => return None,
+        };
+        if count > 64 {
+            return None; // no tag read here needs more
+        }
+        // Inline when they fit the four bytes, else at the offset given there.
+        let at = if count * width <= 4 {
+            e + 8
+        } else {
+            u32_at(e + 8)? as usize
+        };
+        (0..count)
+            .map(|k| match width {
+                2 => u16_at(at + 2 * k).map(u32::from),
+                _ => u32_at(at + 4 * k),
+            })
+            .collect()
+    };
+    let mut found = Vec::new();
+    for k in 0..entries {
+        let e = ifd.checked_add(2 + 12 * k)?;
+        match u16_at(e)? {
+            254 if values(e)?.first()? & 1 == 1 => return None,
+            t if t == tag => found = values(e)?,
+            _ => {}
+        }
+    }
+    Some(found)
 }
 
 /// Width and height from a JPEG's frame header (any SOFn), walking the marker
@@ -1156,5 +1250,98 @@ mod tests {
             Some(icc.as_slice()),
             "ICC profile carried into the AVIF"
         );
+    }
+
+    /// A TIFF whose first IFD holds `entries` (tag, type, count, inline value),
+    /// and whose next-IFD offset points back at that IFD: a loop.
+    fn tiff(le: bool, entries: &[(u16, u16, u32, u32)]) -> Vec<u8> {
+        let u16b = |x: u16| if le { x.to_le_bytes() } else { x.to_be_bytes() };
+        let u32b = |x: u32| if le { x.to_le_bytes() } else { x.to_be_bytes() };
+        let mut b = if le { b"II".to_vec() } else { b"MM".to_vec() };
+        b.extend_from_slice(&u16b(42));
+        b.extend_from_slice(&u32b(8));
+        b.extend_from_slice(&u16b(entries.len() as u16));
+        for &(tag, kind, count, value) in entries {
+            b.extend_from_slice(&u16b(tag));
+            b.extend_from_slice(&u16b(kind));
+            b.extend_from_slice(&u32b(count));
+            match kind {
+                3 => {
+                    b.extend_from_slice(&u16b(value as u16));
+                    b.extend_from_slice(&[0, 0]);
+                }
+                _ => b.extend_from_slice(&u32b(value)),
+            }
+        }
+        b.extend_from_slice(&u32b(8)); // next IFD: this one again
+        b
+    }
+
+    #[test]
+    fn tiff_size_is_read_from_the_first_ifd_alone() {
+        for le in [true, false] {
+            // SHORT width, LONG height; the IFD chain loops back on itself.
+            let t = tiff(le, &[(256, 3, 1, 640), (257, 4, 1, 70_000)]);
+            assert_eq!(header_dimensions(&t), Some((640, 70_000)), "le={le}");
+        }
+        // A reduced-resolution first IFD (a DNG's preview) is not the image.
+        let preview = tiff(true, &[(254, 4, 1, 1), (256, 3, 1, 256), (257, 3, 1, 171)]);
+        assert_eq!(header_dimensions(&preview), None);
+        // A full-resolution NewSubfileType (0) is.
+        let full = tiff(true, &[(254, 4, 1, 0), (256, 3, 1, 256), (257, 3, 1, 171)]);
+        assert_eq!(header_dimensions(&full), Some((256, 171)));
+        // Without a height, or cut inside the IFD, the size is unknown.
+        assert_eq!(header_dimensions(&tiff(true, &[(256, 3, 1, 9)])), None);
+        let cut = tiff(true, &[(256, 3, 1, 9), (257, 3, 1, 9)]);
+        assert_eq!(header_dimensions(&cut[..20]), None);
+        // An IFD offset past the file.
+        let mut far = cut.clone();
+        far[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(header_dimensions(&far), None);
+    }
+
+    #[test]
+    fn tiff_alpha_is_its_declared_extra_sample() {
+        use crate::engine::inspect::{inspect, Presence};
+        let size = [(256, 3, 1, 4), (257, 3, 1, 4)];
+        let with =
+            |extra: &[(u16, u16, u32, u32)]| inspect(&tiff(true, &[&size[..], extra].concat()));
+        assert_eq!(with(&[]).alpha, Presence::Absent);
+        assert_eq!(with(&[(338, 3, 1, 2)]).alpha, Presence::Present); // unassociated
+        assert_eq!(with(&[(338, 3, 1, 1)]).alpha, Presence::Present); // associated
+        assert_eq!(with(&[(338, 3, 1, 0)]).alpha, Presence::Absent); // unspecified data
+        assert_eq!(with(&[(338, 2, 1, 2)]).alpha, Presence::Unknown); // unreadable type
+        assert_eq!((with(&[]).width, with(&[]).height), (4, 4));
+    }
+
+    #[test]
+    fn gif_and_bmp_sizes_are_read_from_their_headers() {
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&[0x40, 0x01, 0xF0, 0x00, 0, 0, 0]);
+        assert_eq!(header_dimensions(&gif), Some((320, 240)));
+
+        let bmp = |header: u32, rest: &[u8]| {
+            let mut b = b"BM".to_vec();
+            b.extend_from_slice(&[0; 12]);
+            b.extend_from_slice(&header.to_le_bytes());
+            b.extend_from_slice(rest);
+            b
+        };
+        let info = |w: i32, h: i32| bmp(40, &[w.to_le_bytes(), h.to_le_bytes()].concat());
+        assert_eq!(header_dimensions(&info(800, 600)), Some((800, 600)));
+        assert_eq!(header_dimensions(&info(800, -600)), Some((800, 600))); // top-down
+        assert_eq!(header_dimensions(&info(-800, 600)), None);
+        assert_eq!(header_dimensions(&info(800, i32::MIN)), None);
+        let core = bmp(12, &[0x20, 0x03, 0x58, 0x02]);
+        assert_eq!(header_dimensions(&core), Some((800, 600)));
+    }
+
+    /// REV-02: what package:image's TGA reader accepted (no signature) has no
+    /// size here.
+    #[test]
+    fn a_file_without_a_signature_has_no_size() {
+        let mut tga = [0u8; 20];
+        (tga[2], tga[12], tga[14], tga[16]) = (2, 1, 1, 0x20);
+        assert_eq!(header_dimensions(&tga), None);
     }
 }

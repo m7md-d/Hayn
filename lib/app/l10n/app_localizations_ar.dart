@@ -1600,6 +1600,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoEditQueueFailed => 'تعذّر بدء حفظ الفيديو.';
 
   @override
+  String get videoLosslessTooLong => 'لا يمكن تنفيذ العملية بدون إعادة ترميز';
+
+  @override
+  String videoLosslessTooLongNote(String duration) {
+    return 'من جدك انت جايب فديو مدته $duration على جوال!؟';
+  }
+
+  @override
   String get videoFullscreen => 'ملء الشاشة';
 
   @override

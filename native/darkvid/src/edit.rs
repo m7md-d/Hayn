@@ -95,6 +95,9 @@ pub struct VideoInfo {
     pub dolby_vision: bool,
     /// 10-bit or deeper stream (HEVC Main10 and up, H.264 High 10 and up).
     pub ten_bit: bool,
+    /// The editor's rows, samples and groupings together, fit `MAX_SAMPLES`:
+    /// a trim without re-encoding can be made (VID-48).
+    pub lossless_edit: bool,
 }
 
 /// 0 only when nothing says: no `colr` value and no SPS to read. A stream
@@ -1403,6 +1406,11 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
             .iter()
             .any(|c| &c.typ == b"dvcC" || &c.typ == b"dvvC"),
         ten_bit: ten_bit(&e),
+        lossless_edit: tracks
+            .iter()
+            .map(|t| t.facts.count as u64 + t.facts.group_rows)
+            .sum::<u64>()
+            <= MAX_SAMPLES,
     })
 }
 

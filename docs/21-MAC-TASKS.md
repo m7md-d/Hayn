@@ -74,6 +74,21 @@
 
 ## المنفذة
 
+### M-10 · الميتاداتا بعد البلاطات، والنسخة المشتركة، والمصغر المفتاحي، والحركة المتدفقة على الآيفون
+- **الحالة:** منفذة (2026-12-22)
+- **طلبها:** جلسة الماك، 2026-12-22 (الآيفون غير متصل)
+- **ما تغيّر:** `ios/Runner/AppDelegate.swift` (`metadataPending`)، و`NormalizedSource`، و`videoStill(keyframe:)` بـ`-copyts`، وصنع الصورة المتحركة من الفيديو بالـpipe وواجهة DarkLib `encodeAvifSequencePipe` و`releasePipe`، والحفظ من الملف.
+- **البنود:** IMG-67، VID-49، VID-44، ANIM-16
+- **يلزم:** توصيل iPhone 13 Pro
+- **الخطوات:**
+  - `heic_full_frame_test.dart` بلا `HAYN_TEST_SIMULATOR`، وبه `photo-48mp-exif.jpg` (من `photo-48mp.jpg` بـexiftool: Make وModel وDateTimeOriginal وGPS و`Orientation#=6`).
+  - `audit_group1_device_test.dart` (حالتا V3 وT2).
+  - `animation_stream_test.dart` و`photo_animation_test.dart`.
+  - ثم إعادة نسخة release.
+- **النجاح:** حالة الميتاداتا تنجح بسجل `tiled-heic10 metadata copy refused; tiles returned` ولا `full-frame`؛ V3 بجلسة تطبيع واحدة؛ المصغّر المفتاحي بفرق 0؛ الحركة بنفس البكسلات وقرص وذاكرة لا يكبران مع المدة.
+- **النتيجة:** نجحت كلها على iPhone 13 Pro (2026-12-22): `heic_full_frame_test` ‏8/8 بـ`flutter drive --debug` (خطاف الفشل في debug وحده، و`flutter test` علق عند اكتشاف VM Service)؛ و`audit_group1_device_test` ‏20/20 و`animation_stream_test` ‏13/13 و`photo_animation_test` ‏15/15 بـ`flutter drive --profile`. الأرقام في IMG-67 وVID-49 وVID-44 وANIM-16. ثم أُعيدت نسخة release.
+
+
 ### M-09 · HEIC بعمق 10 على iOS، وشاشة الضغط بلا صورة مصغّرة، والصيغة الوسيطة للبيانات، ومراجعة الكود
 - **الحالة:** منفذة (2026-11-27، الماك والآيفون الفعلي `Dark_Ghost` iPhone 13 Pro / iOS 18.7.2)
 - **طلبها:** وكيل لينكس، 2026-10-09 (بعد نتيجة M-08 والمراجعة الخارجية [24](24-CODE-REVIEW.md))

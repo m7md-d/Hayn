@@ -20,6 +20,13 @@ class HeicFullFrameNeeded implements Exception {
   const HeicFullFrameNeeded();
 }
 
+/// iOS encoded the HEIC tiles but ImageIO refused to copy the metadata onto
+/// them: [tiles] come without it, for DarkLib to write (G2).
+class HeicMetadataPending implements Exception {
+  const HeicMetadataPending(this.tiles);
+  final Uint8List tiles;
+}
+
 abstract final class NativeImageEncoder {
   // Shares the lossless-strip channel; the native side multiplexes by method.
   static const MethodChannel channel = MethodChannel('hayn/metadata');
@@ -72,6 +79,11 @@ abstract final class NativeImageEncoder {
     } catch (e) {
       if (e is PlatformException && e.code == 'needsFullFrame') {
         throw const HeicFullFrameNeeded();
+      }
+      if (e is PlatformException && e.code == 'metadataPending') {
+        if (e.details case final Uint8List tiles when tiles.isNotEmpty) {
+          throw HeicMetadataPending(tiles);
+        }
       }
       MediaDiagnostics.record(
         MediaBackend.imageIO,

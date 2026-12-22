@@ -314,6 +314,7 @@ mod tests {
             transfer: 18,
             dolby_vision: true,
             ten_bit: true,
+            lossless_edit: true,
         }
     }
 

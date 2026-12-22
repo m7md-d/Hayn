@@ -43,6 +43,7 @@ class _Api extends Fake implements DarkLibApi {
       transfer: transfer,
       dolbyVision: false,
       tenBit: false,
+      losslessEdit: true,
     );
   }
 }

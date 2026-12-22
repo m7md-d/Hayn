@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/ffprobe_session.dart';
 import 'package:flutter/foundation.dart';
@@ -15,7 +16,10 @@ import 'package:hayn/features/animated/data/photo_animation.dart';
 import 'package:hayn/features/animated/data/photo_animation_task.dart';
 import 'package:hayn/features/animated/data/still_frame_source.dart';
 import 'package:hayn/features/animated/presentation/animation_comparison_player.dart';
+import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/features/video_ops/data/ffmpeg_runner.dart';
+import 'package:hayn/features/video_ops/data/video_compress_task.dart';
+import 'package:hayn/src/rust/api/video.dart' as rust;
 import 'package:hayn/features/video_ops/data/frame_times.dart';
 import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
@@ -314,6 +318,122 @@ void main() {
     await video.delete();
   });
 
+  // V3 (user decision 2026-12-20): the previews of one editor session share
+  // one re-wrapped copy of a fragmented video, deleted when the editor goes.
+  testWidgets('two previews of a fragmented video re-wrap it once', (_) async {
+    final video = await sample('frag_av.mov');
+    final facts = await rust.videoFacts(path: video.path);
+    expect((facts.fragmented, facts.hasAudio), (true, true));
+    const photos = MethodChannel('com.fluttercandies/photo_manager');
+    messenger.setMockMethodCallHandler(photos, (call) async {
+      if (call.method == 'fetchEntityProperties') {
+        return {'id': 'v3', 'type': 2, 'width': facts.width, 'height': 0};
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(photos, null));
+    // The iOS simulator lists no hardware encoder, yet AVFoundation exports
+    // there; an Android emulator has no encoder at all (14-ISSUES).
+    const channel = VideoEncoderChannel.channel;
+    final native = MethodChannel(
+      channel.name,
+      channel.codec,
+      messenger.delegate,
+    );
+    final listed = await native.invokeMethod<Map<Object?, Object?>>('encoders');
+    final none = listed?['avc'] != true && listed?['hevc'] != true;
+    if (none && Platform.isAndroid) {
+      debugPrint('V3: not run, this device has no video encoder');
+      return;
+    }
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'encoders' && none) return {'avc': true};
+      return native.invokeMethod<Object?>(call.method, call.arguments);
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    Future<Set<int>> sessions() async => {
+      for (final s in await FFmpegKit.listSessions())
+        if ((s.getArguments() ?? const []).contains('-movie_timescale'))
+          s.getSessionId()!,
+    };
+    final before = await sessions();
+    final temp = await getTemporaryDirectory();
+    Set<String> copies() => {
+      for (final e in temp.listSync())
+        if (e.path.split('/').last.startsWith('hayn-video-normalize-')) e.path,
+    };
+    final earlier = copies(); // left by a run that was killed
+    final shared = NormalizedSource();
+    addTearDown(shared.release);
+    for (final at in [0, 1]) {
+      final preview = VideoCompressTask(
+        assetId: 'v3',
+        stagedInput: video,
+        request: rust.VideoCompressRequest(
+          codec: rust.VideoCodec.avc,
+          shortSide: 0,
+          fps: 0,
+          videoBitrate: BigInt.zero,
+          quality: rust.VideoQuality.low,
+          audioBitrate: BigInt.zero,
+        ),
+        reviewBeforeSave: true,
+        sample: (start: Duration(seconds: at), end: Duration(seconds: at + 1)),
+        normalized: shared,
+      );
+      try {
+        final events = await preview.run().toList();
+        expect(events.last, isA<TaskSucceeded>(), reason: '$events');
+        expect(preview.outputMedia!.durationUs, closeTo(1000000, 50000));
+      } finally {
+        await preview.discardResult();
+      }
+    }
+    final remuxed = (await sessions()).difference(before);
+    bool kept() => copies().difference(earlier).isNotEmpty;
+    expect(remuxed, hasLength(1), reason: 're-wrapped for each preview');
+    expect(kept(), isTrue, reason: 'the editor is still open');
+    await shared.release(); // the editor closes
+    expect(kept(), isFalse);
+    debugPrint('V3: two previews, ${remuxed.length} re-wrap');
+    await video.delete();
+  });
+
+  // T2 (user decision 2026-12-20): a trim-strip thumbnail is the keyframe
+  // at or before its time, the one frame decoded; long_frag.mp4 has one
+  // every 8.33 s, so 16.5 s shows the one at 8.33 s.
+  testWidgets('a strip thumbnail is the keyframe before its time', (_) async {
+    final video = await sample('long_frag.mp4');
+    Future<(Uint8List, int)> still(double s, {required bool keyframe}) async {
+      final watch = Stopwatch()..start();
+      final png = await FfmpegRunner.videoStill(
+        video.path,
+        timestampUs: (s * Duration.microsecondsPerSecond).round(),
+        maxEdge: 160,
+        keyframe: keyframe,
+      );
+      return (png, watch.elapsedMilliseconds);
+    }
+
+    final (strip, stripMs) = await still(16.5, keyframe: true);
+    final (key, _) = await still(8.333333, keyframe: false);
+    final (exact, exactMs) = await still(16.5, keyframe: false);
+    // The same picture, to the rounding of two decoder set-ups.
+    final (toKey, keyMax) = _difference(await _rgba(strip), await _rgba(key));
+    final (toExact, _) = _difference(await _rgba(strip), await _rgba(exact));
+    debugPrint(
+      'T2: mean difference to the keyframe $toKey (max $keyMax), to the '
+      'frame at 16.5 s $toExact',
+    );
+    expect(keyMax, lessThanOrEqualTo(3), reason: 'not the keyframe');
+    expect(toExact, greaterThan(toKey), reason: 'the exact frame');
+    debugPrint(
+      'T2: strip thumbnail at 16.5 s $stripMs ms (keyframe), the exact '
+      'frame $exactMs ms',
+    );
+    await video.delete();
+  });
+
   // ── REV-13 ────────────────────────────────────────────────────────────
   testWidgets('a finite comparison that decodes behind its clock ends on '
       'the last frame', (tester) async {
@@ -451,6 +571,27 @@ Future<int> _centre(ui.Image image) async {
 /// Every frame FFprobe decodes on this device: its times less the start,
 /// sorted, duplicates dropped; the first frame's transfer; and the pts the
 /// decoder attached to each frame, the same way.
+/// Mean and largest absolute difference of two same-sized pictures.
+(double, int) _difference(List<int> a, List<int> b) {
+  expect(a.length, b.length);
+  var sum = 0, most = 0;
+  for (var i = 0; i < a.length; i++) {
+    final d = (a[i] - b[i]).abs();
+    sum += d;
+    if (d > most) most = d;
+  }
+  return (sum / a.length, most);
+}
+
+Future<List<int>> _rgba(Uint8List png) async {
+  final codec = await ui.instantiateImageCodec(png);
+  final image = (await codec.getNextFrame()).image;
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  image.dispose();
+  codec.dispose();
+  return data!.buffer.asUint8List();
+}
+
 Future<(List<int>, String?, List<int>)> _decoded(String path) async {
   final session = await FFprobeKit.executeWithArguments([
     '-v',

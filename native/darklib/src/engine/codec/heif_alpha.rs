@@ -83,10 +83,12 @@ fn layout(b: &[u8]) -> Result<Option<Layout>> {
     let tile = tile.ok_or(bad("heif alpha: no tiles"))?;
     let canvas = if canvas == (0, 0) { tile } else { canvas };
     let rows = (tiles.len() as u32).div_ceil(cols);
-    if tile.0 == 0
-        || tile.1 == 0
-        || (tile.0 as u64 * cols as u64) < canvas.0 as u64
-        || (tile.1 as u64 * rows as u64) < canvas.1 as u64
+    let (tw, th) = (u64::from(tile.0), u64::from(tile.1));
+    let (cw, ch) = (u64::from(canvas.0), u64::from(canvas.1));
+    let (c, r) = (u64::from(cols), u64::from(rows));
+    // HEIF grids cover the canvas and every row and column reaches into it,
+    // as in AVIF's `cells_fit`: no cells past the edge to multiply (REV-10).
+    if tw == 0 || th == 0 || tw * c < cw || th * r < ch || tw * (c - 1) >= cw || th * (r - 1) >= ch
     {
         return Err(bad("heif alpha: tiles don't cover the canvas"));
     }
@@ -141,22 +143,41 @@ pub fn alpha_stream(b: &[u8]) -> Result<Option<AlphaStream>> {
         return Ok(None);
     };
     Ok(Some(AlphaStream {
-        hevc: extract_hevc_frames(b, &l.tiles)?,
+        hevc: extract_hevc_frames(b, &l.tiles, l.tile)?,
         frames: l.tiles.len() as u32,
         width: l.tile.0,
         height: l.tile.1,
     }))
 }
 
-pub(super) fn extract_hevc_frames(b: &[u8], tiles: &[u32]) -> Result<Vec<u8>> {
+/// One Annex-B frame per grid cell, each `tile` pixels. A tile item the grid
+/// names again is read once and its frame copied: the file budget counts
+/// distinct items (REV-06). The stream may not outgrow the file plus one byte
+/// per pixel it decodes to, which only repeated parameter sets reach (REV-10).
+pub(super) fn extract_hevc_frames(b: &[u8], tiles: &[u32], tile: (u32, u32)) -> Result<Vec<u8>> {
+    let pixels = tiles.len() as u64 * u64::from(tile.0) * u64::from(tile.1);
+    let cap = (b.len() as u64).saturating_add(pixels);
     let mut hevc = Vec::new();
-    let mut budget = b.len(); // all the tiles together, not each
+    let mut budget = b.len(); // the distinct tiles together, not each
+    let mut frames = std::collections::HashMap::new();
     for &id in tiles {
+        let start = hevc.len();
+        if let Some(&(from, to)) = frames.get(&id) {
+            if (start + to - from) as u64 > cap {
+                return Err(DarkError::TooLarge);
+            }
+            hevc.extend_from_within(from..to);
+            continue;
+        }
         let hvcc = property(b, id, b"hvcC").ok_or(bad("HEIF: no hvcC"))?;
         let nal_len = hvcc_parameter_sets(&hvcc, &mut hevc)?;
         let data = isobmff::read_item_by_id_within(b, id, &mut budget)
             .ok_or(bad("HEIF: unreadable item"))?;
         length_prefixed_to_annex_b(&data, nal_len, &mut hevc)?;
+        if hevc.len() as u64 > cap {
+            return Err(DarkError::TooLarge);
+        }
+        frames.insert(id, (start, hevc.len()));
     }
     Ok(hevc)
 }

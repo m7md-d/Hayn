@@ -51,6 +51,10 @@ class _VideoTimelineState extends State<VideoTimeline> {
   late List<double> _boundaries = [0, widget.duration];
   bool _indexed = false;
   final _thumbnails = <int, Future<Uint8List?>>{};
+
+  /// The strip's keyframes by asked time, apart from the zoom's exact
+  /// frames: one frame key must not hold the keyframe before it (T2).
+  final _keyframes = <int, Future<Uint8List?>>{};
   // FFmpeg and FFprobe sessions here run one after another (UI follow-up,
   // 2026-12-08); the index from the tables is not one of them (T2).
   Future<void> _decoding = Future.value();
@@ -307,25 +311,29 @@ class _VideoTimelineState extends State<VideoTimeline> {
     );
   }
 
-  Future<Uint8List?> _thumbnail(double seconds) {
-    final timestamp = _frameKey(
-      math.max(0, (seconds * Duration.microsecondsPerSecond).round() - 1),
-    );
-    final cached = _thumbnails.remove(timestamp);
+  /// [keyframe]: the strip's picture, the keyframe at or before [seconds],
+  /// one frame decoded (user decision 2026-12-20, T2). Otherwise the exact
+  /// frame, which the zoom asks for to trim to the frame.
+  Future<Uint8List?> _thumbnail(double seconds, {bool keyframe = false}) {
+    final us = (seconds * Duration.microsecondsPerSecond).round();
+    final cache = keyframe ? _keyframes : _thumbnails;
+    final timestamp = keyframe ? us : _frameKey(math.max(0, us - 1));
+    final cached = cache.remove(timestamp);
     if (cached != null) {
-      _thumbnails[timestamp] = cached;
+      cache[timestamp] = cached;
       return cached;
     }
     // Still wanted while in the cache, under its time or, once indexed, its
     // frame: a position scrolled away is not read.
     late final Future<Uint8List?> next;
     next = _decoding.then((_) async {
-      if (!mounted || !_thumbnails.containsValue(next)) return null;
+      if (!mounted || !cache.containsValue(next)) return null;
       try {
         return await FfmpegRunner.videoStill(
           widget.path!,
           timestampUs: timestamp,
           maxEdge: 160,
+          keyframe: keyframe,
           onStarted: (run) async {
             _decodingFrame = run;
             if (!mounted) await run.cancel();
@@ -338,8 +346,8 @@ class _VideoTimelineState extends State<VideoTimeline> {
         _decodingFrame = null;
       }
     });
-    _thumbnails[timestamp] = next;
-    if (_thumbnails.length > 28) _thumbnails.remove(_thumbnails.keys.first);
+    cache[timestamp] = next;
+    if (cache.length > 28) cache.remove(cache.keys.first);
     _decoding = next.then<void>((_) {});
     return next;
   }
@@ -515,7 +523,9 @@ class _VideoTimelineState extends State<VideoTimeline> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var i = 0; i < _sampleCount; i++)
-            Expanded(child: _preview(span * (i + .5) / _sampleCount)),
+            Expanded(
+              child: _preview(span * (i + .5) / _sampleCount, keyframe: true),
+            ),
         ],
       );
     }
@@ -542,13 +552,18 @@ class _VideoTimelineState extends State<VideoTimeline> {
     );
   }
 
-  Widget _preview(double time) => FutureBuilder<Uint8List?>(
-    future: _thumbnail(time),
-    builder: (context, state) => switch (state.data) {
-      final bytes? => Image.memory(bytes, fit: BoxFit.cover, cacheWidth: 120),
-      null => const SizedBox.expand(),
-    },
-  );
+  Widget _preview(double time, {bool keyframe = false}) =>
+      FutureBuilder<Uint8List?>(
+        future: _thumbnail(time, keyframe: keyframe),
+        builder: (context, state) => switch (state.data) {
+          final bytes? => Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            cacheWidth: 120,
+          ),
+          null => const SizedBox.expand(),
+        },
+      );
 
   void _adjust(bool open, int direction) {
     final previous = open ? widget.start : widget.end;

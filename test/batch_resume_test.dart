@@ -260,6 +260,79 @@ void main() {
     expect(saved, hasLength(2));
   });
 
+  // UI-69: a batch none of whose files are found has nothing left to do: it
+  // ends succeeded, the files listed as not found, like the video batch.
+  test('a batch whose files are all gone succeeds with them listed', () async {
+    final c = container();
+    present.clear();
+    final task = batch();
+    await c.read(taskRunnerProvider.notifier).enqueue(task);
+    expect((await settle(c)).status, TaskStatus.completed);
+    expect(task.notFound, 3);
+    expect(saved, isEmpty);
+  });
+
+  test('a strip batch whose files are all gone succeeds too (UI-69)', () async {
+    final c = container();
+    present.clear();
+    final task = StripMetadataTask(assetIds: const ['a', 'b']);
+    await c.read(taskRunnerProvider.notifier).enqueue(task);
+    expect((await settle(c)).status, TaskStatus.completed);
+    expect(task.notFound, 2);
+  });
+
+  // L1 (user decision 2026-12-20): a paused batch keeps the preview's encode
+  // for its resume up to 10 MB, and lets a larger one go.
+  for (final (size, kept) in [
+    (10 * 1000 * 1000, true),
+    (10 * 1000 * 1000 + 1, false),
+  ]) {
+    test(
+      'a paused batch ${kept ? 'keeps' : 'drops'} a $size-byte preview',
+      () async {
+        final c = container();
+        final runner = c.read(taskRunnerProvider.notifier);
+        var encoded = 0;
+        final task = ImageCompressTask(
+          assetIds: const ['a', 'b'],
+          format: DefaultFormat.jpeg,
+          quality: 40,
+          keepMetadata: false,
+          precomputedId: 'b',
+          precomputed: EncodedImage(Uint8List(size), DefaultFormat.jpeg),
+          encode: (source) {
+            encoded++;
+            return _encode(source);
+          },
+        );
+        onSave = (_) => runner.pause(task.id);
+        await runner.enqueue(task);
+        expect((await settle(c)).status, TaskStatus.paused);
+        expect(task.holdsPayload, kept);
+
+        onSave = null;
+        runner.resume(task.id);
+        expect((await settle(c)).status, TaskStatus.completed);
+        expect(saved, hasLength(2));
+        expect(encoded, kept ? 1 : 2, reason: 'the preview used, or b encoded');
+        expect(task.holdsPayload, isFalse);
+      },
+    );
+  }
+
+  // UI-68: one file is a task of its own (docs/36): no journal row to come
+  // back from, and leaving the app does not pause it.
+  test('a single file is neither journaled nor paused', () async {
+    final c = container();
+    final runner = c.read(taskRunnerProvider.notifier);
+    final task = batch(ids: const ['a']);
+    await runner.enqueue(task);
+    expect(await BatchJournal(db).all(), isEmpty);
+    runner.pauseAll();
+    expect((await settle(c)).status, TaskStatus.completed);
+    expect(saved, hasLength(1));
+  });
+
   test('a file deleted after it was listed is listed as not found', () async {
     final c = container();
     final task = batch();

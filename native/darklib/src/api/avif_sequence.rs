@@ -66,6 +66,72 @@ pub fn encode_avif_sequence(
     ))
 }
 
+/// [encode_avif_sequence] from a named pipe: FFmpeg writes the straight-RGBA
+/// frames into [pipe] one after another, and each is encoded as it arrives,
+/// so neither side holds more than a frame (Hayn M1, ANIM-16). Every frame
+/// lasts [delay_ms]. [expected_frames] is only the progress total; the
+/// pipe's end is the last frame, and the last event's `total` is twice the
+/// frames coded. A partial frame at the end is a failure. Blocks until a
+/// writer opens [pipe]: one that never will is let go by [release_pipe].
+#[allow(clippy::too_many_arguments)]
+pub fn encode_avif_sequence_pipe(
+    pipe: String,
+    width: u32,
+    height: u32,
+    delay_ms: u32,
+    expected_frames: u32,
+    speed: u8,
+    threads: u32,
+    min_quantizer: u8,
+    max_quantizer: u8,
+    color_ivf: String,
+    alpha_ivf: String,
+    sink: StreamSink<AvifSequenceProgress>,
+) -> Result<(), String> {
+    let settings = Settings {
+        width,
+        height,
+        speed,
+        threads,
+        min_quantizer,
+        max_quantizer,
+    };
+    left_unheard(
+        encode_pipe(
+            &pipe,
+            delay_ms,
+            expected_frames,
+            &settings,
+            &color_ivf,
+            &alpha_ivf,
+            &mut |p| sink.add(p).map_err(|_| CANCELLED.to_string()),
+        )
+        .map(|_| ()),
+    )
+}
+
+/// Lets go of a reader still waiting to open [path] for a writer that will
+/// never come (FFmpeg failed or was cancelled before opening its output):
+/// it opens and closes the pipe once for writing, without waiting, and does
+/// nothing when no reader is there.
+pub fn release_pipe(path: String) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        const O_NONBLOCK: i32 = 0x0004;
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        const O_NONBLOCK: i32 = 0o4000;
+        // No reader (ENXIO) or no pipe (ENOENT): nobody to let go.
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(O_NONBLOCK)
+            .open(path);
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
 const CANCELLED: &str = "cancelled: progress listener closed";
 
 /// The encode stopped because its listener went away: not a failure anyone
@@ -99,11 +165,68 @@ pub fn encode(
     alpha_ivf: &str,
     progress: &mut dyn FnMut(AvifSequenceProgress) -> Result<(), String>,
 ) -> Result<(), String> {
+    if frames.is_empty() || frames.len() != delays_ms.len() || frames.len() > u32::MAX as usize {
+        return Err("invalid AVIF sequence settings".into());
+    }
+    check(settings)?;
+    // Frame start times in milliseconds: the IVF timestamps.
+    let mut starts = Vec::with_capacity(frames.len());
+    let mut at = 0u64;
+    for &d in delays_ms {
+        starts.push(at);
+        at += d as u64;
+    }
+    let mut paths = frames.iter();
+    let count = encode_frames(
+        settings,
+        frames.len() as u32,
+        &|frame| starts.get(frame as usize).copied(),
+        &mut |rgba| match paths.next() {
+            Some(path) => read_frame(path, rgba).map(|_| true),
+            None => Ok(false),
+        },
+        color_ivf,
+        alpha_ivf,
+        progress,
+    )?;
+    if count as usize != frames.len() {
+        return Err("encoder returned a different frame count".into());
+    }
+    Ok(())
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+/// [encode_avif_sequence_pipe] without the bridge, for tests: the frames
+/// coded.
+#[doc(hidden)]
+pub fn encode_pipe(
+    pipe: &str,
+    delay_ms: u32,
+    expected_frames: u32,
+    settings: &Settings,
+    color_ivf: &str,
+    alpha_ivf: &str,
+    progress: &mut dyn FnMut(AvifSequenceProgress) -> Result<(), String>,
+) -> Result<u32, String> {
+    check(settings)?;
+    if delay_ms == 0 {
+        return Err("invalid AVIF sequence settings".into());
+    }
+    let mut file = File::open(pipe).map_err(|e| format!("pipe open: {e}"))?;
+    encode_frames(
+        settings,
+        expected_frames,
+        &|frame| Some(frame * delay_ms as u64),
+        &mut |rgba| read_piped_frame(&mut file, rgba),
+        color_ivf,
+        alpha_ivf,
+        progress,
+    )
+}
+
+fn check(settings: &Settings) -> Result<(), String> {
     let (w, h) = (settings.width, settings.height);
-    if frames.is_empty()
-        || frames.len() != delays_ms.len()
-        || frames.len() > u32::MAX as usize
-        || w == 0
+    if w == 0
         || h == 0
         || w > u16::MAX as u32
         || h > u16::MAX as u32
@@ -113,27 +236,36 @@ pub fn encode(
     {
         return Err("invalid AVIF sequence settings".into());
     }
+    Ok(())
+}
+
+/// The encode itself: frames from [next] (false at the end) until it ends,
+/// each coded frame stamped by [start_of] its input number. The progress
+/// total is twice [expected], or twice the frames read when more came. The
+/// frames coded.
+#[allow(clippy::too_many_arguments)]
+fn encode_frames(
+    settings: &Settings,
+    expected: u32,
+    start_of: &dyn Fn(u64) -> Option<u64>,
+    next: &mut dyn FnMut(&mut [u8]) -> Result<bool, String>,
+    color_ivf: &str,
+    alpha_ivf: &str,
+    progress: &mut dyn FnMut(AvifSequenceProgress) -> Result<(), String>,
+) -> Result<u32, String> {
+    let (w, h) = (settings.width, settings.height);
     let pixels = (w as usize)
         .checked_mul(h as usize)
         .ok_or("frame too large")?;
     let frame_bytes = pixels.checked_mul(4).ok_or("frame too large")?;
-    let total = frames.len() as u32;
-
-    // Frame start times in milliseconds: the IVF timestamps.
-    let mut starts = Vec::with_capacity(frames.len());
-    let mut at = 0u64;
-    for &d in delays_ms {
-        starts.push(at);
-        at += d as u64;
-    }
 
     let mut color = Stream::new(settings, false, color_ivf)?;
     let mut alpha = Stream::new(settings, true, alpha_ivf)?;
-    let coded = total * 2;
-    let mut report = |done: u32| {
+    let mut read = 0u32;
+    let mut report = |done: u32, read: u32| {
         progress(AvifSequenceProgress {
             done,
-            total: coded,
+            total: expected.max(read).saturating_mul(2),
             finished: false,
         })
     };
@@ -141,29 +273,38 @@ pub fn encode(
     let mut rgba = vec![0u8; frame_bytes];
     let (mut y, mut u, mut v) = (vec![0u8; pixels], vec![0u8; pixels], vec![0u8; pixels]);
     let mut a = vec![0u8; pixels];
-    for path in frames {
-        read_frame(path, &mut rgba)?;
+    while next(&mut rgba)? {
+        read = read.checked_add(1).ok_or("too many frames")?;
         rgb_to_yuv444(&rgba, &mut y, &mut u, &mut v);
         color.send(&[&y, &u, &v], w as usize)?;
-        for (out, p) in a.iter_mut().zip(rgba.chunks_exact(4)) {
+        for (out, p) in a.iter_mut().zip(rgba.as_chunks::<4>().0) {
             *out = p[3];
         }
         alpha.send(&[&a], w as usize)?;
-        drain(&mut color, &mut alpha, &starts, false, &mut report)?;
+        drain(&mut color, &mut alpha, start_of, false, &mut |d| {
+            report(d, read)
+        })?;
+    }
+    if read == 0 {
+        return Err("no frames".into());
     }
     color.context.flush();
     alpha.context.flush();
-    drain(&mut color, &mut alpha, &starts, true, &mut report)?;
+    drain(&mut color, &mut alpha, start_of, true, &mut |d| {
+        report(d, read)
+    })?;
     color.close()?;
     alpha.close()?;
-    if color.packets != total || alpha.packets != total {
+    if color.packets != read || alpha.packets != read {
         return Err("encoder returned a different frame count".into());
     }
+    let coded = read * 2;
     progress(AvifSequenceProgress {
         done: coded,
         total: coded,
         finished: true,
-    })
+    })?;
+    Ok(read)
 }
 
 /// Takes what both encoders have ready, one step of each in turn so they
@@ -172,7 +313,7 @@ pub fn encode(
 fn drain(
     color: &mut Stream,
     alpha: &mut Stream,
-    starts: &[u64],
+    start_of: &dyn Fn(u64) -> Option<u64>,
     flushing: bool,
     report: &mut dyn FnMut(u32) -> Result<(), String>,
 ) -> Result<(), String> {
@@ -183,7 +324,7 @@ fn drain(
                 continue;
             }
             let stream = if index == 0 { &mut *color } else { &mut *alpha };
-            match stream.step(starts, flushing)? {
+            match stream.step(start_of, flushing)? {
                 Step::Coded => report(color.packets + alpha.packets)?,
                 Step::Working => {}
                 Step::Idle => *done = true,
@@ -191,6 +332,22 @@ fn drain(
         }
     }
     Ok(())
+}
+
+/// The next whole frame from [pipe] into [into]: false at its end, an error
+/// when it ends inside a frame.
+fn read_piped_frame(pipe: &mut impl Read, into: &mut [u8]) -> Result<bool, String> {
+    let mut filled = 0;
+    while filled < into.len() {
+        match pipe.read(&mut into[filled..]) {
+            Ok(0) if filled == 0 => return Ok(false),
+            Ok(0) => return Err("pipe ended inside a frame".into()),
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(format!("pipe read: {e}")),
+        }
+    }
+    Ok(true)
 }
 
 fn read_frame(path: &str, into: &mut [u8]) -> Result<(), String> {
@@ -315,12 +472,14 @@ impl Stream {
 
     /// One call into rav1e: a coded frame written out, work without one
     /// (a frame coded but not yet output), or nothing more for now.
-    fn step(&mut self, starts: &[u64], flushing: bool) -> Result<Step, String> {
+    fn step(
+        &mut self,
+        start_of: &dyn Fn(u64) -> Option<u64>,
+        flushing: bool,
+    ) -> Result<Step, String> {
         match self.context.receive_packet() {
             Ok(packet) => {
-                let pts = *starts
-                    .get(packet.input_frameno as usize)
-                    .ok_or("packet for an unknown frame")?;
+                let pts = start_of(packet.input_frameno).ok_or("packet for an unknown frame")?;
                 let len = u32::try_from(packet.data.len()).map_err(|_| "packet too large")?;
                 self.out
                     .write_all(&len.to_le_bytes())
@@ -376,5 +535,18 @@ mod tests {
         assert_eq!(left_unheard(Ok(())), Ok(()));
         let bad = Err("frame 2: wrong size".to_string());
         assert_eq!(left_unheard(bad.clone()), bad);
+    }
+
+    #[test]
+    fn piped_frames_end_with_the_pipe_and_a_partial_one_fails() {
+        let mut whole: &[u8] = &[1, 2, 3, 4, 5, 6, 7, 8];
+        let mut frame = [0u8; 4];
+        assert_eq!(read_piped_frame(&mut whole, &mut frame), Ok(true));
+        assert_eq!(frame, [1, 2, 3, 4]);
+        assert_eq!(read_piped_frame(&mut whole, &mut frame), Ok(true));
+        assert_eq!(read_piped_frame(&mut whole, &mut frame), Ok(false));
+        let mut partial: &[u8] = &[1, 2, 3, 4, 5];
+        assert_eq!(read_piped_frame(&mut partial, &mut frame), Ok(true));
+        assert!(read_piped_frame(&mut partial, &mut frame).is_err());
     }
 }

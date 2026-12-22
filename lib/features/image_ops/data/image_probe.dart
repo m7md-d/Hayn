@@ -49,13 +49,16 @@ abstract final class ImageProbe {
       case SniffedFormat.heic:
       case SniffedFormat.avif:
         return NativeImageProbe.probeAlpha(bytes);
+      // package:image follows a TIFF's next-IFD chain without a visited set,
+      // so a looping file never returns (REV-02); DarkLib reads its alpha
+      // from the first IFD, and what it cannot read stays unknown.
       case SniffedFormat.unknown:
+      case SniffedFormat.tiff:
         return null;
       case SniffedFormat.png:
       case SniffedFormat.webp:
       case SniffedFormat.gif:
       case SniffedFormat.bmp:
-      case SniffedFormat.tiff:
         return Isolate.run(() {
           try {
             return img.decodeImage(bytes)?.hasAlpha;

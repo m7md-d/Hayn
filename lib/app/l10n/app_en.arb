@@ -565,6 +565,15 @@
   "videoDownloadAction": "Download video",
   "videoDownloading": "Downloading video from iCloud…",
   "videoEditQueueFailed": "Could not start saving the video.",
+  "videoLosslessTooLong": "This can't be done without re-encoding",
+  "videoLosslessTooLongNote": "Seriously? A {duration} video on a phone?!",
+  "@videoLosslessTooLongNote": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
   "videoFullscreen": "Fullscreen",
   "videoExitFullscreen": "Exit fullscreen",
   "videoPlaybackReadFailed": "The video file could not be read for playback.",

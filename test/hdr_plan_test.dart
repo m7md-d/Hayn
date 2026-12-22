@@ -230,9 +230,11 @@ void main() {
     }
   });
 
-  // G1: DarkLib sizes JPEG, PNG, WebP and HEIF/AVIF only; a GIF, BMP or TIFF
-  // had no size, so nothing was planned for it.
-  test('a size DarkLib does not read comes from the header', () async {
+  // G1, REV-02: DarkLib reads GIF, BMP and TIFF sizes from their headers
+  // (test_native/dev_audit_regressions_host_test.dart, real DarkLib). What it
+  // does not size stays unknown: no Dart decoder guesses one on the UI
+  // thread (TGA's reader took almost any bytes; TIFF's looped on a cycle).
+  test('a size DarkLib does not give stays unknown', () async {
     api.inspected = const Facts(
       transfer: Transfer.noHdrSignal,
       gainMap: Presence.absent,
@@ -247,14 +249,11 @@ void main() {
       ('gif', img.encodeGif(picture)),
       ('bmp', img.encodeBmp(picture)),
       ('tiff', img.encodeTiff(picture)),
+      ('junk', Uint8List.fromList(List.filled(64, 0x5A))),
     ]) {
       final facts = await SourceInspector.inspect(bytes);
-      expect((facts.width, facts.height), (37, 21), reason: name);
+      expect((facts.width, facts.height), (null, null), reason: name);
     }
-    // What no reader can size stays unknown.
-    final junk = Uint8List.fromList(List.filled(64, 0x5A));
-    final facts = await SourceInspector.inspect(junk);
-    expect((facts.width, facts.height), (null, null));
   });
 
   test('PQ without a tone mapper is refused before any engine', () async {

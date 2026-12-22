@@ -206,6 +206,23 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a cancel returns when the session ends, not at the next ask (C3)',
+    (tester) async {
+      final done = Completer<bool>();
+      final run = FfmpegRun.forTest(++nextId, done.future);
+      var returned = false;
+      unawaited(run.cancel().then((_) => returned = true));
+      await tester.pump(); // the first request goes out
+      expect(cancelCalls, 1);
+      done.complete(false);
+      await tester.pump(); // no time passes
+      expect(returned, isTrue, reason: 'waited out the retry interval');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(cancelCalls, 1, reason: 'asked again after the end');
+    },
+  );
+
   test('a long cancel keeps one listener on the session (C3)', () async {
     // The callback does not come for 100 rounds of asking.
     final done = Completer<bool>();

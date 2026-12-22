@@ -1563,6 +1563,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get videoEditQueueFailed => 'Could not start saving the video.';
 
   @override
+  String get videoLosslessTooLong => 'This can\'t be done without re-encoding';
+
+  @override
+  String videoLosslessTooLongNote(String duration) {
+    return 'Seriously? A $duration video on a phone?!';
+  }
+
+  @override
   String get videoFullscreen => 'Fullscreen';
 
   @override

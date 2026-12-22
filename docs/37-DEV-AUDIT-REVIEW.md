@@ -206,6 +206,16 @@ source ~/.config/hayn-development.zsh && flutter test --no-pub test_native/dev_a
 - Android: `:app:compileDebugKotlin` **نجح**؛ `dev_audit_android_defects_test.dart` (`REV-17c`) **1 / 1 GREEN** على محاكي `Pixel_API_35_arm64`.
 - iOS: `dev_audit_ios_guard_test.dart` (`REV-11`) **1 / 1 GREEN** على محاكي iOS 27.2.
 
+### 5.4 المجموعة الثانية (2026-12-22)
+
+أُصلحت `REV-06` و`REV-10` و`REV-09` و`REV-02` و`REV-12`، وتفاصيلها في [14-ISSUES](14-ISSUES.md): IMG-70 وIMG-71 وIMG-72 وIMG-73.
+
+- `DarkLib`: كل اختبارات `cargo test --locked` ناجحة مع العينات (30 مجموعة، منها ترسانة AVIF 4/4 و`dev_audit_defects.rs` كاملًا)؛ `fmt` و`clippy -D warnings` نظيفان.
+- `DarkVid`: كل الاختبارات ناجحة؛ `fmt` و`clippy` نظيفان.
+- الجسر الحقيقي: `dev_audit_regressions_host_test.dart` **6 / 6** (ومنها `REV-03` و`REV-04` و`REV-17a` بعد إضافة `packets` إلى بيانات FFprobe الوهمية التي كسرها VID-47)، و`darklib_host_test.dart` **22 / 22**.
+- Flutter: `REV-02a` و`REV-02b` و`REV-12` و`REV-22c` ناجحة. الباقي من `dev_audit_defects_test.dart` ستة بنود المجموعة الثالثة: `REV-19` و`REV-20` و`REV-21` و`REV-22a` و`REV-22b` و`REV-25`. والمجموعة الكاملة 626 ناجحة و6 فاشلة هي هذه.
+- `hdr_plan_test.dart` كان يثبت قراءة Dart لأبعاد GIF وBMP وTIFF، وهي ما أزالته `REV-02`؛ صار يثبت أن ما لا تعطيه DarkLib يبقى مجهولًا، والقراءة نفسها في اختبار الجسر الحقيقي.
+
 ### بنود أصلية (Swift / Kotlin / نظام ملفات) تحتاج تحققًا يدويًا أو أصليًا عند الإصلاح
 - **`REV-18` (`MusicRemoverNative.swift`):** اختبار على iOS لحالة فشل `AVAssetWriter` أثناء الكتابة (امتلاء قرص/خطأ كاتب) للتأكد من عدم التعليق أو انهيار `NSInternalInconsistencyException` وإغلاق `reader`/`writer` عبر `defer`، مع عينة `CMBlockBuffer` غير متصلة لاختبار `lengthAtOffset`.
 - **`REV-16` (`MusicRemover.kt`):** توسيع `integration_test/music_resources_test.dart` بحقن فشل في `getOutputBuffer`/`outputFormat` (يجب أن يرجع `source`) وفشل `out.flush()` في `StreamingWavWriter.finish()` (يجب أن يسجل `closed("wav")` ويحافظ على الاستثناء الأصلي).

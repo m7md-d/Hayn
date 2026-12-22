@@ -51,25 +51,39 @@ class FfmpegRun {
   }
 
   Future<void> _cancel(int id) async {
-    // One listener on the session for the whole loop: a Future.any per round
-    // added one each time, held until the session ended (C3).
-    var finished = false;
-    unawaited(_done.whenComplete(() => finished = true));
-    try {
-      // On Android the session is queued when the start call returns, and a
-      // cancel that comes before the engine has picked it up is lost: the
-      // run then goes to the end (RUN-03). Asking again until it completes
-      // costs nothing on a running session.
-      while (!finished) {
+    // On Android the session is queued when the start call returns, and a
+    // cancel that comes before the engine has picked it up is lost: the run
+    // then goes to the end (RUN-03). Asking again every 50 ms until it
+    // completes costs nothing on a running session. A timer asks, so the
+    // return follows the session's end at once rather than the rest of a
+    // sleep, with one listener on the session (C3).
+    Object? rejected;
+    StackTrace? trace;
+    var asking = false;
+    late final Timer timer;
+    Future<void> ask() async {
+      if (asking || rejected != null) return; // the last request first
+      asking = true;
+      try {
         await FFmpegKit.cancel(id);
-        if (finished) break;
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+      } catch (e, st) {
+        (rejected, trace) = (e, st);
+        timer.cancel();
+      } finally {
+        asking = false;
       }
-    } finally {
+    }
+
+    timer = Timer.periodic(const Duration(milliseconds: 50), (_) => ask());
+    unawaited(ask());
+    try {
       // Even a rejected cancel request must not trigger cleanup while the
       // native session can still be writing to its output files.
       await _done;
+    } finally {
+      timer.cancel();
     }
+    if (rejected case final error?) Error.throwWithStackTrace(error, trace!);
   }
 }
 
@@ -299,10 +313,13 @@ abstract final class FfmpegRunner {
     return times;
   }
 
+  /// [keyframe]: the keyframe at or before [timestampUs], the only frame
+  /// decoded, rather than every frame from it to that time (T2).
   static Future<Uint8List> videoStill(
     String path, {
     required int timestampUs,
     int? maxEdge,
+    bool keyframe = false,
     Future<void> Function(FfmpegRun)? onStarted,
   }) async {
     final dir = await (await getTemporaryDirectory()).createTemp(
@@ -311,6 +328,15 @@ abstract final class FfmpegRunner {
     final output = File('${dir.path}/frame.png');
     try {
       final session = await run([
+        // The keyframe at or before the time. Its timestamp is before -ss;
+        // without -copyts the image muxer drops it and the next keyframe
+        // comes out instead.
+        if (keyframe) ...[
+          '-copyts',
+          '-noaccurate_seek',
+          '-skip_frame',
+          'nokey',
+        ],
         '-ss',
         (timestampUs / Duration.microsecondsPerSecond).toStringAsFixed(6),
         '-i',

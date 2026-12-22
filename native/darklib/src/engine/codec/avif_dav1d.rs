@@ -219,7 +219,15 @@ pub fn is_damaged(bytes: &[u8]) -> bool {
     }
     let mut items = vec![primary];
     match isobmff::primary_alpha(bytes) {
-        Some(PrimaryAlpha::Item(id)) => items.push(id),
+        // An alpha plane past the decode cap is too large, as the primary
+        // above, not damaged; reading it would decode it whole (REV-09).
+        Some(PrimaryAlpha::Item(id)) => {
+            if isobmff::item_extent(bytes, id)
+                .is_some_and(|(w, h)| u64::from(w) * u64::from(h) <= super::MAX_DECODE_PIXELS)
+            {
+                items.push(id);
+            }
+        }
         // Per-tile alpha is judged with a grid whose cells fit, at their size.
         Some(PrimaryAlpha::Tiles(ids)) => {
             let cell =
@@ -280,12 +288,9 @@ fn cells_fit(g: &isobmff::GridInfo, cell: (u32, u32)) -> bool {
 /// The cell size of grid `g` from its `tiles`' `ispe`, when they all state
 /// the same one and it fits the canvas ([`cells_fit`]).
 fn grid_cell(bytes: &[u8], g: &isobmff::GridInfo, tiles: &[u32]) -> Option<(u32, u32)> {
-    let cell = isobmff::item_extent(bytes, *tiles.first()?)?;
-    (cells_fit(g, cell)
-        && tiles
-            .iter()
-            .all(|&t| isobmff::item_extent(bytes, t) == Some(cell)))
-    .then_some(cell)
+    let sizes = isobmff::item_extents(bytes)?;
+    let cell = *sizes.get(tiles.first()?)?;
+    (cells_fit(g, cell) && tiles.iter().all(|t| sizes.get(t) == Some(&cell))).then_some(cell)
 }
 
 /// Cap on a grid canvas (pixels): 256 MP ≈ 1 GiB of RGBA. Covers every real

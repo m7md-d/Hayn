@@ -154,6 +154,15 @@ fn facts_of(b: &[u8]) -> Facts {
             orientation: 0,
             bit_depth: 0,
         },
+        // An alpha channel is declared as an extra sample, associated (1) or
+        // not (2): read from the header, never by a decoder (REV-02).
+        ImageFormat::Tiff => Facts {
+            alpha: Presence::of(
+                crate::engine::codec::tiff_ifd0_values(b, 338)
+                    .map(|extra| extra.iter().any(|&x| x == 1 || x == 2)),
+            ),
+            ..UNKNOWN
+        },
         _ => UNKNOWN,
     }
 }

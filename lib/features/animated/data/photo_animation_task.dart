@@ -4,8 +4,8 @@ import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit_config.dart';
 import 'package:flutter/foundation.dart';
-import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
@@ -24,6 +24,7 @@ import '../../../src/rust/api/video.dart' as rust;
 import '../../video_ops/data/ffmpeg_runner.dart';
 import '../../video_ops/data/video_selection.dart';
 import '../../video_ops/data/video_source.dart';
+import 'animation_files.dart';
 import 'photo_animation.dart';
 import 'image_sequence.dart';
 
@@ -182,7 +183,6 @@ class PhotoAnimationTask extends MediaTask {
       // AVIF reports its frames as they are coded: the bar goes on from
       // where it is (0 when the frames were read from a file or video, .7
       // after preparing photos) to .95, rather than waiting (ANIM-11).
-      late final Uint8List result;
       yield* trackEncode(
         (report) async {
           final previous = onEncodeProgress;
@@ -197,25 +197,19 @@ class PhotoAnimationTask extends MediaTask {
           }
         },
         from: _recompress || fromVideo ? 0 : .7,
-        onDone: (bytes) => result = bytes,
+        onDone: (_) {},
       );
       if (_cancelled) return;
       yield const TaskProgress(progress: .95, phase: 'save');
       if (_cancelled) return;
-      final creationDate = DateTime.now();
-      // PhotoKit identifies AVIF sequences as public.avis when passed Data
-      // and rejects them (3302). Importing the .avif file stores it unchanged.
-      final saved = Platform.isIOS && plan.format == PhotoFormat.avif
-          ? await GallerySaver.saveImageFile(
-              output,
-              filename: filename,
-              creationDate: creationDate,
-            )
-          : await GallerySaver.saveImage(
-              result,
-              filename: filename,
-              creationDate: creationDate,
-            );
+      // Saved from its file, not read whole (M1). PhotoKit identifies AVIF
+      // sequences as public.avis when passed Data and rejects them (3302);
+      // the file is imported unchanged.
+      final saved = await GallerySaver.saveImageFile(
+        output,
+        filename: filename,
+        creationDate: DateTime.now(),
+      );
       if (saved == null) throw const PhotoExportFailure(PhotoExportStage.save);
       outputAssetIds.add(saved.id);
       irreversibleDone = true;
@@ -238,17 +232,15 @@ class PhotoAnimationTask extends MediaTask {
         () async => source,
       );
       if (_cancelled) throw HeavyWorkWithdrawn();
-      return await _encodeFrames(
-        frames,
-        dir,
-        File('${dir.path}/preview.${format.name}'),
-      );
+      final output = File('${dir.path}/preview.${format.name}');
+      await _encodeFrames(frames, dir, output);
+      return await output.readAsBytes();
     } finally {
       await cleanup();
     }
   }
 
-  Future<Uint8List> _encodeFrames(
+  Future<void> _encodeFrames(
     List<File> frames,
     Directory dir,
     File output,
@@ -358,8 +350,55 @@ class PhotoAnimationTask extends MediaTask {
     );
   }
 
-  /// Decodes the selected stretch with FFmpeg (crop, frame rate, size), then
-  /// converts each frame to what the format's encoder takes.
+  /// FFmpeg's input arguments for the selected stretch, and its filters
+  /// (crop, frame rate, size).
+  (List<String>, String) _videoGraph() {
+    final video = _video!;
+    String seconds(Duration d) =>
+        (d.inMicroseconds / Duration.microsecondsPerSecond).toStringAsFixed(6);
+    String fraction(double v) => v.toStringAsFixed(6);
+    final trim = video.selection.trim;
+    final crop = video.selection.crop;
+    final edge = maxEdge;
+    return (
+      [
+        if (trim != null) ...[
+          '-ss',
+          seconds(trim.start),
+          '-t',
+          seconds(trim.end - trim.start),
+        ],
+        '-i',
+        video.input.path,
+        '-map',
+        '0:V:0',
+        '-an',
+      ],
+      [
+        if (crop != null && crop != VideoSelection.fullFrame)
+          'crop=trunc(iw*${fraction(crop.width)}/2)*2'
+              ':trunc(ih*${fraction(crop.height)}/2)*2'
+              ':trunc(iw*${fraction(crop.left)})'
+              ':trunc(ih*${fraction(crop.top)})',
+        'fps=${video.fps}',
+        if (edge != null)
+          "scale='min(iw,$edge)':'min(ih,$edge)'"
+              ':force_original_aspect_ratio=decrease:force_divisible_by=2',
+      ].join(','),
+    );
+  }
+
+  /// The pixel formats FFmpeg's PNG encoder takes, in its order. Asking for
+  /// them gives the conversion the PNGs had before the frames were piped
+  /// (M1), so the pixels are the same: rgb24 for an 8-bit video.
+  static const _pngFormats =
+      'rgb24|rgba|rgb48be|rgba64be|pal8|gray|ya8|gray16be|ya16be|monob';
+
+  /// The stretch's frame size and a plan for about the frames it will give.
+  /// GIF and AVIF read the video in [_assemble], one frame at a time; WebP
+  /// encodes each frame as FFmpeg pipes it, and the files are its frames
+  /// (M1: nothing on disk or in memory grows with the stretch's length but
+  /// the output).
   Future<List<File>> _readVideoSequence(Directory dir) async {
     final video = _video!;
     final facts = await rust.videoFacts(path: video.input.path);
@@ -368,110 +407,132 @@ class PhotoAnimationTask extends MediaTask {
     if (facts.transfer == 16 || facts.transfer == 18 || facts.dolbyVision) {
       throw const PhotoExportFailure(PhotoExportStage.hdr);
     }
-    String seconds(Duration d) =>
-        (d.inMicroseconds / Duration.microsecondsPerSecond).toStringAsFixed(6);
-    String fraction(double v) => v.toStringAsFixed(6);
-    final trim = video.selection.trim;
-    final crop = video.selection.crop;
-    final edge = maxEdge;
-    final filters = [
-      if (crop != null && crop != VideoSelection.fullFrame)
-        'crop=trunc(iw*${fraction(crop.width)}/2)*2'
-            ':trunc(ih*${fraction(crop.height)}/2)*2'
-            ':trunc(iw*${fraction(crop.left)})'
-            ':trunc(ih*${fraction(crop.top)})',
-      'fps=${video.fps}',
-      if (edge != null)
-        "scale='min(iw,$edge)':'min(ih,$edge)'"
-            ':force_original_aspect_ratio=decrease:force_divisible_by=2',
-    ];
-    final decoded = await Directory('${dir.path}/decoded').create();
+    final (input, filters) = _videoGraph();
+    // The first frame alone, for its size: the encoders need it first.
+    final first = File('${dir.path}/first.png');
     await _ffmpeg([
-      if (trim != null) ...[
-        '-ss',
-        seconds(trim.start),
-        '-t',
-        seconds(trim.end - trim.start),
-      ],
-      '-i',
-      video.input.path,
-      '-map',
-      '0:V:0',
-      '-an',
+      '-y',
+      ...input,
       '-vf',
-      filters.join(','),
-      '${decoded.path}/%06d.png',
+      filters,
+      '-frames:v',
+      '1',
+      first.path,
     ]);
-    final pngs = (await decoded.list().toList()).whereType<File>().toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
-    if (pngs.length < 2) {
+    if (!await first.exists()) {
       throw const PhotoExportFailure(PhotoExportStage.source);
     }
-    final first = await _decodePng(await pngs.first.readAsBytes());
-    final width = first.width;
-    final height = first.height;
-    first.dispose();
+    final raf = await first.open();
+    final Uint8List head;
+    try {
+      head = await raf.read(24);
+    } finally {
+      await raf.close();
+    }
+    await first.delete();
+    if (head.length < 24) {
+      throw const PhotoExportFailure(PhotoExportStage.source);
+    }
+    final size = ByteData.sublistView(head);
+    final width = size.getUint32(16);
+    final height = size.getUint32(20);
+    final trim = video.selection.trim;
+    final us = trim == null
+        ? facts.durationUs
+        : (trim.end - trim.start).inMicroseconds;
+    _setVideoPlan(width, height, math.max(2, (us * video.fps / 1e6).ceil()));
+    if (format != PhotoFormat.webp) return [];
+
     final files = <File>[];
     await HeavyWork.instance.run(
       ticket: _ticket.child(),
       estimateBytes: width * height * 16,
-      body: () async {
-        for (var i = 0; i < pngs.length; i++) {
-          if (_cancelled) throw HeavyWorkWithdrawn();
-          final file = File('${dir.path}/$i.${_frameExtension(format)}');
-          switch (format) {
-            case PhotoFormat.gif:
-              // FFmpeg's PNG is the GIF's input: moved, not copied (M1).
-              await pngs[i].rename(file.path);
-            case PhotoFormat.webp:
-              await _writeFrame(file, await pngs[i].readAsBytes());
-              await pngs[i].delete();
-            case PhotoFormat.avif:
-              final image = await _decodePng(await pngs[i].readAsBytes());
-              try {
-                if (image.width != width || image.height != height) {
-                  throw PhotoExportFailure(PhotoExportStage.source, i + 1);
-                }
-                final rgba = await image.toByteData(
-                  format: ui.ImageByteFormat.rawStraightRgba,
-                );
-                if (rgba == null) {
-                  throw const PhotoExportFailure(PhotoExportStage.encode);
-                }
-                await file.writeAsBytes(
-                  rgba.buffer.asUint8List(
-                    rgba.offsetInBytes,
-                    rgba.lengthInBytes,
-                  ),
-                );
-              } finally {
-                image.dispose();
+      body: () => _piped(
+        (pipe) => [
+          '-y',
+          ...input,
+          '-vf',
+          filters,
+          '-f',
+          'image2pipe',
+          '-c:v',
+          'png',
+          pipe,
+        ],
+        (pipe) async {
+          final splitter = PngStreamSplitter();
+          final reader = await File(pipe).open();
+          try {
+            while (true) {
+              if (_cancelled) throw HeavyWorkWithdrawn();
+              final chunk = await reader.read(1 << 16);
+              if (chunk.isEmpty) break;
+              for (final png in splitter.add(chunk)) {
+                if (_cancelled) throw HeavyWorkWithdrawn();
+                final file = File('${dir.path}/${files.length}.webp');
+                await _writeFrame(file, png);
+                files.add(file);
               }
-              await pngs[i].delete();
+            }
+            splitter.close();
+          } on FormatException {
+            throw const PhotoExportFailure(PhotoExportStage.encode);
+          } finally {
+            await reader.close();
           }
-          files.add(file);
-        }
-      },
+        },
+      ),
     );
-    await decoded.delete(recursive: true);
-    final delayMs = (1000 / video.fps).round();
+    if (files.length < 2) {
+      throw const PhotoExportFailure(PhotoExportStage.source);
+    }
+    _setVideoPlan(width, height, files.length);
+    return files;
+  }
+
+  void _setVideoPlan(int width, int height, int frames) {
+    final delayMs = (1000 / _video!.fps).round();
     _plan = PhotoAnimation(
-      frames: [for (final _ in files) PhotoFrame(sourceAssetId, delayMs)],
+      frames: [
+        for (var i = 0; i < frames; i++) PhotoFrame(sourceAssetId, delayMs),
+      ],
       format: format,
       width: width,
       height: height,
       creatingFromPhotos: false,
       quality: quality,
     );
-    return files;
   }
 
-  static Future<ui.Image> _decodePng(Uint8List png) async {
-    final codec = await ui.instantiateImageCodec(png);
+  /// Runs FFmpeg writing into a new named pipe while [consume] reads it.
+  /// Each side waits for the other: FFmpeg's write until the frame before
+  /// was taken, so nothing piles up. A reader that fails or is cancelled
+  /// closes its end, and FFmpeg's next write fails.
+  Future<void> _piped(
+    List<String> Function(String pipe) args,
+    Future<void> Function(String pipe) consume,
+  ) async {
+    if (_cancelled) throw HeavyWorkWithdrawn();
+    final pipe = await FFmpegKitConfig.registerNewFFmpegPipe();
+    if (pipe == null) throw const PhotoExportFailure(PhotoExportStage.encode);
     try {
-      return (await codec.getNextFrame()).image;
+      final run = _run = await FfmpegRunner.run(args(pipe));
+      if (_cancelled) await run.cancel();
+      // A reader still waiting to open the pipe when FFmpeg ends (it failed
+      // or was cancelled before opening its output) would wait for ever.
+      final produced = run.success.whenComplete(() => releasePipe(path: pipe));
+      try {
+        await consume(pipe);
+      } catch (_) {
+        await run.cancel();
+        await produced.then((_) {}, onError: (_) {});
+        rethrow;
+      }
+      final succeeded = await produced;
+      if (_cancelled) throw HeavyWorkWithdrawn();
+      if (!succeeded) throw const PhotoExportFailure(PhotoExportStage.encode);
     } finally {
-      codec.dispose();
+      await FFmpegKitConfig.closeFFmpegPipe(pipe);
     }
   }
 
@@ -490,15 +551,43 @@ class PhotoAnimationTask extends MediaTask {
     await file.writeAsBytes(encoded);
   }
 
-  Future<Uint8List> _assemble(
+  Future<void> _assemble(
     List<File> frames,
     Directory dir,
     File out,
     HeavyWorkTicket ticket,
   ) async {
-    final timeline = plan;
-    Uint8List bytes;
+    var timeline = plan;
     switch (timeline.format) {
+      case PhotoFormat.gif when _video != null:
+        // One FFmpeg command from the video, as the frames' PNGs gave before
+        // (M1): the same conversion (the PNG encoder's formats), the same
+        // palette for each frame as it comes, each frame the plan's delay.
+        final (input, filters) = _videoGraph();
+        final delayCs = timeline.delays.first ~/ 10;
+        await _ffmpeg([
+          '-y',
+          ...input.where((a) => a != '-map' && a != '0:V:0'),
+          '-filter_complex',
+          '[0:V:0]$filters,format=$_pngFormats,settb=1/100,setpts=N*$delayCs,'
+              'split[a][b];[a]palettegen=stats_mode=single[p];'
+              '[b][p]paletteuse=new=1',
+          '-fps_mode',
+          'passthrough',
+          '-enc_time_base',
+          '1/100',
+          '-loop',
+          '0',
+          '-final_delay',
+          '$delayCs',
+          out.path,
+        ]);
+        final made = await _factsOf(out.path);
+        if (made == null || made.delaysMs.length < 2) {
+          throw const PhotoExportFailure(PhotoExportStage.verify);
+        }
+        _setVideoPlan(timeline.width, timeline.height, made.delaysMs.length);
+        timeline = plan;
       case PhotoFormat.gif:
         final list = File('${dir.path}/frames.ffconcat');
         final entries = ['ffconcat version 1.0'];
@@ -531,7 +620,6 @@ class PhotoAnimationTask extends MediaTask {
           '${timeline.delays.last ~/ 10}',
           out.path,
         ]);
-        bytes = await out.readAsBytes();
       case PhotoFormat.webp:
         // DarkLib reads the stills from their files (M2).
         await muxPhotoWebp(
@@ -540,19 +628,73 @@ class PhotoAnimationTask extends MediaTask {
           loopCount: timeline.totalPlays,
           outPath: out.path,
         );
-        bytes = await out.readAsBytes();
       case PhotoFormat.avif:
         final useQuality = _recompress || fromVideo;
-        final inputs = await _encodeAvifDarkLib(
-          frames,
-          timeline,
-          dir,
-          useQuality,
-          ticket,
-        );
+        final (minQ, maxQ) = _avifQuantizers(timeline, useQuality);
+        final color = '${dir.path}/color.ivf';
+        final alpha = '${dir.path}/alpha.ivf';
+        if (_video != null) {
+          // FFmpeg pipes each frame as RGBA and DarkLib encodes it as it
+          // comes (M1). RGBA from the PNG encoder's formats: what the PNGs
+          // decoded to before.
+          final (input, filters) = _videoGraph();
+          late final int coded;
+          await _piped(
+            (pipe) => [
+              '-y',
+              ...input,
+              '-vf',
+              '$filters,format=$_pngFormats,format=rgba',
+              '-f',
+              'rawvideo',
+              '-pix_fmt',
+              'rgba',
+              pipe,
+            ],
+            (pipe) async => coded = await _encodeAvifDarkLib(
+              ticket,
+              () => encodeAvifSequencePipe(
+                pipe: pipe,
+                width: timeline.width,
+                height: timeline.height,
+                delayMs: timeline.delays.first,
+                expectedFrames: timeline.delays.length,
+                speed: 8,
+                threads: 2,
+                minQuantizer: minQ,
+                maxQuantizer: maxQ,
+                colorIvf: color,
+                alphaIvf: alpha,
+              ),
+            ),
+          );
+          if (coded < 2) {
+            throw const PhotoExportFailure(PhotoExportStage.source);
+          }
+          _setVideoPlan(timeline.width, timeline.height, coded);
+          timeline = plan;
+        } else {
+          await _encodeAvifDarkLib(
+            ticket,
+            () => encodeAvifSequence(
+              frames: [for (final f in frames) f.path],
+              width: timeline.width,
+              height: timeline.height,
+              delaysMs: timeline.delays,
+              speed: 8,
+              // More threads gain nothing without tiles, which change the
+              // output.
+              threads: 2,
+              minQuantizer: minQ,
+              maxQuantizer: maxQ,
+              colorIvf: color,
+              alphaIvf: alpha,
+            ),
+          );
+        }
         // An explicit repetition count.
         await _ffmpeg([
-          ...inputs,
+          ..._avifMuxInputs(color, alpha, timeline.delays),
           '-c',
           'copy',
           '-loop',
@@ -561,7 +703,7 @@ class PhotoAnimationTask extends MediaTask {
         ]);
         final timing = await FfmpegRunner.animationTiming(
           out.path,
-          frames.length,
+          timeline.delays.length,
         );
         if (timing == null ||
             timing.width != timeline.width ||
@@ -569,32 +711,33 @@ class PhotoAnimationTask extends MediaTask {
             !listEquals(timing.delays, timeline.delays)) {
           throw const PhotoExportFailure(PhotoExportStage.verify);
         }
-        return out.readAsBytes();
+        return;
     }
-    if (!await Isolate.run(() => _verifyFrames(bytes, timeline))) {
+    // Read from the file's headers, not the whole file (M1).
+    final made = await _factsOf(out.path);
+    if (made == null || !_matches(made, timeline)) {
       throw const PhotoExportFailure(PhotoExportStage.verify);
     }
-    return bytes;
   }
+
+  /// [readAnimationFileFacts] off this isolate. Static: the closure sent
+  /// holds the path alone, not the task.
+  static Future<AnimationFileFacts?> _factsOf(String path) =>
+      Isolate.run(() => readAnimationFileFacts(path));
 
   /// Receives the share of AVIF frames encoded, 0 to 1 (ANIM-11).
   void Function(double done)? onEncodeProgress;
 
-  /// DarkLib's encode into IVF files, and FFmpeg's inputs for them.
-  Future<List<String>> _encodeAvifDarkLib(
-    List<File> frames,
-    PhotoAnimation timeline,
-    Directory dir,
-    bool useQuality,
+  /// Follows DarkLib's encode into the IVF files: the frames coded.
+  Future<int> _encodeAvifDarkLib(
     HeavyWorkTicket ticket,
+    Stream<AvifSequenceProgress> Function() start,
   ) async {
     if (!await DarkLibCore.ensureReady()) {
       throw const PhotoExportFailure(PhotoExportStage.encode);
     }
-    final (minQ, maxQ) = _avifQuantizers(timeline, useQuality);
-    final color = '${dir.path}/color.ivf';
-    final alpha = '${dir.path}/alpha.ivf';
-    var finished = false;
+    var coded = 0;
+    var shown = 0.0;
     // rav1e's peak follows the content, so the estimate can fall short: the
     // gate follows what the process holds from here, raises the estimate,
     // and stops the encode before the system would kill the app.
@@ -611,31 +754,21 @@ class PhotoAnimationTask extends MediaTask {
     _stopEncode = () => fail(HeavyWorkWithdrawn());
     if (_cancelled) fail(HeavyWorkWithdrawn());
 
-    final encoding =
-        encodeAvifSequence(
-          frames: [for (final f in frames) f.path],
-          width: timeline.width,
-          height: timeline.height,
-          delaysMs: timeline.delays,
-          speed: 8,
-          // More threads gain nothing without tiles, which change the output.
-          threads: 2,
-          minQuantizer: minQ,
-          maxQuantizer: maxQ,
-          colorIvf: color,
-          alphaIvf: alpha,
-        ).listen(
-          (p) {
-            if (_cancelled) return fail(HeavyWorkWithdrawn());
-            onEncodeProgress?.call(p.total == 0 ? 0 : p.done / p.total);
-            if (p.finished) finished = true;
-          },
-          onError: (Object _) =>
-              fail(const PhotoExportFailure(PhotoExportStage.encode)),
-          onDone: () {
-            if (!done.isCompleted) done.complete();
-          },
-        );
+    final encoding = start().listen(
+      (p) {
+        if (_cancelled) return fail(HeavyWorkWithdrawn());
+        // A piped encode's total is an estimate until the end: the bar
+        // does not go back when more frames come than expected.
+        shown = math.max(shown, p.total == 0 ? 0 : p.done / p.total);
+        onEncodeProgress?.call(shown);
+        if (p.finished) coded = p.total ~/ 2;
+      },
+      onError: (Object _) =>
+          fail(const PhotoExportFailure(PhotoExportStage.encode)),
+      onDone: () {
+        if (!done.isCompleted) done.complete();
+      },
+    );
     unawaited(
       watch.exhausted.then((reason) {
         MediaDiagnostics.record(
@@ -661,9 +794,18 @@ class PhotoAnimationTask extends MediaTask {
         );
       }
     }
-    if (!finished) throw const PhotoExportFailure(PhotoExportStage.encode);
-    // At least two frames: animationDimensions refuses one.
-    final n = timeline.delays.length;
+    if (coded == 0) throw const PhotoExportFailure(PhotoExportStage.encode);
+    return coded;
+  }
+
+  /// FFmpeg's inputs for the IVF files, at least two frames' [delays]
+  /// (animationDimensions refuses one).
+  static List<String> _avifMuxInputs(
+    String color,
+    String alpha,
+    List<int> delays,
+  ) {
+    final n = delays.length;
     return [
       '-i',
       color,
@@ -678,7 +820,7 @@ class PhotoAnimationTask extends MediaTask {
       // one before it (the output time base is the muxer's).
       '-bsf:v',
       "setts=duration='if(eq(N\\,${n - 1})\\,"
-          "(PTS-PREV_INPTS)*${timeline.delays[n - 1]}/${timeline.delays[n - 2]}"
+          "(PTS-PREV_INPTS)*${delays[n - 1]}/${delays[n - 2]}"
           "\\,DURATION)'",
     ];
   }
@@ -771,18 +913,10 @@ Stream<TaskProgress> trackEncode<T>(
 (int, int) _avifQuantizers(PhotoAnimation plan, bool useQuality) =>
     useQuality ? (0, ((100 - plan.quality) * 0.63).round()) : (20, 28);
 
-bool _verifyFrames(Uint8List bytes, PhotoAnimation plan) {
-  if (plan.format == PhotoFormat.webp) {
-    final info = img.WebPDecoder().startDecode(bytes);
-    return info != null &&
-        info.width == plan.width &&
-        info.height == plan.height &&
-        info.animLoopCount == plan.totalPlays &&
-        listEquals(info.frames.map((f) => f.duration).toList(), plan.delays);
-  }
-  final info = img.GifDecoder().startDecode(bytes);
-  return info != null &&
-      info.width == plan.width &&
-      info.height == plan.height &&
-      listEquals(info.frames.map((f) => f.duration * 10).toList(), plan.delays);
-}
+/// Whether a GIF or WebP file's own facts are the plan's: canvas and frame
+/// durations, and for WebP the loop count.
+bool _matches(AnimationFileFacts made, PhotoAnimation plan) =>
+    made.width == plan.width &&
+    made.height == plan.height &&
+    (plan.format != PhotoFormat.webp || made.loops == plan.totalPlays) &&
+    listEquals(made.delaysMs, plan.delays);

@@ -61,6 +61,10 @@ class VideoEditorScreen extends ConsumerStatefulWidget {
 class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
   AssetEntity? _asset;
   File? _file;
+
+  /// The fragmented source re-wrapped once for every preview and export of
+  /// this session, deleted when it closes (V3).
+  NormalizedSource? _normalized;
   rust.VideoFacts? _facts;
   int? _revision;
   bool _canSave = false;
@@ -146,6 +150,8 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
         _path = staged!.path;
         _facts = facts;
         _canSave = canSave;
+        unawaited(_normalized?.release());
+        _normalized = facts.fragmented ? NormalizedSource() : null;
         if (widget.animation) _animationDefaults(facts);
       });
       staged = null;
@@ -185,6 +191,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
   @override
   void dispose() {
     unawaited(VideoSource.release(_file));
+    unawaited(_normalized?.release());
     super.dispose();
   }
 
@@ -293,6 +300,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
             stagedInput: input,
             reviewBeforeSave: true,
             sample: sample,
+            normalized: _normalized,
           )
         : VideoCompressTask(
             assetId: widget.assetId,
@@ -302,6 +310,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
             stagedInput: input,
             reviewBeforeSave: true,
             sample: sample,
+            normalized: _normalized,
           );
     _showReview(task);
     try {
@@ -329,6 +338,24 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     }
     final l = AppLocalizations.of(context);
     final selection = _selection;
+    // Past the editor's row limit, a trim without re-encoding cannot be made:
+    // said before anything is queued (VID-48, the user's wording).
+    final facts = _facts;
+    if (selection.crop == null && facts != null && !facts.losslessEdit) {
+      final d = Duration(microseconds: facts.durationUs);
+      final clock = [
+        '${d.inHours}',
+        for (final part in [d.inMinutes % 60, d.inSeconds % 60])
+          part.toString().padLeft(2, '0'),
+      ].join(':');
+      await showHaynNotice(
+        context: context,
+        title: l.videoLosslessTooLong,
+        message: l.videoLosslessTooLongNote('\u2066$clock\u2069'),
+        closeLabel: l.commonClose,
+      );
+      return;
+    }
     final task = selection.crop == null
         ? VideoEditTask(
             assetId: widget.assetId,
@@ -343,6 +370,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
             saveOriginal: saveOriginal,
             sourceRevision: _revision,
             stagedInput: input,
+            normalized: _normalized,
           );
     await _enqueue(task, input, l.videoEditQueued);
   }

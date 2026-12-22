@@ -12,19 +12,24 @@ import 'package:hayn/features/image_ops/data/image_encoder.dart';
 import 'package:hayn/features/image_ops/data/image_probe.dart';
 import 'package:hayn/features/image_ops/data/source_facts.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
+import 'package:hayn/src/rust/api/metadata.dart' show readMetadataSummary;
 
 // G2 (docs/perf-audit-handoff.md) on iOS: an 8-bit JPEG to a 10-bit HEIC is
-// admitted for the VideoToolbox tiles (2 B/px). When the tiles or the
-// metadata copy after them fail (forced by `debugHeicTilesFailure`, debug
-// builds only), ImageIO's full-frame 16-bit redraw runs only once the
-// admission grew to 16 B/px, and never past 50 MP. The output is read back by
-// DarkLib, not by ImageIO that wrote it. Fixtures: 8000x6000 and 8250x6200
-// from ffmpeg testsrc2, from Documents/batch-fixtures or HAYN_FIXTURES.
+// admitted for the VideoToolbox tiles (2 B/px). When the tiles fail (forced
+// by `debugHeicTilesFailure`, debug builds only), ImageIO's full-frame 16-bit
+// redraw runs only once the admission grew to 16 B/px, and never past 50 MP.
+// When only ImageIO's metadata copy after the tiles fails, DarkLib writes the
+// metadata into the tiles and nothing is redrawn (user decision 2026-12-20).
+// The output is read back by DarkLib, not by ImageIO that wrote it. Fixtures:
+// 8000x6000 and 8250x6200 from ffmpeg testsrc2 (the first also with EXIF:
+// camera, dates, GPS, orientation 6), from Documents/batch-fixtures or
+// HAYN_FIXTURES.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('hayn/metadata');
   final ios = Platform.isIOS;
   late Uint8List p48;
+  late Uint8List p48exif;
   late Uint8List p51;
   late Uint8List gainMap;
 
@@ -32,6 +37,7 @@ void main() {
     if (!ios) return;
     expect(await DarkLibCore.ensureReady(), isTrue);
     p48 = await _fixture('photo-48mp.jpg');
+    p48exif = await _fixture('photo-48mp-exif.jpg');
     p51 = await _fixture('photo-51mp.jpg');
     gainMap = await _fixture('seine_sdr_gainmap_srgb.jpg');
   });
@@ -39,6 +45,7 @@ void main() {
     if (!ios) return;
     await _dropFixtures([
       'photo-48mp.jpg',
+      'photo-48mp-exif.jpg',
       'photo-51mp.jpg',
       'seine_sdr_gainmap_srgb.jpg',
     ]);
@@ -133,17 +140,47 @@ void main() {
     await tenBit(await encode(p48), 8000, 6000);
   }, skip: !ios);
 
-  testWidgets('48 MP, metadata copy failed after the tiles: redrawn', (
-    _,
-  ) async {
+  testWidgets('48 MP, metadata copy failed after the tiles: DarkLib writes '
+      'it, nothing redrawn', (_) async {
     await failing('metadata');
-    // Not DarkLib's metadata model (keepOriginalTime false): ImageIO copies.
-    await tenBit(
-      await encode(p48, keepMetadata: true, keepOriginalTime: false),
-      8000,
-      6000,
+    // Room for the tiles only: a redraw would be refused.
+    final old = HeavyWork.instance;
+    addTearDown(() => HeavyWork.instance = old);
+    HeavyWork.instance = HeavyWork(
+      memory: () async => const DeviceMemory(available: 300 << 20, reserve: 0),
     );
-  }, skip: !ios);
+    // Not DarkLib's metadata model (keepOriginalTime false): ImageIO copies,
+    // and here refuses.
+    final result = await encode(
+      p48exif,
+      keepMetadata: true,
+      keepOriginalTime: false,
+    );
+    await tenBit(result, 8000, 6000);
+    final out = (result as EncodedImage).bytes;
+    final source = readMetadataSummary(bytes: p48exif);
+    final kept = readMetadataSummary(bytes: out);
+    debugPrint(
+      'G2 device: metadata source camera ${source.hasCamera} gps '
+      '${source.hasGps} date ${source.hasDate} ori ${source.orientation}; '
+      'output camera ${kept.hasCamera} gps ${kept.hasGps} date '
+      '${kept.hasDate} ori ${kept.orientation}, irot '
+      '${(await DarkLibCore.inspect(out))?.orientation}',
+    );
+    expect(
+      (source.hasCamera, source.hasGps, source.hasDate),
+      (true, true, true),
+    );
+    expect((kept.hasCamera, kept.hasGps), (true, true), reason: 'carried');
+    expect(kept.hasDate, isFalse, reason: 'keepOriginalTime off');
+    // Upright through the container's irot, not drawn upright.
+    expect((await DarkLibCore.inspect(out))?.orientation, 6);
+    expect(
+      MediaDiagnostics.recent.map((d) => d.code),
+      contains(MediaDiagnosticCode.metadataByDarkLib),
+    );
+    // The simulator's VideoToolbox refuses Main10: no tiles to carry onto.
+  }, skip: !ios || const bool.fromEnvironment('HAYN_TEST_SIMULATOR'));
 
   // IMG-68: with ImageIO carrying the metadata, the source's 8-bit Depth
   // went into the redrawn 16-bit image's properties and the HEIC came out

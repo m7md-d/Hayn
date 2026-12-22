@@ -113,6 +113,10 @@ enum MediaDiagnosticCode {
   /// (RV-04).
   metadataDropped,
 
+  /// ImageIO refused to copy the metadata onto the HEIC tiles; DarkLib wrote
+  /// it instead, the pixels untouched (G2).
+  metadataByDarkLib,
+
   /// An in-place output that did not read back at the expected size or did
   /// not decode: refused before the original was touched (EDIT-02).
   verificationFailed,

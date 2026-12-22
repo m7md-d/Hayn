@@ -113,12 +113,19 @@ class TaskRunner extends Notifier<List<TaskState>> {
         startedAt: now,
       ),
     ];
-    if (task case final ResumableBatch batch) {
+    if (_batch(task) case final batch?) {
       _journal(task, batch, now);
       await _save(task, batch, now);
     }
     _start(task);
   }
+
+  /// [task] as a batch to pause and come back to: more than one file. One
+  /// file is a task of its own, without Pause (docs/36, UI-68).
+  static ResumableBatch? _batch(MediaTask task) =>
+      task is ResumableBatch && task.itemCount > 1
+      ? task as ResumableBatch
+      : null;
 
   /// Keeps [batch]'s journal row current after each file it finishes.
   void _journal(MediaTask task, ResumableBatch batch, DateTime createdAt) {
@@ -189,15 +196,13 @@ class TaskRunner extends Notifier<List<TaskState>> {
 
   /// Stop a batch after the file in hand (docs/36).
   void pause(String taskId) {
-    if (_active[taskId]?.task case final ResumableBatch batch) {
-      batch.requestPause();
-    }
+    if (_active[taskId]?.task case final task?) _batch(task)?.requestPause();
   }
 
   /// Leaving the app pauses every running batch (docs/36).
   void pauseAll() {
     for (final run in _active.values) {
-      if (run.task case final ResumableBatch batch) batch.requestPause();
+      _batch(run.task)?.requestPause();
     }
   }
 

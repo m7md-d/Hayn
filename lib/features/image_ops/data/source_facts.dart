@@ -1,9 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:image/image.dart' as img;
-
 import '../../../core/darklib/darklib.dart';
-import '../../../core/diagnostics/media_diagnostics.dart';
 import '../domain/image_format_policy.dart';
 import 'image_probe.dart';
 import 'native_image_info.dart';
@@ -67,14 +64,13 @@ abstract final class SourceInspector {
     final container = await DarkLibCore.inspect(bytes);
     final alpha = await ImageProbe.alphaOf(bytes, container);
     final native = await NativeImageProbe.probeHdr(bytes);
+    // DarkLib reads the size from the header of every format it names,
+    // GIF, BMP and TIFF included (REV-02); unknown stays unknown (G1).
     final known = (container?.width ?? 0) > 0 && (container?.height ?? 0) > 0;
-    final size = known
-        ? (container!.width, container.height)
-        : _headerSize(bytes);
     return SourceFacts(
       alpha: alpha,
-      width: size?.$1,
-      height: size?.$2,
+      width: known ? container!.width : null,
+      height: known ? container!.height : null,
       orientation: container?.orientation ?? 0,
       bitDepth: (container?.bitDepth ?? 0) > 0 ? container!.bitDepth : null,
       directHdr: _merge(switch (container?.transfer) {
@@ -88,26 +84,6 @@ abstract final class SourceInspector {
         Presence.unknown || null => null,
       }, native?.gainMap),
     );
-  }
-
-  /// The stored size from package:image's header reader, no pixels decoded,
-  /// for what DarkLib does not size (its `image` crate reads JPEG and PNG
-  /// only, so GIF, BMP, TIFF). Without a size a job plans for the largest
-  /// image (G1); with this one it plans for the file it has.
-  static (int, int)? _headerSize(Uint8List bytes) {
-    try {
-      final info = img.findDecoderForData(bytes)?.startDecode(bytes);
-      final w = info?.width ?? 0, h = info?.height ?? 0;
-      return w > 0 && h > 0 ? (w, h) : null;
-    } catch (_) {
-      // A header the reader cannot follow: the size stays unknown.
-      MediaDiagnostics.record(
-        MediaBackend.imageEncoder,
-        MediaOperation.probe,
-        MediaDiagnosticCode.exception,
-      );
-      return null;
-    }
   }
 
   static bool? _merge(bool? a, bool? b) {

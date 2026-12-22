@@ -185,7 +185,8 @@ class StripMetadataTask extends MediaTask with BatchCursor {
         MediaDiagnosticCode.incompleteBatch,
       );
     }
-    if (batchSaved == 0) {
+    // All gone before their turn: nothing failed, the list says so (UI-69).
+    if (batchSaved == 0 && expected > 0) {
       // Nothing saved: if it was purely unsupported formats, surface a helpful
       // hint (use Compress for HEIC) rather than a generic failure.
       if (_unsupported > 0) throw const StripUnsupportedFormat();

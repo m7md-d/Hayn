@@ -107,6 +107,16 @@ class ImageCompressTask extends MediaTask with BatchCursor {
   @visibleForTesting
   bool get holdsPayload => _precomputed != null;
 
+  /// Largest preview encode a paused batch keeps for its resume (L1, user
+  /// decision 2026-12-20): a paused batch can stay in the queue for hours.
+  static const keptPreviewBytes = 10 * 1000 * 1000;
+
+  void _releaseLargePreview() {
+    if ((_precomputed?.bytes.length ?? 0) > keptPreviewBytes) {
+      _precomputed = null;
+    }
+  }
+
   /// Keep the photo's info — camera, EXIF and GPS location — on the new copy.
   final bool keepMetadata;
 
@@ -225,6 +235,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
         // Pause and resume, and a full device, stop between files (docs/36).
         if (pauseRequested) {
           paused = true;
+          _releaseLargePreview();
           yield const TaskPaused();
           return;
         }
@@ -240,6 +251,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
             }
           }
           paused = true;
+          _releaseLargePreview();
           onCheckpoint?.call();
           yield const TaskPaused(PauseReason.noSpace);
           return;
@@ -433,7 +445,8 @@ class ImageCompressTask extends MediaTask with BatchCursor {
         MediaDiagnosticCode.incompleteBatch,
       );
     }
-    if (batchSaved == 0) {
+    // All gone before their turn: nothing failed, the list says so (UI-69).
+    if (batchSaved == 0 && expected > 0) {
       throw StateError('No image was saved');
     }
     yield TaskProgress(progress: 1, phase: '$batchSaved/$total');

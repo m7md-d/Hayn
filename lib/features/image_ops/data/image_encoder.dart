@@ -304,8 +304,13 @@ abstract final class ImageEncoder {
           MediaOperation.encode,
           MediaDiagnosticCode.formatFallback,
         );
-        // Admitted for the target's estimate: a costlier fallback (HEIC to
-        // WebP is 1 to 17 bytes a pixel) runs only if its own fits (RV-03).
+      }
+      // Admitted for the target's estimate of the source: a costlier fallback
+      // (HEIC to WebP is 1 to 17 bytes a pixel, RV-03), or an SDR rendition or
+      // flattened PNG in its place, runs only if its own fits. An 8-bit
+      // rendition of a 10-bit HDR source is the full-frame 16-bit redraw for
+      // a 10-bit HEIC, not the byte a pixel the source was admitted at (REV-12).
+      if (fmt != target || !identical(input, source)) {
         final need = memoryEstimate(
           plan,
           fmt,
@@ -882,20 +887,47 @@ abstract final class ImageEncoder {
             keepOriginalTime &&
             facts.gainMap == false &&
             !toSdr;
-        final native = await NativeImageEncoder.encode(
-          source: source,
-          format: format == DefaultFormat.heic ? 'heic' : 'jpeg',
-          quality: quality.clamp(1, 100),
-          keepMetadata: canonicalMeta ? false : keepMetadata,
-          keepOriginalTime: keepOriginalTime,
-          bakeOrientation: canonicalMeta,
-          // Only HEIC honours a forced depth; JPEG is 8-bit anyway.
-          bitDepth: format == DefaultFormat.heic ? bitDepth : 0,
-          // With metadata, ImageIO copies a gain map next to its base; without
-          // it the map is dropped, so decode the SDR rendition instead.
-          toSdr: toSdr && !keepMetadata,
-          fullFrame: fullFrameAdmitted,
-        );
+        final Uint8List? native;
+        try {
+          native = await NativeImageEncoder.encode(
+            source: source,
+            format: format == DefaultFormat.heic ? 'heic' : 'jpeg',
+            quality: quality.clamp(1, 100),
+            keepMetadata: canonicalMeta ? false : keepMetadata,
+            keepOriginalTime: keepOriginalTime,
+            bakeOrientation: canonicalMeta,
+            // Only HEIC honours a forced depth; JPEG is 8-bit anyway.
+            bitDepth: format == DefaultFormat.heic ? bitDepth : 0,
+            // With metadata, ImageIO copies a gain map next to its base;
+            // without it the map is dropped, so decode the SDR rendition.
+            toSdr: toSdr && !keepMetadata,
+            fullFrame: fullFrameAdmitted,
+          );
+        } on HeicMetadataPending catch (pending) {
+          // The tiles are right; only ImageIO's metadata copy failed. DarkLib
+          // writes it into the container without touching the pixels, and the
+          // dates go as Swift's copy would have dropped them. If DarkLib
+          // cannot either, the encode fails: no redraw, no file without the
+          // metadata asked for (G2).
+          final carried = await carryMetadata(
+            source,
+            pending.tiles,
+            keepMetadata: true,
+          );
+          final out = carried == null || keepOriginalTime
+              ? carried
+              : await DarkLibCore.stripDates(carried);
+          MediaDiagnostics.record(
+            MediaBackend.imageIO,
+            MediaOperation.encode,
+            out == null
+                ? MediaDiagnosticCode.preservationRejected
+                : MediaDiagnosticCode.metadataByDarkLib,
+          );
+          return out == null
+              ? null
+              : EncodedImage(out, format, backend: MediaBackend.imageIO);
+        }
         if (native != null && native.isNotEmpty) {
           final out = canonicalMeta
               ? await _withMetadata(source, native, true, MediaBackend.imageIO)

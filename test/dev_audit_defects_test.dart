@@ -124,6 +124,7 @@ class _AuditDarkLib extends Fake implements DarkLibApi {
         transfer: 1,
         dolbyVision: false,
         tenBit: false,
+        losslessEdit: true,
       );
 
   @override
@@ -570,6 +571,7 @@ void main() {
         transfer: 0,
         dolbyVision: false,
         tenBit: false,
+        losslessEdit: true,
       );
       expect(
         await VideoFrameTimes.fromTables('/v.mp4', allowHdr: false),
@@ -594,6 +596,7 @@ void main() {
         transfer: 0,
         dolbyVision: true,
         tenBit: true,
+        losslessEdit: true,
       );
       Object? outcome;
       try {
@@ -722,36 +725,33 @@ void main() {
 
       final unhandled = <Object>[];
       final done = Completer<void>();
-      runZonedGuarded(
-        () async {
+      runZonedGuarded(() async {
+        try {
+          FfmpegRun? run;
+          final timesFuture = FfmpegRunner.stillFrameTimes(
+            '/v.mp4',
+            onStarted: (r) => run = r,
+          ).then<Object>((v) => v, onError: (Object e) => e);
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          final cancelFuture = run!.cancel();
+          final cb = FFmpegKitFactory.getFFprobeSessionCompleteCallback(
+            nextId,
+          )!;
+          cb(
+            AbstractSession.createFFprobeSessionFromMap({
+              'sessionId': nextId,
+              'command': '-probe',
+            }),
+          );
           try {
-            FfmpegRun? run;
-            final timesFuture = FfmpegRunner.stillFrameTimes(
-              '/v.mp4',
-              onStarted: (r) => run = r,
-            ).then<Object>((v) => v, onError: (Object e) => e);
-            await Future<void>.delayed(const Duration(milliseconds: 10));
-            final cancelFuture = run!.cancel();
-            final cb = FFmpegKitFactory.getFFprobeSessionCompleteCallback(
-              nextId,
-            )!;
-            cb(
-              AbstractSession.createFFprobeSessionFromMap({
-                'sessionId': nextId,
-                'command': '-probe',
-              }),
-            );
-            try {
-              await cancelFuture;
-            } catch (_) {}
-            await timesFuture;
-            await Future<void>.delayed(const Duration(milliseconds: 60));
-          } finally {
-            if (!done.isCompleted) done.complete();
-          }
-        },
-        (error, _) => unhandled.add(error),
-      );
+            await cancelFuture;
+          } catch (_) {}
+          await timesFuture;
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+        } finally {
+          if (!done.isCompleted) done.complete();
+        }
+      }, (error, _) => unhandled.add(error));
       await done.future.timeout(const Duration(seconds: 5));
       expect(unhandled, isEmpty);
     },
@@ -1028,7 +1028,8 @@ void main() {
               required bytes,
               required filename,
               required keepLocation,
-            }) async => CopyReplacement(InPlaceStatus.ok, newId: 'new-$assetId'),
+            }) async =>
+                CopyReplacement(InPlaceStatus.ok, newId: 'new-$assetId'),
         deleteAssets: (_) async => InPlaceStatus.ok,
       );
       var encodes = 0;
@@ -1270,7 +1271,11 @@ void main() {
         );
         await tester.pump();
       }
-      expect(started.isCompleted, isTrue, reason: 'native process never started');
+      expect(
+        started.isCompleted,
+        isTrue,
+        reason: 'native process never started',
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       for (var i = 0; i < 5 && audioFile.existsSync(); i++) {
@@ -1388,7 +1393,11 @@ void main() {
 
 Future<void> _inspectInIsolate((Uint8List, SendPort) message) async {
   final (bytes, reply) = message;
-  // Directly exercise the exact header reader called by SourceInspector._headerSize.
-  img.findDecoderForData(bytes)?.startDecode(bytes);
-  reply.send(true);
+  // The app's own inspection, in an isolate the test can kill if a header
+  // reader loops; without DarkLib here, whatever Dart reads is exercised.
+  try {
+    await SourceInspector.inspect(bytes);
+  } finally {
+    reply.send(true);
+  }
 }

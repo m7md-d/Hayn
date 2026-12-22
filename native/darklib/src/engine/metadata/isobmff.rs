@@ -17,7 +17,7 @@
 //! ICC/orientation in ISOBMFF are stored as item *properties* (`iprp`), not as
 //! items, and are handled in the colour/correctness stage — not here.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use super::StripPolicy;
@@ -738,6 +738,32 @@ pub(crate) fn item_extent(b: &[u8], id: u32) -> Option<(u32, u32)> {
         .into_iter()
         .find(|p| p.get(4..8) == Some(b"ispe"))?;
     Some((be_u32(&ispe, 12)?, be_u32(&ispe, 16)?))
+}
+
+/// Every item's `ispe` size from one parse of `ipma`, for a grid's tiles that
+/// [`item_extent`] would each parse it again for (REV-09).
+pub(crate) fn item_extents(b: &[u8]) -> Option<HashMap<u32, (u32, u32)>> {
+    let mc = meta_children(b)?;
+    let iprp = *mc.iter().find(|x| x.typ == *b"iprp")?;
+    let ipc = boxes_in(b, iprp.body, iprp.end)?;
+    let ipco = *ipc.iter().find(|x| x.typ == *b"ipco")?;
+    let ipma = *ipc.iter().find(|x| x.typ == *b"ipma")?;
+    let props = boxes_in(b, ipco.body, ipco.end)?;
+    let mut sizes = HashMap::new();
+    for (item, idxs) in parse_ipma(b, ipma)? {
+        let ispe = idxs
+            .iter()
+            .filter_map(|&i| (i as usize).checked_sub(1).and_then(|k| props.get(k)))
+            .find(|p| p.typ == *b"ispe");
+        if let Some(p) = ispe {
+            let p = b.get(p.start..p.end)?;
+            // The first entry for an item wins, as in `item_properties`.
+            sizes
+                .entry(item)
+                .or_insert((be_u32(p, 12)?, be_u32(p, 16)?));
+        }
+    }
+    Some(sizes)
 }
 
 /// Raw property boxes associated with item `id` via `ipma`, in order.
@@ -2588,6 +2614,12 @@ fn inject_inner(
 /// Prove the add-item surgery was safe: every pre-existing item's bytes are
 /// byte-identical (the AV1/HEVC payload never moved logically), and the metadata
 /// we added re-extracts cleanly.
+///
+/// The surgery keeps each item's extents one to one, so they are compared pair
+/// by pair, in place, as in [`validate`]: both `iloc`s are parsed once, a pair
+/// already proven is not read again, and distinct reads stay within the
+/// source's size (REV-10: a fresh full read per item let repeated `idat`
+/// extents multiply the work).
 fn validate_inject(
     src: &[u8],
     src_loc: &Iloc,
@@ -2596,10 +2628,45 @@ fn validate_inject(
     want_xmp: bool,
     want_icc: bool,
 ) -> Option<()> {
+    let idat = |b: &[u8]| -> Option<Range<usize>> {
+        let mc = meta_children(b)?;
+        Some(
+            mc.iter()
+                .find(|x| x.typ == *b"idat")
+                .map_or(0..0, |x| x.body..x.end),
+        )
+    };
+    let (src_idat, out_idat) = (idat(src)?, idat(out)?);
+    let out_loc = parse_iloc(
+        out,
+        *meta_children(out)?.iter().find(|x| x.typ == *b"iloc")?,
+    )?;
+    let mut proven = HashSet::new();
+    let mut budget = src.len();
     // Method 0 (moved into the new mdat) and method 1 (idat, kept in place).
     for src_item in &src_loc.items {
-        if read_item_by_id(src, src_item.id)? != read_item_by_id(out, src_item.id)? {
-            return None; // a pre-existing item's bytes changed — refuse
+        let out_item = out_loc.items.iter().find(|x| x.id == src_item.id)?;
+        let (sr, or) = match (src_item.method, out_item.method) {
+            (0, 0) => (0..src.len(), 0..out.len()),
+            (1, 1) => (src_idat.clone(), out_idat.clone()),
+            _ => return None,
+        };
+        if out_item.extents.len() != src_item.extents.len() {
+            return None;
+        }
+        for (se, oe) in src_item.extents.iter().zip(&out_item.extents) {
+            let s = extent_span(src, &sr, src_item.base_offset, se)?;
+            let o = extent_span(out, &or, out_item.base_offset, oe)?;
+            if s.len() != o.len() {
+                return None;
+            }
+            if !proven.insert((s.clone(), o.clone())) {
+                continue;
+            }
+            budget = budget.checked_sub(s.len())?;
+            if src[s] != out[o] {
+                return None; // a pre-existing item's bytes changed — refuse
+            }
         }
     }
     let (exif, xmp) = extract_exif_xmp(out);
@@ -3739,5 +3806,73 @@ mod tests {
         assert!(add(&ok).is_some_and(|out| contains(&out, xmp)));
         let over = heif_with_image_extents(&av01, b"\0\0\0\0MM\0*", &[(0, 4096), (0, 4096)]);
         assert!(add(&over).is_none());
+    }
+
+    /// An `av01` primary in `mdat` plus one `idat` item (method 1) per extent
+    /// of `idat_extents`, each (offset, length) into a 4 KiB `idat`.
+    fn heif_with_idat_items(idat_extents: &[(u32, u32)]) -> Vec<u8> {
+        let av01 = [7u8; 64];
+        let hdlr = fullbox(
+            b"hdlr",
+            0,
+            [0; 3],
+            b"\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0",
+        );
+        let pitm = fullbox(b"pitm", 0, [0; 3], &1u16.to_be_bytes());
+        let n = idat_extents.len() as u16;
+        let mut iinf_body = (n + 1).to_be_bytes().to_vec();
+        iinf_body.extend_from_slice(&infe(1, b"av01"));
+        for i in 0..n {
+            iinf_body.extend_from_slice(&infe(2 + i, b"mime"));
+        }
+        let iinf = fullbox(b"iinf", 0, [0; 3], &iinf_body);
+        let idat_payload: Vec<u8> = (0..4096u32).map(|i| (i % 253) as u8).collect();
+        let build = |start: u32| {
+            let mut body = vec![0x44, 0x00];
+            body.extend_from_slice(&(n + 1).to_be_bytes());
+            body.extend_from_slice(&1u16.to_be_bytes());
+            body.extend_from_slice(&[0, 0, 0, 0, 0, 1]); // method 0, data_ref 0, 1 extent
+            body.extend_from_slice(&start.to_be_bytes());
+            body.extend_from_slice(&(av01.len() as u32).to_be_bytes());
+            for (i, &(off, len)) in idat_extents.iter().enumerate() {
+                body.extend_from_slice(&(2 + i as u16).to_be_bytes());
+                body.extend_from_slice(&[0, 1, 0, 0, 0, 1]); // method 1, data_ref 0, 1 extent
+                body.extend_from_slice(&off.to_be_bytes());
+                body.extend_from_slice(&len.to_be_bytes());
+            }
+            let mut mp = vec![0, 0, 0, 0];
+            for bx in [&hdlr, &pitm, &iinf, &fullbox(b"iloc", 1, [0; 3], &body)] {
+                mp.extend_from_slice(bx);
+            }
+            mp.extend_from_slice(&wrap_box(b"idat", &idat_payload));
+            let mut f = wrap_box(b"ftyp", b"avif\0\0\0\0mif1avif");
+            f.extend_from_slice(&wrap_box(b"meta", &mp));
+            f.extend_from_slice(&wrap_box(b"mdat", &av01));
+            f
+        };
+        let probe = build(0);
+        build((probe.len() - av01.len()) as u32)
+    }
+
+    #[test]
+    fn inject_compares_shared_idat_data_once() {
+        let xmp: &[u8] = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>";
+        // 2000 items over the same 4 KiB: shared, not 8 MB to compare (REV-10).
+        let f = heif_with_idat_items(&vec![(0, 4096); 2000]);
+        let out = try_inject(&f, None, Some(xmp), None).expect("shared idat data is kept");
+        assert!(contains(&out, xmp));
+        assert_eq!(
+            read_item_by_id(&out, 2001).unwrap(),
+            read_item_by_id(&f, 2001).unwrap()
+        );
+    }
+
+    #[test]
+    fn inject_refuses_distinct_idat_reads_past_the_file() {
+        let xmp: &[u8] = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>";
+        // Overlapping but distinct spans of one idat: together past the file.
+        let f = heif_with_idat_items(&[(0, 4096), (1, 4095), (2, 4094)]);
+        assert!(3 * 4094 > f.len());
+        assert!(try_inject(&f, None, Some(xmp), None).is_none());
     }
 }

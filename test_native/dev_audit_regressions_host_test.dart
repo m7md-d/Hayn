@@ -7,7 +7,9 @@ import 'package:ffmpeg_kit_flutter_new_min/src/ffmpeg_kit_factory.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:hayn/features/animated/data/still_frame_source.dart';
+import 'package:hayn/features/image_ops/data/source_facts.dart';
 import 'package:hayn/src/rust/frb_generated.dart';
 import 'package:photo_manager/photo_manager.dart';
 
@@ -161,6 +163,11 @@ String _framesJson({required String transfer, required List<double> seconds}) =>
         for (final s in seconds)
           {'best_effort_timestamp_time': s.toStringAsFixed(6)},
       ],
+      // The FFprobe index reads the packets, without decoding (VID-47).
+      'packets': [
+        for (final s in seconds)
+          {'pts_time': s.toStringAsFixed(6), 'flags': '___'},
+      ],
     });
 
 void main() {
@@ -283,6 +290,55 @@ void main() {
       final source = await StillFrameSource.open(_FakeVideoAsset(file));
       addTearDown(source.close);
       expect(source.times[1], 22222);
+    },
+  );
+
+  group(
+    'REV-02 (G1): SourceInspector sizes from the real DarkLib header readers',
+    () {
+      test('a file without a signature gets no fabricated size', () async {
+        final tgaLike = Uint8List(20)
+          ..[2] = 2
+          ..[12] = 1
+          ..[14] = 1
+          ..[16] = 0x20; // package:image's TGA reader took this as 32 bpp
+        final facts = await SourceInspector.inspect(tgaLike);
+        expect((facts.width, facts.height), (null, null));
+      });
+
+      test(
+        'a TIFF whose IFD chain loops is sized from its first IFD',
+        () async {
+          final tiff = Uint8List.fromList(
+            img.encodeTiff(img.Image(width: 3, height: 2)),
+          );
+          final data = ByteData.sublistView(tiff);
+          final endian = tiff[0] == 0x49 ? Endian.little : Endian.big;
+          final ifd = data.getUint32(4, endian);
+          final next = ifd + 2 + data.getUint16(ifd, endian) * 12;
+          data.setUint32(next, ifd, endian); // the next IFD is this one again
+          final facts = await SourceInspector.inspect(
+            tiff,
+          ).timeout(const Duration(seconds: 5));
+          expect((facts.width, facts.height), (3, 2));
+          expect(facts.alpha, isFalse); // RGB, no extra sample
+        },
+      );
+
+      test('GIF and BMP headers give their size', () async {
+        final gif = Uint8List.fromList(
+          img.encodeGif(img.Image(width: 5, height: 4)),
+        );
+        final bmp = Uint8List.fromList(
+          img.encodeBmp(img.Image(width: 7, height: 6)),
+        );
+        expect(
+          [
+            for (final b in [gif, bmp]) await SourceInspector.inspect(b),
+          ].map((f) => (f.width, f.height)),
+          [(5, 4), (7, 6)],
+        );
+      });
     },
   );
 }

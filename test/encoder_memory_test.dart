@@ -12,6 +12,7 @@ import 'package:hayn/features/image_ops/data/source_facts.dart';
 import 'package:hayn/features/image_ops/domain/image_format_policy.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/src/rust/api/codec.dart';
+import 'package:hayn/src/rust/api/metadata.dart' show Transplanted;
 import 'package:hayn/src/rust/engine/codec.dart';
 import 'package:hayn/src/rust/frb_generated.dart';
 
@@ -23,6 +24,28 @@ import 'package:hayn/src/rust/frb_generated.dart';
 class _Api extends Fake implements DarkLibApi {
   final transcodes = <CodecFormat>[];
   final depths = <int>[];
+
+  /// G2: what DarkLib writes the metadata onto, and its answer.
+  final transplanted = <(List<int>, List<int>)>[];
+  Uint8List Function(List<int> target)? onTransplant;
+  final undated = <List<int>>[];
+
+  @override
+  Future<Transplanted> crateApiMetadataTransplantMetadata({
+    required List<int> source,
+    required List<int> target,
+  }) async {
+    transplanted.add((source, target));
+    return Transplanted(bytes: onTransplant!(target), dropped: const []);
+  }
+
+  @override
+  Future<Uint8List> crateApiMetadataStripDates({
+    required List<int> bytes,
+  }) async {
+    undated.add(bytes);
+    return Uint8List.fromList([...bytes, 0xDA]);
+  }
 
   @override
   Future<Transcoded> crateApiCodecTranscode({
@@ -428,6 +451,74 @@ void main() {
       await encode();
       expect(encodes, hasLength(1));
       expect(plugin.calls, isEmpty);
+    });
+
+    // G2 (user decision 2026-12-20): ImageIO refusing the metadata copy after
+    // the tiles is a metadata failure: DarkLib writes the metadata into the
+    // tiles' container, and nothing is redrawn.
+    group('metadata refused after the tiles', () {
+      final tiles = Uint8List.fromList([
+        ...[0, 0, 0, 24],
+        ...'ftypheic'.codeUnits,
+        ...[0, 0, 0, 0],
+        ...'mif1heic'.codeUnits,
+      ]);
+      setUp(() {
+        api.transplanted.clear();
+        api.undated.clear();
+        encodes = [];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          switch (call.method) {
+            // Room for the tiles only: a redraw would be refused.
+            case 'memoryInfo':
+              return {'available': 400 << 20, 'threshold': 100 << 20};
+            case 'encodeImage':
+              encodes.add(call.arguments as Map<Object?, Object?>);
+              throw PlatformException(code: 'metadataPending', details: tiles);
+          }
+          return null;
+        });
+      });
+
+      Future<Object> keepingInfo() async {
+        try {
+          return await ImageEncoder.encode(
+            source: jpeg,
+            target: DefaultFormat.heic,
+            quality: 80,
+            facts: photo,
+            keepMetadata: true,
+            // Swift's own copy, which drops the dates (IMG-12).
+            keepOriginalTime: false,
+            bitDepth: 10,
+          );
+        } on ImageEncodingFailure catch (e) {
+          return e;
+        }
+      }
+
+      test('DarkLib writes it, the dates go, nothing is redrawn', () async {
+        api.onTransplant = (target) => Uint8List.fromList([...target, 0xE1]);
+        final out = await keepingInfo();
+        expect(out, isA<EncodedImage>());
+        expect((out as EncodedImage).bytes, [...tiles, 0xE1, 0xDA]);
+        expect(api.transplanted.single.$1, jpeg);
+        expect(api.transplanted.single.$2, tiles);
+        expect(api.undated, hasLength(1));
+        expect(encodes.map((e) => e['fullFrame']), [false], reason: 'redrawn');
+        expect(
+          MediaDiagnostics.recent.map((d) => d.code),
+          contains(MediaDiagnosticCode.metadataByDarkLib),
+        );
+      });
+
+      test('DarkLib cannot either: the encode fails, no file', () async {
+        api.onTransplant = (_) => throw 'unsupported';
+        final out = await keepingInfo();
+        expect(out, isA<ImageEncodingFailure>());
+        expect(encodes, hasLength(1), reason: 'redrawn');
+        expect(plugin.calls, isEmpty);
+      });
     });
   });
 }
