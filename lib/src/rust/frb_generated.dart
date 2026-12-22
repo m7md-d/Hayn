@@ -2706,8 +2706,8 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   VideoFacts dco_decode_video_facts(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 17)
-      throw Exception('unexpected arr length: expect 17 but see ${arr.length}');
+    if (arr.length != 18)
+      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
     return VideoFacts(
       durationUs: dco_decode_i_64(arr[0]),
       fragmented: dco_decode_bool(arr[1]),
@@ -2726,6 +2726,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       dolbyVision: dco_decode_bool(arr[14]),
       tenBit: dco_decode_bool(arr[15]),
       losslessEdit: dco_decode_bool(arr[16]),
+      losslessTooLong: dco_decode_bool(arr[17]),
     );
   }
 
@@ -3488,6 +3489,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     var var_dolbyVision = sse_decode_bool(deserializer);
     var var_tenBit = sse_decode_bool(deserializer);
     var var_losslessEdit = sse_decode_bool(deserializer);
+    var var_losslessTooLong = sse_decode_bool(deserializer);
     return VideoFacts(
       durationUs: var_durationUs,
       fragmented: var_fragmented,
@@ -3506,6 +3508,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       dolbyVision: var_dolbyVision,
       tenBit: var_tenBit,
       losslessEdit: var_losslessEdit,
+      losslessTooLong: var_losslessTooLong,
     );
   }
 
@@ -4224,6 +4227,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     sse_encode_bool(self.dolbyVision, serializer);
     sse_encode_bool(self.tenBit, serializer);
     sse_encode_bool(self.losslessEdit, serializer);
+    sse_encode_bool(self.losslessTooLong, serializer);
   }
 
   @protected

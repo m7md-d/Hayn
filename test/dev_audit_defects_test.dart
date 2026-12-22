@@ -125,6 +125,7 @@ class _AuditDarkLib extends Fake implements DarkLibApi {
         dolbyVision: false,
         tenBit: false,
         losslessEdit: true,
+        losslessTooLong: false,
       );
 
   @override
@@ -572,6 +573,7 @@ void main() {
         dolbyVision: false,
         tenBit: false,
         losslessEdit: true,
+        losslessTooLong: false,
       );
       expect(
         await VideoFrameTimes.fromTables('/v.mp4', allowHdr: false),
@@ -597,6 +599,7 @@ void main() {
         dolbyVision: true,
         tenBit: true,
         losslessEdit: true,
+        losslessTooLong: false,
       );
       Object? outcome;
       try {

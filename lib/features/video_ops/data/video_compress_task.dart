@@ -165,7 +165,9 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
   TaskType get type => isUpscale
       ? TaskType.upscale
       : request == null
-      ? TaskType.crop
+      // A trim the editor cannot make without re-encoding comes here with
+      // no crop (VID-50).
+      ? (selection.crop == null ? TaskType.trim : TaskType.crop)
       : TaskType.compress;
 
   @override
@@ -325,9 +327,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
         );
         needsTimeRange = true;
       } else {
-        if (crop == null || region == null) {
-          throw VideoFailure.compressionSettings;
-        }
+        if (region == null) throw VideoFailure.compressionSettings;
         final spatial = await rust.videoCropEncodePlan(
           path: input.path,
           encoders: encoders,
@@ -603,12 +603,13 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
         output,
         revision: revision!,
         adjustment: {
-          'crop': [
-            crop!.left.toInt(),
-            crop.top.toInt(),
-            crop.width.toInt(),
-            crop.height.toInt(),
-          ],
+          if (crop != null)
+            'crop': [
+              crop.left.toInt(),
+              crop.top.toInt(),
+              crop.width.toInt(),
+              crop.height.toInt(),
+            ],
           if (selection.trim != null) 'trimUs': [region!.startUs, region.endUs],
         },
       );
@@ -649,7 +650,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
     final suffix = isUpscale
         ? '2x'
         : request == null
-        ? 'crop'
+        ? (selection.crop == null ? 'trim' : 'crop')
         : 'compressed';
     final saved = await GallerySaver.saveVideo(
       output,

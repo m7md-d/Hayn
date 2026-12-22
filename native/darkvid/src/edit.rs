@@ -95,9 +95,13 @@ pub struct VideoInfo {
     pub dolby_vision: bool,
     /// 10-bit or deeper stream (HEVC Main10 and up, H.264 High 10 and up).
     pub ten_bit: bool,
-    /// The editor's rows, samples and groupings together, fit `MAX_SAMPLES`:
-    /// a trim without re-encoding can be made (VID-48).
+    /// The editor can read every track's tables: its rows, samples and
+    /// groupings together, fit `MAX_SAMPLES` (VID-48); `stbl` holds no box
+    /// it does not know, and every edit list has the shape it rewrites
+    /// (VID-50). A trim without re-encoding may still be refused at its cut.
     pub lossless_edit: bool,
+    /// `lossless_edit` is false for the rows alone: the video is too long.
+    pub lossless_too_long: bool,
 }
 
 /// 0 only when nothing says: no `colr` value and no SPS to read. A stream
@@ -384,6 +388,37 @@ fn edit_map(trak: &Node) -> Result<EditMap> {
     })
 }
 
+/// The movie-timescale length of every edit together: what an edit list of
+/// any shape presents (VID-50).
+fn edits_length(trak: &Node) -> Result<EditMap> {
+    let bad = Error::Malformed("elst");
+    let elst = trak
+        .path(&[b"edts", b"elst"])
+        .and_then(Node::payload)
+        .ok_or(bad.clone())?;
+    let wide = fullbox_version(elst)? == 1;
+    let n = u32_at(elst, 4).ok_or(bad.clone())? as usize;
+    let size = if wide { 20 } else { 12 };
+    if elst.len() < 8 + n * size {
+        return Err(bad);
+    }
+    let mut total = 0i64;
+    for i in 0..n {
+        let o = 8 + i * size;
+        let seg = if wide {
+            u64_at(elst, o).unwrap() as i64
+        } else {
+            u32_at(elst, o).unwrap() as i64
+        };
+        total = total.saturating_add(seg.max(0));
+    }
+    Ok(EditMap {
+        empty: 0,
+        media_time: 0,
+        seg: (total > 0).then_some(total),
+    })
+}
+
 fn elst_node(empty: i64, media_time: i64, seg: i64) -> Node {
     let mut entries: Vec<(i64, i64)> = Vec::new();
     if empty > 0 {
@@ -520,6 +555,9 @@ struct Track {
     handler: [u8; 4],
     timescale: u32,
     edit: EditMap,
+    /// The edit list has another shape than [`EditMap`]'s; `edit` then holds
+    /// its whole length alone, for `inspect`'s duration (VID-50).
+    odd_edits: bool,
     /// Rows for the editor; empty when only inspected.
     tables: Tables,
     facts: tables::Facts,
@@ -558,7 +596,7 @@ impl Track {
 fn normalize_video_tail(tracks: &mut [Track], movie_ts: u32) -> Option<usize> {
     let mut videos = tracks.iter().enumerate().filter(|(_, t)| t.is_video());
     let (index, video) = videos.next()?;
-    if videos.next().is_some() {
+    if videos.next().is_some() || video.odd_edits {
         return None;
     }
     let mut audio = tracks.iter().filter(|t| &t.handler == b"soun");
@@ -603,7 +641,9 @@ fn normalize_video_tail(tracks: &mut [Track], movie_ts: u32) -> Option<usize> {
 
 /// The movie's tracks: with their rows when `rows` (the editor), else with
 /// their facts alone (`inspect`). Every track spends from one `budget`.
-fn tracks(moov: &Node, budget: &mut u64, rows: bool) -> Result<Vec<Track>> {
+/// `lenient` (`inspect`, the frame index) reads an edit list the editor
+/// refuses as its length alone, marked `odd_edits` (VID-50).
+fn tracks(moov: &Node, budget: &mut u64, rows: bool, lenient: bool) -> Result<Vec<Track>> {
     let mut out = Vec::new();
     for (at, trak) in moov.children().iter().enumerate() {
         if &trak.typ != b"trak" {
@@ -643,12 +683,17 @@ fn tracks(moov: &Node, budget: &mut u64, rows: bool) -> Result<Vec<Track>> {
         } else {
             (Tables::default(), tables::facts(stbl, budget)?)
         };
+        let (edit, odd_edits) = match edit_map(trak) {
+            Err(Error::Unsupported("edit list")) if lenient => (edits_length(trak)?, true),
+            other => (other?, false),
+        };
         out.push(Track {
             at,
             id,
             handler,
             timescale,
-            edit: edit_map(trak)?,
+            edit,
+            odd_edits,
             tables,
             facts,
         });
@@ -666,7 +711,7 @@ fn read_tracks<R: Read + Seek>(
 ) -> Result<Vec<Track>> {
     let fragmented = !layout.fragments.is_empty();
     let mut budget = MAX_SAMPLES;
-    let mut tracks = tracks(moov, &mut budget, rows || fragmented)?;
+    let mut tracks = tracks(moov, &mut budget, rows || fragmented, !rows)?;
     if !fragmented {
         return Ok(tracks);
     }
@@ -681,7 +726,11 @@ fn read_tracks<R: Read + Seek>(
             continue;
         };
         let tables = &mut track.tables;
-        if !tables.samples.is_empty() || tables.sdtp.is_some() || !tables.groupings.is_empty() {
+        if !tables.samples.is_empty()
+            || tables.sdtp.is_some()
+            || tables.partial_sync.is_some()
+            || !tables.groupings.is_empty()
+        {
             return Err(Error::Unsupported(
                 "fragment track with initial sample tables",
             ));
@@ -1338,20 +1387,21 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
     let trak = &moov.children()[video.at];
     let tk = trak.child(b"tkhd").and_then(Node::payload).unwrap();
     let (rot, _, _) = read_matrix(tk, tkhd(tk)?.matrix_at)?;
-    let e = video_entry(trak)?;
-    let (_, _, vw, vh) = visible(&e)?;
+    let e = facts_entry(trak)?;
+    let (vw, vh) = shown_size(&e)?;
     let (width, height) = if rot.swaps() { (vh, vw) } else { (vw, vh) };
     let codec = e.codec();
+    // A configuration this parser cannot walk leaves the transfer unknown;
+    // a decoder may still read the stream (VID-50).
     let parameter_sets = match (codec, e.config().and_then(Node::payload)) {
-        (Some(c), Some(cfg)) => config_sps(c, cfg)?,
+        (Some(c), Some(cfg)) => config_sps(c, cfg).unwrap_or_default(),
         _ => Vec::new(),
     };
     let first_sps = parameter_sets.first().map(Vec::as_slice);
+    // Only a crop steps by it; a window this parser cannot read does not
+    // stop the facts (VID-50).
     let crop_step = match (codec, first_sps) {
-        (Some(c), Some(s)) => {
-            let w = sps::read_window(c, s)?;
-            w.unit_x.max(w.unit_y)
-        }
+        (Some(c), Some(s)) => sps::read_window(c, s).map_or(1, |w| w.unit_x.max(w.unit_y)),
         _ => 1,
     };
     let frame = video.facts.first_dur as i64;
@@ -1369,6 +1419,11 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
     // An old movie header can outlast every playable track. Editing and
     // compression use the presentation timeline backed by the track edits
     // and samples, including any audio that continues past the last picture.
+    let too_long = tracks
+        .iter()
+        .map(|t| t.facts.count as u64 + t.facts.group_rows)
+        .sum::<u64>()
+        > MAX_SAMPLES;
     let playable_end = tracks
         .iter()
         .filter(|t| t.is_video() || &t.handler == b"soun")
@@ -1406,12 +1461,102 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
             .iter()
             .any(|c| &c.typ == b"dvcC" || &c.typ == b"dvvC"),
         ten_bit: ten_bit(&e),
-        lossless_edit: tracks
-            .iter()
-            .map(|t| t.facts.count as u64 + t.facts.group_rows)
-            .sum::<u64>()
-            <= MAX_SAMPLES,
+        lossless_edit: !too_long && !tracks.iter().any(|t| t.facts.unknown_boxes || t.odd_edits),
+        lossless_too_long: too_long,
     })
+}
+
+/// The video track's sample entry for `inspect`. Several entries (clips
+/// joined by an editor) are read when they describe the same picture: codec,
+/// size, depth and transfer; the facts are then true of every frame. The
+/// editor still refuses them, but only a crop reaches that (VID-50).
+fn facts_entry(trak: &Node) -> Result<Entry> {
+    match video_entry(trak) {
+        Err(Error::Unsupported("several sample descriptions")) => {}
+        other => return other,
+    }
+    let stsd = trak
+        .path(&[b"mdia", b"minf", b"stbl", b"stsd"])
+        .and_then(Node::payload)
+        .ok_or(Error::Malformed("stsd"))?;
+    let n = u32_at(stsd, 4).ok_or(Error::Malformed("stsd"))?;
+    if n > MAX_ENTRIES {
+        return Err(Error::Unsupported("several sample descriptions"));
+    }
+    let picture = |e: &Entry| {
+        let sps = match (e.codec(), e.config().and_then(Node::payload)) {
+            (Some(c), Some(cfg)) => config_sps(c, cfg)
+                .ok()
+                .and_then(|s| s.into_iter().next())
+                .map(|s| (c, s)),
+            _ => None,
+        };
+        let transfer = transfer_of(e, sps.as_ref().map(|(c, s)| (*c, s.as_slice())));
+        (e.typ, e.width(), e.height(), ten_bit(e), transfer)
+    };
+    let mut at = 8;
+    let mut first: Option<Entry> = None;
+    for _ in 0..n {
+        let (typ, hl, total) = header(stsd, at)?;
+        let p = stsd
+            .get(at + hl..at + total)
+            .ok_or(Error::Malformed("stsd"))?;
+        if p.len() < VISUAL_FIXED {
+            return Err(Error::Malformed("visual sample entry"));
+        }
+        let e = Entry {
+            typ,
+            fixed: p[..VISUAL_FIXED].to_vec(),
+            children: Node::parse_all(&p[VISUAL_FIXED..])?,
+        };
+        match &first {
+            None => first = Some(e),
+            Some(f) if picture(f) == picture(&e) => {}
+            Some(_) => return Err(Error::Unsupported("several sample descriptions")),
+        }
+        at += total;
+    }
+    first.ok_or(Error::Malformed("stsd"))
+}
+
+/// Sample entries `inspect` compares before it reads several.
+const MAX_ENTRIES: u32 = 64;
+
+/// The picture's shown size for `inspect`: the clean aperture's, the stream
+/// window's, else the entry's. Unlike [`visible`], an aperture whose centre
+/// falls between pixels, or a stream window this parser cannot read, does not
+/// refuse the file: only a crop needs where the picture sits (VID-50).
+fn shown_size(e: &Entry) -> Result<(i64, i64)> {
+    match read_clap(e) {
+        Ok(Some((_, _, w, h))) => return Ok((w, h)),
+        Ok(None) => {}
+        Err(Error::Unsupported(_)) => {
+            // The size alone, when it is whole pixels.
+            let p = e
+                .children
+                .iter()
+                .find(|c| &c.typ == b"clap")
+                .and_then(Node::payload)
+                .ok_or(Error::Malformed("clap"))?;
+            let ratio = |i: usize| -> Result<(i64, i64)> {
+                let n = u32_at(p, i * 8).ok_or(Error::Malformed("clap"))? as i32 as i64;
+                let d = u32_at(p, i * 8 + 4).ok_or(Error::Malformed("clap"))? as i32 as i64;
+                Ok((n, d))
+            };
+            let (w, h) = (ratio(0)?, ratio(1)?);
+            if w.1 <= 0 || h.1 <= 0 || w.0 % w.1 != 0 || h.0 % h.1 != 0 {
+                return Err(Error::Unsupported("fractional clean aperture"));
+            }
+            return Ok((w.0 / w.1, h.0 / h.1));
+        }
+        Err(other) => return Err(other),
+    }
+    if let Ok(Some(w)) = stream_window(e) {
+        if (w.width(), w.height()) != (e.width(), e.height()) {
+            return Ok((w.width() as i64, w.height() as i64));
+        }
+    }
+    Ok((e.width() as i64, e.height() as i64))
 }
 
 /// When each video frame is shown, in microseconds from the start of the
@@ -1432,7 +1577,7 @@ pub fn frame_times<R: Read + Seek>(src: &mut R) -> Result<Option<Vec<i64>>> {
     let (moov, ts, _) = movie(&layout)?;
     // Every track's handler and edits, without rows; then the video's times.
     let mut budget = MAX_SAMPLES;
-    let tracks = match tracks(&moov, &mut budget, false) {
+    let tracks = match tracks(&moov, &mut budget, false, true) {
         Ok(tracks) => tracks,
         Err(Error::Unsupported(_)) => return Ok(None),
         Err(e) => return Err(e),
@@ -1441,7 +1586,7 @@ pub fn frame_times<R: Read + Seek>(src: &mut R) -> Result<Option<Vec<i64>>> {
     let (Some(video), None) = (videos.next(), videos.next()) else {
         return Ok(None);
     };
-    if tracks.iter().any(|t| t.edit.empty != 0) {
+    if tracks.iter().any(|t| t.edit.empty != 0 || t.odd_edits) {
         return Ok(None);
     }
     let shown = video
@@ -2084,6 +2229,7 @@ mod tail_tests {
                 media_time: 0,
                 seg: Some(duration),
             },
+            odd_edits: false,
             tables: Tables {
                 samples: times
                     .iter()
@@ -2101,6 +2247,7 @@ mod tail_tests {
                 had_ctts: true,
                 had_stss: false,
                 sdtp: None,
+                partial_sync: None,
                 groupings: Vec::new(),
                 dropped_groups: 0,
             },

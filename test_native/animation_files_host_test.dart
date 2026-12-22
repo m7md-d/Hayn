@@ -13,8 +13,9 @@ import 'package:image/image.dart' as img;
 void main() {
   setUpAll(() async {
     const path = String.fromEnvironment('DARKLIB_TEST_LIBRARY');
-    if (path.isEmpty)
+    if (path.isEmpty) {
       fail('Set DARKLIB_TEST_LIBRARY to the compiled host library');
+    }
     await DarkLib.init(externalLibrary: ExternalLibrary.open(path));
   });
 

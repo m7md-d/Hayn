@@ -43,6 +43,10 @@ pub struct Tables {
     pub had_stss: bool,
     /// One `sdtp` byte per sample, when present.
     pub sdtp: Option<Vec<u8>>,
+    /// Which samples QuickTime's `stps` lists as partial sync samples (an
+    /// intra picture a decoder may start from once it drops what leads it),
+    /// when present. Not cut points: those are `stss`'s alone (VID-50).
+    pub partial_sync: Option<Vec<bool>>,
     pub groupings: Vec<Grouping>,
     /// Apple `csgm` boxes that did not decode and are not carried (each a
     /// playback hint, not needed to decode; see `parse_csgm`).
@@ -70,9 +74,9 @@ fn count(p: &[u8], o: usize, entry: usize, why: &'static str) -> Result<usize> {
 
 /// Boxes a kept-subset rewrite understands. Anything else in `stbl` carries
 /// per-sample data this editor would leave stale, so it refuses the file.
-const KNOWN: [&[u8; 4]; 13] = [
+const KNOWN: [&[u8; 4]; 14] = [
     b"stsd", b"stts", b"ctts", b"stss", b"stsz", b"stsc", b"stco", b"co64", b"sdtp", b"sbgp",
-    b"sgpd", b"cslg", b"csgm",
+    b"sgpd", b"cslg", b"csgm", b"stps",
 ];
 
 /// What `inspect` needs from a track's samples, gathered as they pass, so a
@@ -95,6 +99,9 @@ pub struct Facts {
     /// Rows the editor would add for the `sbgp`/`csgm` groupings, one per
     /// sample each; counted by `inspect`, which builds none (VID-48).
     pub group_rows: u64,
+    /// `stbl` holds a box the editor does not know: `inspect` reads the
+    /// facts from the tables it knows, and the editor refuses (VID-50).
+    pub unknown_boxes: bool,
 }
 
 impl Facts {
@@ -230,9 +237,16 @@ fn walk(
     build: bool,
     mut times: Option<&mut Vec<i64>>,
 ) -> Result<(Tables, Facts)> {
+    // The editor would leave an unknown box's per-sample data stale, and
+    // the frame index would not know what it says of timing; `inspect`
+    // needs only the tables it knows (VID-50).
+    let mut unknown_boxes = false;
     for c in stbl.children() {
         if !KNOWN.contains(&&c.typ) {
-            return Err(Error::Unsupported("video sample table box"));
+            if build || times.is_some() {
+                return Err(Error::Unsupported("video sample table box"));
+            }
+            unknown_boxes = true;
         }
     }
     let p = |t: &[u8; 4]| stbl.child(t).and_then(Node::payload);
@@ -296,6 +310,29 @@ fn walk(
         }
     }
 
+    // Partial sync samples (stps): checked like stss, kept for the rewrite.
+    let partial_sync = match p(b"stps") {
+        Some(stps) => {
+            let n = count(stps, 4, 4, "stps")?;
+            let mut marks = if build {
+                vec![false; total]
+            } else {
+                Vec::new()
+            };
+            for e in 0..n {
+                let s = u32_at(stps, 8 + e * 4).unwrap() as usize;
+                if s == 0 || s > total {
+                    return Err(bad("stps index"));
+                }
+                if build {
+                    marks[s - 1] = true;
+                }
+            }
+            build.then_some(marks)
+        }
+        None => None,
+    };
+
     // Chunk offsets (stco / co64).
     let offsets: Vec<u64> = if let Some(stco) = p(b"stco") {
         let n = count(stco, 4, 4, "stco")?;
@@ -327,7 +364,10 @@ fn walk(
     if build {
         samples.reserve_exact(total);
     }
-    let mut facts = Facts::default();
+    let mut facts = Facts {
+        unknown_boxes,
+        ..Facts::default()
+    };
     let mut dts = 0i64;
     let mut i = 0usize;
     'chunks: for (r, &(first, per, sdi)) in runs.iter().enumerate() {
@@ -433,6 +473,7 @@ fn walk(
             had_ctts,
             had_stss,
             sdtp,
+            partial_sync,
             groupings,
             dropped_groups,
         },
@@ -617,6 +658,20 @@ pub fn write(stbl: &mut Node, t: &Tables, keep: &[usize], sizes: &[u32], chunks:
                 let s = t.sdtp.as_ref().unwrap();
                 let bytes: Vec<u8> = keep.iter().map(|&i| s[i]).collect();
                 out.push(Node::data(b"sdtp", fullbox(0, &bytes)));
+            }
+            // Renumbered for the kept samples; gone when none is kept.
+            b"stps" => {
+                let marks = t.partial_sync.as_ref().unwrap();
+                let nums: Vec<u32> = (0..keep.len())
+                    .filter(|&i| marks[keep[i]])
+                    .map(|i| i as u32 + 1)
+                    .collect();
+                if !nums.is_empty() {
+                    let mut b = (nums.len() as u32).to_be_bytes().to_vec();
+                    nums.iter()
+                        .for_each(|n| b.extend_from_slice(&n.to_be_bytes()));
+                    out.push(Node::data(b"stps", fullbox(0, &b)));
+                }
             }
             // Groupings from `sbgp` and decoded `csgm` are all written as
             // `sbgp`, where the first of them stood.

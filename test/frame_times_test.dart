@@ -44,6 +44,7 @@ class _Api extends Fake implements DarkLibApi {
       dolbyVision: false,
       tenBit: false,
       losslessEdit: true,
+      losslessTooLong: false,
     );
   }
 }

@@ -36,8 +36,11 @@ pub struct VideoFacts {
     pub transfer: u8,
     pub dolby_vision: bool,
     pub ten_bit: bool,
-    /// A trim without re-encoding fits the editor's row limit (VID-48).
+    /// The editor can trim without re-encoding: its rows fit (VID-48), and
+    /// it knows every sample table box and edit list (VID-50).
     pub lossless_edit: bool,
+    /// `lossless_edit` is false because the video is too long (VID-48).
+    pub lossless_too_long: bool,
 }
 
 /// The device's hardware video encoders, as the platform reports them.
@@ -295,6 +298,7 @@ pub fn video_facts(path: String) -> Result<VideoFacts, String> {
         dolby_vision: i.dolby_vision,
         ten_bit: i.ten_bit,
         lossless_edit: i.lossless_edit,
+        lossless_too_long: i.lossless_too_long,
     })
 }
 

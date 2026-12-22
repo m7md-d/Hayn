@@ -853,3 +853,273 @@ fn frame_times_leave_a_delayed_track_to_a_decoder() {
         None
     );
 }
+
+// ─── VID-50: what only the editor refuses does not stop `inspect` ─────────
+
+/// `b` with its `moov` (the last box in these fixtures) replaced by `m`.
+fn with_moov(b: &[u8], m: &Node) -> Vec<u8> {
+    let (_, p, s) = top(b).into_iter().find(|t| &t.0 == b"moov").unwrap();
+    assert_eq!(p + s, b.len(), "moov last: sample offsets stay");
+    let mut out = b[..p].to_vec();
+    out.extend(m.to_bytes());
+    out
+}
+
+fn video_mut(m: &mut Node) -> &mut Node {
+    m.children_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|t| &t.typ == b"trak" && &handler(t) == b"vide")
+        .unwrap()
+}
+
+/// Apple's software H.264 encoder (the iOS simulator's; AVAssetWriter on
+/// macOS 27 with hardware off) writes `stps` for the picture after a filler
+/// frame. Its marks are read, and a trim renumbers them for the samples it
+/// keeps (fixture: tests/fixtures/README.md).
+#[test]
+fn vid50_partial_sync_samples_are_read_and_renumbered() {
+    let src = fixture("video_apple_sw_stps.mp4");
+    let src_tables = samples(video(&moov(&src)));
+    let marks = src_tables
+        .partial_sync
+        .clone()
+        .expect("stps in the fixture");
+    let marked: Vec<usize> = (0..marks.len()).filter(|&i| marks[i]).collect();
+    assert_eq!(
+        marked,
+        vec![1],
+        "the second sample, as AVFoundation wrote it"
+    );
+    let info = inspect(&mut Cursor::new(&src)).unwrap();
+    assert!(info.lossless_edit && !info.lossless_too_long);
+    assert_eq!((info.width, info.height), (320, 180));
+    assert_eq!(
+        darkvid::frame_times(&mut Cursor::new(&src))
+            .unwrap()
+            .map(|t| t.len()),
+        Some(31)
+    );
+
+    let (out, _) = run(
+        &src,
+        &EditPlan {
+            trim: Some((0, 500_000)),
+            crop: None,
+            cover: None,
+        },
+    );
+    let kept = samples(video(&moov(&out)));
+    let out_marks = kept
+        .partial_sync
+        .expect("a kept partial sync sample keeps stps");
+    assert_eq!(out_marks.len(), kept.samples.len());
+    for (s, &mark) in kept.samples.iter().zip(&out_marks) {
+        let bytes = sample_bytes(&out, s);
+        let i = src_tables
+            .samples
+            .iter()
+            .position(|o| sample_bytes(&src, o) == bytes)
+            .unwrap();
+        assert_eq!(mark, marks[i], "sample {i} keeps its mark");
+    }
+    assert!(inspect(&mut Cursor::new(&out)).unwrap().lossless_edit);
+}
+
+/// A box no table here knows: the facts come from the tables known, the
+/// editor and the frame index refuse it as before.
+#[test]
+fn vid50_an_unknown_table_box_stops_the_editor_not_the_facts() {
+    let src = fixture("video_apple_sw_stps.mp4");
+    let known = inspect(&mut Cursor::new(&src)).unwrap();
+    let mut unknown = src.clone();
+    let at = unknown.windows(4).position(|w| w == b"stps").unwrap();
+    unknown[at..at + 4].copy_from_slice(b"zzzz");
+    let info = inspect(&mut Cursor::new(&unknown)).unwrap();
+    assert!(!info.lossless_edit && !info.lossless_too_long);
+    assert_eq!(
+        (
+            info.duration_us,
+            info.width,
+            info.height,
+            info.fps,
+            info.video_bitrate
+        ),
+        (
+            known.duration_us,
+            known.width,
+            known.height,
+            known.fps,
+            known.video_bitrate
+        )
+    );
+    let mut out = Vec::new();
+    let plan = EditPlan {
+        trim: Some((0, 500_000)),
+        crop: None,
+        cover: None,
+    };
+    assert!(matches!(
+        edit(&mut Cursor::new(&unknown), &mut out, &plan, &mut |_| true),
+        Err(Error::Unsupported("video sample table box"))
+    ));
+    assert!(darkvid::frame_times(&mut Cursor::new(&unknown)).is_err());
+}
+
+/// An SPS this parser cannot read: the entry's size, no transfer known, a
+/// crop step of 1; nothing refused.
+#[test]
+fn vid50_an_unreadable_stream_window_leaves_the_entry_size() {
+    let src = fixture("video_x264_bf.mp4");
+    let known = inspect(&mut Cursor::new(&src)).unwrap();
+    let mut odd = src.clone();
+    let avcc = odd.windows(4).position(|w| w == b"avcC").unwrap() + 4;
+    let len = u16::from_be_bytes([odd[avcc + 6], odd[avcc + 7]]) as usize;
+    let sps = avcc + 8;
+    // NAL header, profile, constraints and level stay; the rest reads as
+    // an endless Exp-Golomb prefix.
+    odd[sps + 4..sps + len].fill(0);
+    let info = inspect(&mut Cursor::new(&odd)).unwrap();
+    assert_eq!((info.width, info.height), (known.width, known.height));
+    assert_eq!((info.crop_step, info.transfer), (1, 0));
+    assert!(info.lossless_edit, "a trim does not read the SPS");
+}
+
+/// A clean aperture whose centre falls between pixels: its size is the
+/// picture's; only a crop would need where it sits.
+#[test]
+fn vid50_a_clean_aperture_between_pixels_keeps_its_size() {
+    let crop = CropRequest {
+        x: 100,
+        y: 20,
+        w: 160,
+        h: 120,
+        method: CropMethod::CleanAperture,
+    };
+    let (cropped, _) = run(
+        &fixture("video_x264_bf.mp4"),
+        &EditPlan {
+            trim: None,
+            crop: Some(crop),
+            cover: None,
+        },
+    );
+    let mut half = cropped.clone();
+    let clap = half.windows(4).position(|w| w == b"clap").unwrap() + 4;
+    let (n, d) = (
+        u32_at(&half, clap + 16).unwrap(),
+        u32_at(&half, clap + 20).unwrap(),
+    );
+    darkvid::boxes::put_u32(&mut half, clap + 16, (n as i32 * 2 + 1) as u32);
+    darkvid::boxes::put_u32(&mut half, clap + 20, d * 2);
+    let info = inspect(&mut Cursor::new(&half)).unwrap();
+    assert_eq!((info.width, info.height), (160, 120));
+    let plan = EditPlan {
+        trim: None,
+        crop: Some(CropRequest {
+            x: 0,
+            y: 0,
+            w: 80,
+            h: 60,
+            ..crop
+        }),
+        cover: None,
+    };
+    assert!(matches!(
+        edit(&mut Cursor::new(&half), &mut Vec::new(), &plan, &mut |_| {
+            true
+        }),
+        Err(Error::Unsupported("fractional clean aperture"))
+    ));
+}
+
+/// Two sample entries for the same picture (clips joined by an editor) give
+/// the facts of one; entries for different pictures are still refused.
+#[test]
+fn vid50_identical_sample_entries_are_read_different_ones_refused() {
+    let src = fixture("video_x264_bf.mp4");
+    let known = inspect(&mut Cursor::new(&src)).unwrap();
+    let twice = |change: &dyn Fn(&mut [u8])| {
+        let mut m = moov(&src);
+        let stsd = video_mut(&mut m)
+            .path_mut(&[b"mdia", b"minf", b"stbl", b"stsd"])
+            .unwrap()
+            .payload_mut()
+            .unwrap();
+        let mut entry = stsd[8..].to_vec();
+        change(&mut entry);
+        stsd.extend(entry);
+        darkvid::boxes::put_u32(stsd, 4, 2);
+        with_moov(&src, &m)
+    };
+    let same = inspect(&mut Cursor::new(twice(&|_| {}))).unwrap();
+    assert_eq!(
+        (
+            same.duration_us,
+            same.width,
+            same.height,
+            same.codec,
+            same.transfer
+        ),
+        (
+            known.duration_us,
+            known.width,
+            known.height,
+            known.codec.clone(),
+            known.transfer
+        )
+    );
+    // The second entry 16 pixels wider (width at byte 24 of the visual
+    // entry's fields, after its 8-byte header).
+    let wider = twice(&|e| {
+        let w = u16::from_be_bytes([e[32], e[33]]) + 16;
+        e[32..34].copy_from_slice(&w.to_be_bytes());
+    });
+    assert!(matches!(
+        inspect(&mut Cursor::new(wider)),
+        Err(Error::Unsupported("several sample descriptions"))
+    ));
+}
+
+/// Two shown stretches of one media (cut in QuickTime without re-encoding):
+/// `inspect` gives their length, the editor and the frame index leave it.
+#[test]
+fn vid50_an_edit_list_the_editor_cannot_rewrite_gives_its_length() {
+    let src = fixture("video_x264_bf.mp4");
+    let mut m = moov(&src);
+    let movie_ts = timescale(m.child(b"mvhd").unwrap().payload().unwrap());
+    for t in m
+        .children_mut()
+        .unwrap()
+        .iter_mut()
+        .filter(|t| &t.typ == b"trak")
+    {
+        let media_ts = mdhd_ts(t) as i64;
+        let mut elst = vec![0, 0, 0, 0, 0, 0, 0, 2];
+        // 0.5 s from 0, then 0.75 s from 2 s: 1.25 s in all.
+        for (seg, at) in [(movie_ts / 2, 0), (movie_ts * 3 / 4, 2 * media_ts)] {
+            elst.extend_from_slice(&seg.to_be_bytes());
+            elst.extend_from_slice(&(at as u32).to_be_bytes());
+            elst.extend_from_slice(&[0, 1, 0, 0]);
+        }
+        let kids = t.children_mut().unwrap();
+        kids.retain(|n| &n.typ != b"edts");
+        kids.insert(1, Node::container(b"edts", vec![Node::data(b"elst", elst)]));
+    }
+    let odd = with_moov(&src, &m);
+    let info = inspect(&mut Cursor::new(&odd)).unwrap();
+    assert_eq!(info.duration_us, 1_250_000);
+    assert!(!info.lossless_edit && !info.lossless_too_long);
+    assert_eq!(darkvid::frame_times(&mut Cursor::new(&odd)).unwrap(), None);
+    let plan = EditPlan {
+        trim: Some((0, 500_000)),
+        crop: None,
+        cover: None,
+    };
+    assert!(matches!(
+        edit(&mut Cursor::new(&odd), &mut Vec::new(), &plan, &mut |_| {
+            true
+        }),
+        Err(Error::Unsupported("edit list"))
+    ));
+}

@@ -86,6 +86,7 @@ VideoFacts _facts() => VideoFacts(
   dolbyVision: false,
   tenBit: false,
   losslessEdit: true,
+  losslessTooLong: false,
 );
 
 void main() {

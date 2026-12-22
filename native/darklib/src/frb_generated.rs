@@ -2811,6 +2811,7 @@ impl SseDecode for crate::api::video::VideoFacts {
         let mut var_dolbyVision = <bool>::sse_decode(deserializer);
         let mut var_tenBit = <bool>::sse_decode(deserializer);
         let mut var_losslessEdit = <bool>::sse_decode(deserializer);
+        let mut var_losslessTooLong = <bool>::sse_decode(deserializer);
         return crate::api::video::VideoFacts {
             duration_us: var_durationUs,
             fragmented: var_fragmented,
@@ -2829,6 +2830,7 @@ impl SseDecode for crate::api::video::VideoFacts {
             dolby_vision: var_dolbyVision,
             ten_bit: var_tenBit,
             lossless_edit: var_losslessEdit,
+            lossless_too_long: var_losslessTooLong,
         };
     }
 }
@@ -3622,6 +3624,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::video::VideoFacts {
             self.dolby_vision.into_into_dart().into_dart(),
             self.ten_bit.into_into_dart().into_dart(),
             self.lossless_edit.into_into_dart().into_dart(),
+            self.lossless_too_long.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -4313,6 +4316,7 @@ impl SseEncode for crate::api::video::VideoFacts {
         <bool>::sse_encode(self.dolby_vision, serializer);
         <bool>::sse_encode(self.ten_bit, serializer);
         <bool>::sse_encode(self.lossless_edit, serializer);
+        <bool>::sse_encode(self.lossless_too_long, serializer);
     }
 }
 

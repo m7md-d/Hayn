@@ -24,3 +24,7 @@ ffmpeg -f lavfi -i testsrc=size=64x64:rate=30 -frames:v 3 -c:v libx264 -preset u
 ```
 
 يقرأ `ffprobe` منها `color_transfer=smpte2084` (من التيار)، وهو المرجع المستقل لقراءة DarkVid.
+
+## عينة `stps` من مرمّز Apple البرمجي (VID-50)
+
+`video_apple_sw_stps.mp4` ثانية واحدة 320×180 بـ30 إطارًا/ث بلا صوت (2026-12-22). مصدرها `testsrc2` بـ`libx264` مع صوت، ثم الصورة متأخرة 66.7 ms عن الصوت (`-itsoffset 0.066667`) فتبدأ بفراغ في قائمة التعديل. رُمّزت بـ`AVAssetReader` ثم `AVAssetWriter` (H.264 High AutoLevel و300,000 bit/s وإعادة الترتيب) على macOS 27 بالمرمّز البرمجي (`kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder = false`)، كما يرمّز محاكي iOS. الناتج: إطار ملء أسود IDR عند 0، ثم صورة I غير IDR مسجلة في `stps` (العينة 2)، و31 إطارًا يعدّها `ffprobe`.

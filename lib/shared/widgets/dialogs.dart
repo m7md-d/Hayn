@@ -136,15 +136,17 @@ class _HaynConfirmDialog extends StatelessWidget {
               textAlign: TextAlign.center,
               style: theme.textTheme.headlineLarge,
             ),
-            const SizedBox(height: AppSpacing.s2),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: hc.text2,
-                height: 1.5,
+            if (message.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.s2),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: hc.text2,
+                  height: 1.5,
+                ),
               ),
-            ),
+            ],
             const SizedBox(height: AppSpacing.lg),
             Row(
               children: [

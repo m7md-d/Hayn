@@ -11,6 +11,7 @@ import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/core/isolates/media_task.dart';
+import 'package:hayn/features/video_ops/data/video_compress_task.dart';
 import 'package:hayn/features/video_ops/presentation/video_editor_screen.dart';
 import 'package:hayn/features/video_ops/presentation/widgets/video_trim_controls.dart';
 import 'package:hayn/src/rust/api/video.dart';
@@ -22,6 +23,7 @@ import 'package:hayn/src/rust/frb_generated.dart';
 
 class _Api extends Fake implements DarkLibApi {
   bool lossless = false;
+  bool tooLong = true;
 
   @override
   Future<VideoFacts> crateApiVideoVideoFacts({required String path}) async =>
@@ -43,6 +45,7 @@ class _Api extends Fake implements DarkLibApi {
         dolbyVision: false,
         tenBit: false,
         losslessEdit: lossless,
+        losslessTooLong: !lossless && tooLong,
       );
 
   @override
@@ -97,11 +100,13 @@ void main() {
   Future<_Runner> openAndTrim(
     WidgetTester tester, {
     required bool lossless,
+    bool tooLong = true,
   }) async {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     api.lossless = lossless;
+    api.tooLong = tooLong;
     final runner = _Runner();
     await tester.pumpWidget(
       ProviderScope(
@@ -164,4 +169,45 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 10)); // the queued snack
   });
+
+  // VID-50: a file the editor cannot rewrite (an unknown sample table box,
+  // an edit list of another shape) offers the trim re-encoded.
+  for (final go in [false, true]) {
+    testWidgets(
+      'a file it cannot rewrite: ${go ? 'continue re-encodes' : 'close queues nothing'}',
+      (tester) async {
+        final runner = await openAndTrim(
+          tester,
+          lossless: false,
+          tooLong: false,
+        );
+        await tester.tap(
+          find.descendant(
+            of: find.byType(HaynModalAppBar),
+            matching: find.text('حفظ'),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          find.text('لا يمكن تنفيذ العملية بدون إعادة ترميز'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('من جدك'), findsNothing);
+        await tester.tap(find.text(go ? 'متابعة' : 'إغلاق'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(Dialog), findsNothing);
+        if (!go) {
+          expect(runner.queued, isEmpty);
+          return;
+        }
+        expect(runner.queued, hasLength(1));
+        final task = runner.queued.single as VideoCompressTask;
+        expect(task.type, TaskType.trim);
+        expect(task.selection.crop, isNull);
+        expect(task.selection.trim, isNotNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 10)); // the queued snack
+      },
+    );
+  }
 }

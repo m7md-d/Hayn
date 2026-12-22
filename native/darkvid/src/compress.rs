@@ -315,6 +315,7 @@ mod tests {
             dolby_vision: true,
             ten_bit: true,
             lossless_edit: true,
+            lossless_too_long: false,
         }
     }
 

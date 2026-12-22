@@ -380,8 +380,12 @@ class VideoFacts {
   final bool dolbyVision;
   final bool tenBit;
 
-  /// A trim without re-encoding fits the editor's row limit (VID-48).
+  /// The editor can trim without re-encoding: its rows fit (VID-48), and
+  /// it knows every sample table box and edit list (VID-50).
   final bool losslessEdit;
+
+  /// `lossless_edit` is false because the video is too long (VID-48).
+  final bool losslessTooLong;
 
   const VideoFacts({
     required this.durationUs,
@@ -401,6 +405,7 @@ class VideoFacts {
     required this.dolbyVision,
     required this.tenBit,
     required this.losslessEdit,
+    required this.losslessTooLong,
   });
 
   @override
@@ -421,7 +426,8 @@ class VideoFacts {
       transfer.hashCode ^
       dolbyVision.hashCode ^
       tenBit.hashCode ^
-      losslessEdit.hashCode;
+      losslessEdit.hashCode ^
+      losslessTooLong.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -444,7 +450,8 @@ class VideoFacts {
           transfer == other.transfer &&
           dolbyVision == other.dolbyVision &&
           tenBit == other.tenBit &&
-          losslessEdit == other.losslessEdit;
+          losslessEdit == other.losslessEdit &&
+          losslessTooLong == other.losslessTooLong;
 }
 
 enum VideoQuality { high, medium, low }

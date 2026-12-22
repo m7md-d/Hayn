@@ -341,7 +341,22 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     // Past the editor's row limit, a trim without re-encoding cannot be made:
     // said before anything is queued (VID-48, the user's wording).
     final facts = _facts;
-    if (selection.crop == null && facts != null && !facts.losslessEdit) {
+    var reencode = false;
+    if (selection.crop == null &&
+        facts != null &&
+        !facts.losslessEdit &&
+        !facts.losslessTooLong) {
+      // A file the editor cannot rewrite: the user may trim it re-encoded
+      // (VID-50, the user's decision).
+      reencode = await showHaynConfirm(
+        context: context,
+        title: l.videoLosslessTooLong,
+        message: '',
+        confirmLabel: l.commonContinue,
+        cancelLabel: l.commonClose,
+      );
+      if (!reencode || !mounted) return;
+    } else if (selection.crop == null && facts != null && !facts.losslessEdit) {
       final d = Duration(microseconds: facts.durationUs);
       final clock = [
         '${d.inHours}',
@@ -356,7 +371,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
       );
       return;
     }
-    final task = selection.crop == null
+    final task = selection.crop == null && !reencode
         ? VideoEditTask(
             assetId: widget.assetId,
             trim: selection.trim!,
