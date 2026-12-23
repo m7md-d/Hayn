@@ -1,0 +1,17 @@
+[package]
+name = "avif_bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Speed, memory, size and quality of DarkLib's AVIF path. Not shipped."
+
+[dependencies]
+darklib = { path = "../../native/darklib" }
+libc = "0.2"
+# The metric's reference port in Rust (BSD-2-Clause).
+ssimulacra2 = "0.5.1"
+
+# Patches are read from the top package only, so DarkLib's is repeated here:
+# the bench must decode with the rav1d that ships.
+[patch.crates-io]
+rav1d = { git = "https://github.com/memorysafety/rav1d", rev = "1cdd04065421c51acf1900a5fbb03dcd4da344ed" }
