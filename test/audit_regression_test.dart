@@ -663,6 +663,8 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       SharedPreferences.setMockInitialValues({});
+      final db = MediaIndexDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
       final thumb = Uint8List.fromList(
         img.encodePng(img.Image(width: 40, height: 30)),
       );
@@ -672,7 +674,10 @@ void main() {
       final runner = _CapturingTaskRunner();
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [taskRunnerProvider.overrideWith(() => runner)],
+          overrides: [
+            taskRunnerProvider.overrideWith(() => runner),
+            mediaIndexDatabaseProvider.overrideWithValue(db),
+          ],
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
@@ -778,6 +783,8 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       SharedPreferences.setMockInitialValues({});
+      final db = MediaIndexDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
       final thumb = Uint8List.fromList(
         img.encodePng(img.Image(width: 40, height: 30)),
       );
@@ -786,6 +793,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [mediaIndexDatabaseProvider.overrideWithValue(db)],
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
@@ -821,6 +829,8 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       SharedPreferences.setMockInitialValues({});
+      final db = MediaIndexDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
       final thumb = Uint8List.fromList(
         img.encodePng(img.Image(width: 40, height: 30)),
       );
@@ -829,6 +839,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [mediaIndexDatabaseProvider.overrideWithValue(db)],
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/core/darklib/darklib.dart';
+import 'package:hayn/core/isolates/heavy_work.dart';
 import 'package:hayn/core/isolates/media_task.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/data/index/index_providers.dart';
@@ -24,6 +25,8 @@ import 'package:hayn/src/rust/frb_generated.dart';
 import 'package:image/image.dart' as img;
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/pump_until.dart';
 
 // UI-67: saving an upscaled photo says an upscale was queued, not a
 // compression; compressing still says compression.
@@ -101,6 +104,8 @@ void main() {
     await DarkLibCore.ensureReady();
   });
   setUp(() {
+    // A test that ends inside a job would hold the next one's.
+    HeavyWork.instance = HeavyWork();
     SharedPreferences.setMockInitialValues({});
     AssetEntityCache.put('photo', _Asset());
     messenger.setMockMethodCallHandler(upscaler, (_) async => null);
@@ -151,13 +156,15 @@ void main() {
         ),
       );
       await tester.tap(find.text('open'));
-      for (var i = 0; i < 15; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
-        await tester.pump(const Duration(milliseconds: 200));
-      }
-      await tester.tap(find.byType(HaynPrimaryButton).last);
+      final buttons = find.byType(HaynPrimaryButton);
+      await pumpUntil(
+        tester,
+        () =>
+            buttons.evaluate().isNotEmpty &&
+            tester.widget<HaynPrimaryButton>(buttons.last).onPressed != null,
+      );
+      await tester.pump(const Duration(milliseconds: 400)); // the page's slide
+      await tester.tap(buttons.last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 

@@ -7,7 +7,7 @@
 <p align="center">A lightweight app alongside your photo library, with versatile tools to compress, upscale, and edit your photos and videos.</p>
 
 <p align="center">
-  <img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-1D4ED8">
+  <img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-1D4ED8">
   <img alt="Flutter 3.50" src="https://img.shields.io/badge/Flutter-3.50-02569B?logo=flutter&logoColor=white">
   <img alt="Dart 3.13+" src="https://img.shields.io/badge/Dart-3.13%2B-0175C2?logo=dart&logoColor=white">
   <img alt="Rust media core" src="https://img.shields.io/badge/media%20core-Rust-B7410E?logo=rust&logoColor=white">
@@ -31,8 +31,8 @@ it, or save a copy. The rest save a new item.
 
 ## Status
 
-Version 1.0.0, in App Store review. There is no Android store release; it
-builds from source, for arm64 phones.
+[Hayn on the App Store](https://apps.apple.com/sa/app/hayn-%D9%87%D9%8A%D9%86/id6846841615).
+There is no Android store release; it builds from source, for arm64 phones.
 
 Open defects and their state are in [docs/14-ISSUES.md](docs/14-ISSUES.md) (in
 Arabic).
@@ -65,8 +65,11 @@ the expected saving before anything runs.
 
 - **Compress and convert** to AVIF, HEIC (HEIF on Android), WebP, JPEG or PNG,
   next to the original for comparison. **Auto** picks HEIC on iPhone and HEIF
-  on Android; **Advanced** sets the format, quality and size.
-- **Upscale** to twice the width and height, for photos under 24 megapixels.
+  on Android; **Advanced** sets the format, quality and dimensions.
+- **Reduce the dimensions** with a slider that shows the resulting size and
+  settles on common ones such as 1080 and 720.
+- **Upscale** to twice the width and height. Photos above 24 megapixels need a
+  switch in Advanced settings.
 - **Crop**, rotate and flip, with a free or fixed aspect ratio.
 - **Clean data**: remove EXIF, location and other metadata.
 
@@ -74,6 +77,10 @@ the expected saving before anything runs.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/compress-dark.png">
     <img src="docs/screenshots/compress-light.png" width="300" alt="A photo compared with its compressed version">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dimensions-dark.png">
+    <img src="docs/screenshots/dimensions-light.png" width="300" alt="Advanced compression, with the quality and dimensions sliders">
   </picture>
 </p>
 
@@ -104,11 +111,13 @@ existing ones.
 
 ### Tasks and settings
 
-Long jobs run in a queue, with progress and cancel.
+Long jobs run in a queue, with progress and cancel. A job of several files can
+be paused, and resumes after the last finished file, even if the app was closed.
 
 Settings cover language (Arabic or English, with the matching layout
-direction), light or dark appearance, and the default format and quality. Advanced settings choose the tools on the bar and
-their order, and lower the minimum quality to 1%.
+direction), light or dark appearance, and the default format and quality.
+Advanced settings choose the tools on the bar and their order, lower the
+minimum quality and dimensions to 1%, and set how hard AVIF compresses.
 
 <p align="center">
   <picture>
@@ -156,30 +165,15 @@ docs/                 Product, architecture and status documents
 
 ```bash
 flutter pub get
-flutter analyze --no-fatal-infos
-flutter test                          # 483 tests
-
-# 245 tests; the script prepares the HDR images first (needs avifenc)
-(cd native/darklib && python3 ../../tool/hdr_fixtures.py rust cargo test --locked)
-(cd native/darkvid && cargo test --locked)     # 38 tests
-
 flutter run                           # on a connected device or simulator
 flutter build apk --release
 flutter build ios --release
-
-# After editing the icon geometry in the script
-python3 tool/app_icon/generate.py
-
-# After a UI change: rebuilds docs/screenshots/ from a fresh iOS simulator
-tool/screenshots/generate.sh
 ```
 
 Building needs a Rust toolchain (1.88 or later); Cargokit adds each platform's
-target. `avifenc` comes with libavif (`brew install libavif`, or
-`libavif-bin` on Debian and Ubuntu). iOS builds need macOS, with the iOS
-platform installed in Xcode (Settings → Components). Everything else also runs
-on Linux; setup is in
-[docs/20-LINUX-WORKFLOW.md](docs/20-LINUX-WORKFLOW.md).
+target. iOS builds need macOS, with the iOS platform installed in Xcode
+(Settings → Components). Everything else also runs on Linux; setup, tests and
+tools are in [docs/20-LINUX-WORKFLOW.md](docs/20-LINUX-WORKFLOW.md).
 
 Documentation and project rules are in Arabic; code is in English. Start with
 [CLAUDE.md](CLAUDE.md).

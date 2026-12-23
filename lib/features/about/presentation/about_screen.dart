@@ -16,7 +16,7 @@ import 'app_icon_mark.dart';
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const _appVersion = '1.0.0';
+  static const _appVersion = '1.1.0';
   // Set per build via --dart-define=BUILD_TAG=… so a test build is
   // identifiable on-device. Plain builds ('dev') show the version only.
   static const _buildTag = String.fromEnvironment(

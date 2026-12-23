@@ -11,7 +11,7 @@ on:
     branches: [main, bedrock]
   pull_request:
   workflow_dispatch:
-  # release.yml runs the checks before it builds its own signed APK.
+  # release.yml runs the checks before it builds the APK.
   workflow_call:
     inputs:
       checks_only:

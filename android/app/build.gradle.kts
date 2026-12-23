@@ -4,9 +4,6 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Set by release.yml, whose runner has no lasting key of its own. Local release
-// builds leave it unset and sign with this machine's debug key.
-val releaseKeystore = providers.environmentVariable("HAYN_KEYSTORE").orNull
 val upscaleQa = providers.gradleProperty("haynUpscaleQa").orNull == "true"
 
 android {
@@ -46,19 +43,9 @@ android {
         }
     }
 
-    if (releaseKeystore != null) {
-        signingConfigs.create("release") {
-            val password = providers.environmentVariable("HAYN_KEYSTORE_PASSWORD").get()
-            storeFile = file(releaseKeystore)
-            storePassword = password
-            keyAlias = "hayn"
-            keyPassword = password
-        }
-    }
-
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 }

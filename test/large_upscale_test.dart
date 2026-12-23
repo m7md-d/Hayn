@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/core/darklib/darklib.dart';
+import 'package:hayn/core/isolates/heavy_work.dart';
 import 'package:hayn/core/storage/app_temp_cleanup.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
@@ -24,6 +25,8 @@ import 'package:hayn/src/rust/frb_generated.dart';
 import 'package:image/image.dart' as img;
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/pump_until.dart';
 
 // IMG-75: a photo above the upscale's limit, with the limit turned off.
 
@@ -114,6 +117,8 @@ void main() {
     await DarkLibCore.ensureReady();
   });
   setUp(() {
+    // A test that ends inside a job would hold the next one's.
+    HeavyWork.instance = HeavyWork();
     temp = Directory.systemTemp.createTempSync('large-upscale-');
     AppTempCleanup.setTempDirProviderForTest(() async => temp);
     AssetEntityCache.put('photo', _Asset());
@@ -191,19 +196,21 @@ void main() {
     tester,
   ) async {
     await open(tester, on: true);
-    await settle(tester);
+    await pumpUntil(tester, () => darklib.output != null);
     expect(darklib.allowed, isTrue);
     expect(darklib.output, startsWith(temp.path));
     double bar() => tester
         .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
         .value!;
     final left = find.textContaining('الوقت المقدّر المتبقي');
+    await pumpUntil(
+      tester,
+      () => find.byType(LinearProgressIndicator).evaluate().isNotEmpty,
+    );
     expect(left, findsNothing);
     for (var done = 1; done <= 6; done++) {
       _Job.next.complete();
-      await settle(tester);
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(bar(), closeTo(done / 100, .001));
+      await pumpUntil(tester, () => (bar() - done / 100).abs() < .001);
     }
     expect(left, findsOneWidget);
     expect(
@@ -215,15 +222,17 @@ void main() {
     expect(File(darklib.output!).existsSync(), isTrue);
     await tester.pumpWidget(const SizedBox());
     _Job.next.complete();
-    await settle(tester);
-    expect(temp.listSync(), isEmpty);
+    await pumpUntil(tester, () => temp.listSync().isEmpty);
   });
 
   testWidgets('with the limit on the photo is refused as before', (
     tester,
   ) async {
-    darklib.output = null;
+    darklib
+      ..allowed = null
+      ..output = null;
     await open(tester, on: false);
+    await pumpUntil(tester, () => darklib.allowed != null);
     await settle(tester);
     expect(darklib.allowed, isFalse);
     expect(darklib.output, isNull);

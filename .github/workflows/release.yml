@@ -1,15 +1,8 @@
-# Android release, started by hand: Actions → Release → Run workflow. Runs the
-# CI checks, builds one signed arm64 APK from the chosen branch (main unless
-# changed), then tags and publishes it.
-#
-# The version is the one in pubspec.yaml; nothing here raises it or commits. A
-# version that is already published is built again but not republished: its APK
-# stays on the run's page, and the published file is never replaced.
-#
-# Needs two repository secrets (docs/13-DEVELOPMENT.md): the runner has no
-# lasting debug key, so without them every APK would carry a different
-# signature and no release could update the one before it.
-name: Release
+# Builds the Android APK, started by hand: Actions → Android APK → Run
+# workflow, from the chosen branch. The CI checks run first, and nothing is
+# built when one fails. The version is the one in pubspec.yaml; the
+# APK is on the run's page, named after it.
+name: Android APK
 
 on:
   workflow_dispatch:
@@ -17,67 +10,24 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release
-
-env:
-  # Same as ci.yml.
-  FLUTTER_VERSION: 3.50.1
-
 jobs:
-  version:
-    name: Version
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.read.outputs.version }}
-      published: ${{ steps.read.outputs.published }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Check the signing secrets
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then
-            echo "::error::Add ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD to the repository secrets first."
-            exit 1
-          fi
-      - name: Read the version from the project
-        id: read
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+ *$/\1/p' pubspec.yaml)
-          test -n "$version" || { echo "::error::No x.y.z+n version in pubspec.yaml."; exit 1; }
-          about=$(sed -nE "s/.*_appVersion = '([^']+)'.*/\1/p" lib/features/about/presentation/about_screen.dart)
-          if [ "$about" != "$version" ]; then
-            echo "::error::pubspec.yaml says $version and the About screen says $about."
-            exit 1
-          fi
-          published=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" \
-            --jq "any(.[]; .ref == \"refs/tags/v$version\")")
-          if [ "$published" = true ]; then
-            echo "::notice::v$version is already published. This run builds its APK but publishes nothing; raise the version in pubspec.yaml for a new release."
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "published=$published" >> "$GITHUB_OUTPUT"
-
   checks:
     name: Checks
-    needs: version
     uses: ./.github/workflows/ci.yml
     with:
       checks_only: true
 
-  build:
-    name: Build the APK
-    needs: [version, checks]
+  apk:
+    name: Build the APK (arm64)
+    needs: checks
     runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - name: Read the version
+        run: |
+          version=$(sed -nE 's/^version: *([0-9.]+).*/\1/p' pubspec.yaml)
+          test -n "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -85,56 +35,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: 3.50.1 # same as ci.yml
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
-      - name: Build
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          HAYN_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          HAYN_KEYSTORE: ${{ runner.temp }}/hayn-release.jks
-        run: |
-          set -euo pipefail
-          trap 'rm -f "$HAYN_KEYSTORE"' EXIT
-          printf '%s' "$KEYSTORE" | base64 --decode > "$HAYN_KEYSTORE"
-          flutter build apk --release
-          mv build/app/outputs/flutter-apk/app-release.apk "Hayn-$VERSION.apk"
-      - name: Check the APK
-        run: |
-          set -euo pipefail
-          apk="Hayn-$VERSION.apk"
-          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          # A debug signature here could never be updated by a later release.
-          signer=$("$tools/apksigner" verify --print-certs "$apk")
-          echo "$signer"
-          if grep -q 'CN=Android Debug' <<< "$signer"; then exit 1; fi
-          badging=$("$tools/aapt2" dump badging "$apk")
-          grep -q "versionName='$VERSION'" <<< "$badging"
-          # arm64-v8a only (BUILD-03).
-          abis=$(unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u)
-          test "$abis" = "arm64-v8a"
+      - run: flutter build apk --release --target-platform android-arm64
+      - run: mv build/app/outputs/flutter-apk/app-release.apk "Hayn-$VERSION.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: Hayn-${{ env.VERSION }}
           path: Hayn-*.apk
           if-no-files-found: error
-
-  publish:
-    name: Publish
-    needs: [version, build]
-    if: needs.version.outputs.published == 'false'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Hayn-${{ env.VERSION }}
-      - run: >-
-          gh release create "v$VERSION" "Hayn-$VERSION.apk"
-          --target "$GITHUB_SHA" --title "Hayn $VERSION" --generate-notes
