@@ -352,7 +352,13 @@ fn still_avif_bytes_are_pinned() {
     let mut got = Vec::new();
     for alpha in [false, true] {
         for (quality, depth) in [(40, None), (75, None), (75, Some(8)), (95, None)] {
-            let bytes = encode(&image(alpha), Target::Avif { quality, depth }).unwrap();
+            let speed = 8; // what the pinned bytes were written at
+            let target = Target::AvifAt {
+                quality,
+                depth,
+                speed,
+            };
+            let bytes = encode(&image(alpha), target).unwrap();
             got.push((bytes.len(), fnv(&bytes)));
         }
     }

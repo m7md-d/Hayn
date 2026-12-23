@@ -15,6 +15,9 @@ pub enum CodecFormat {
     Webp,
     WebpLossless,
     Avif,
+    /// AVIF in less time and a larger file, or the other way (Hayn IMG-74).
+    AvifFastest,
+    AvifStrongest,
 }
 
 /// Decode → optional downscale (long edge ≤ `max_edge`; 0 = keep original size)
@@ -23,6 +26,11 @@ pub enum CodecFormat {
 /// user's choice for AVIF; anything else keeps the default, 10.
 fn target_of(format: CodecFormat, quality: u32, bit_depth: u32) -> codec::Target {
     let q = quality.clamp(1, 100) as u8;
+    let depth = match bit_depth {
+        8 => Some(8),
+        10 => Some(10),
+        _ => None,
+    };
     match format {
         CodecFormat::Jpeg => codec::Target::Jpeg(q),
         CodecFormat::Png => codec::Target::Png,
@@ -34,13 +42,16 @@ fn target_of(format: CodecFormat, quality: u32, bit_depth: u32) -> codec::Target
             quality: 100,
             lossless: true,
         },
-        CodecFormat::Avif => codec::Target::Avif {
+        CodecFormat::Avif => codec::Target::Avif { quality: q, depth },
+        CodecFormat::AvifFastest => codec::Target::AvifAt {
             quality: q,
-            depth: match bit_depth {
-                8 => Some(8),
-                10 => Some(10),
-                _ => None,
-            },
+            depth,
+            speed: 10,
+        },
+        CodecFormat::AvifStrongest => codec::Target::AvifAt {
+            quality: q,
+            depth,
+            speed: 4,
         },
     }
 }

@@ -857,7 +857,7 @@ void main() {
   test(
     'retrying an animated AVIF keeps the smaller-file setting (ANIM-20)',
     () {
-      for (final small in [false, true]) {
+      for (final small in [0, 1, 2]) {
         for (final task in [
           PhotoAnimationTask.recompress(
             sourceAssetId: 'a',

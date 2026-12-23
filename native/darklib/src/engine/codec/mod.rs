@@ -44,6 +44,12 @@ pub enum Target {
     /// bit depth the user chose, 8 or 10; `None` keeps the encoder's default,
     /// 10, which the user decided stays (Hayn IMG-23).
     Avif { quality: u8, depth: Option<u8> },
+    /// [`Target::Avif`] at another rav1e preset, 1..=10 (Hayn IMG-74).
+    AvifAt {
+        quality: u8,
+        depth: Option<u8>,
+        speed: u8,
+    },
 }
 
 /// Largest image DarkLib decodes: 256 MP, about 1 GiB of RGBA8, which every
@@ -372,6 +378,10 @@ const AVIF_GRID_THRESHOLD_PX: u64 = 16 * 1024 * 1024;
 /// each tile encode stays small and fast.
 const AVIF_GRID_TILE: u32 = 1024;
 
+/// rav1e's preset for [`Target::Avif`]: photos the size 8 gives them, in about
+/// 40% of its time (Hayn IMG-74).
+const AVIF_SPEED: u8 = 9;
+
 /// AVIF: huge opaque images as an ImageGrid, one tile at a time (peak memory
 /// ≈ source + one tile); images with transparency keep the single-item path
 /// (a grid alpha plane is a later step). A grid that fails is an error, not a
@@ -381,22 +391,40 @@ fn encode_avif(
     img: &Decoded,
     quality: u8,
     depth: Option<u8>,
+    speed: u8,
     grid_above_px: u64,
     tile: u32,
 ) -> Result<Vec<u8>> {
     let px = (img.width as u64) * (img.height as u64);
     if px > grid_above_px && img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
-        return encode_avif_grid(img, quality, depth, tile);
+        return encode_avif_grid(img, quality, depth, speed, tile);
     }
-    encode_avif_single(img, quality, depth)
+    encode_avif_single(img, quality, depth, speed)
 }
 
 /// Encode a decoded image to `target`.
 pub fn encode(img: &Decoded, target: Target) -> Result<Vec<u8>> {
     match target {
-        Target::Avif { quality, depth } => {
-            encode_avif(img, quality, depth, AVIF_GRID_THRESHOLD_PX, AVIF_GRID_TILE)
-        }
+        Target::Avif { quality, depth } => encode_avif(
+            img,
+            quality,
+            depth,
+            AVIF_SPEED,
+            AVIF_GRID_THRESHOLD_PX,
+            AVIF_GRID_TILE,
+        ),
+        Target::AvifAt {
+            quality,
+            depth,
+            speed,
+        } => encode_avif(
+            img,
+            quality,
+            depth,
+            speed,
+            AVIF_GRID_THRESHOLD_PX,
+            AVIF_GRID_TILE,
+        ),
         Target::Webp { quality, lossless } => {
             // `encode`/`encode_lossless` of the webp crate unwrap libwebp's
             // error, so an image it refuses panicked (Hayn IMG-20); the
@@ -448,13 +476,13 @@ pub fn encode(img: &Decoded, target: Target) -> Result<Vec<u8>> {
 
 /// Single-item AVIF encode via ravif (rav1e), at `depth` (8 or 10) or the
 /// encoder's default (10) when `None`.
-fn encode_avif_single(img: &Decoded, quality: u8, depth: Option<u8>) -> Result<Vec<u8>> {
+fn encode_avif_single(img: &Decoded, quality: u8, depth: Option<u8>, speed: u8) -> Result<Vec<u8>> {
     use rgb::FromSlice;
     let depth = depth.map(|d| if d >= 10 { 10 } else { 8 });
     let res = ravif::Encoder::new()
         .with_quality(quality.clamp(1, 100) as f32)
         .with_depth(depth)
-        .with_speed(8)
+        .with_speed(speed.clamp(1, 10))
         .encode_rgba(ravif::Img::new(
             img.rgba.as_rgba(),
             img.width as usize,
@@ -468,7 +496,13 @@ fn encode_avif_single(img: &Decoded, quality: u8, depth: Option<u8>) -> Result<V
 /// tile is full-size, as the grid spec requires — the canvas crops them back),
 /// encode each block independently, and assemble an ImageGrid container. Peak
 /// memory ≈ the source buffer + one tile, at full output resolution.
-fn encode_avif_grid(img: &Decoded, quality: u8, depth: Option<u8>, tile: u32) -> Result<Vec<u8>> {
+fn encode_avif_grid(
+    img: &Decoded,
+    quality: u8,
+    depth: Option<u8>,
+    speed: u8,
+    tile: u32,
+) -> Result<Vec<u8>> {
     use crate::engine::metadata::isobmff;
     let bad = || DarkError::Malformed("avif grid encode failed");
     let (w, h) = (img.width as usize, img.height as usize);
@@ -500,7 +534,7 @@ fn encode_avif_grid(img: &Decoded, quality: u8, depth: Option<u8>, tile: u32) ->
                     cell.rgba[d..d + 4].copy_from_slice(&img.rgba[s..s + 4]);
                 }
             }
-            let avif = encode_avif_single(&cell, quality, depth)?;
+            let avif = encode_avif_single(&cell, quality, depth, speed)?;
             if av1c.is_none() {
                 av1c = isobmff::av1c_raw(&avif);
             }
@@ -587,12 +621,21 @@ pub fn transcode(
             && matches!(meta.orientation, 0 | 1)
             && isobmff::read_orientation(bytes).is_none();
         hdr = HdrOutcome::GainMapDropped;
-        if let (true, Target::Avif { quality, depth }) = (keepable, target) {
+        let avif = match target {
+            Target::Avif { quality, depth } => Some((quality, depth, AVIF_SPEED)),
+            Target::AvifAt {
+                quality,
+                depth,
+                speed,
+            } => Some((quality, depth, speed)),
+            _ => None,
+        };
+        if let (true, Some((quality, depth, speed))) = (keepable, avif) {
             // The container is built here, so the metadata goes through the
             // model's step to a container as an inject's would.
             let metadata::carry::Prepared { ready, dropped, .. } =
                 metadata::carry::prepared(&carried, false);
-            match transcode_hdr_avif(bytes, quality, depth, &ready) {
+            match transcode_hdr_avif(bytes, quality, depth, speed, &ready) {
                 Some(out) => {
                     return Ok(Transcoded {
                         bytes: out,
@@ -623,12 +666,13 @@ fn transcode_hdr_avif(
     bytes: &[u8],
     quality: u8,
     depth: Option<u8>,
+    speed: u8,
     meta: &crate::engine::metadata::Canonical,
 ) -> Option<Vec<u8>> {
     use crate::engine::metadata::isobmff;
     let tmap = isobmff::read_tmap(bytes)?;
     let coded = |rgba_img: &Decoded| -> Option<isobmff::CodedItem> {
-        let avif = encode_avif_single(rgba_img, quality, depth).ok()?;
+        let avif = encode_avif_single(rgba_img, quality, depth, speed).ok()?;
         Some(isobmff::CodedItem {
             payload: isobmff::extract_primary_av1(&avif)?,
             av1c_box: isobmff::av1c_raw(&avif)?,
@@ -661,11 +705,11 @@ mod tests {
             height: 36,
             rgba: [90u8, 140, 200, 255].repeat(40 * 36),
         };
-        let out = encode_avif(&img, 70, Some(8), 100, 16).unwrap();
+        let out = encode_avif(&img, 70, Some(8), 8, 100, 16).unwrap();
         let primary = crate::engine::metadata::isobmff::primary_item_id(&out).unwrap();
         assert!(crate::engine::metadata::isobmff::read_grid(&out, primary).is_some());
         assert!(
-            encode_avif(&img, 70, Some(8), 100, 0).is_err(),
+            encode_avif(&img, 70, Some(8), 8, 100, 0).is_err(),
             "tile 0 fails"
         );
     }
@@ -907,7 +951,7 @@ mod tests {
             rgba,
         };
 
-        let avif = encode_avif_grid(&img, 90, None, 16).expect("grid encode");
+        let avif = encode_avif_grid(&img, 90, None, 8, 16).expect("grid encode");
         assert_eq!(
             crate::engine::format::detect(&avif),
             crate::engine::format::ImageFormat::Avif
@@ -949,7 +993,7 @@ mod tests {
         for (depth, ten) in [(None, true), (Some(8), false), (Some(10), true)] {
             let single = encode(&img, Target::Avif { quality: 80, depth }).unwrap();
             assert_eq!(high_bitdepth(&single), ten, "single item, {depth:?}");
-            let grid = encode_avif_grid(&img, 80, depth, 16).unwrap();
+            let grid = encode_avif_grid(&img, 80, depth, 8, 16).unwrap();
             assert_eq!(high_bitdepth(&grid), ten, "grid, {depth:?}");
         }
     }
@@ -971,6 +1015,7 @@ mod tests {
                 },
                 90,
                 None,
+                8,
             )
             .unwrap();
             isobmff::CodedItem {

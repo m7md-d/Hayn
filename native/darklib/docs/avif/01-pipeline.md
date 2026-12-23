@@ -7,15 +7,16 @@ DarkLib has two AVIF encode paths, both on rav1e 0.8.1: still images through
 
 - Where: `encode_avif`, `encode_avif_single` and `encode_avif_grid` in
   [codec/mod.rs](../../src/engine/codec/mod.rs).
-- `ravif` 0.11.3 at speed 8, 10-bit unless 8 is asked for. It is vendored to
-  run on rav1e 0.8.1 and writes the bytes it wrote on 0.6.6
+- `ravif` 0.11.3 at speed 9 (`Target::AvifAt` takes another; Hayn's strength
+  slider offers 10 and 4, IMG-74), 10-bit unless 8 is asked for. It is vendored to
+  run on rav1e 0.8.1 and, at one speed, writes the bytes it wrote on 0.6.6
   ([HAYN.md](../../vendor/ravif/HAYN.md)).
 - **Huge images:** above 16 MP and fully opaque, the image is split into an
   ImageGrid of 1024×1024 cells, each encoded on its own, so the peak is the
   source plus one cell.
 - **Parallelism, done by `ravif` itself:**
   - it sets rav1e's `tiles` to the rayon thread count, but no tile smaller
-    than 128×128 at speed 8 (`min_tile_size`);
+    than 128×128 at speed 5 and up, 256×256 at 4 (`min_tile_size`);
   - it encodes colour and alpha at the same time (`rayon::join`).
 
 ## Animated images (`avif_sequence`)
@@ -57,7 +58,7 @@ is split into four tiles, which changes the bytes and nothing else below:
 | Chroma sample position | Unknown (0) | |
 | Quantizers | 0..63 → 0..255 as `q × 255 / 63` (integer division) | `codec_rav1e.c` |
 | Alpha | A stream for every sequence, opaque or not, lossless (quantizers 0) | `write.c`: a later frame may fade |
-| Speed, threads | 10 (8 with Hayn's "smaller files" setting) and 4, one tile a thread | Dart (`_avifThreads`): fixed, so every phone writes the same bytes |
+| Speed, threads | 10 (9 or 8 with Hayn's strength slider) and 4, one tile a thread | Dart (`_avifThreads`): fixed, so every phone writes the same bytes |
 
 The settings come from Dart (`_avifQuantizers`):
 

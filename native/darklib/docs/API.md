@@ -181,6 +181,7 @@ pub enum Target {
     Png,                                    // lossless
     Webp { quality: u8, lossless: bool },
     Avif { quality: u8, depth: Option<u8> }, // software (rav1e); 8 or 10, None = 10
+    AvifAt { quality: u8, depth: Option<u8>, speed: u8 }, // the same at rav1e preset 1..=10
 }
 
 pub enum HdrOutcome { None, GainMapKept, GainMapDropped, GainMapKeepFailed }

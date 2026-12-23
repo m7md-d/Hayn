@@ -8,6 +8,9 @@ the engine API may change between minor versions.
 ## [Unreleased]
 
 ### Added
+- `Target::AvifAt` and `CodecFormat::AvifFastest` / `AvifStrongest` (Hayn
+  IMG-74): a still AVIF at another rav1e preset, 10 and 4. `Target::Avif` moved
+  from 8 to 9: photos keep their size in about 40% of the time.
 - `codec::avif_damaged` / `avif_damaged` (Hayn IMG-55): whether an AVIF's
   coded data is damaged or cut short, the image and its alpha, apart from what
   this library does not support. Rows are dropped, not collected.

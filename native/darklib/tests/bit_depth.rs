@@ -39,14 +39,36 @@ fn fixtures_report_their_depth() {
 
 #[test]
 fn darklib_avif_reports_the_depth_it_wrote() {
+    // Detail, so the speeds have something to code differently.
     let img = Decoded {
-        width: 16,
-        height: 16,
-        rgba: [30u8, 160, 90, 255].repeat(256),
+        width: 64,
+        height: 64,
+        rgba: (0..64 * 64u32)
+            .flat_map(|i| {
+                let (x, y) = (i % 64, i / 64);
+                [(x * 4) as u8, (y * 4) as u8, (x * y / 16) as u8, 255]
+            })
+            .collect(),
     };
     for (depth, want) in [(None, 10), (Some(8), 8), (Some(10), 10)] {
         let avif = codec::encode(&img, Target::Avif { quality: 80, depth }).unwrap();
         assert_eq!(inspect(&avif).bit_depth, want, "{depth:?}");
+        // Hayn IMG-74: the other speeds keep the depth and the picture.
+        for speed in [4, 9, 10] {
+            let at = Target::AvifAt {
+                quality: 80,
+                depth,
+                speed,
+            };
+            let out = codec::encode(&img, at).unwrap();
+            assert_eq!(inspect(&out).bit_depth, want, "{depth:?} speed {speed}");
+            let shown = codec::decode(&out, None).unwrap();
+            assert_eq!((shown.width, shown.height), (img.width, img.height));
+            let off = |(a, b): (&u8, &u8)| a.abs_diff(*b) as usize;
+            let total: usize = shown.rgba.iter().zip(&img.rgba).map(off).sum();
+            assert!(total < 3 * img.rgba.len(), "speed {speed}: {total}");
+            assert_eq!(out == avif, speed == 9, "9 is Avif's own speed");
+        }
     }
 }
 

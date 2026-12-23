@@ -11,8 +11,9 @@ import '../providers/preferences_providers.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AdvancedSettingsScreen (SET-01) — opened from a row in Settings: the
-// viewer's toolbar, compressing photos down to quality 1, smaller animated
-// AVIF, upscaling large videos, and haptics.
+// viewer's toolbar, compressing photos down to quality 1, the time and size of
+// AVIF, upscaling large videos, and haptics. The AVIF examples are measured
+// (ANIM-20, IMG-74).
 // ─────────────────────────────────────────────────────────────────────────────
 
 class AdvancedSettingsScreen extends ConsumerWidget {
@@ -58,11 +59,21 @@ class AdvancedSettingsScreen extends ConsumerWidget {
                 value: settings.lowQuality,
                 onChanged: notifier.setLowQuality,
               ),
-              HaynToggleRow(
+              _StrengthSlider(
                 label: l.advancedSmallAvif,
-                description: l.advancedSmallAvifHint,
-                value: settings.smallAvif,
+                example: l.advancedSmallAvifHint,
+                costs: const [('3', 323), ('6', 289), ('9.5', 275)],
+                usual: 0,
+                strength: settings.smallAvif,
                 onChanged: notifier.setSmallAvif,
+              ),
+              _StrengthSlider(
+                label: l.advancedStillAvif,
+                example: l.advancedStillAvifHint,
+                costs: const [('0.7', 277), ('0.9', 237), ('7', 222)],
+                usual: 1,
+                strength: settings.stillAvif,
+                onChanged: notifier.setStillAvif,
               ),
             ],
           ),
@@ -100,6 +111,69 @@ class AdvancedSettingsScreen extends ConsumerWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// AVIF compression from the fastest to the strongest, with what each costs on
+/// one example: the usual setting's time and size, then the chosen one's.
+class _StrengthSlider extends StatelessWidget {
+  const _StrengthSlider({
+    required this.label,
+    required this.example,
+    required this.costs,
+    required this.usual,
+    required this.strength,
+    required this.onChanged,
+  });
+
+  final String label;
+  final String Function(String time, String size) example;
+
+  /// Seconds and KB at each strength.
+  final List<(String, int)> costs;
+
+  /// The strength used until the user picks one.
+  final int usual;
+  final int strength;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final arrow = Directionality.of(context) == TextDirection.rtl ? '←' : '→';
+    // Isolated: "720p" or "KB" before a number turns the numbers and the arrow
+    // around in Arabic, and the change reads backwards (IMG-74).
+    String isolated(String value) => '\u2066$value\u2069';
+    final shown = [
+      for (final (time, kb) in {costs[usual], costs[strength]})
+        (isolated(time), isolated('$kb KB')),
+    ];
+    final notes = [
+      if (strength == usual) l.advancedAvifDefault,
+      if (strength == 0) l.advancedAvifFastest,
+      if (strength == costs.length - 1) l.advancedAvifStrongest,
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.s3,
+      ),
+      child: HaynValueSlider(
+        label: label,
+        helper: [
+          example(
+            shown.map((c) => c.$1).join(' $arrow '),
+            shown.map((c) => c.$2).join(' $arrow '),
+          ),
+          if (notes.isNotEmpty) '(${notes.join(' · ')})',
+        ].join(' '),
+        value: strength.toDouble(),
+        min: 0,
+        max: costs.length - 1,
+        divisions: costs.length - 1,
+        onChanged: (v) => onChanged(v.round()),
       ),
     );
   }

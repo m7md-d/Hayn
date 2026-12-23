@@ -12,6 +12,7 @@ import 'package:hayn/features/settings/providers/preferences_providers.dart';
 class _Api extends Fake implements DarkLibApi {
   int calls = 0;
   int? lastBitDepth;
+  DarkLibFormat? lastFormat;
   bool empty = false;
   bool reject = false;
   bool veto = false;
@@ -26,6 +27,7 @@ class _Api extends Fake implements DarkLibApi {
   }) async {
     calls++;
     lastBitDepth = bitDepth;
+    lastFormat = format;
     if (veto) {
       return Future<Transcoded>.error(
         'preservation_required:hdr_transfer_unsupported',
@@ -36,9 +38,9 @@ class _Api extends Fake implements DarkLibApi {
       bytes: empty
           ? Uint8List(0)
           : encodedHeader(
-              format == DarkLibFormat.avif
-                  ? DefaultFormat.avif
-                  : DefaultFormat.webp,
+              format == DarkLibFormat.webp
+                  ? DefaultFormat.webp
+                  : DefaultFormat.avif,
             ),
       hdr: HdrOutcome.none,
       dropped: const [],
@@ -182,6 +184,34 @@ void main() {
     expect(ten.backend, MediaBackend.darklib);
     expect(api.lastBitDepth, 10);
   });
+
+  test(
+    'the still AVIF level picks the preset, and only for AVIF (IMG-74)',
+    () async {
+      addTearDown(() => DarkLibCore.stillAvif = 1);
+      Future<DarkLibFormat?> sent(DefaultFormat target) async {
+        await ImageEncoder.encode(
+          source: Uint8List(3),
+          target: target,
+          quality: 80,
+          facts: const SourceFacts.sdr(alpha: false),
+          keepMetadata: false,
+          bitDepth: 10,
+        );
+        return api.lastFormat;
+      }
+
+      for (final (level, format) in [
+        (0, DarkLibFormat.avifFastest),
+        (1, DarkLibFormat.avif),
+        (2, DarkLibFormat.avifStrongest),
+      ]) {
+        DarkLibCore.stillAvif = level;
+        expect(await sent(DefaultFormat.avif), format);
+        expect(await sent(DefaultFormat.webp), DarkLibFormat.webp);
+      }
+    },
+  );
 
   test(
     'Rust preservation veto is terminal even with permitted format recovery',

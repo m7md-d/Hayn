@@ -37,7 +37,7 @@ class PhotoExportFailure implements Exception {
 }
 
 class PhotoAnimationTask extends MediaTask {
-  PhotoAnimationTask(PhotoAnimation plan, {this.smallAvif = false})
+  PhotoAnimationTask(PhotoAnimation plan, {this.smallAvif = 0})
     : _plan = plan,
       sourceAssetId = plan.frames.first.id,
       format = plan.format,
@@ -51,7 +51,7 @@ class PhotoAnimationTask extends MediaTask {
     required this.format,
     required this.maxEdge,
     required this.quality,
-    this.smallAvif = false,
+    this.smallAvif = 0,
   }) : _recompress = true,
        _video = null;
 
@@ -65,7 +65,7 @@ class PhotoAnimationTask extends MediaTask {
     required this.format,
     required this.maxEdge,
     required this.quality,
-    this.smallAvif = false,
+    this.smallAvif = 0,
   }) : _recompress = false,
        _video = (input: stagedInput, selection: selection, fps: fps);
 
@@ -78,9 +78,9 @@ class PhotoAnimationTask extends MediaTask {
   final int? maxEdge;
   final int quality;
 
-  /// Animated AVIF 10 to 25% smaller in two to three times the time
+  /// How much smaller, 0 to 2, an animated AVIF is made for more time
   /// (ANIM-20): the advanced setting.
-  final bool smallAvif;
+  final int smallAvif;
   @override
   final String id = 'photos-${DateTime.now().microsecondsSinceEpoch}';
   @override
@@ -638,7 +638,7 @@ class PhotoAnimationTask extends MediaTask {
       case PhotoFormat.avif:
         final useQuality = _recompress || fromVideo;
         final (minQ, maxQ) = _avifQuantizers(timeline, useQuality);
-        final speed = smallAvif ? 8 : 10;
+        final speed = 10 - smallAvif;
         final color = '${dir.path}/color.ivf';
         final alpha = '${dir.path}/alpha.ivf';
         if (_video != null) {

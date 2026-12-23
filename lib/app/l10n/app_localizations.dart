@@ -935,14 +935,44 @@ abstract class AppLocalizations {
   /// No description provided for @advancedSmallAvif.
   ///
   /// In en, this message translates to:
-  /// **'Smaller animated AVIF files'**
+  /// **'Animated AVIF compression strength'**
   String get advancedSmallAvif;
 
-  /// Arabic starts with U+061C: without it the first percent sign lands between the numbers.
+  /// No description provided for @advancedSmallAvifHint.
   ///
   /// In en, this message translates to:
-  /// **'130–200% slower, 10–25% smaller files'**
-  String get advancedSmallAvifHint;
+  /// **'Example, 20 frames at 720p: {time} s, {size}'**
+  String advancedSmallAvifHint(String time, String size);
+
+  /// No description provided for @advancedStillAvif.
+  ///
+  /// In en, this message translates to:
+  /// **'Still AVIF compression strength'**
+  String get advancedStillAvif;
+
+  /// No description provided for @advancedStillAvifHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Example, an 11-megapixel photo: {time} s, {size}'**
+  String advancedStillAvifHint(String time, String size);
+
+  /// No description provided for @advancedAvifDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'default'**
+  String get advancedAvifDefault;
+
+  /// No description provided for @advancedAvifFastest.
+  ///
+  /// In en, this message translates to:
+  /// **'fastest'**
+  String get advancedAvifFastest;
+
+  /// No description provided for @advancedAvifStrongest.
+  ///
+  /// In en, this message translates to:
+  /// **'strongest'**
+  String get advancedAvifStrongest;
 
   /// No description provided for @advancedSectionVideo.
   ///

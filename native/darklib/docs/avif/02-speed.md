@@ -3,8 +3,8 @@
 ## Done on 2026-12-22 (Hayn ANIM-20)
 
 Four of the options below were taken: rav1e 0.8.1, four tiles, colour and alpha
-at once, and speed 10. Speed 8 stays as a user setting, off by default: 10 to
-25% smaller files on real clips for 2.3 to 3 times the time.
+at once, and speed 10. A slider keeps 9 and 8 (IMG-74): 8 gives 10 to 25%
+smaller files on real clips for 2.3 to 3 times the time.
 
 The preview of the 20-frame 1280×720 GIF, end to end, both phones at once:
 

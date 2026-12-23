@@ -292,7 +292,7 @@ void main() {
     final source = _busyGif(edge: 200, frames: 6);
     final dimensions = await animationDimensions(source);
     final sizes = <String>[];
-    for (final small in [false, true]) {
+    for (final small in [0, 1, 2]) {
       final task = PhotoAnimationTask.recompress(
         sourceAssetId: 'fixture',
         format: PhotoFormat.avif,
@@ -304,8 +304,8 @@ void main() {
         formatFileSize((await task.preview(source, dimensions)).length),
       );
     }
-    expect(sizes[0], isNot(sizes[1]));
-    for (final small in [false, true]) {
+    expect(sizes.toSet(), hasLength(3));
+    for (final small in [0, 1, 2]) {
       await tester.pumpWidget(
         _screen(source, advanced: AdvancedSettings(smallAvif: small)),
       );
@@ -315,7 +315,7 @@ void main() {
       await tester.tap(avifChip);
       await _pumpUntil(
         tester,
-        () => find.text(sizes[small ? 1 : 0]).evaluate().isNotEmpty,
+        () => find.text(sizes[small]).evaluate().isNotEmpty,
       );
       await tester.pumpWidget(const SizedBox.shrink());
     }

@@ -7,12 +7,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/haptics_gate.dart';
 import '../../../app/l10n/app_localizations.dart';
+import '../../../core/darklib/darklib.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Advanced settings (SET-01): the viewer's tools for each kind of asset (which
 // show, in what order, and how many cells the bar has), compressing photos
-// down to quality 1, smaller animated AVIF, and haptics. Read before the first
-// frame (main.dart) so the bar never changes under the user once the app is up.
+// down to quality 1, the time and size of AVIF, and haptics. Read before the
+// first frame (main.dart) so the bar never changes under the user once the app is up.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// What the viewer shows: its tools differ for each.
@@ -160,7 +161,8 @@ class AdvancedSettings {
     this.barSlots = 4,
     this.tools = const {},
     this.lowQuality = false,
-    this.smallAvif = false,
+    this.smallAvif = 0,
+    this.stillAvif = 1,
     this.haptics = true,
   });
 
@@ -173,8 +175,11 @@ class AdvancedSettings {
   /// The compress slider starts at 1 instead of 30.
   final bool lowQuality;
 
-  /// Animated AVIF encodes slower into a smaller file (ANIM-20).
-  final bool smallAvif;
+  /// Animated AVIF: 0 to 2, each step slower into a smaller file (ANIM-20).
+  final int smallAvif;
+
+  /// Still AVIF: 0 to 2, each step slower into a smaller file (IMG-74).
+  final int stillAvif;
   final bool haptics;
 
   static const slotChoices = [4, 5];
@@ -186,13 +191,15 @@ class AdvancedSettings {
     int? barSlots,
     Map<ViewerKind, ViewerToolOrder>? tools,
     bool? lowQuality,
-    bool? smallAvif,
+    int? smallAvif,
+    int? stillAvif,
     bool? haptics,
   }) => AdvancedSettings(
     barSlots: barSlots ?? this.barSlots,
     tools: tools ?? this.tools,
     lowQuality: lowQuality ?? this.lowQuality,
     smallAvif: smallAvif ?? this.smallAvif,
+    stillAvif: stillAvif ?? this.stillAvif,
     haptics: haptics ?? this.haptics,
   );
 
@@ -206,8 +213,12 @@ class AdvancedSettings {
     },
     'lowQuality': lowQuality,
     'smallAvif': smallAvif,
+    'stillAvif': stillAvif,
     'haptics': haptics,
   });
+
+  static int _level(Object? saved, int usual) =>
+      saved is int && saved >= 0 && saved <= 2 ? saved : usual;
 
   /// A broken or missing value reads as the defaults.
   static AdvancedSettings decode(String? raw) {
@@ -233,7 +244,8 @@ class AdvancedSettings {
               ),
       },
       lowQuality: json['lowQuality'] == true,
-      smallAvif: json['smallAvif'] == true,
+      smallAvif: _level(json['smallAvif'], 0),
+      stillAvif: _level(json['stillAvif'], 1),
       haptics: json['haptics'] != false,
     );
   }
@@ -250,12 +262,14 @@ class AdvancedSettingsNotifier extends Notifier<AdvancedSettings> {
   @override
   AdvancedSettings build() {
     HapticsGate.enabled = initial.haptics;
+    DarkLibCore.stillAvif = initial.stillAvif;
     return initial;
   }
 
   Future<void> _save(AdvancedSettings next) async {
     state = next;
     HapticsGate.enabled = next.haptics;
+    DarkLibCore.stillAvif = next.stillAvif;
     await (await SharedPreferences.getInstance()).setString(
       AdvancedSettings._key,
       next.encode(),
@@ -272,13 +286,18 @@ class AdvancedSettingsNotifier extends Notifier<AdvancedSettings> {
     AdvancedSettings(
       lowQuality: state.lowQuality,
       smallAvif: state.smallAvif,
+      stillAvif: state.stillAvif,
       haptics: state.haptics,
     ),
   );
 
   Future<void> setLowQuality(bool on) => _save(state.copyWith(lowQuality: on));
 
-  Future<void> setSmallAvif(bool on) => _save(state.copyWith(smallAvif: on));
+  Future<void> setSmallAvif(int level) =>
+      _save(state.copyWith(smallAvif: level));
+
+  Future<void> setStillAvif(int level) =>
+      _save(state.copyWith(stillAvif: level));
 
   Future<void> setHaptics(bool on) => _save(state.copyWith(haptics: on));
 }

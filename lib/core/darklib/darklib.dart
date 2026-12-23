@@ -140,6 +140,10 @@ abstract final class DarkLibCore {
     isEmpty: (b) => b.isEmpty,
   );
 
+  /// How hard a still AVIF is compressed, from 0, the fastest, to 2
+  /// (IMG-74). Set from the advanced settings.
+  static int stillAvif = 1;
+
   /// Uses the existing Rust codecs. keepMetadata is a request, not proof of
   /// semantic preservation. maxEdge > 0 permits downscaling in that backend.
   /// The result reports what happened to an HDR gain map. [bitDepth] 8 or 10
@@ -156,7 +160,13 @@ abstract final class DarkLibCore {
       MediaOperation.encode,
       () => rust_codec.transcode(
         bytes: bytes,
-        format: format,
+        format: format != DarkLibFormat.avif
+            ? format
+            : const [
+                DarkLibFormat.avifFastest,
+                DarkLibFormat.avif,
+                DarkLibFormat.avifStrongest,
+              ][stillAvif],
         quality: quality,
         maxEdge: maxEdge,
         keepMetadata: keepMetadata,

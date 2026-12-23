@@ -931,6 +931,7 @@ mod tests {
             },
             90,
             None,
+            8,
             64,
         )
         .unwrap();

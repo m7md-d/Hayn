@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/haptics_gate.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
+import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/features/settings/presentation/advanced_settings_screen.dart';
 import 'package:hayn/features/settings/presentation/toolbar_settings_screen.dart';
 import 'package:hayn/features/settings/providers/advanced_preferences.dart';
@@ -76,7 +78,8 @@ void main() {
         barSlots: 5,
         tools: {ViewerKind.video: _videoMusicFirst},
         lowQuality: true,
-        smallAvif: true,
+        smallAvif: 2,
+        stillAvif: 2,
         haptics: false,
       );
       final read = AdvancedSettings.decode(settings.encode());
@@ -87,14 +90,21 @@ void main() {
         defaultViewerTools[ViewerKind.photo],
       );
       expect(read.lowQuality, isTrue);
-      expect(read.smallAvif, isTrue);
+      expect(read.smallAvif, 2);
+      expect(read.stillAvif, 2);
       expect(read.haptics, isFalse);
 
-      for (final raw in [null, 'not json', '[]', '{"barSlots": 9}']) {
+      for (final raw in [
+        null,
+        'not json',
+        '[]',
+        '{"barSlots": 9, "smallAvif": true, "stillAvif": 3}',
+      ]) {
         final fallback = AdvancedSettings.decode(raw);
         expect(fallback.barSlots, 4, reason: raw);
         expect(fallback.haptics, isTrue, reason: raw);
-        expect(fallback.smallAvif, isFalse, reason: raw);
+        expect(fallback.smallAvif, 0, reason: raw);
+        expect(fallback.stillAvif, 1, reason: raw);
       }
     });
   });
@@ -305,6 +315,9 @@ void main() {
   testWidgets('a settings row leaves no touch ink (it lit the card corners)', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await pump(tester, const AdvancedSettingsScreen());
     final l = AppLocalizations.of(
       tester.element(find.byType(AdvancedSettingsScreen)),
@@ -317,19 +330,26 @@ void main() {
     expect(theme.splashFactory, NoSplash.splashFactory);
     expect(theme.highlightColor.a, 0);
     expect(theme.splashColor.a, 0);
-    // Held down: nothing is drawn on the page's Material.
+    // Held down: no splash on the page's Material (slider thumbs are circles
+    // too, so the paint itself cannot tell).
     final press = await tester.startGesture(tester.getCenter(row));
     await tester.pump(const Duration(milliseconds: 200));
-    final page = tester.renderObject(
-      find.ancestor(of: row, matching: find.byType(Material)).last,
+    final page = Material.of(tester.element(row)) as dynamic;
+    expect(
+      (page.debugInkFeatures as List<InkFeature>?) ?? const <InkFeature>[],
+      everyElement(
+        isNot(anyOf(isA<InkSplash>(), isA<InkRipple>(), isA<InkSparkle>())),
+      ),
     );
-    expect(page, isNot(paints..circle()));
     await press.up();
   });
 
   testWidgets('the advanced screen turns haptics off for the whole app', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await pump(tester, const AdvancedSettingsScreen());
     final l = AppLocalizations.of(
       tester.element(find.byType(AdvancedSettingsScreen)),
@@ -341,22 +361,98 @@ void main() {
     expect((await AdvancedSettings.load()).haptics, isFalse);
   });
 
-  testWidgets(
-    'smaller animated AVIF is off until turned on, and stays (ANIM-20)',
-    (tester) async {
-      final state = await pump(tester, const AdvancedSettingsScreen());
-      final l = AppLocalizations.of(
-        tester.element(find.byType(AdvancedSettingsScreen)),
-      );
-      expect(state.read(advancedSettingsProvider).smallAvif, isFalse);
-      await tester.tap(find.text(l.advancedSmallAvif));
-      await tester.pumpAndSettle();
-      expect((await AdvancedSettings.load()).smallAvif, isTrue);
-      // Resetting the toolbar is not resetting this.
-      await state.read(advancedSettingsProvider.notifier).resetTools();
-      expect(state.read(advancedSettingsProvider).smallAvif, isTrue);
-    },
-  );
+  testWidgets('the AVIF sliders save each level and say what it costs', (
+    tester,
+  ) async {
+    addTearDown(() => DarkLibCore.stillAvif = 1);
+    final state = await pump(tester, const AdvancedSettingsScreen());
+    final l = AppLocalizations.of(
+      tester.element(find.byType(AdvancedSettingsScreen)),
+    );
+    String one(String value) => '\u2066$value\u2069';
+    String to(String from, String after) => '${one(from)} ← ${one(after)}';
+    final sliders = find.byType(Slider);
+    expect(sliders, findsNWidgets(2));
+    // Untouched: the usual cost alone, nothing to compare it with.
+    expect(
+      find.text(
+        '${l.advancedSmallAvifHint(one('3'), one('323 KB'))} '
+        '(${l.advancedAvifDefault} · ${l.advancedAvifFastest})',
+      ),
+      findsOne,
+    );
+    expect(
+      find.text(
+        '${l.advancedStillAvifHint(one('0.9'), one('237 KB'))} '
+        '(${l.advancedAvifDefault})',
+      ),
+      findsOne,
+    );
+
+    // A tap in the middle is the middle strength.
+    await tester.tap(sliders.first);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(l.advancedSmallAvifHint(to('3', '6'), to('323 KB', '289 KB'))),
+      findsOne,
+    );
+
+    final notifier = state.read(advancedSettingsProvider.notifier);
+    await notifier.setSmallAvif(2);
+    await notifier.setStillAvif(0);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        '${l.advancedStillAvifHint(to('0.9', '0.7'), to('237 KB', '277 KB'))} '
+        '(${l.advancedAvifFastest})',
+      ),
+      findsOne,
+    );
+    expect(DarkLibCore.stillAvif, 0);
+    await notifier.setStillAvif(2);
+    await tester.pumpAndSettle();
+    // Arabic reads from the right: what it was stands right of the arrow and
+    // what it becomes left of it, for the time and for the size.
+    for (final (hint, before, after) in [
+      (l.advancedSmallAvifHint, ('3', '323 KB'), ('9.5', '275 KB')),
+      (l.advancedStillAvifHint, ('0.9', '237 KB'), ('7', '222 KB')),
+    ]) {
+      final text =
+          '${hint(to(before.$1, after.$1), to(before.$2, after.$2))} '
+          '(${l.advancedAvifStrongest})';
+      final paragraph = tester.renderObject<RenderParagraph>(find.text(text));
+      ({double left, double right, double top}) at(String value) {
+        final start = text.indexOf(one(value)) + 1;
+        final box = paragraph
+            .getBoxesForSelection(
+              TextSelection(
+                baseOffset: start,
+                extentOffset: start + value.length,
+              ),
+            )
+            .first
+            .toRect();
+        return (left: box.left, right: box.right, top: box.top);
+      }
+
+      for (final (was, becomes) in [
+        (before.$1, after.$1),
+        (before.$2, after.$2),
+      ]) {
+        final (a, b) = (at(was), at(becomes));
+        expect(
+          b.top > a.top || a.left > b.right,
+          isTrue,
+          reason: '$was then $becomes in "$text"',
+        );
+      }
+    }
+    // Resetting the toolbar is not resetting these.
+    await notifier.resetTools();
+    final saved = await AdvancedSettings.load();
+    expect((saved.smallAvif, saved.stillAvif), (2, 2));
+    expect(DarkLibCore.stillAvif, 2);
+  });
 }
 
 const _videoMusicFirst = ViewerToolOrder(

@@ -29,7 +29,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:hayn/src/rust/api/avif_sequence.dart';
 
 // samples, fast: MD5 per track (colour, alpha) over the coded AV1 samples, from
-// FFmpeg's md5 muxer, with the "smaller files" setting on and off.
+// FFmpeg's md5 muxer, with the "smaller files" setting at its end and at 0.
 const _cases = [
   (
     name: 'wide',
@@ -307,7 +307,7 @@ Future<_Run> _encode(Uint8List gif, ui.Size size, {required bool fast}) async {
     format: PhotoFormat.avif,
     maxEdge: null,
     quality: 75,
-    smallAvif: !fast,
+    smallAvif: fast ? 0 : 2,
   )..onEncodeProgress = progress.add;
   final clock = Stopwatch()..start();
   final bytes = await task.preview(gif, size);

@@ -2162,6 +2162,8 @@ impl SseDecode for crate::api::codec::CodecFormat {
             2 => crate::api::codec::CodecFormat::Webp,
             3 => crate::api::codec::CodecFormat::WebpLossless,
             4 => crate::api::codec::CodecFormat::Avif,
+            5 => crate::api::codec::CodecFormat::AvifFastest,
+            6 => crate::api::codec::CodecFormat::AvifStrongest,
             _ => unreachable!("Invalid variant for CodecFormat: {}", inner),
         };
     }
@@ -3076,6 +3078,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::codec::CodecFormat {
             Self::Webp => 2.into_dart(),
             Self::WebpLossless => 3.into_dart(),
             Self::Avif => 4.into_dart(),
+            Self::AvifFastest => 5.into_dart(),
+            Self::AvifStrongest => 6.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -3776,6 +3780,8 @@ impl SseEncode for crate::api::codec::CodecFormat {
                 crate::api::codec::CodecFormat::Webp => 2,
                 crate::api::codec::CodecFormat::WebpLossless => 3,
                 crate::api::codec::CodecFormat::Avif => 4,
+                crate::api::codec::CodecFormat::AvifFastest => 5,
+                crate::api::codec::CodecFormat::AvifStrongest => 6,
                 _ => {
                     unimplemented!("");
                 }
