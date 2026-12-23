@@ -8,6 +8,9 @@ the engine API may change between minor versions.
 ## [Unreleased]
 
 ### Added
+- `upscale::to_planes` / `from_planes` (Hayn VID-54): 8-bit RGB to the
+  upscale model's planes and back, and on Android the JNI entry points Hayn's
+  Kotlin calls for these and for `darkvid::upscale`.
 - `Target::AvifAt` and `CodecFormat::AvifFastest` / `AvifStrongest` (Hayn
   IMG-74): a still AVIF at another rav1e preset, 10 and 4. `Target::Avif` moved
   from 8 to 9: photos keep their size in about 40% of the time.

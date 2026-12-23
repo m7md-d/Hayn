@@ -1,3 +1,4 @@
+import Accelerate
 import CoreML
 import CoreMedia
 import CoreVideo
@@ -98,39 +99,44 @@ final class QuickSRNetVideo {
         let tileX = max(0, min(x - halo, width - side))
         let rows = min(side, height - tileY), columns = min(side, width - tileX)
         if rows != side || columns != side { pixels.update(repeating: 0, count: 3 * plane) }
+        var full: Float = 255
         for row in 0..<rows {
           let srcRow = src + (tileY + row) * sourceRow + 4 * tileX
-          let inputRow = pixels + row * side
-          for column in 0..<columns {
-            let i = 4 * column
-            inputRow[column] = Float(srcRow[i + 2]) / 255
-            inputRow[plane + column] = Float(srcRow[i + 1]) / 255
-            inputRow[2 * plane + column] = Float(srcRow[i]) / 255
+          for channel in 0..<3 {
+            let inputRow = pixels + channel * plane + row * side
+            vDSP_vfltu8(srcRow + 2 - channel, 4, inputRow, 1, vDSP_Length(columns))
+            vDSP_vsdiv(inputRow, 1, &full, inputRow, 1, vDSP_Length(columns))
           }
         }
         let prediction = try model.prediction(from: features)
         guard let output = prediction.featureValue(for: "upscaled")?.multiArrayValue,
-              output.dataType == .float32, output.shape.map(\.intValue) == [1, 3, side * 2, side * 2]
+              output.dataType == .float32, output.shape.map(\.intValue) == [1, 3, side * 2, side * 2],
+              output.strides[3] == 1
         else { throw Self.error(5) }
         let strides = output.strides.map(\.intValue)
         let values = output.dataPointer.assumingMemoryBound(to: Float.self)
-        for row in 0..<(2 * min(step, height - y)) {
-          let out = dst + (2 * y + row) * targetRow + 8 * x
-          let channel = values + (2 * (y - tileY) + row) * strides[2]
-          for column in 0..<(2 * min(step, width - x)) {
-            let v = channel + (2 * (x - tileX) + column) * strides[3]
-            out[4 * column] = Self.byte(v[2 * strides[1]])
-            out[4 * column + 1] = Self.byte(v[strides[1]])
-            out[4 * column + 2] = Self.byte(v[0])
-            out[4 * column + 3] = 255
-          }
-        }
+        let corner = values + 2 * (y - tileY) * strides[2] + 2 * (x - tileX)
+        let wide = 2 * min(step, width - x), high = 2 * min(step, height - y)
+        var red = Self.image(corner, wide, high, 4 * strides[2])
+        var green = Self.image(corner + strides[1], wide, high, 4 * strides[2])
+        var blue = Self.image(corner + 2 * strides[1], wide, high, 4 * strides[2])
+        var to = Self.image(dst + 2 * y * targetRow + 8 * x, wide, high, targetRow)
+        guard vImageConvert_PlanarFToBGRX8888(&blue, &green, &red, 255, &to, Self.maximum,
+                                              Self.minimum, Self.flags) == kvImageNoError
+        else { throw Self.error(5) }
       }
     }
   }
 
-  private static func byte(_ value: Float) -> UInt8 {
-    UInt8((min(1, max(0, value)) * 255).rounded())
+  private static let maximum: [Float] = [1, 1, 1]
+  private static let minimum: [Float] = [0, 0, 0]
+  // One thread: the encoder and decoder run beside this.
+  private static let flags = vImage_Flags(kvImageDoNotTile)
+
+  private static func image(_ data: UnsafeMutableRawPointer, _ width: Int, _ height: Int,
+                            _ rowBytes: Int) -> vImage_Buffer {
+    vImage_Buffer(data: data, height: vImagePixelCount(height), width: vImagePixelCount(width),
+                  rowBytes: rowBytes)
   }
 
   private static func error(_ code: Int) -> NSError {

@@ -322,3 +322,24 @@ fn requires_a_matching_platform_rendition_for_heic() {
     let wrong = codec::encode(&fixture(2, 2, false), Target::Png).unwrap();
     assert_eq!(Job::open(SDR_HEIC, Some(&wrong)).err(), Some(Failure::Read));
 }
+
+#[test]
+fn planes_and_bytes_convert_both_ways() {
+    let rgb: Vec<u8> = (0..256 * 3).map(|i| (i * 37 % 256) as u8).collect();
+    let mut planes = vec![0.0; rgb.len()];
+    assert!(to_planes(&rgb, &mut planes));
+    for (i, pixel) in rgb.chunks(3).enumerate() {
+        for channel in 0..3 {
+            assert_eq!(planes[channel * 256 + i], f32::from(pixel[channel]) / 255.0);
+        }
+    }
+    let mut back = vec![0; rgb.len()];
+    assert!(from_planes(&planes, &mut back));
+    assert_eq!(back, rgb);
+    // Rounded to the nearest, and kept inside a byte.
+    let mut one = [0; 3];
+    assert!(from_planes(&[-0.2, 0.5, 1.7], &mut one));
+    assert_eq!(one, [0, 128, 255]);
+    assert!(!to_planes(&rgb, &mut planes[1..]));
+    assert!(!from_planes(&planes, &mut back[1..]));
+}

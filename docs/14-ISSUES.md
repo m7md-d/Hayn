@@ -3587,6 +3587,29 @@
   - الاختبارات على S25: `audio_close_test.dart` ‏2/2، و`music_resources_test.dart` كلها (بناء debug).
   - على الأجهزة التي يوقف فيها LiteRT العملية، إزالة الموسيقى نفسها ما زالت تُسقط التطبيق عند استعمالها، كما كانت ([29](29-MUSIC-REMOVAL-RESEARCH.md)، المحاكي فقط حتى الآن).
 
+### VID-54 · P2 · نصف زمن رفع دقة الفيديو على Android كان تحويل البكسلات في Kotlin (Q1 وQ2) · أُصلح
+
+- **الحالة:** أُصلح ومقيس على Galaxy S25 Edge وiPhone 13 Pro (2026-12-23). قرار المستخدم: هذا التحويل وحده من بنود Q1 وQ2 وU1، بقياس قبل وبعد.
+- **الموضع:** [QuickSRNetVideo.kt](../android/app/src/main/kotlin/app/naqaa/hayn/QuickSRNetVideo.kt)، و[UpscaleNative.kt](../android/app/src/main/kotlin/app/naqaa/hayn/UpscaleNative.kt)، و[QuickSRNetVideo.swift](../ios/Runner/QuickSRNetVideo.swift).
+- **السبب:** تحويل بكسلات كل بلاطة إلى أرقام النموذج وبالعكس بحلقة لكل بكسل. لثلاث ثوانٍ 1080p على S25: ‏16.7 ث تحويل و11.5 ث نموذج.
+- **الإصلاح:**
+  - Android: الحلقات في Rust ‏([upscale.rs](../native/darkvid/src/upscale.rs) للفيديو، و`to_planes` و`from_planes` في [upscale/mod.rs](../native/darklib/src/engine/upscale/mod.rs) للصور)، ويستدعيها Kotlin مباشرة عبر JNI ‏([UpscalePixels.kt](../android/app/src/main/kotlin/app/naqaa/hayn/UpscalePixels.kt) و[android.rs](../native/darklib/src/android.rs)). التحويل صار أسرع 9 مرات. أضيفت `jni-sys` لـAndroid وحده.
+  - iOS: ‏vDSP وvImage بدل الحلقات. ومسار الصور كان يستعمل vDSP أصلًا ولم يتغير.
+- **القياس (نسخة release بكود قياس مؤقت أُزيل؛ فيديو 3 ثوانٍ بـ30 إطارًا، وصورة 12 ميقابكسل؛ وسيط 3 تشغيلات، والآيفون بلا أول تشغيل لأنه يجهّز النموذج):**
+
+| | قبل | بعد | زمن المعالج قبل | بعد |
+|---|---|---|---|---|
+| S25، فيديو 540p | 8.2 ث | 4.7 ث | 7.0 ث | 3.5 ث |
+| S25، فيديو 1080p | 28.6 ث | 14.3 ث | 26.2 ث | 11.2 ث |
+| S25، صورة (NPU) | 13.4 ث | 12.3 ث | 6.7 ث | 5.6 ث |
+| الآيفون، فيديو 540p | 1.6 ث | 1.5 ث | 0.8 ث | 0.65 ث |
+| الآيفون، فيديو 1080p | 5.1 ث | 4.0 ث | 2.9 ث | 1.9 ث |
+
+- **الناتج مطابق:** بصمة أول 5 إطارات مرفوعة لكل فيديو، وبصمة PNG الصورة، نفسها قبل وبعد على الجهازين.
+- **الذاكرة لم تتغير، وإعادة استخدامها لم تُعتمد:** `TensorBuffer.readFloat` في LiteRT 2.3.2 يحجز مصفوفة جديدة كل مرة ولا بديل له في واجهة Kotlin. وعلى الآيفون مصفوفة خرج واحدة (`outputBackings`) خفّضت ذروة 1080p نحو 120 MB (من 290 إلى 178)، لكنها أبطأ 9% وتزيد زمن المعالج 15%. وتحرير خرج كل بلاطة وحده (`autoreleasepool`) لم يغيّر الذروة.
+- **الباقي على S25 نموذج وانتظاره:** 11.5 ث من 14.3. ونقل الإطار من معالج الرسوميات وإليه 0.6 ث فقط، فإبقاؤه فيه (بند Q1 الأصلي) لا يستحق طبقة C++.
+- **الاختبارات:** `tiles_match_the_pixel_by_pixel_conversion` و`sizes_that_do_not_fit_are_refused` في darkvid، و`planes_and_bytes_convert_both_ways` في darklib. و`video_upscale_test.dart` كاملًا على محاكي Android 15، و7 من 10 على محاكي iOS؛ الثلاثة الباقية هي [TEST-04](#test-04--p3--ثلاث-حالات-في-video_upscale_testdart-لا-تصلح-للآيفون).
+
 ## أمور أُصلحت أو استُبعدت — لا تُفتح من جديد بلا دليل
 
 | الملاحظة | الحالة والدليل | المتبقي المنفصل |

@@ -329,6 +329,42 @@ impl Job {
     }
 }
 
+/// Interleaved 8-bit RGB as the model's planes, 0..=1. False when the sizes
+/// differ.
+pub fn to_planes(rgb: &[u8], planes: &mut [f32]) -> bool {
+    if rgb.len() != planes.len() || !rgb.len().is_multiple_of(3) || rgb.is_empty() {
+        return false;
+    }
+    let plane = rgb.len() / 3;
+    for (channel, values) in planes.chunks_exact_mut(plane).enumerate() {
+        for (value, pixel) in values.iter_mut().zip(rgb.as_chunks::<3>().0) {
+            *value = f32::from(pixel[channel]) / 255.0;
+        }
+    }
+    true
+}
+
+/// The model's planes as interleaved 8-bit RGB. False when the sizes differ.
+pub fn from_planes(planes: &[f32], rgb: &mut [u8]) -> bool {
+    if rgb.len() != planes.len() || !rgb.len().is_multiple_of(3) || rgb.is_empty() {
+        return false;
+    }
+    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0 + 0.5) as i32 as u8;
+    let (red, rest) = planes.split_at(rgb.len() / 3);
+    let (green, blue) = rest.split_at(red.len());
+    for (((pixel, &r), &g), &b) in rgb
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .zip(red)
+        .zip(green)
+        .zip(blue)
+    {
+        *pixel = [byte(r), byte(g), byte(b)];
+    }
+    true
+}
+
 /// The output as PNG: RGB when every pixel is opaque, RGBA otherwise. An
 /// alpha channel on an opaque image reads as transparency to every probe
 /// after it, and Android's HEIC encoder refuses transparent sources, so an

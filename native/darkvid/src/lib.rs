@@ -20,6 +20,7 @@ mod error;
 mod fragments;
 pub mod sps;
 pub mod tables;
+pub mod upscale;
 
 pub use edit::{
     edit, frame_times, inspect, CropMethod, CropRequest, EditPlan, EditReport, VideoInfo,

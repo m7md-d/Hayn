@@ -1,0 +1,154 @@
+//! The upscale's pixel loops for Hayn's Kotlin (`UpscalePixels`, VID-54):
+//! as Kotlin loops they took nine times as long on a Galaxy S25 Edge. Each call
+//! answers whether the sizes fit; nothing is kept between calls.
+
+use std::ffi::c_void;
+use std::slice;
+
+use darkvid::upscale::{read_tile, write_tile, Frame, Tile};
+use jni_sys::{jarray, jboolean, jclass, jint, jobject, JNIEnv, JNI_ABORT};
+
+use crate::engine::upscale;
+
+/// The bytes of a direct `ByteBuffer`.
+///
+/// # Safety
+/// `buffer` is alive for the call and nothing else touches its bytes.
+unsafe fn direct<'a>(env: *mut JNIEnv, buffer: jobject) -> Option<&'a mut [u8]> {
+    let data = (**env).GetDirectBufferAddress?(env, buffer);
+    let length = (**env).GetDirectBufferCapacity?(env, buffer);
+    (!data.is_null() && length > 0)
+        .then(|| slice::from_raw_parts_mut(data.cast::<u8>(), length as usize))
+}
+
+/// Runs `f` on a primitive array's elements in place. The collector may wait
+/// while it runs, so `f` neither blocks nor calls back into Java.
+///
+/// # Safety
+/// `array` is an alive array whose elements are `T`.
+unsafe fn elements<T, R>(
+    env: *mut JNIEnv,
+    array: jarray,
+    changed: bool,
+    f: impl FnOnce(&mut [T]) -> R,
+) -> Option<R> {
+    let length = (**env).GetArrayLength?(env, array) as usize;
+    let get = (**env).GetPrimitiveArrayCritical?;
+    let release = (**env).ReleasePrimitiveArrayCritical?;
+    let data = get(env, array, std::ptr::null_mut());
+    if data.is_null() {
+        return None;
+    }
+    let result = f(slice::from_raw_parts_mut(data.cast::<T>(), length));
+    release(
+        env,
+        array,
+        data.cast::<c_void>(),
+        if changed { 0 } else { JNI_ABORT },
+    );
+    Some(result)
+}
+
+/// `[side, tileX, tileY, x, y, columns, rows]`, none of them negative.
+unsafe fn tile(env: *mut JNIEnv, numbers: jarray) -> Option<Tile> {
+    elements::<jint, _>(env, numbers, false, |n| {
+        let at = |i: usize| usize::try_from(n[i]).ok();
+        (n.len() == 7).then_some(())?;
+        Some(Tile {
+            side: at(0)?,
+            tile_x: at(1)?,
+            tile_y: at(2)?,
+            x: at(3)?,
+            y: at(4)?,
+            columns: at(5)?,
+            rows: at(6)?,
+        })
+    })?
+}
+
+fn frame(width: jint, height: jint) -> Option<Frame> {
+    Some(Frame {
+        width: usize::try_from(width).ok()?,
+        height: usize::try_from(height).ok()?,
+    })
+}
+
+/// # Safety
+/// Called by the JVM with the types `UpscalePixels` declares.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_naqaa_hayn_UpscalePixels_readTile(
+    env: *mut JNIEnv,
+    _: jclass,
+    rgba: jobject,
+    width: jint,
+    height: jint,
+    numbers: jarray,
+    values: jarray,
+) -> jboolean {
+    let done = || {
+        let (rgba, frame, tile) = (
+            direct(env, rgba)?,
+            frame(width, height)?,
+            tile(env, numbers)?,
+        );
+        elements::<f32, _>(env, values, true, |v| read_tile(rgba, frame, tile, v))
+    };
+    done().unwrap_or(false).into()
+}
+
+/// # Safety
+/// Called by the JVM with the types `UpscalePixels` declares.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_naqaa_hayn_UpscalePixels_writeTile(
+    env: *mut JNIEnv,
+    _: jclass,
+    values: jarray,
+    width: jint,
+    height: jint,
+    numbers: jarray,
+    rgba: jobject,
+) -> jboolean {
+    let done = || {
+        let (rgba, frame, tile) = (
+            direct(env, rgba)?,
+            frame(width, height)?,
+            tile(env, numbers)?,
+        );
+        elements::<f32, _>(env, values, false, |v| write_tile(v, frame, tile, rgba))
+    };
+    done().unwrap_or(false).into()
+}
+
+/// # Safety
+/// Called by the JVM with the types `UpscalePixels` declares.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_naqaa_hayn_UpscalePixels_toPlanes(
+    env: *mut JNIEnv,
+    _: jclass,
+    rgb: jarray,
+    planes: jarray,
+) -> jboolean {
+    elements::<u8, _>(env, rgb, false, |rgb| {
+        elements::<f32, _>(env, planes, true, |planes| upscale::to_planes(rgb, planes))
+    })
+    .flatten()
+    .unwrap_or(false)
+    .into()
+}
+
+/// # Safety
+/// Called by the JVM with the types `UpscalePixels` declares.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_naqaa_hayn_UpscalePixels_fromPlanes(
+    env: *mut JNIEnv,
+    _: jclass,
+    planes: jarray,
+    rgb: jarray,
+) -> jboolean {
+    elements::<f32, _>(env, planes, false, |planes| {
+        elements::<u8, _>(env, rgb, true, |rgb| upscale::from_planes(planes, rgb))
+    })
+    .flatten()
+    .unwrap_or(false)
+    .into()
+}

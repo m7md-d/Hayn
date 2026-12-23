@@ -80,6 +80,11 @@ rav1d = { version = "1.1.0", default-features = false, features = [
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 
+# Kotlin calls the upscale's pixel loops through JNI (Hayn VID-54): the C types
+# only.
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.3.0"
+
 # rav1d as it ships, in debug builds too (Hayn IMG-54, UI-64). Its debug checks
 # are for its own development: one records a backtrace per memory borrow, which
 # kept a 24 MP photo decoding for minutes, and the overflow check ends a worker

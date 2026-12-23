@@ -14,6 +14,8 @@
 //! See `README.md` and `docs/` for the architecture, the format decision tree,
 //! supported targets, and build instructions.
 
+#[cfg(target_os = "android")]
+mod android;
 pub mod api;
 pub mod engine;
 mod frb_generated;

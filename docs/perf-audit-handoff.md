@@ -319,6 +319,7 @@
 
 ### Q1 · P1-05 · مزامنة GL والاستدلال على Android
 
+- **الحالة (2026-12-23)** — قيس على S25: التحويل كان نصف الزمن وأُصلح، ونقل GL نحو 0.6 ث من 14.3 فلا يُلاحق. [VID-54](14-ISSUES.md#vid-54--p2--نصف-زمن-رفع-دقة-الفيديو-على-android-كان-تحويل-البكسلات-في-kotlin-q1-وq2--أُصلح).
 - **المسار** — `lib/features/video_ops/data/video_compress_task.dart`، `VideoCompressTask.run → encode → VideoEncoderChannel` → `android/app/src/main/kotlin/app/naqaa/hayn/VideoCompressor.kt`، `VideoCompressor.start → export`، تأثير Media3 → `android/app/src/main/kotlin/app/naqaa/hayn/QuickSRNetVideo.kt`، `configure → drawFrame → render → predict → GpuModel.run/CpuModel.run`.
 - **الدليل** — [Verified] glReadPixels إلى ذاكرة CPU، ثم انتظار Future.get على خيط الرسم، وتحويلات Kotlin لكل بكسل وقراءة خرج FP32 ثم glTexSubImage2D. لا فحص إلغاء داخل حلقة البلاطات. [Calculated] 1920×1080 بخطوة 504 تعني 12 بلاطة، 36 MiB دخل و144 MiB خرج تنسور، و7.91 و31.64 MiB لصورتي RGBA. مجموع أحجام المرور المذكورة عند 30 fps يساوي 6.43 GiB/s نظريًا.
 - **الثابت والنطاق** — بعد D-GL عالج مرحلة النقل أو الانتظار المثبتة وحدها. ضع حدًا للإطارات الجارية وأوقف البلاطات التالية عند الإلغاء. حافظ على قلب محور GL وhalo=4 وترتيب القنوات والمقاس بعد القص وتوقيت Media3. يبقى FP32 وسقوط CPU قبل أول بلاطة ناجحة فقط وXNNPACK معطلًا وفق VID-24. لا تغيّر النموذج.
@@ -328,6 +329,7 @@
 
 ### Q2 · P1-05 · تجهيز بلاطات الفيديو على iOS
 
+- **الحالة (2026-12-23)** — عُزلت كلفة التحويل عن التنبؤ على iPhone 13 Pro، وأُصلح التحويل. [VID-54](14-ISSUES.md#vid-54--p2--نصف-زمن-رفع-دقة-الفيديو-على-android-كان-تحويل-البكسلات-في-kotlin-q1-وq2--أُصلح).
 - **المسار** — `lib/features/video_ops/data/video_compress_task.dart`، `VideoCompressTask.run → encode → VideoEncoderChannel` → `ios/Runner/AppDelegate.swift`، `VideoCompressorNative.start → run` → `ios/Runner/QuickSRNetVideo.swift`، `QuickSRNetVideo.upscale → render → model.prediction`.
 - **الدليل** — [Verified] تعبئة دخل النموذج وكتابة الخرج في CVPixelBuffer بحلقات CPU مع strides وفحص إلغاء لكل بلاطة. [Measured] [تتبع iPhone](27-VIDEO-RESEARCH.md#L54) طابق 12 استدلالًا مع ANE في برنامج قياس منفصل.
 - **الثابت والنطاق** — موقوف عند D-ML حتى عزل كلفة القفل والتحويل والتنبؤ. عالج مرحلة النقل المثبتة فقط. حافظ على pool وstride وBGRA وFP16 للنموذج وطوابع العينة وفحص الإلغاء. لا تنقل تقدير Android إلى iOS.
@@ -337,6 +339,7 @@
 
 ### U1 · P1-06 · بلاطات رفع دقة الصور عبر جسرين
 
+- **الحالة (2026-12-23)** — أُصلح تحويل البكسلات على Android وحده بقرار المستخدم. والجسران كما هما. [VID-54](14-ISSUES.md#vid-54--p2--نصف-زمن-رفع-دقة-الفيديو-على-android-كان-تحويل-البكسلات-في-kotlin-q1-وq2--أُصلح).
 - **المسار** — `lib/features/image_ops/data/image_upscaler.dart`، `ImageUpscaler.run → _run`. لكل بلاطة `native/darklib/src/api/upscale.rs`، `ImageUpscaleJob.tile` → FB → قناة hayn/upscale → `android/app/src/main/kotlin/app/naqaa/hayn/UpscaleNative.kt` أو `ios/Runner/UpscaleNative.swift`، `UpscaleNative.run` → Dart → FB → `ImageUpscaleJob.put`. في `native/darklib/src/engine/upscale/mod.rs` راجع `Job::open/tile/put`.
 - **الدليل** — [Verified] انتظار متسلسل لكل عبور. [Calculated] دخل 608²×3 وخرج 1216²×3 يساويان 5,544,960 بايتًا للبلاطة. صورة معتمة 4032×3024 تحتاج 48 بلاطة لونية، أي 253.83 MiB عبر كل جسر على حدة قبل التنسورات. قد تضاف بلاطات ألفا.
 - **الثابت والنطاق** — موقوف اختيار مشاركة المخازن عند D-FFI وD-GL أو D-ML. قلّل عبور payload مع تحديد مالك البلاطة ووقت إعادة استخدامها. احفظ 512+هامش 48 من كل جانب، الانعكاس، تخطّي الشفاف، فصل ألفا الحواف، تسلسل Android ومرة release عند النهاية. لا تغيّر Fallin أو صيغة الخرج في هذه الحزمة.

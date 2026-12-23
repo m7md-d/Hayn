@@ -16,7 +16,6 @@ import java.nio.channels.FileChannel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
-import kotlin.math.roundToInt
 
 /** QuickSRNet-Small ×2 on one upright SDR frame at a time. */
 internal class QuickSRNetVideo(
@@ -87,45 +86,16 @@ internal class QuickSRNetVideo(
     }
 
     private fun render() {
-        val pixels = source.asIntBuffer()
-        result.rewind()
-        val output = result.asIntBuffer()
-        val outputWidth = width * 2
-        val outputHeight = height * 2
         for (y in 0 until height step STEP) {
             val tileY = (y - HALO).coerceIn(0, maxOf(0, height - SIDE))
             for (x in 0 until width step STEP) {
                 val tileX = (x - HALO).coerceIn(0, maxOf(0, width - SIDE))
-                val rows = minOf(SIDE, height - tileY)
-                val columns = minOf(SIDE, width - tileX)
-                if (rows != SIDE || columns != SIDE) values.fill(0f)
-                for (row in 0 until rows) {
-                    // GL textures start at the bottom. The model starts at the top.
-                    val index = (height - 1 - tileY - row) * width + tileX
-                    for (column in 0 until columns) {
-                        val rgba = pixels[index + column]
-                        val i = (row * SIDE + column) * 3
-                        values[i] = (rgba and 255) / 255f
-                        values[i + 1] = ((rgba ushr 8) and 255) / 255f
-                        values[i + 2] = ((rgba ushr 16) and 255) / 255f
-                    }
-                }
-                val scaled = predict()
-                for (row in 0 until 2 * minOf(STEP, height - y)) {
-                    val index = (outputHeight - 1 - 2 * y - row) * outputWidth + 2 * x
-                    val tileRow = (y - tileY + row / 2) * SIDE + x - tileX
-                    for (column in 0 until 2 * minOf(STEP, width - x)) {
-                        val phase = (row % 2) * 2 + column % 2
-                        val i = (tileRow + column / 2) * 12 + phase
-                        output.put(index + column, 0xff000000.toInt() or
-                            byte(scaled[i]) or (byte(scaled[i + 4]) shl 8) or (byte(scaled[i + 8]) shl 16))
-                    }
-                }
+                val tile = intArrayOf(SIDE, tileX, tileY, x, y, minOf(STEP, width - x), minOf(STEP, height - y))
+                check(UpscalePixels.readTile(source, width, height, tile, values))
+                check(UpscalePixels.writeTile(predict(), width, height, tile, result))
             }
         }
     }
-
-    private fun byte(value: Float) = (value.coerceIn(0f, 1f) * 255f).roundToInt()
 
     private fun predict(): FloatArray {
         val output = try {

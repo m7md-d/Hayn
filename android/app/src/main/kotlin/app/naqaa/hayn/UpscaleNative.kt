@@ -16,7 +16,6 @@ import java.io.File
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.Executors
-import kotlin.math.roundToInt
 
 /**
  * Fallin Soft ×2 on LiteRT, one fixed tile at a time
@@ -159,11 +158,7 @@ internal class UpscaleNative(private val context: Context) {
     private fun run(tile: ByteArray): ByteArray {
         val n = SIDE * SIDE
         require(tile.size == n * 3) { "tile of ${tile.size} bytes" }
-        for (i in 0 until n) {
-            planes[i] = (tile[i * 3].toInt() and 0xFF) / 255f
-            planes[n + i] = (tile[i * 3 + 1].toInt() and 0xFF) / 255f
-            planes[2 * n + i] = (tile[i * 3 + 2].toInt() and 0xFF) / 255f
-        }
+        check(UpscalePixels.toPlanes(tile, planes))
         val m = 4 * n
         val loaded = engine ?: (openNpu() ?: openGpu()).also { engine = it }
         val y = try {
@@ -177,15 +172,9 @@ internal class UpscaleNative(private val context: Context) {
             openGpu().also { engine = it }.run(planes, 3 * m)
         }
         val rgb = ByteArray(m * 3)
-        for (i in 0 until m) {
-            rgb[i * 3] = toByte(y[i])
-            rgb[i * 3 + 1] = toByte(y[m + i])
-            rgb[i * 3 + 2] = toByte(y[2 * m + i])
-        }
+        check(UpscalePixels.fromPlanes(y, rgb))
         return rgb
     }
-
-    private fun toByte(value: Float): Byte = (value * 255f).roundToInt().coerceIn(0, 255).toByte()
 
     private class Engine(
         private val model: CompiledModel,
