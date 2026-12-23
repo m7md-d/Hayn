@@ -275,6 +275,22 @@ import VideoToolbox
               }
             }
           }
+        // A PNG file too large to decode whole or to send over (IMG-75).
+        case "encodePngFile":
+          guard let path = args?["path"] as? String,
+                let format = args?["format"] as? String else {
+            result(nil)
+            return
+          }
+          let quality = (args?["quality"] as? NSNumber)?.intValue ?? 80
+          let tenBit = (args?["bitDepth"] as? NSNumber)?.intValue == 10
+          DispatchQueue.global(qos: .userInitiated).async {
+            let out = PngFileEncoder.encode(
+              path: path, format: format, quality: quality, tenBit: tenBit)
+            DispatchQueue.main.async {
+              result(out.map { FlutterStandardTypedData(bytes: $0) })
+            }
+          }
         case "probeImage":
           guard let typed = args?["bytes"] as? FlutterStandardTypedData else {
             result(nil)
@@ -1732,6 +1748,191 @@ private enum RegionDecodersNative {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// PngFileEncoder — a PNG file as HEIC or JPEG without decoding it whole
+// (IMG-75): the enlarged picture of a photo above the upscale's limit. DarkLib
+// reads its rows (native/darklib/src/rows_ffi.rs). ImageIO takes them one after
+// another for JPEG; for HEIC it asks for all of them at once (961 MB for
+// 195 MP on macOS), so those go to the HEVC tiles.
+// ─────────────────────────────────────────────────────────────────────────────
+private final class PngRows {
+  private typealias Open = @convention(c) (
+    UnsafePointer<CChar>, UnsafeMutablePointer<UInt32>, UnsafeMutablePointer<UInt32>
+  ) -> OpaquePointer?
+  private typealias Read = @convention(c) (
+    OpaquePointer, UnsafeMutableRawPointer, Int
+  ) -> Bool
+  private typealias Close = @convention(c) (OpaquePointer) -> Void
+
+  /// DarkLib is linked by its plugin, not by Runner: its functions are found
+  /// by name, as Dart finds them.
+  private static func function<T>(_ name: String, as type: T.Type) -> T? {
+    let everywhere = UnsafeMutableRawPointer(bitPattern: -2)  // RTLD_DEFAULT
+    return dlsym(everywhere, name).map { unsafeBitCast($0, to: type) }
+  }
+
+  private static let open = function("darklib_png_rows_open", as: Open.self)
+  private static let read = function("darklib_png_rows_read", as: Read.self)
+  private static let close = function("darklib_png_rows_close", as: Close.self)
+
+  private let rows: OpaquePointer
+  let width: Int
+  let height: Int
+
+  init?(path: String) {
+    var w: UInt32 = 0
+    var h: UInt32 = 0
+    guard Self.read != nil, Self.close != nil,
+          let rows = Self.open?(path, &w, &h) else { return nil }
+    self.rows = rows
+    width = Int(w)
+    height = Int(h)
+  }
+
+  deinit { Self.close?(rows) }
+
+  /// Fills [count] bytes, whole RGBA rows, with the next ones.
+  func next(_ bytes: UnsafeMutableRawPointer, _ count: Int) -> Bool {
+    Self.read?(rows, bytes, count) ?? false
+  }
+}
+
+private enum PngFileEncoder {
+  static func encode(path: String, format: String, quality: Int, tenBit: Bool) -> Data? {
+    guard let png = PngRows(path: path) else {
+      NSLog("hayn/png-file: not read by rows")
+      return nil
+    }
+    let lazyOpts = [kCGImageSourceShouldCache: false] as CFDictionary
+    // From the header: nothing is decoded for it.
+    let header = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, lazyOpts)
+      .flatMap { CGImageSourceCreateImageAtIndex($0, 0, lazyOpts) }
+    let space = header?.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
+      ?? CGColorSpace(name: CGColorSpace.sRGB)!
+    return format == "heic"
+      ? heic(png, space, quality: quality, tenBit: tenBit)
+      : jpeg(png, space, quality: quality)
+  }
+
+  private static func image(
+    _ provider: CGDataProvider, width: Int, height: Int, space: CGColorSpace
+  ) -> CGImage? {
+    CGImage(
+      width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+      bytesPerRow: width * 4, space: space,
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+      provider: provider, decode: nil, shouldInterpolate: false,
+      intent: .defaultIntent)
+  }
+
+  private static func heic(
+    _ png: PngRows, _ space: CGColorSpace, quality: Int, tenBit: Bool
+  ) -> Data? {
+    var band: CGImage?
+    var at = -1
+    return HeicTilesNative.encode(
+      width: png.width, height: png.height, colorSpace: space,
+      orientation: 1, quality: quality, tenBit: tenBit
+    ) { row, tile in
+      if row != at {
+        band = nil  // before the next is read: two would be held
+        var bytes = Data(count: png.width * 4 * Int(tile.height))
+        let read = bytes.withUnsafeMutableBytes { png.next($0.baseAddress!, $0.count) }
+        guard read, let provider = CGDataProvider(data: bytes as CFData) else { return nil }
+        band = image(provider, width: png.width, height: Int(tile.height), space: space)
+        at = row
+      }
+      return band?.cropping(to: tile.offsetBy(dx: 0, dy: -tile.minY))
+    }
+  }
+
+  /// The rows as the byte stream ImageIO reads.
+  private final class Stream {
+    let png: PngRows
+    var row: [UInt8]
+    /// Bytes of [row] given already.
+    var used: Int
+    var left: Int
+    var failed = false
+    /// Rewound: the rows are read once, so asking again is a failure, not a
+    /// picture of whatever is left.
+    var over = false
+
+    init(_ png: PngRows) {
+      self.png = png
+      row = [UInt8](repeating: 0, count: png.width * 4)
+      used = row.count
+      left = png.height
+    }
+
+    func give(_ to: UnsafeMutableRawPointer, _ count: Int) -> Int {
+      if over { failed = true }
+      var given = 0
+      while given < count, !failed {
+        if used == row.count {
+          guard left > 0 else { break }
+          guard row.withUnsafeMutableBytes({ png.next($0.baseAddress!, $0.count) }) else {
+            failed = true
+            break
+          }
+          left -= 1
+          used = 0
+        }
+        let part = min(count - given, row.count - used)
+        row.withUnsafeBytes { bytes in
+          (to + given).copyMemory(from: bytes.baseAddress! + used, byteCount: part)
+        }
+        used += part
+        given += part
+      }
+      return given
+    }
+  }
+
+  private static func jpeg(_ png: PngRows, _ space: CGColorSpace, quality: Int) -> Data? {
+    let stream = Stream(png)
+    var callbacks = CGDataProviderSequentialCallbacks(
+      version: 0,
+      getBytes: { info, bytes, count in
+        Unmanaged<Stream>.fromOpaque(info!).takeUnretainedValue().give(bytes, count)
+      },
+      skipForward: { info, count in
+        let stream = Unmanaged<Stream>.fromOpaque(info!).takeUnretainedValue()
+        var rest = Int(count)
+        var bin = [UInt8](repeating: 0, count: 1 << 16)
+        while rest > 0 {
+          let given = bin.withUnsafeMutableBytes {
+            stream.give($0.baseAddress!, min(rest, $0.count))
+          }
+          if given == 0 { break }
+          rest -= given
+        }
+        return count - off_t(rest)
+      },
+      rewind: { info in
+        // ImageIO also rewinds when it is done.
+        let stream = Unmanaged<Stream>.fromOpaque(info!).takeUnretainedValue()
+        stream.over = stream.left < stream.png.height
+      },
+      releaseInfo: { info in Unmanaged<Stream>.fromOpaque(info!).release() })
+    let out = NSMutableData()
+    guard let provider = CGDataProvider(
+            sequentialInfo: Unmanaged.passRetained(stream).toOpaque(), callbacks: &callbacks),
+          let picture = image(provider, width: png.width, height: png.height, space: space),
+          let dest = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil)
+    else { return nil }
+    let options = [
+      kCGImageDestinationLossyCompressionQuality: max(0.0, min(1.0, Double(quality) / 100.0))
+    ]
+    CGImageDestinationAddImage(dest, picture, options as CFDictionary)
+    guard CGImageDestinationFinalize(dest), !stream.failed, stream.left == 0 else {
+      NSLog("hayn/png-file: jpeg failed")
+      return nil
+    }
+    return out as Data
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // HeicTilesNative — bounded-memory 512×512 VideoToolbox HEVC tiled encoder +
 // ISO/IEC 23008-12 HEIF `grid` muxer for iOS (RUN-01 / M-09). Encodes 8-bit
 // (Main) or 10-bit (Main10, P010) HEIC at any size up to 200 MP with ~60–150 MB
@@ -1793,14 +1994,35 @@ private enum HeicTilesNative {
     } else {
       rx = 0; ry = 0; w = fullW; h = fullH
     }
+    let cs = (fullImg.colorSpace?.model == .rgb ? fullImg.colorSpace : nil)
+      ?? CGColorSpace(name: CGColorSpace.sRGB)!
+    return encode(
+      width: w, height: h, colorSpace: cs, orientation: orientation,
+      quality: quality, tenBit: tenBit
+    ) { row, tile in
+      // Periodically refresh lazy HEIC CGImage so ImageIO's tile cache stays flat.
+      if isHeicSrc && tile.minX == 0 && row > 0 && row % 4 == 0 {
+        if let fresh = CGImageSourceCreateImageAtIndex(source, 0, lazyOpts as CFDictionary) {
+          fullImg = fresh
+        }
+      }
+      return fullImg.cropping(to: tile.offsetBy(dx: CGFloat(rx), dy: CGFloat(ry)))
+    }
+  }
+
+  /// The tiles [tile] gives, row by row from the top: called with the row of
+  /// tiles and the rectangle inside the [width]×[height] image.
+  static func encode(
+    width w: Int, height h: Int, colorSpace cs: CGColorSpace,
+    orientation: Int, quality: Int, tenBit: Bool,
+    tile: (Int, CGRect) -> CGImage?
+  ) -> Data? {
     let cols = (w + tileSize - 1) / tileSize
     let rows = (h + tileSize - 1) / tileSize
     if w < 1 || h < 1 || rows > maxGrid || cols > maxGrid || w > 65535 || h > 65535 {
       return nil
     }
 
-    let cs = (fullImg.colorSpace?.model == .rgb ? fullImg.colorSpace : nil)
-      ?? CGColorSpace(name: CGColorSpace.sRGB)!
     let icc = cs.copyICCData() as Data?
     let (mirror, irotAngle) = OrientationMath.mirrorAndIrot(orientation)
 
@@ -1852,14 +2074,8 @@ private enum HeicTilesNative {
     var pts: Int64 = 0
 
     for row in 0..<rows {
-      // Periodically refresh lazy HEIC CGImage so ImageIO's tile cache stays flat.
-      if isHeicSrc && row > 0 && row % 4 == 0 {
-        if let fresh = CGImageSourceCreateImageAtIndex(source, 0, lazyOpts as CFDictionary) {
-          fullImg = fresh
-        }
-      }
-      let ty = ry + row * tileSize
-      let th = min(tileSize, ry + h - ty)
+      let ty = row * tileSize
+      let th = min(tileSize, h - ty)
       for col in 0..<cols {
         // When mirroring horizontally, walk columns from right to left and flip each tile.
         let srcColX: Int
@@ -1868,13 +2084,13 @@ private enum HeicTilesNative {
           let dstRight = min(w, (col + 1) * tileSize)
           let dstLeft = col * tileSize
           tw = dstRight - dstLeft
-          srcColX = rx + (w - dstRight)
+          srcColX = w - dstRight
         } else {
-          srcColX = rx + col * tileSize
-          tw = min(tileSize, rx + w - srcColX)
+          srcColX = col * tileSize
+          tw = min(tileSize, w - srcColX)
         }
-        guard let tileImg = fullImg.cropping(
-          to: CGRect(x: srcColX, y: ty, width: tw, height: th)
+        guard let tileImg = tile(
+          row, CGRect(x: srcColX, y: ty, width: tw, height: th)
         ) else { return nil }
 
         if tenBit {

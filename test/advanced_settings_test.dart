@@ -79,6 +79,7 @@ void main() {
         barSlots: 5,
         tools: {ViewerKind.video: _videoMusicFirst},
         lowQuality: true,
+        largeUpscale: true,
         smallAvif: 2,
         stillAvif: 2,
         haptics: false,
@@ -91,6 +92,7 @@ void main() {
         defaultViewerTools[ViewerKind.photo],
       );
       expect(read.lowQuality, isTrue);
+      expect(read.largeUpscale, isTrue);
       expect(read.smallAvif, 2);
       expect(read.stillAvif, 2);
       expect(read.haptics, isFalse);
@@ -103,6 +105,7 @@ void main() {
       ]) {
         final fallback = AdvancedSettings.decode(raw);
         expect(fallback.barSlots, 4, reason: raw);
+        expect(fallback.largeUpscale, isFalse, reason: raw);
         expect(fallback.haptics, isTrue, reason: raw);
         expect(fallback.smallAvif, 0, reason: raw);
         expect(fallback.stillAvif, 1, reason: raw);

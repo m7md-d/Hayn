@@ -192,6 +192,17 @@ abstract final class DarkLibCore {
     isEmpty: (b) => b.isEmpty,
   );
 
+  /// The opaque PNG file at [path] as JPEG, read a few rows at a time
+  /// (IMG-75), with the encoder settings of [jpegReencode].
+  static Future<Uint8List?> jpegFromPngFile(
+    String path, {
+    required int quality,
+  }) => _call(
+    MediaOperation.encode,
+    () => rust_codec.jpegFromPngFile(path: path, quality: quality),
+    isEmpty: (b) => b.isEmpty,
+  );
+
   /// Opaque, upright PNG of [bytes] over white (JPEG of a transparent source).
   /// Null when DarkLib is unavailable or cannot decode the container.
   static Future<Uint8List?> flattenOnWhite(Uint8List bytes) => _call(

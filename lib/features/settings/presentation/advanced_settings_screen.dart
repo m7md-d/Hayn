@@ -12,8 +12,8 @@ import '../providers/preferences_providers.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AdvancedSettingsScreen (SET-01) — opened from a row in Settings: the
-// viewer's toolbar, compressing photos down to quality 1, the time and size of
-// AVIF, upscaling large videos, and haptics. The AVIF examples show
+// viewer's toolbar, compressing photos down to quality 1, upscaling large
+// photos, the time and size of AVIF, upscaling large videos, and haptics. The AVIF examples show
 // this phone's own time (avif_pace.dart, IMG-74).
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -63,6 +63,12 @@ class AdvancedSettingsScreen extends ConsumerWidget {
                 description: l.advancedLowQualityHint,
                 value: settings.lowQuality,
                 onChanged: notifier.setLowQuality,
+              ),
+              HaynToggleRow(
+                label: l.advancedLargeUpscale,
+                description: l.advancedLargeUpscaleHint,
+                value: settings.largeUpscale,
+                onChanged: notifier.setLargeUpscale,
               ),
               _StrengthSlider(
                 label: l.advancedSmallAvif,

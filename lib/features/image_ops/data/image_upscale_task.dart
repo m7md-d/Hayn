@@ -10,6 +10,7 @@ import '../../../core/darklib/darklib.dart';
 import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
+import '../../../core/storage/app_temp_cleanup.dart';
 import '../../../src/rust/api/upscale.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../../trash/data/trash_repository.dart';
@@ -20,6 +21,7 @@ import 'image_encoder.dart';
 import 'image_probe.dart';
 import 'image_upscaler.dart';
 import 'in_place_replacer.dart';
+import 'large_upscale.dart';
 import 'native_image_encoder.dart';
 import 'original_replacement.dart';
 import 'output_name.dart';
@@ -29,6 +31,10 @@ import 'source_facts.dart';
 /// native/darklib/src/engine/upscale/mod.rs). The viewer dims the tool above
 /// it; the user-facing text says 24 MP (user's decision, 2026-12-09).
 const upscaleMaxPixels = 25000000;
+
+/// The ceiling once the user turned that limit off in the advanced settings:
+/// what DarkLib reads at all (`MAX_DECODE_PIXELS`).
+const upscaleLargeMaxPixels = 256 * 1024 * 1024;
 
 enum ImageUpscaleFailure {
   read,
@@ -60,6 +66,8 @@ class ImageUpscaleTask extends MediaTask {
     this.replaceOriginal = false,
     this._precomputed,
     this._upscaledBytes,
+    this._upscaledFile,
+    this.allowLarge = false,
     this.platformDecode = false,
     this._trash,
     FormatCapabilities? caps,
@@ -74,6 +82,9 @@ class ImageUpscaleTask extends MediaTask {
   final int bitDepth;
   final bool replaceOriginal;
   final bool platformDecode;
+
+  /// The user turned the size limit off (IMG-75).
+  final bool allowLarge;
   final TrashRepository? _trash;
   final FormatCapabilities _caps;
 
@@ -81,9 +92,13 @@ class ImageUpscaleTask extends MediaTask {
   EncodedImage? _precomputed;
   Uint8List? _upscaledBytes;
 
+  /// The same for a photo above the limit; deleted when the task ends.
+  LargeUpscale? _upscaledFile;
+
   /// Whether the preview's encode or upscaled pixels are still held (L1).
   @visibleForTesting
-  bool get holdsPayload => _precomputed != null || _upscaledBytes != null;
+  bool get holdsPayload =>
+      _precomputed != null || _upscaledBytes != null || _upscaledFile != null;
 
   @override
   final String id = 'upscale-${DateTime.now().microsecondsSinceEpoch}';
@@ -129,6 +144,77 @@ class ImageUpscaleTask extends MediaTask {
       ticket: ticket,
     );
     if (!keepMetadata) return result;
+    return _carry(
+      result,
+      originalSource,
+      platformDecode: platformDecode,
+      keepOriginalTime: keepOriginalTime,
+    );
+  }
+
+  /// [encodeUpscaled] for a photo above the limit, from its file.
+  static Future<EncodedImage> encodeLarge({
+    required LargeUpscale upscaled,
+    required Uint8List originalSource,
+    required bool platformDecode,
+    required DefaultFormat format,
+    required int quality,
+    required bool keepMetadata,
+    required bool keepOriginalTime,
+    required int bitDepth,
+    required FormatCapabilities caps,
+    HeavyWorkTicket? ticket,
+  }) async {
+    final result = await upscaled.encode(
+      format: format,
+      quality: quality,
+      bitDepth: bitDepth,
+      caps: caps,
+      ticket: ticket,
+    );
+    if (keepMetadata) {
+      return _carry(
+        result,
+        originalSource,
+        platformDecode: platformDecode,
+        keepOriginalTime: keepOriginalTime,
+        profileRequired: true,
+      );
+    }
+    // A platform rendition is sRGB. Other pixels are in the source's own
+    // space, and the encoders here do not name it.
+    if (platformDecode) return result;
+    final named = await ImageEncoder.carryMetadata(
+      originalSource,
+      result.bytes,
+      keepMetadata: false,
+    );
+    if (named == null || named.isEmpty) {
+      throw ImageEncodingFailure(result.format, result.diagnostics);
+    }
+    return _withBytes(result, named);
+  }
+
+  static EncodedImage _withBytes(EncodedImage result, Uint8List bytes) =>
+      EncodedImage(
+        bytes,
+        result.format,
+        backend: result.backend,
+        requestedFormat: result.requestedFormat,
+        diagnostics: result.diagnostics,
+        hdr: result.hdr,
+      );
+
+  /// The original's metadata on [result]. Where DarkLib cannot carry it,
+  /// [result] as it is, or a failure when its colours need the profile that
+  /// comes with it ([profileRequired]).
+  static Future<EncodedImage> _carry(
+    EncodedImage result,
+    Uint8List originalSource, {
+    required bool platformDecode,
+    required bool keepOriginalTime,
+    bool profileRequired = false,
+  }) async {
     final mappedAndroidHdr =
         platformDecode &&
         NativeImageEncoder.android &&
@@ -149,6 +235,9 @@ class ImageUpscaleTask extends MediaTask {
       keepSourceProfile: !mappedAndroidHdr,
     );
     if (carried == null || carried.isEmpty) {
+      if (profileRequired && !platformDecode) {
+        throw ImageEncodingFailure(result.format, result.diagnostics);
+      }
       return result;
     }
     if (!keepOriginalTime && mappedAndroidHdr) {
@@ -161,14 +250,7 @@ class ImageUpscaleTask extends MediaTask {
         carried = undated;
       }
     }
-    return EncodedImage(
-      carried,
-      result.format,
-      backend: result.backend,
-      requestedFormat: result.requestedFormat,
-      diagnostics: result.diagnostics,
-      hdr: result.hdr,
-    );
+    return _withBytes(result, carried);
   }
 
   @override
@@ -184,6 +266,7 @@ class ImageUpscaleTask extends MediaTask {
     bitDepth: bitDepth,
     replaceOriginal: replaceOriginal,
     platformDecode: platformDecode,
+    allowLarge: allowLarge,
     trash: _trash,
     caps: _caps,
   );
@@ -219,11 +302,11 @@ class ImageUpscaleTask extends MediaTask {
     _upscaledBytes = null;
 
     if (encoded == null) {
-      if (upscaledPng == null) {
+      if (upscaledPng == null && _upscaledFile == null) {
         if (!await DarkLibCore.ensureReady()) throw ImageUpscaleFailure.engine;
         final ImageUpscalePlan plan;
         try {
-          plan = await planImageUpscale(source: source);
+          plan = await planImageUpscale(source: source, allowLarge: allowLarge);
         } on String catch (code) {
           throw ImageUpscaleFailure.fromNative(code);
         }
@@ -233,6 +316,8 @@ class ImageUpscaleTask extends MediaTask {
         yield const TaskProgress(progress: .2, phase: 'process');
         // Tiles done move the bar from .2 to .7.
         final progress = StreamController<TaskProgress>();
+        final output = plan.large ? await LargeUpscale.newFile() : null;
+        final pace = output == null ? null : TilePace();
         Object? failure;
         StackTrace? failureStack;
         final done = HeavyWork.instance
@@ -260,10 +345,13 @@ class ImageUpscaleTask extends MediaTask {
                 return _upscaler.run(
                   source: source,
                   normalized: normalized,
+                  output: output,
                   onProgress: (done, total) => progress.add(
                     TaskProgress(
-                      progress: .2 + .5 * done / total,
+                      // The tiles are nearly all of a large photo's time.
+                      progress: .2 + (pace == null ? .5 : .7) * done / total,
                       phase: 'process',
+                      estimatedRemaining: pace?.left(done, total),
                     ),
                   ),
                 );
@@ -280,30 +368,53 @@ class ImageUpscaleTask extends MediaTask {
             .whenComplete(progress.close);
         yield* progress.stream;
         upscaledPng = await done;
+        if (output != null) {
+          if (failure != null || upscaledPng == null) {
+            await AppTempCleanup.deleteFileIfExists(output.path);
+          } else {
+            _upscaledFile = await LargeUpscale.read(output);
+          }
+        }
         if (failure case final Object error) {
           Error.throwWithStackTrace(error, failureStack!);
         }
         if (_cancelled || upscaledPng == null) return;
       }
 
-      yield const TaskProgress(progress: .7, phase: 'encode');
-      encoded = await encodeUpscaled(
-        upscaledPng: upscaledPng,
-        originalSource: source,
-        platformDecode: usedPlatformDecode,
-        format: format,
-        quality: quality,
-        keepMetadata: keepMetadata,
-        keepOriginalTime: keepTime,
-        bitDepth: bitDepth,
-        caps: _caps,
-        allowFormatFallback: format == DefaultFormat.auto,
-      );
+      final large = _upscaledFile;
+      yield TaskProgress(progress: large == null ? .7 : .9, phase: 'encode');
+      encoded = large != null
+          ? await encodeLarge(
+              upscaled: large,
+              originalSource: source,
+              platformDecode: usedPlatformDecode,
+              format: format,
+              quality: quality,
+              keepMetadata: keepMetadata,
+              keepOriginalTime: keepTime,
+              bitDepth: bitDepth,
+              caps: _caps,
+            )
+          : await encodeUpscaled(
+              upscaledPng: upscaledPng!,
+              originalSource: source,
+              platformDecode: usedPlatformDecode,
+              format: format,
+              quality: quality,
+              keepMetadata: keepMetadata,
+              keepOriginalTime: keepTime,
+              bitDepth: bitDepth,
+              caps: _caps,
+              allowFormatFallback: format == DefaultFormat.auto,
+            );
       upscaledPng = null;
       if (_cancelled) return;
     }
 
-    yield const TaskProgress(progress: .9, phase: 'save');
+    yield TaskProgress(
+      progress: _upscaledFile == null ? .9 : .95,
+      phase: 'save',
+    );
     if (_cancelled) return;
 
     final replacing = wantsReplacement
@@ -393,5 +504,8 @@ class ImageUpscaleTask extends MediaTask {
     // Released however the task ended (L1).
     _precomputed = null;
     _upscaledBytes = null;
+    final file = _upscaledFile;
+    _upscaledFile = null;
+    await file?.delete();
   }
 }

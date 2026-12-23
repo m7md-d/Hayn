@@ -26,6 +26,8 @@ log = "0.4"
 # Stage 3a codec pipeline: pure-Rust PNG/JPEG (no C, cross-compiles trivially).
 # libwebp/libjpeg-turbo/libavif slot in behind the ImageCodec interface later.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# PNG rows in and out (Hayn IMG-75): the version `image` already uses.
+png = "0.18"
 # Stage 3b: lossy/lossless WebP via libwebp (C) — no good pure-Rust lossy encoder.
 webp = "0.3"
 libwebp-sys = "0.9.6"

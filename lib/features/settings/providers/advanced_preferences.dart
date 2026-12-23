@@ -161,6 +161,7 @@ class AdvancedSettings {
     this.barSlots = 4,
     this.tools = const {},
     this.lowQuality = false,
+    this.largeUpscale = false,
     this.smallAvif = 0,
     this.stillAvif = 1,
     this.haptics = true,
@@ -174,6 +175,9 @@ class AdvancedSettings {
 
   /// The compress slider starts at 1 instead of 30.
   final bool lowQuality;
+
+  /// Photos above `upscaleMaxPixels` can be upscaled (IMG-75).
+  final bool largeUpscale;
 
   /// Animated AVIF: 0 to 2, each step slower into a smaller file (ANIM-20).
   final int smallAvif;
@@ -191,6 +195,7 @@ class AdvancedSettings {
     int? barSlots,
     Map<ViewerKind, ViewerToolOrder>? tools,
     bool? lowQuality,
+    bool? largeUpscale,
     int? smallAvif,
     int? stillAvif,
     bool? haptics,
@@ -198,6 +203,7 @@ class AdvancedSettings {
     barSlots: barSlots ?? this.barSlots,
     tools: tools ?? this.tools,
     lowQuality: lowQuality ?? this.lowQuality,
+    largeUpscale: largeUpscale ?? this.largeUpscale,
     smallAvif: smallAvif ?? this.smallAvif,
     stillAvif: stillAvif ?? this.stillAvif,
     haptics: haptics ?? this.haptics,
@@ -212,6 +218,7 @@ class AdvancedSettings {
         key.name: value.toJson(),
     },
     'lowQuality': lowQuality,
+    'largeUpscale': largeUpscale,
     'smallAvif': smallAvif,
     'stillAvif': stillAvif,
     'haptics': haptics,
@@ -244,6 +251,7 @@ class AdvancedSettings {
               ),
       },
       lowQuality: json['lowQuality'] == true,
+      largeUpscale: json['largeUpscale'] == true,
       smallAvif: _level(json['smallAvif'], 0),
       stillAvif: _level(json['stillAvif'], 1),
       haptics: json['haptics'] != false,
@@ -285,6 +293,7 @@ class AdvancedSettingsNotifier extends Notifier<AdvancedSettings> {
   Future<void> resetTools() => _save(
     AdvancedSettings(
       lowQuality: state.lowQuality,
+      largeUpscale: state.largeUpscale,
       smallAvif: state.smallAvif,
       stillAvif: state.stillAvif,
       haptics: state.haptics,
@@ -292,6 +301,9 @@ class AdvancedSettingsNotifier extends Notifier<AdvancedSettings> {
   );
 
   Future<void> setLowQuality(bool on) => _save(state.copyWith(lowQuality: on));
+
+  Future<void> setLargeUpscale(bool on) =>
+      _save(state.copyWith(largeUpscale: on));
 
   Future<void> setSmallAvif(int level) =>
       _save(state.copyWith(smallAvif: level));

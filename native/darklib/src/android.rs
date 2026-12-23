@@ -2,13 +2,14 @@
 //! as Kotlin loops they took nine times as long on a Galaxy S25 Edge. Each call
 //! answers whether the sizes fit; nothing is kept between calls.
 
-use std::ffi::c_void;
+use std::ffi::{c_void, CStr};
 use std::slice;
 
 use darkvid::upscale::{read_tile, write_tile, Frame, Tile};
-use jni_sys::{jarray, jboolean, jclass, jint, jobject, JNIEnv, JNI_ABORT};
+use jni_sys::{jarray, jboolean, jclass, jint, jlong, jobject, jstring, JNIEnv, JNI_ABORT};
 
 use crate::engine::upscale;
+use crate::rows_ffi::Rows;
 
 /// The bytes of a direct `ByteBuffer`.
 ///
@@ -151,4 +152,67 @@ pub unsafe extern "system" fn Java_app_naqaa_hayn_UpscalePixels_fromPlanes(
     .flatten()
     .unwrap_or(false)
     .into()
+}
+
+/// 0 when the file does not open as a PNG read row by row.
+///
+/// # Safety
+/// Called by the JVM with the types `PngRows` declares.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_naqaa_hayn_PngRows_openRows(
+    env: *mut JNIEnv,
+    _: jclass,
+    path: jstring,
+) -> jlong {
+    let open = || {
+        let chars = (**env).GetStringUTFChars?(env, path, std::ptr::null_mut());
+        if chars.is_null() {
+            return None;
+        }
+        let rows = CStr::from_ptr(chars).to_str().ok().and_then(Rows::open);
+        (**env).ReleaseStringUTFChars?(env, path, chars);
+        rows
+    };
+    open().map_or(0, |rows| Box::into_raw(Box::new(rows)) as jlong)
+}
+
+/// The width in the high half, the height in the low one.
+///
+/// # Safety
+/// `rows` is from `openRows` and not closed.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_naqaa_hayn_PngRows_sizeOf(
+    _: *mut JNIEnv,
+    _: jclass,
+    rows: jlong,
+) -> jlong {
+    let (width, height) = (*(rows as *const Rows)).size();
+    jlong::from(width) << 32 | jlong::from(height)
+}
+
+/// Fills a direct buffer with the next RGBA rows.
+///
+/// # Safety
+/// `rows` is from `openRows` and not closed; one call at a time.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_naqaa_hayn_PngRows_readRows(
+    env: *mut JNIEnv,
+    _: jclass,
+    rows: jlong,
+    rgba: jobject,
+) -> jboolean {
+    direct(env, rgba)
+        .is_some_and(|rgba| (*(rows as *mut Rows)).read(rgba))
+        .into()
+}
+
+/// # Safety
+/// `rows` is from `openRows`, closed once.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_naqaa_hayn_PngRows_closeRows(
+    _: *mut JNIEnv,
+    _: jclass,
+    rows: jlong,
+) {
+    drop(Box::from_raw(rows as *mut Rows));
 }

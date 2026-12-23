@@ -22,6 +22,7 @@ pub mod heif_alpha;
 pub mod heif_hlg;
 mod huffman;
 pub(crate) mod jpeg_stream;
+pub mod png_rows;
 pub mod region;
 
 /// A decoded image as 8-bit RGBA.
@@ -50,6 +51,19 @@ pub enum Target {
         depth: Option<u8>,
         speed: u8,
     },
+}
+
+/// The PNG at `path` as JPEG with memory that does not follow the image
+/// (Hayn IMG-75). Refuses a transparent one.
+pub fn png_file_to_jpeg(path: &std::path::Path, quality: u8) -> Result<Vec<u8>> {
+    let file = std::fs::File::open(path).map_err(|_| DarkError::Malformed("png: open"))?;
+    let mut rows = png_rows::PngRows::open(std::io::BufReader::with_capacity(1 << 20, file))?;
+    let (width, height) = (rows.width as usize, rows.height as usize);
+    let jpeg = jpeg_stream::encode_rows(width, height, quality, |band| rows.read(band))?;
+    if !rows.opaque {
+        return Err(DarkError::Unsupported("png_alpha"));
+    }
+    Ok(jpeg)
 }
 
 /// Largest image DarkLib decodes: 256 MP, about 1 GiB of RGBA8, which every
@@ -1388,5 +1402,66 @@ mod tests {
         let mut tga = [0u8; 20];
         (tga[2], tga[12], tga[14], tga[16]) = (2, 1, 1, 0x20);
         assert_eq!(header_dimensions(&tga), None);
+    }
+
+    /// A PNG read row by row gives the JPEG and the pixels a whole one does.
+    #[test]
+    fn png_rows_feed_jpeg_and_rgba() {
+        let (width, height) = (203u32, 97u32);
+        let rgba: Vec<u8> = (0..width * height)
+            .flat_map(|i| {
+                let (x, y) = (i % width, i / width);
+                [(x + y) as u8, (2 * y) as u8, (x / 2) as u8, 255]
+            })
+            .collect();
+        let image = Decoded {
+            width,
+            height,
+            rgba,
+        };
+        let path = std::env::temp_dir().join(format!("darklib-rows-{}.png", std::process::id()));
+        std::fs::write(&path, encode(&image, Target::Png).unwrap()).unwrap();
+        let jpeg = png_file_to_jpeg(&path, 95).unwrap();
+        let back = decode(&jpeg, None).unwrap();
+        assert_eq!((back.width, back.height), (width, height));
+        let sum: u64 = back
+            .rgba
+            .iter()
+            .zip(&image.rgba)
+            .map(|(a, b)| u64::from(a.abs_diff(*b)))
+            .sum();
+        assert!(sum / (image.rgba.len() as u64) < 3);
+
+        let name = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+        let (mut w, mut h) = (0, 0);
+        let mut rows = vec![0u8; image.rgba.len()];
+        let (first, rest) = rows.split_at_mut(width as usize * 4 * 40);
+        // SAFETY: the pointers are to live locals, and the handle is closed once.
+        unsafe {
+            use crate::rows_ffi::*;
+            let handle = darklib_png_rows_open(name.as_ptr(), &mut w, &mut h);
+            assert!(!handle.is_null());
+            assert!(darklib_png_rows_read(
+                handle,
+                first.as_mut_ptr(),
+                first.len()
+            ));
+            assert!(darklib_png_rows_read(handle, rest.as_mut_ptr(), rest.len()));
+            // Past the end.
+            assert!(!darklib_png_rows_read(
+                handle,
+                first.as_mut_ptr(),
+                first.len()
+            ));
+            darklib_png_rows_close(handle);
+        }
+        assert_eq!((w, h), (width, height));
+        assert!(rest == &image.rgba[width as usize * 4 * 40..]);
+
+        let mut clear = image;
+        clear.rgba[4003] = 0;
+        std::fs::write(&path, encode(&clear, Target::Png).unwrap()).unwrap();
+        assert!(png_file_to_jpeg(&path, 95).is_err());
+        std::fs::remove_file(&path).unwrap();
     }
 }

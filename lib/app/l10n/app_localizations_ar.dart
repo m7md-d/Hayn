@@ -498,6 +498,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get advancedLowQualityHint => 'الحد الأدنى الافتراضي 30٪';
 
   @override
+  String get advancedLargeUpscale => 'رفع الدقة للصور الكبيرة';
+
+  @override
+  String get advancedLargeUpscaleHint =>
+      'الصور فوق 24 ميقابكسل تستغرق وقتًا أطول.';
+
+  @override
   String get advancedSmallAvif => 'قوة ضغط صور AVIF المتحركة';
 
   @override

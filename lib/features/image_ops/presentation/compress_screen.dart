@@ -17,12 +17,15 @@ import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/task_runner.dart';
+import '../../../core/storage/app_temp_cleanup.dart';
 import '../../../data/index/index_providers.dart';
+import '../../../shared/clock.dart';
 import '../../../shared/file_size.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../../src/rust/api/upscale.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
+import '../../settings/providers/advanced_preferences.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../../trash/data/trash_repository.dart';
 import '../data/compress_estimate_controller.dart';
@@ -32,6 +35,7 @@ import '../data/image_encoder.dart';
 import '../data/image_probe.dart';
 import '../data/image_upscale_task.dart';
 import '../data/image_upscaler.dart';
+import '../data/large_upscale.dart';
 import '../data/native_image_encoder.dart';
 import '../data/native_image_info.dart';
 import '../data/native_in_place_editor.dart';
@@ -121,6 +125,11 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   // ── Upscale pre-pass state ────────────────────────────────────────────
   bool _upscaling = false;
   Uint8List? _upscaledBytes;
+
+  /// In place of [_upscaledBytes] for a photo above the limit (IMG-75). Ours
+  /// to delete until the task takes it.
+  LargeUpscale? _upscaledFile;
+  bool get _upscaled => _upscaledBytes != null || _upscaledFile != null;
   bool _upscalePlatformDecode = false;
   ImageUpscaleFailure? _upscaleFailure;
   bool _upscaleInsufficientMemory = false;
@@ -128,6 +137,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   ImageUpscaler? _upscaler;
   // Share of tiles done while upscaling, for the bar on the comparison.
   double? _upscaleProgress;
+
+  /// The time left, for a photo above the limit.
+  Duration? _upscaleLeft;
 
   // Each encode keeps the request it started with; a change makes it stale
   // at once, and the save reuses a result only under its own request (RV-01).
@@ -166,6 +178,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     _estimateDebounce?.cancel();
     _upscaleTicket?.withdraw();
     _upscaler?.cancel();
+    unawaited(_upscaledFile?.delete());
     _compareCtrl.dispose();
     _beforeRegion?.close();
     _afterRegion?.close();
@@ -425,6 +438,8 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _beforeRegion = region;
       _beforeSize = _listedBytes ?? origin?.length ?? 0;
       _upscaledBytes = null;
+      unawaited(_upscaledFile?.delete());
+      _upscaledFile = null;
       _upscaleLivePhoto = entity.isLivePhoto;
       if (_upscaleLivePhoto) _replaceOriginal = false;
       _upscalePlatformDecode = false;
@@ -432,6 +447,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _upscaleInsufficientMemory = false;
       _upscaling = origin != null;
       _upscaleProgress = null;
+      _upscaleLeft = null;
       _encodeFailed = origin == null;
     });
     if (origin == null) return;
@@ -458,7 +474,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
 
     final ImageUpscalePlan plan;
     try {
-      plan = await planImageUpscale(source: origin);
+      plan = await planImageUpscale(
+        source: origin,
+        allowLarge: ref.read(advancedSettingsProvider).largeUpscale,
+      );
     } on String catch (code) {
       if (!mounted || gen != _loadGen) return;
       setState(() {
@@ -472,6 +491,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
 
     final ticket = _upscaleTicket = HeavyWorkTicket();
     Uint8List? upscaledPng;
+    final output = plan.large ? await LargeUpscale.newFile() : null;
+    final pace = output == null ? null : TilePace();
+    LargeUpscale? large;
     try {
       upscaledPng = await HeavyWork.instance.run(
         ticket: ticket,
@@ -499,9 +521,14 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
             return await upscaler.run(
               source: origin,
               normalized: normalized,
+              output: output,
               onProgress: (done, total) {
+                final left = pace?.left(done, total);
                 if (!mounted || gen != _loadGen) return;
-                setState(() => _upscaleProgress = done / total);
+                setState(() {
+                  _upscaleProgress = done / total;
+                  _upscaleLeft = left;
+                });
               },
             );
           } finally {
@@ -509,6 +536,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
           }
         },
       );
+      if (output != null && upscaledPng != null) {
+        large = await LargeUpscale.read(output);
+      }
     } on InsufficientMemory {
       if (!mounted || gen != _loadGen) return;
       setState(() {
@@ -539,14 +569,22 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       if (identical(_upscaleTicket, ticket)) {
         _upscaleTicket = null;
       }
+      // Failed, cancelled or left: nobody takes the file.
+      if (output != null && (large == null || !mounted || gen != _loadGen)) {
+        unawaited(AppTempCleanup.deleteFileIfExists(output.path));
+      }
     }
 
     if (!mounted || gen != _loadGen || upscaledPng == null) return;
-    final upscaledFacts = await SourceInspector.inspect(upscaledPng);
-    final upscaledInfo = await NativeImageProbe.probe(upscaledPng);
+    final upscaledFacts =
+        large?.facts ?? await SourceInspector.inspect(upscaledPng);
+    final upscaledInfo = large == null
+        ? await NativeImageProbe.probe(upscaledPng)
+        : null;
     if (!mounted || gen != _loadGen) return;
     setState(() {
-      _upscaledBytes = upscaledPng;
+      _upscaledBytes = large == null ? upscaledPng : null;
+      _upscaledFile = large;
       _upscalePlatformDecode = plan.platformDecode;
       _facts = upscaledFacts;
       _info = upscaledInfo;
@@ -561,7 +599,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   /// single and multi (multi uses it as the preview + the estimate anchor).
   void _scheduleEncode() {
     if (_originBytes == null) return;
-    if (_isUpscale && _upscaledBytes == null) return;
+    if (_isUpscale && !_upscaled) return;
     // What is in flight was asked for other settings.
     _previews.invalidate();
     _debounce?.cancel();
@@ -573,7 +611,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final upscaled = _upscaledBytes;
     final request = _request(_originId);
     if (src == null || request == null) return;
-    if (_isUpscale && upscaled == null) return;
+    if (_isUpscale && !_upscaled) return;
     // One encode of this screen at a time; a change meanwhile runs next (C2).
     if (!_previews.start()) return;
     try {
@@ -622,6 +660,19 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
             throw StateError('Crop preview cancelled');
           }
           result = cropped;
+        } else if (_upscaledFile case final large?) {
+          result = await ImageUpscaleTask.encodeLarge(
+            upscaled: large,
+            originalSource: src,
+            platformDecode: _upscalePlatformDecode,
+            format: request.format,
+            quality: request.quality,
+            keepMetadata: request.keepMetadata,
+            keepOriginalTime: request.keepOriginalTime,
+            bitDepth: request.bitDepth,
+            caps: caps,
+            ticket: job.ticket,
+          );
         } else if (_isUpscale) {
           result = await ImageUpscaleTask.encodeUpscaled(
             upscaledPng: upscaled!,
@@ -953,7 +1004,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
 
   void _apply() {
     if (_ids.isEmpty) return;
-    if (_isUpscale && (_upscaling || _upscaledBytes == null)) return;
+    if (_isUpscale && (_upscaling || !_upscaled)) return;
     HapticFeedback.lightImpact();
     final l = AppLocalizations.of(context);
     final q = _quality.round();
@@ -993,6 +1044,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     }
 
     if (_isUpscale) {
+      // The task's from here on.
+      final large = _upscaledFile;
+      _upscaledFile = null;
       unawaited(
         ref
             .read(taskRunnerProvider.notifier)
@@ -1007,6 +1061,8 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                 replaceOriginal: _replaceOriginal,
                 precomputed: reuse,
                 upscaledBytes: _upscaledBytes,
+                upscaledFile: large,
+                allowLarge: large != null,
                 platformDecode: _upscalePlatformDecode,
                 trash: ref.read(trashRepositoryProvider),
                 caps: caps,
@@ -1079,7 +1135,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
             sourceError == null;
     final canSave =
         (!_isSingle || !_assetMissing) &&
-        (!_isUpscale || (!_upscaling && _upscaledBytes != null));
+        (!_isUpscale || (!_upscaling && _upscaled));
 
     final title = crop != null
         ? l.toolCrop
@@ -1156,6 +1212,11 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                                     : null),
                       statusLoading: previewLoading,
                       statusProgress: _upscaling ? _upscaleProgress : null,
+                      statusDetail: switch (_upscaleLeft) {
+                        final left? when _upscaling =>
+                          '${l.videoReviewRemaining} ${formatClock(left)}',
+                        _ => null,
+                      },
                     ),
             ),
           ),

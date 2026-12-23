@@ -932,6 +932,18 @@ abstract class AppLocalizations {
   /// **'The default minimum is 30%'**
   String get advancedLowQualityHint;
 
+  /// No description provided for @advancedLargeUpscale.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscale large photos'**
+  String get advancedLargeUpscale;
+
+  /// No description provided for @advancedLargeUpscaleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos above 24 megapixels take longer.'**
+  String get advancedLargeUpscaleHint;
+
   /// No description provided for @advancedSmallAvif.
   ///
   /// In en, this message translates to:

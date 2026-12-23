@@ -36,6 +36,7 @@ class HaynComparisonViewer extends StatefulWidget {
     this.statusLabel,
     this.statusLoading = false,
     this.statusProgress,
+    this.statusDetail,
     super.key,
   });
 
@@ -62,6 +63,10 @@ class HaynComparisonViewer extends StatefulWidget {
 
   /// Work done, 0–1, drawn as a bar under [statusLabel]; null for none.
   final double? statusProgress;
+
+  /// A line under the bar that changes as the work goes on, such as the time
+  /// left; not announced each time it does.
+  final String? statusDetail;
 
   @override
   State<HaynComparisonViewer> createState() => _HaynComparisonViewerState();
@@ -392,6 +397,20 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
                                                 borderRadius:
                                                     BorderRadius.circular(2),
                                               ),
+                                        ),
+                                      ),
+                                    ],
+                                    if (widget.statusDetail
+                                        case final String detail) ...[
+                                      const SizedBox(height: AppSpacing.s1),
+                                      ExcludeSemantics(
+                                        child: Text(
+                                          detail,
+                                          textAlign: TextAlign.center,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(color: hc.text2),
                                         ),
                                       ),
                                     ],

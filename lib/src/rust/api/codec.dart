@@ -66,6 +66,16 @@ Future<Uint8List> jpegReencode({
   quality: quality,
 );
 
+/// The PNG file at `path` as JPEG, read a few rows at a time, with the
+/// encoder settings of [`jpeg_reencode`]. Opaque images; no metadata.
+Future<Uint8List> jpegFromPngFile({
+  required String path,
+  required int quality,
+}) => DarkLib.instance.api.crateApiCodecJpegFromPngFile(
+  path: path,
+  quality: quality,
+);
+
 /// The alpha plane of a HEIF image's primary item as an Annex-B HEVC stream,
 /// one frame per tile, for an HEVC decoder outside DarkLib; `None` when the
 /// image has no alpha. Throws on HEIF whose alpha it cannot lay out (Hayn

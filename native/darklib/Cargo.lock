@@ -381,6 +381,7 @@ dependencies = [
  "log",
  "miniz_oxide 0.8.9",
  "mozjpeg-sys",
+ "png",
  "quick-xml",
  "rav1d",
  "rav1e",

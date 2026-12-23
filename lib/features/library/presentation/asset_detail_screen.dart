@@ -466,7 +466,12 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
 
     final allowLarge =
         video && (ref.watch(largeVideoUpscaleProvider).valueOrNull ?? false);
-    final tooLarge = width * height > upscaleMaxPixels;
+    final largePhotos = ref.watch(
+      advancedSettingsProvider.select((s) => s.largeUpscale),
+    );
+    final tooLarge =
+        width * height >
+        (largePhotos ? upscaleLargeMaxPixels : upscaleMaxPixels);
     _BarAction? action(ViewerTool t) => switch (t) {
       ViewerTool.compress => tool(t, _compress),
       ViewerTool.crop => tool(t, _crop),
@@ -474,7 +479,10 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       ViewerTool.upscale => tool(
         t,
         tooLarge
-            ? () => HaynSnack.info(context, l.upscaleLimit)
+            ? () => HaynSnack.info(
+                context,
+                largePhotos ? l.upscaleTooLarge : l.upscaleLimit,
+              )
             : () => open('/upscale/$path'),
         dimmed: tooLarge,
       ),

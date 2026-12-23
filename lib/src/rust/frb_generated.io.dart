@@ -199,6 +199,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   MetadataSummary dco_decode_metadata_summary(dynamic raw);
 
   @protected
+  String? dco_decode_opt_String(dynamic raw);
+
+  @protected
   AlphaStream? dco_decode_opt_box_autoadd_alpha_stream(dynamic raw);
 
   @protected
@@ -449,6 +452,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   MetadataSummary sse_decode_metadata_summary(SseDeserializer deserializer);
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
   AlphaStream? sse_decode_opt_box_autoadd_alpha_stream(
@@ -768,6 +774,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
     MetadataSummary self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_alpha_stream(

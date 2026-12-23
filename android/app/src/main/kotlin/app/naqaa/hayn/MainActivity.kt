@@ -345,6 +345,8 @@ class MainActivity : FlutterActivity() {
                     // encoder and its rate mode, for the caller's records.
                     "encodeHeicTiles" -> {
                         val bytes = call.argument<ByteArray>("bytes")
+                        // A PNG too large for the channel (IMG-75).
+                        val png = call.argument<String>("png")
                         val quality = call.argument<Int>("quality") ?: 80
                         val orientation = call.argument<Int>("orientation") ?: 0
                         val depth = call.argument<Int>("depth") ?: 8
@@ -352,12 +354,12 @@ class MainActivity : FlutterActivity() {
                         val encoder = call.argument<String>("encoder")
                         val rateMode = call.argument<String>("rateMode")
                         val alpha = call.argument<Boolean>("alpha") == true
-                        if (bytes == null) {
+                        if (bytes == null && png == null) {
                             result.success(null)
                         } else {
                             decodeExecutor.execute {
                                 val out = HeicTiles.encodeToFile(
-                                    bytes, quality, orientation, depth, cacheDir, encoder, rateMode,
+                                    bytes, quality, orientation, depth, cacheDir, png, encoder, rateMode,
                                     alpha = alpha,
                                 )
                                 mainHandler.post {

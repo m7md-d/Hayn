@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
+import '../../settings/providers/preferences_providers.dart' show DefaultFormat;
 import 'heif_alpha.dart';
 import 'heif_hlg.dart';
 import 'image_probe.dart';
@@ -120,8 +121,12 @@ abstract final class NativeImageEncoder {
   /// the alpha as a second grid, which DarkLib joins as the colour's alpha
   /// item (IMG-19, 8 bits only). Null when unavailable or failed, with a
   /// diagnostic.
+  ///
+  /// [png] in place of [source]: the path of an opaque PNG file, read row by
+  /// row (IMG-75).
   static Future<HeicTilesOutput?> encodeHeicTiles({
-    required Uint8List source,
+    Uint8List? source,
+    String? png,
     required int quality,
     required int orientation,
     int depth = 8,
@@ -134,7 +139,8 @@ abstract final class NativeImageEncoder {
       final res = await channel.invokeMapMethod<String, Object?>(
         'encodeHeicTiles',
         {
-          'bytes': source,
+          'bytes': ?source,
+          'png': ?png,
           'quality': quality,
           'orientation': orientation,
           'depth': depth,
@@ -191,6 +197,48 @@ abstract final class NativeImageEncoder {
         }
       }
     }
+  }
+
+  /// The opaque PNG file at [path] as HEIC or JPEG without decoding it whole
+  /// or sending it over the channel (IMG-75). The profile and metadata are the
+  /// caller's to carry. Null when it failed, with a diagnostic.
+  static Future<Uint8List?> encodePngFile(
+    String path, {
+    required DefaultFormat format,
+    required int quality,
+    required int depth,
+  }) async {
+    if (onAndroid) {
+      if (format == DefaultFormat.jpeg) {
+        return DarkLibCore.jpegFromPngFile(path, quality: quality);
+      }
+      final out = await encodeHeicTiles(
+        png: path,
+        quality: quality,
+        orientation: 0,
+        depth: depth,
+      );
+      return out?.bytes;
+    }
+    Uint8List? out;
+    try {
+      out = await channel.invokeMethod<Uint8List>('encodePngFile', {
+        'path': path,
+        'format': format.name,
+        'quality': quality,
+        'bitDepth': depth,
+      });
+    } on Exception {
+      out = null;
+    }
+    if (out == null) {
+      MediaDiagnostics.record(
+        MediaBackend.imageIO,
+        MediaOperation.encode,
+        MediaDiagnosticCode.emptyOutput,
+      );
+    }
+    return out;
   }
 
   /// Android's JPEG (IMG-24): ImageDecoder's upright ARGB_8888 pixels,

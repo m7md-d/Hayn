@@ -55,11 +55,17 @@ class _DarkLib extends Fake implements DarkLibApi {
   @override
   Future<ImageUpscalePlan> crateApiUpscalePlanImageUpscale({
     required List<int> source,
-  }) async => const ImageUpscalePlan(platformDecode: false, workingBytes: 1);
+    required bool allowLarge,
+  }) async => const ImageUpscalePlan(
+    platformDecode: false,
+    large: false,
+    workingBytes: 1,
+  );
   @override
   Future<ImageUpscaleJob> crateApiUpscaleOpenImageUpscale({
     required List<int> source,
     Uint8List? normalized,
+    String? output,
   }) async => _Job();
 }
 

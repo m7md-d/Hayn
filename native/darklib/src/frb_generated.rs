@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1818881632;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -170354412;
 
 // Section: executor
 
@@ -1221,6 +1221,40 @@ fn wire__crate__api__inspect__inspect_image_impl(
         },
     )
 }
+fn wire__crate__api__codec__jpeg_from_png_file_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "jpeg_from_png_file",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_quality = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::codec::jpeg_from_png_file(api_path, api_quality)?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__codec__jpeg_reencode_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1320,11 +1354,15 @@ fn wire__crate__api__upscale__open_image_upscale_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_source = <Vec<u8>>::sse_decode(&mut deserializer);
             let api_normalized = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            let api_output = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
-                    let output_ok =
-                        crate::api::upscale::open_image_upscale(api_source, api_normalized)?;
+                    let output_ok = crate::api::upscale::open_image_upscale(
+                        api_source,
+                        api_normalized,
+                        api_output,
+                    )?;
                     Ok(output_ok)
                 })())
             }
@@ -1354,10 +1392,12 @@ fn wire__crate__api__upscale__plan_image_upscale_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_source = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_allow_large = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
-                    let output_ok = crate::api::upscale::plan_image_upscale(api_source)?;
+                    let output_ok =
+                        crate::api::upscale::plan_image_upscale(api_source, api_allow_large)?;
                     Ok(output_ok)
                 })())
             }
@@ -2292,9 +2332,11 @@ impl SseDecode for crate::api::upscale::ImageUpscalePlan {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_platformDecode = <bool>::sse_decode(deserializer);
+        let mut var_large = <bool>::sse_decode(deserializer);
         let mut var_workingBytes = <u32>::sse_decode(deserializer);
         return crate::api::upscale::ImageUpscalePlan {
             platform_decode: var_platformDecode,
+            large: var_large,
             working_bytes: var_workingBytes,
         };
     }
@@ -2457,6 +2499,17 @@ impl SseDecode for crate::api::metadata::MetadataSummary {
             orientation: var_orientation,
             tag_count: var_tagCount,
         };
+    }
+}
+
+impl SseDecode for Option<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<String>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
     }
 }
 
@@ -2909,35 +2962,36 @@ fn pde_ffi_dispatcher_primary_impl(
         27 => wire__crate__api__codec__heif_join_alpha_impl(port, ptr, rust_vec_len, data_len),
         29 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
         30 => wire__crate__api__inspect__inspect_image_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__codec__jpeg_reencode_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__animation__mux_photo_webp_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__upscale__open_image_upscale_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__upscale__plan_image_upscale_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__inspect__profile_space_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__avif_sequence__release_pipe_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__metadata__strip_dates_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__metadata__strip_metadata_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__codec__tone_map_pq_avif_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__codec__transcode_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__metadata__transplant_descriptive_metadata_impl(
+        31 => wire__crate__api__codec__jpeg_from_png_file_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__codec__jpeg_reencode_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__animation__mux_photo_webp_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__upscale__open_image_upscale_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__upscale__plan_image_upscale_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__inspect__profile_space_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__avif_sequence__release_pipe_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__metadata__strip_dates_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__metadata__strip_metadata_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__codec__tone_map_pq_avif_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__codec__transcode_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__metadata__transplant_descriptive_metadata_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        43 => {
+        44 => {
             wire__crate__api__metadata__transplant_metadata_impl(port, ptr, rust_vec_len, data_len)
         }
-        44 => {
+        45 => {
             wire__crate__api__video__video_compress_options_impl(port, ptr, rust_vec_len, data_len)
         }
-        45 => wire__crate__api__video__video_compress_plan_impl(port, ptr, rust_vec_len, data_len),
-        46 => {
+        46 => wire__crate__api__video__video_compress_plan_impl(port, ptr, rust_vec_len, data_len),
+        47 => {
             wire__crate__api__video__video_crop_encode_plan_impl(port, ptr, rust_vec_len, data_len)
         }
-        47 => wire__crate__api__video__video_edit_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__video__video_facts_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__video__video_frame_times_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__video__video_edit_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__video__video_facts_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__video__video_frame_times_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2961,10 +3015,10 @@ fn pde_ffi_dispatcher_sync_impl(
         15 => wire__crate__api__metadata__detect_format_impl(ptr, rust_vec_len, data_len),
         19 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
         28 => wire__crate__api__upscale__image_upscale_tile_side_impl(ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__metadata__read_metadata_summary_impl(ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__video__video_edit_cancel_impl(ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__video__video_edit_progress_impl(ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__video__video_edit_register_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__metadata__read_metadata_summary_impl(ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__video__video_edit_cancel_impl(ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__video__video_edit_progress_impl(ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__video__video_edit_register_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3222,6 +3276,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::upscale::ImageUpscalePlan {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.platform_decode.into_into_dart().into_dart(),
+            self.large.into_into_dart().into_dart(),
             self.working_bytes.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -3899,6 +3954,7 @@ impl SseEncode for crate::api::upscale::ImageUpscalePlan {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.platform_decode, serializer);
+        <bool>::sse_encode(self.large, serializer);
         <u32>::sse_encode(self.working_bytes, serializer);
     }
 }
@@ -4032,6 +4088,16 @@ impl SseEncode for crate::api::metadata::MetadataSummary {
         <bool>::sse_encode(self.has_camera, serializer);
         <u16>::sse_encode(self.orientation, serializer);
         <u32>::sse_encode(self.tag_count, serializer);
+    }
+}
+
+impl SseEncode for Option<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <String>::sse_encode(value, serializer);
+        }
     }
 }
 

@@ -33,6 +33,8 @@ abstract final class AppTempCleanup {
     'hayn-heic-',
     'hayn-bake-',
     'hayn-crop-',
+    // An enlarged photo above the upscale's limit (IMG-75).
+    'hayn-upscale-',
     'hayn_audio_',
     'hayn_clean_audio_',
     'hayn_nomusic_',

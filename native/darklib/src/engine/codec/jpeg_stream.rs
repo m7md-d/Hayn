@@ -292,10 +292,146 @@ extern "C-unwind" fn dest_term(c: &mut ffi::jpeg_compress_struct) {
     d.out.extend_from_slice(&d.chunk[..used]);
 }
 
+/// The source's rows, top to bottom. `d` is declared before the error manager
+/// it points to, so it is dropped first.
+struct Reader {
+    d: Decompress,
+    _err: Box<ffi::jpeg_error_mgr>,
+    stride: usize,
+}
+
+impl Reader {
+    /// # Safety
+    /// Run under `catch_unwind`, as [`Reader::read`] too; `src` stays in place
+    /// and alive as long as the reader.
+    unsafe fn open(src: &[u8], s: &Layout, space: ffi::J_COLOR_SPACE) -> Result<Reader> {
+        let mut err = error_mgr();
+        let mut d = Decompress(Box::new(std::mem::zeroed()));
+        d.0.common.err = &mut *err;
+        ffi::jpeg_create_decompress(&mut *d.0);
+        ffi::jpeg_mem_src(&mut d.0, src.as_ptr(), src.len() as c_ulong);
+        ffi::jpeg_read_header(&mut d.0, 1);
+        d.0.out_color_space = space;
+        ffi::jpeg_start_decompress(&mut d.0);
+        if (d.0.output_width as usize, d.0.output_height as usize) != (s.width, s.height) {
+            return Err(MALFORMED);
+        }
+        let stride = s.width * d.0.output_components as usize;
+        Ok(Reader {
+            d,
+            _err: err,
+            stride,
+        })
+    }
+
+    /// Fills `rows` (whole rows) with the next ones.
+    ///
+    /// # Safety
+    /// As [`Reader::open`]; not again after a failure.
+    unsafe fn read(&mut self, rows: &mut [u8]) -> Result<()> {
+        let count = rows.len() / self.stride;
+        let mut got = 0;
+        while got < count {
+            let mut ptrs: Vec<*mut u8> = (got..count)
+                .map(|r| rows.as_mut_ptr().add(r * self.stride))
+                .collect();
+            let n = ffi::jpeg_read_scanlines(
+                &mut self.d.0,
+                ptrs.as_mut_ptr(),
+                (count - got) as ffi::JDIMENSION,
+            ) as usize;
+            if n == 0 {
+                return Err(DarkError::Malformed("jpeg: truncated"));
+            }
+            got += n;
+        }
+        Ok(())
+    }
+}
+
+/// A JPEG's pixels as 8-bit RGB rows in its stored orientation, read top to
+/// bottom with memory that does not follow the image. Refuses what
+/// [`reencode`] refuses.
+pub struct JpegRows {
+    /// None after a failure: libjpeg's state is not usable then.
+    reader: Option<Reader>,
+    // Declared after the reader, which points into it.
+    _src: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+// SAFETY: the raw pointers are to boxes and a buffer this struct owns, and
+// libjpeg keeps no state of the thread.
+unsafe impl Send for JpegRows {}
+
+impl JpegRows {
+    /// Whether [`JpegRows::open`] takes `src`, from its markers alone.
+    pub fn takes(src: &[u8]) -> bool {
+        Layout::parse(src).is_ok()
+    }
+
+    pub fn open(src: Vec<u8>) -> Result<JpegRows> {
+        let layout = Layout::parse(&src)?;
+        // SAFETY: under `catch_unwind`; `src` moves into the struct below, and
+        // a Vec's bytes stay where they are when it moves.
+        let reader = catch_unwind(AssertUnwindSafe(|| unsafe {
+            Reader::open(&src, &layout, ffi::J_COLOR_SPACE::JCS_RGB)
+        }))
+        .unwrap_or(Err(DarkError::Malformed("jpeg: decode failed")))?;
+        Ok(JpegRows {
+            reader: Some(reader),
+            _src: src,
+            width: layout.width as u32,
+            height: layout.height as u32,
+        })
+    }
+
+    /// Fills `rows` (whole RGB rows) with the next ones.
+    pub fn read(&mut self, rows: &mut [u8]) -> Result<()> {
+        const FAILED: DarkError = DarkError::Malformed("jpeg: decode failed");
+        let mut reader = self.reader.take().ok_or(FAILED)?;
+        // SAFETY: under `catch_unwind`; a failed reader is dropped.
+        catch_unwind(AssertUnwindSafe(|| unsafe { reader.read(rows) })).unwrap_or(Err(FAILED))?;
+        self.reader = Some(reader);
+        Ok(())
+    }
+}
+
+/// A JPEG of the RGB rows `next` fills, with the settings of [`reencode`]:
+/// what Android's `Bitmap.compress` writes. No metadata.
+pub fn encode_rows(
+    width: usize,
+    height: usize,
+    quality: u8,
+    mut next: impl FnMut(&mut [u8]) -> Result<()>,
+) -> Result<Vec<u8>> {
+    let options = Options::default();
+    let image = Image {
+        width,
+        height,
+        channels: 3,
+        space: ffi::J_COLOR_SPACE::JCS_RGB,
+        density: None,
+    };
+    // SAFETY: libjpeg's errors are caught here.
+    let coded = catch_unwind(AssertUnwindSafe(|| unsafe {
+        encode_unwinding(
+            image,
+            quality.clamp(1, 100),
+            options.restart,
+            false,
+            width * height / 8,
+            &mut next,
+        )
+    }))
+    .unwrap_or(Err(DarkError::Malformed("jpeg: encode failed")))?;
+    huffman::optimize(&coded, options.threads)
+}
+
 /// # Safety
 /// Calls libjpeg, whose errors unwind through these frames: run it under
-/// `catch_unwind` only. `src` outlives the decompressor (dropped first), and
-/// `dest` outlives the compressor, both owned here.
+/// `catch_unwind` only.
 unsafe fn code_unwinding(
     src: &[u8],
     s: &Layout,
@@ -303,9 +439,57 @@ unsafe fn code_unwinding(
     restart: bool,
     optimize: bool,
 ) -> Result<Vec<u8>> {
-    let mut derr = error_mgr();
+    let space = if s.components == 1 {
+        ffi::J_COLOR_SPACE::JCS_GRAYSCALE
+    } else {
+        ffi::J_COLOR_SPACE::JCS_RGB
+    };
+    let mut reader = Reader::open(src, s, space)?;
+    let d = &reader.d.0;
+    let image = Image {
+        width: s.width,
+        height: s.height,
+        channels: s.components,
+        space,
+        density: Some((d.density_unit, d.X_density, d.Y_density)),
+    };
+    if d.output_components as usize != s.components {
+        return Err(MALFORMED);
+    }
+    // About the source's size; grown when the output is larger.
+    let capacity = src.len() + src.len() / 4;
+    let coded = encode_unwinding(image, quality, restart, optimize, capacity, &mut |rows| {
+        reader.read(rows)
+    })?;
+    ffi::jpeg_finish_decompress(&mut reader.d.0);
+    Ok(coded)
+}
+
+/// What [`encode_unwinding`] is given.
+struct Image {
+    width: usize,
+    height: usize,
+    channels: usize,
+    space: ffi::J_COLOR_SPACE,
+    /// The source's pixel density (JFIF), or libjpeg's 1:1.
+    density: Option<(u8, u16, u16)>,
+}
+
+/// The rows `next` fills, coded one MCU row at a time.
+///
+/// # Safety
+/// As [`code_unwinding`]. `dest` outlives the compressor, both owned here.
+unsafe fn encode_unwinding(
+    image: Image,
+    quality: u8,
+    restart: bool,
+    optimize: bool,
+    capacity: usize,
+    next: &mut dyn FnMut(&mut [u8]) -> Result<()>,
+) -> Result<Vec<u8>> {
+    let (w, h) = (image.width, image.height);
     let mut cerr = error_mgr();
-    // Declared before the codecs, so dropped after them.
+    // Declared before the codec, so dropped after it.
     let mut dest = Box::new(Dest {
         mgr: ffi::jpeg_destination_mgr {
             next_output_byte: ptr::null_mut(),
@@ -315,36 +499,16 @@ unsafe fn code_unwinding(
             term_destination: Some(dest_term),
         },
         chunk: vec![0; CHUNK],
-        // About the source's size; grown when the output is larger.
-        out: Vec::with_capacity(src.len() + src.len() / 4),
+        out: Vec::with_capacity(capacity),
     });
-
-    let mut d = Decompress(Box::new(std::mem::zeroed()));
-    d.0.common.err = &mut *derr;
-    ffi::jpeg_create_decompress(&mut *d.0);
-    ffi::jpeg_mem_src(&mut d.0, src.as_ptr(), src.len() as c_ulong);
-    ffi::jpeg_read_header(&mut d.0, 1);
-    let grey = s.components == 1;
-    d.0.out_color_space = if grey {
-        ffi::J_COLOR_SPACE::JCS_GRAYSCALE
-    } else {
-        ffi::J_COLOR_SPACE::JCS_RGB
-    };
-    ffi::jpeg_start_decompress(&mut d.0);
-    let (w, h) = (d.0.output_width as usize, d.0.output_height as usize);
-    let channels = d.0.output_components as usize;
-    if (w, h) != (s.width, s.height) || channels != s.components {
-        return Err(MALFORMED);
-    }
-
     let mut c = Compress(Box::new(std::mem::zeroed()));
     c.0.common.err = &mut *cerr;
     ffi::jpeg_create_compress(&mut *c.0);
     c.0.dest = &mut dest.mgr;
     c.0.image_width = w as ffi::JDIMENSION;
     c.0.image_height = h as ffi::JDIMENSION;
-    c.0.input_components = channels as c_int;
-    c.0.in_color_space = d.0.out_color_space;
+    c.0.input_components = image.channels as c_int;
+    c.0.in_color_space = image.space;
     ffi::jpeg_c_set_int_param(
         &mut c.0,
         ffi::J_INT_PARAM::JINT_COMPRESS_PROFILE,
@@ -355,34 +519,21 @@ unsafe fn code_unwinding(
     ffi::jpeg_set_quality(&mut c.0, quality as c_int, 1);
     c.0.optimize_coding = optimize as ffi::boolean;
     c.0.restart_in_rows = if restart { 1 } else { 0 };
-    // The source's pixel density (JFIF), or libjpeg's 1:1 when it had none.
-    c.0.density_unit = d.0.density_unit;
-    c.0.X_density = d.0.X_density;
-    c.0.Y_density = d.0.Y_density;
+    if let Some((unit, x, y)) = image.density {
+        c.0.density_unit = unit;
+        c.0.X_density = x;
+        c.0.Y_density = y;
+    }
     ffi::jpeg_start_compress(&mut c.0, 1);
 
     // One MCU row of the output at a time.
     let band = (c.0.max_v_samp_factor.max(1) as usize) * 8;
-    let stride = w * channels;
+    let stride = w * image.channels;
     let mut buf = vec![0u8; stride * band];
     let mut y = 0;
     while y < h {
         let rows = band.min(h - y);
-        let mut got = 0;
-        while got < rows {
-            let mut ptrs: Vec<*mut u8> = (got..rows)
-                .map(|r| buf.as_mut_ptr().add(r * stride))
-                .collect();
-            let n = ffi::jpeg_read_scanlines(
-                &mut d.0,
-                ptrs.as_mut_ptr(),
-                (rows - got) as ffi::JDIMENSION,
-            ) as usize;
-            if n == 0 {
-                return Err(DarkError::Malformed("jpeg: truncated"));
-            }
-            got += n;
-        }
+        next(&mut buf[..rows * stride])?;
         let ptrs: Vec<*const u8> = (0..rows).map(|r| buf.as_ptr().add(r * stride)).collect();
         let n =
             ffi::jpeg_write_scanlines(&mut c.0, ptrs.as_ptr(), rows as ffi::JDIMENSION) as usize;
@@ -392,9 +543,7 @@ unsafe fn code_unwinding(
         y += rows;
     }
     ffi::jpeg_finish_compress(&mut c.0);
-    ffi::jpeg_finish_decompress(&mut d.0);
     drop(c);
-    drop(d);
     Ok(std::mem::take(&mut dest.out))
 }
 

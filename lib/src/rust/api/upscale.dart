@@ -7,9 +7,16 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `with`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Job`
 
-Future<ImageUpscalePlan> planImageUpscale({required List<int> source}) =>
-    DarkLib.instance.api.crateApiUpscalePlanImageUpscale(source: source);
+/// `allow_large`: the user turned the size limit off.
+Future<ImageUpscalePlan> planImageUpscale({
+  required List<int> source,
+  required bool allowLarge,
+}) => DarkLib.instance.api.crateApiUpscalePlanImageUpscale(
+  source: source,
+  allowLarge: allowLarge,
+);
 
 /// The model's fixed tile side, in source pixels (input SIDE², output
 /// (2·SIDE)², both 8-bit RGB).
@@ -17,18 +24,23 @@ int imageUpscaleTileSide() =>
     DarkLib.instance.api.crateApiUpscaleImageUpscaleTileSide();
 
 /// Decodes `source` (or the platform's upright sRGB PNG `normalized`, when
-/// the plan asks for it) and cuts it into tiles.
+/// the plan asks for it) and cuts it into tiles. With `output`, for a `large`
+/// plan, the source is read and the enlarged PNG written to that path a row
+/// of tiles at a time, the tiles in order.
 Future<ImageUpscaleJob> openImageUpscale({
   required List<int> source,
   Uint8List? normalized,
+  String? output,
 }) => DarkLib.instance.api.crateApiUpscaleOpenImageUpscale(
   source: source,
   normalized: normalized,
+  output: output,
 );
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ImageUpscaleJob>>
 abstract class ImageUpscaleJob implements RustOpaqueInterface {
-  /// The enlarged PNG; the job is empty afterwards.
+  /// The enlarged PNG, empty when it went to a file; the job is empty
+  /// afterwards.
   Future<Uint8List> finish();
 
   Future<void> put({required int index, required List<int> enlarged});
@@ -40,15 +52,22 @@ abstract class ImageUpscaleJob implements RustOpaqueInterface {
 
 class ImageUpscalePlan {
   final bool platformDecode;
+
+  /// Above the limit: [`open_image_upscale`] needs an `output`.
+  final bool large;
+
+  /// At most 4 GiB - 1, for what would need more.
   final int workingBytes;
 
   const ImageUpscalePlan({
     required this.platformDecode,
+    required this.large,
     required this.workingBytes,
   });
 
   @override
-  int get hashCode => platformDecode.hashCode ^ workingBytes.hashCode;
+  int get hashCode =>
+      platformDecode.hashCode ^ large.hashCode ^ workingBytes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -56,5 +75,6 @@ class ImageUpscalePlan {
       other is ImageUpscalePlan &&
           runtimeType == other.runtimeType &&
           platformDecode == other.platformDecode &&
+          large == other.large &&
           workingBytes == other.workingBytes;
 }

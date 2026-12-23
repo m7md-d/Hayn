@@ -484,6 +484,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get advancedLowQualityHint => 'The default minimum is 30%';
 
   @override
+  String get advancedLargeUpscale => 'Upscale large photos';
+
+  @override
+  String get advancedLargeUpscaleHint =>
+      'Photos above 24 megapixels take longer.';
+
+  @override
   String get advancedSmallAvif => 'Animated AVIF compression strength';
 
   @override

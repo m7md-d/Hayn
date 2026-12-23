@@ -1,0 +1,233 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/app/l10n/app_localizations.dart';
+import 'package:hayn/app/theme/app_theme.dart';
+import 'package:hayn/core/darklib/darklib.dart';
+import 'package:hayn/core/storage/app_temp_cleanup.dart';
+import 'package:hayn/data/index/index_providers.dart';
+import 'package:hayn/data/index/media_index_database.dart';
+import 'package:hayn/features/image_ops/data/large_upscale.dart';
+import 'package:hayn/features/image_ops/domain/compress_edit_spec.dart';
+import 'package:hayn/features/image_ops/presentation/compress_screen.dart';
+import 'package:hayn/features/library/presentation/providers/asset_entity_cache.dart';
+import 'package:hayn/features/settings/providers/advanced_preferences.dart';
+import 'package:hayn/src/rust/api/upscale.dart';
+import 'package:hayn/src/rust/engine/inspect.dart';
+import 'package:hayn/src/rust/frb_generated.dart';
+import 'package:image/image.dart' as img;
+import 'package:photo_manager/photo_manager.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// IMG-75: a photo above the upscale's limit, with the limit turned off.
+
+final _png = Uint8List.fromList(img.encodePng(img.Image(width: 8, height: 6)));
+
+/// Each tile waits for [next].
+class _Job extends Fake implements ImageUpscaleJob {
+  _Job(this.output);
+  final String output;
+  static var next = Completer<void>();
+
+  @override
+  int tileCount() => 100;
+  @override
+  Future<Uint8List> tile({required int index}) async {
+    await next.future;
+    next = Completer<void>();
+    return Uint8List(1);
+  }
+
+  @override
+  Future<void> put({required int index, required List<int> enlarged}) async =>
+      File(output).writeAsBytesSync(_png);
+  @override
+  void dispose() {}
+}
+
+class _DarkLib extends Fake implements DarkLibApi {
+  bool? allowed;
+  String? output;
+
+  @override
+  Future<Facts> crateApiInspectInspectImage({required List<int> bytes}) async =>
+      const Facts(
+        transfer: Transfer.noHdrSignal,
+        gainMap: Presence.absent,
+        alpha: Presence.absent,
+        width: 8064,
+        height: 6048,
+        orientation: 1,
+        bitDepth: 8,
+      );
+  @override
+  Future<ImageUpscalePlan> crateApiUpscalePlanImageUpscale({
+    required List<int> source,
+    required bool allowLarge,
+  }) async {
+    allowed = allowLarge;
+    if (!allowLarge) throw 'tooLarge';
+    return const ImageUpscalePlan(
+      platformDecode: false,
+      large: true,
+      workingBytes: 1,
+    );
+  }
+
+  @override
+  Future<ImageUpscaleJob> crateApiUpscaleOpenImageUpscale({
+    required List<int> source,
+    Uint8List? normalized,
+    String? output,
+  }) async => _Job(this.output = output!);
+}
+
+class _Asset extends AssetEntity {
+  _Asset() : super(id: 'photo', typeInt: 1, width: 8064, height: 6048);
+  @override
+  Future<Uint8List?> thumbnailDataWithSize(
+    ThumbnailSize size, {
+    ThumbnailFormat format = ThumbnailFormat.jpeg,
+    int quality = 95,
+    PMProgressHandler? progressHandler,
+    int frame = 0,
+    PMCancelToken? cancelToken,
+  }) async => _png;
+  @override
+  Future<Uint8List?> get originBytes async => _png;
+}
+
+void main() {
+  final messenger =
+      TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+  const upscaler = MethodChannel('hayn/upscale');
+  final darklib = _DarkLib();
+  late Directory temp;
+  setUpAll(() async {
+    DarkLib.initMock(api: darklib);
+    await DarkLibCore.ensureReady();
+  });
+  setUp(() {
+    temp = Directory.systemTemp.createTempSync('large-upscale-');
+    AppTempCleanup.setTempDirProviderForTest(() async => temp);
+    AssetEntityCache.put('photo', _Asset());
+    messenger.setMockMethodCallHandler(upscaler, (_) async => Uint8List(1));
+  });
+  tearDown(() {
+    AssetEntityCache.clear();
+    AppTempCleanup.setTempDirProviderForTest(null);
+    messenger.setMockMethodCallHandler(upscaler, null);
+    temp.deleteSync(recursive: true);
+  });
+
+  test('the time left follows the pace of the last tiles', () {
+    var now = Duration.zero;
+    final pace = TilePace(clock: () => now);
+    expect(pace.left(0, 100), isNull);
+    // The first tile loads the model: 5 s that no other tile takes.
+    now = const Duration(seconds: 5);
+    expect(pace.left(1, 100), isNull);
+    Duration? left;
+    for (var done = 2; done <= 40; done++) {
+      now += const Duration(milliseconds: 200);
+      left = pace.left(done, 100);
+      if (done < 4) expect(left, isNull, reason: '$done');
+    }
+    expect(left, const Duration(seconds: 12));
+    // The phone warms up and each tile takes twice as long.
+    for (var done = 41; done <= 70; done++) {
+      now += const Duration(milliseconds: 400);
+      left = pace.left(done, 100);
+    }
+    expect(left, const Duration(seconds: 12));
+    expect(pace.left(100, 100), Duration.zero);
+  });
+
+  Future<void> open(WidgetTester tester, {required bool on}) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final db = MediaIndexDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final container = ProviderContainer(
+      overrides: [mediaIndexDatabaseProvider.overrideWithValue(db)],
+    );
+    addTearDown(container.dispose);
+    await container.read(advancedSettingsProvider.notifier).setLargeUpscale(on);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          locale: const Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: const CompressScreen(
+            assetIds: ['photo'],
+            edit: UpscaleCompressEdit(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets('the bar moves with the tiles and shows the time left', (
+    tester,
+  ) async {
+    await open(tester, on: true);
+    await settle(tester);
+    expect(darklib.allowed, isTrue);
+    expect(darklib.output, startsWith(temp.path));
+    double bar() => tester
+        .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+        .value!;
+    final left = find.textContaining('الوقت المقدّر المتبقي');
+    expect(left, findsNothing);
+    for (var done = 1; done <= 6; done++) {
+      _Job.next.complete();
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(bar(), closeTo(done / 100, .001));
+    }
+    expect(left, findsOneWidget);
+    expect(
+      tester.widget<Text>(left).data,
+      matches(RegExp(r'^الوقت المقدّر المتبقي \d+:\d\d$')),
+    );
+
+    // Leaving stops the work and takes the file with it.
+    expect(File(darklib.output!).existsSync(), isTrue);
+    await tester.pumpWidget(const SizedBox());
+    _Job.next.complete();
+    await settle(tester);
+    expect(temp.listSync(), isEmpty);
+  });
+
+  testWidgets('with the limit on the photo is refused as before', (
+    tester,
+  ) async {
+    darklib.output = null;
+    await open(tester, on: false);
+    await settle(tester);
+    expect(darklib.allowed, isFalse);
+    expect(darklib.output, isNull);
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester);
+  });
+}

@@ -108,6 +108,13 @@ pub fn jpeg_reencode(bytes: Vec<u8>, quality: u32) -> Result<Vec<u8>, String> {
     codec::jpeg_stream::reencode(&bytes, quality.clamp(1, 100) as u8).map_err(|e| e.to_string())
 }
 
+/// The PNG file at `path` as JPEG, read a few rows at a time, with the
+/// encoder settings of [`jpeg_reencode`]. Opaque images; no metadata.
+pub fn jpeg_from_png_file(path: String, quality: u32) -> Result<Vec<u8>, String> {
+    codec::png_file_to_jpeg(std::path::Path::new(&path), quality.min(100) as u8)
+        .map_err(|e| e.to_string())
+}
+
 /// The alpha plane of a HEIF image's primary item as an Annex-B HEVC stream,
 /// one frame per tile, for an HEVC decoder outside DarkLib; `None` when the
 /// image has no alpha. Throws on HEIF whose alpha it cannot lay out (Hayn
