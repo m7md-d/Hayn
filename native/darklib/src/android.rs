@@ -5,7 +5,7 @@
 use std::ffi::{c_void, CStr};
 use std::slice;
 
-use darkvid::upscale::{read_tile, write_tile, Frame, Tile};
+use darkvid::upscale::{read_planes, read_tile, write_planes, write_tile, Frame, Tile};
 use jni_sys::{jarray, jboolean, jclass, jint, jlong, jobject, jstring, JNIEnv, JNI_ABORT};
 
 use crate::engine::upscale;
@@ -74,6 +74,42 @@ fn frame(width: jint, height: jint) -> Option<Frame> {
     })
 }
 
+/// Fills `values` with a frame's tile by `read`.
+unsafe fn read(
+    env: *mut JNIEnv,
+    (rgba, width, height): (jobject, jint, jint),
+    (numbers, values): (jarray, jarray),
+    read: fn(&[u8], Frame, Tile, &mut [f32]) -> bool,
+) -> jboolean {
+    let done = || {
+        let (rgba, frame, tile) = (
+            direct(env, rgba)?,
+            frame(width, height)?,
+            tile(env, numbers)?,
+        );
+        elements::<f32, _>(env, values, true, |v| read(rgba, frame, tile, v))
+    };
+    done().unwrap_or(false).into()
+}
+
+/// Puts a tile's `values` in the enlarged frame by `write`.
+unsafe fn write(
+    env: *mut JNIEnv,
+    (rgba, width, height): (jobject, jint, jint),
+    (numbers, values): (jarray, jarray),
+    write: fn(&[f32], Frame, Tile, &mut [u8]) -> bool,
+) -> jboolean {
+    let done = || {
+        let (rgba, frame, tile) = (
+            direct(env, rgba)?,
+            frame(width, height)?,
+            tile(env, numbers)?,
+        );
+        elements::<f32, _>(env, values, false, |v| write(v, frame, tile, rgba))
+    };
+    done().unwrap_or(false).into()
+}
+
 /// # Safety
 /// Called by the JVM with the types `UpscalePixels` declares.
 #[no_mangle]
@@ -86,15 +122,7 @@ pub unsafe extern "system" fn Java_app_naqaa_hayn_UpscalePixels_readTile(
     numbers: jarray,
     values: jarray,
 ) -> jboolean {
-    let done = || {
-        let (rgba, frame, tile) = (
-            direct(env, rgba)?,
-            frame(width, height)?,
-            tile(env, numbers)?,
-        );
-        elements::<f32, _>(env, values, true, |v| read_tile(rgba, frame, tile, v))
-    };
-    done().unwrap_or(false).into()
+    read(env, (rgba, width, height), (numbers, values), read_tile)
 }
 
 /// # Safety
@@ -109,15 +137,37 @@ pub unsafe extern "system" fn Java_app_naqaa_hayn_UpscalePixels_writeTile(
     numbers: jarray,
     rgba: jobject,
 ) -> jboolean {
-    let done = || {
-        let (rgba, frame, tile) = (
-            direct(env, rgba)?,
-            frame(width, height)?,
-            tile(env, numbers)?,
-        );
-        elements::<f32, _>(env, values, false, |v| write_tile(v, frame, tile, rgba))
-    };
-    done().unwrap_or(false).into()
+    write(env, (rgba, width, height), (numbers, values), write_tile)
+}
+
+/// # Safety
+/// Called by the JVM with the types `UpscalePixels` declares.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_naqaa_hayn_UpscalePixels_readPlanes(
+    env: *mut JNIEnv,
+    _: jclass,
+    rgba: jobject,
+    width: jint,
+    height: jint,
+    numbers: jarray,
+    values: jarray,
+) -> jboolean {
+    read(env, (rgba, width, height), (numbers, values), read_planes)
+}
+
+/// # Safety
+/// Called by the JVM with the types `UpscalePixels` declares.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_naqaa_hayn_UpscalePixels_writePlanes(
+    env: *mut JNIEnv,
+    _: jclass,
+    values: jarray,
+    width: jint,
+    height: jint,
+    numbers: jarray,
+    rgba: jobject,
+) -> jboolean {
+    write(env, (rgba, width, height), (numbers, values), write_planes)
 }
 
 /// # Safety

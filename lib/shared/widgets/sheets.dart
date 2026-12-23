@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../app/theme/design_tokens.dart';
+import 'badges.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Bottom sheets — single helper with the app's drag handle, radius and surface
@@ -282,40 +283,8 @@ class _PickerSheetBodyState<T> extends State<_PickerSheetBody<T>> {
                                 if (widget.options[i].warning != null) ...[
                                   const SizedBox(width: AppSpacing.s2),
                                   Flexible(
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: hc.warningSoft,
-                                        borderRadius: BorderRadius.circular(
-                                          AppRadius.sm,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.warning_amber_rounded,
-                                            size: 11,
-                                            color: hc.warningColor,
-                                          ),
-                                          const SizedBox(width: 3),
-                                          Flexible(
-                                            child: Text(
-                                              widget.options[i].warning!,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: theme.textTheme.labelSmall
-                                                  ?.copyWith(
-                                                    color: hc.warningColor,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                                    child: HaynWarningBadge(
+                                      widget.options[i].warning!,
                                     ),
                                   ),
                                 ],

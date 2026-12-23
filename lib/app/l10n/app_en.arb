@@ -184,6 +184,8 @@
   "advancedAvifFastest": "fastest",
   "advancedAvifStrongest": "strongest",
   "advancedSectionVideo": "Video",
+  "advancedPhotoModelVideo": "Upscale videos with the photo model",
+  "advancedPhotoModelVideoCost": "6 to 15 times slower",
   "advancedSectionInterface": "Interface",
   "advancedHaptics": "Haptics",
   "toolbarKindPhoto": "Photo",

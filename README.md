@@ -117,7 +117,8 @@ be paused, and resumes after the last finished file, even if the app was closed.
 Settings cover language (Arabic or English, with the matching layout
 direction), light or dark appearance, and the default format and quality.
 Advanced settings choose the tools on the bar and their order, lower the
-minimum quality and dimensions to 1%, and set how hard AVIF compresses.
+minimum quality and dimensions to 1%, set how hard AVIF compresses, and can
+upscale videos with the photo model: cleaner, and 6 to 15 times slower.
 
 <p align="center">
   <picture>

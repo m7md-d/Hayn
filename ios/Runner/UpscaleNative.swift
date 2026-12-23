@@ -10,7 +10,7 @@ import os
 final class UpscaleNative {
   static let shared = UpscaleNative()
 
-  private static let side = 608
+  static let side = 608
   private static let log = Logger(subsystem: "app.naqaa.hayn", category: "upscale")
   private let queue = DispatchQueue(label: "hayn.upscale", qos: .userInitiated)
   private var model: MLModel?
@@ -65,15 +65,20 @@ final class UpscaleNative {
     case badOutput(String)
   }
 
-  private func loaded() throws -> (MLModel, MLMultiArray) {
-    if let model, let input { return (model, input) }
+  /// Also the video upscale's, when the user chose this model for it.
+  static func loadModel() throws -> MLModel {
     guard
       let url = Bundle.main.url(
         forResource: "fallin_x2_608", withExtension: "mlmodelc", subdirectory: "Models/fallin")
     else { throw Failure.missingModel }
     let config = MLModelConfiguration()
     config.computeUnits = .all
-    let model = try MLModel(contentsOf: url, configuration: config)
+    return try MLModel(contentsOf: url, configuration: config)
+  }
+
+  private func loaded() throws -> (MLModel, MLMultiArray) {
+    if let model, let input { return (model, input) }
+    let model = try Self.loadModel()
     let input = try MLMultiArray(
       shape: [1, 3, Self.side, Self.side] as [NSNumber], dataType: .float32)
     self.model = model

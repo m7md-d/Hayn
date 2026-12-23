@@ -18,24 +18,30 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 
-/** QuickSRNet-Small ×2 on one upright SDR frame at a time. */
+/**
+ * QuickSRNet-Small ×2 on one upright SDR frame at a time, or with [photoModel]
+ * the photos' Fallin Soft ×2 (VID-59).
+ */
 internal class QuickSRNetVideo(
     private val context: Context,
     private val width: Int,
     private val height: Int,
+    private val photoModel: Boolean,
 ) : BaseGlShaderProgram(false, 1) {
     companion object {
         private const val MODEL = "models/quicksrnet_x2.tflite"
         private const val SIDE = 512
         private const val HALO = 4
-        private const val STEP = SIDE - 2 * HALO
+        private const val PHOTO_HALO = 48
     }
 
     // LiteRT's GPU context is independent of the Media3 effect's GL context.
     private val worker = Executors.newSingleThreadExecutor()
     private var engine: Model? = null
     private var producedTile = false
-    private val values = FloatArray(SIDE * SIDE * 3)
+    private val side = if (photoModel) UpscaleNative.SIDE else SIDE
+    private val halo = if (photoModel) PHOTO_HALO else HALO
+    private val values = FloatArray(side * side * 3)
     private var inputFbo = 0
     private var byteFbo = 0
     private var byteTexture = 0
@@ -111,29 +117,46 @@ internal class QuickSRNetVideo(
     }
 
     private fun render() {
-        for (y in 0 until height step STEP) {
-            val tileY = (y - HALO).coerceIn(0, maxOf(0, height - SIDE))
-            for (x in 0 until width step STEP) {
-                val tileX = (x - HALO).coerceIn(0, maxOf(0, width - SIDE))
-                val tile = intArrayOf(SIDE, tileX, tileY, x, y, minOf(STEP, width - x), minOf(STEP, height - y))
-                check(UpscalePixels.readTile(source, width, height, tile, values))
-                check(UpscalePixels.writeTile(predict(), width, height, tile, result))
+        var y = 0
+        while (y < height) {
+            val tileY = (y - halo).coerceIn(0, maxOf(0, height - side))
+            val rows = owned(y, tileY, height)
+            var x = 0
+            while (x < width) {
+                val tileX = (x - halo).coerceIn(0, maxOf(0, width - side))
+                val columns = owned(x, tileX, width)
+                val tile = intArrayOf(side, tileX, tileY, x, y, columns, rows)
+                if (photoModel) {
+                    check(UpscalePixels.readPlanes(source, width, height, tile, values))
+                    check(UpscalePixels.writePlanes(predict(), width, height, tile, result))
+                } else {
+                    check(UpscalePixels.readTile(source, width, height, tile, values))
+                    check(UpscalePixels.writeTile(predict(), width, height, tile, result))
+                }
+                x += columns
             }
+            y += rows
         }
     }
 
+    /** What a tile starting to own at [at] owns: up to the frame's edge, or short of its window's by the halo. */
+    private fun owned(at: Int, window: Int, size: Int): Int =
+        if (window + side >= size) size - at else window + side - halo - at
+
     private fun predict(): FloatArray {
         val output = try {
-            val current = engine ?: GpuModel(context).also { engine = it }
+            val current = engine
+                ?: (if (photoModel) PhotoModel(context) else GpuModel(context)).also { engine = it }
             current.run(values)
         } catch (error: Exception) {
-            if (producedTile) throw error
+            // The photos' model has no CPU path (user decision 2026-12-23).
+            if (producedTile || photoModel) throw error
             engine?.close()
             Log.i("HaynQuickSRNet", "Using LiteRT CPU FP32: ${error.javaClass.simpleName}")
             CpuModel(context).also { engine = it }.run(values)
         }
         producedTile = true
-        check(output.size == 4 * SIDE * SIDE * 3)
+        check(output.size == 4 * side * side * 3)
         return output
     }
 
@@ -151,6 +174,12 @@ internal class QuickSRNetVideo(
 
     private interface Model : AutoCloseable {
         fun run(values: FloatArray): FloatArray
+    }
+
+    private class PhotoModel(context: Context) : Model {
+        private val engine = UpscaleNative.open(context)
+        override fun run(values: FloatArray): FloatArray = engine.run(values, 4 * values.size)
+        override fun close() = engine.close()
     }
 
     private class CpuModel(context: Context) : Model {

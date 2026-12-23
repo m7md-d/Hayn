@@ -189,6 +189,7 @@ object VideoCompressor {
         endUs: Long?,
         crop: List<Double>?,
         upscaleInput: List<Int>?,
+        photoModel: Boolean,
         done: (Map<String, Any?>?, String?) -> Unit,
     ) {
         require((startUs == null) == (endUs == null) && (startUs != null || fps == 0))
@@ -200,7 +201,7 @@ object VideoCompressor {
             try {
                 export(
                     context, id, input, output, hevc, bitrate, shortSide, width, height,
-                    keepHdr, audioBitrate, crop, upscaleInput, timing, job,
+                    keepHdr, audioBitrate, crop, upscaleInput, photoModel, timing, job,
                 )
             } catch (error: Exception) {
                 jobs.remove(id)
@@ -240,6 +241,7 @@ object VideoCompressor {
         audioBitrate: Int,
         crop: List<Double>?,
         upscaleInput: List<Int>?,
+        photoModel: Boolean,
         timing: VideoTiming?,
         job: Job,
     ) {
@@ -278,7 +280,7 @@ object VideoCompressor {
             }
             if (timing != null) add(GlEffect { _, _ -> timing.shader() })
             if (upscaleInput != null) {
-                add(GlEffect { effectContext, _ -> QuickSRNetVideo(effectContext, inputWidth, inputHeight) })
+                add(GlEffect { effectContext, _ -> QuickSRNetVideo(effectContext, inputWidth, inputHeight, photoModel) })
                 if (width != inputWidth * 2 || height != inputHeight * 2) {
                     add(Presentation.createForWidthAndHeight(
                         width, height, Presentation.LAYOUT_SCALE_TO_FIT,

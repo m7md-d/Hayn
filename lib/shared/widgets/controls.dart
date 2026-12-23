@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../app/theme/design_tokens.dart';
+import 'badges.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Controls — segmented pill, value slider, toggle row, list cell.
@@ -323,6 +324,7 @@ class HaynToggleRow extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.description,
+    this.warning,
     this.leading,
     super.key,
   });
@@ -331,6 +333,7 @@ class HaynToggleRow extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
   final String? description;
+  final String? warning;
   final Widget? leading;
 
   @override
@@ -367,6 +370,10 @@ class HaynToggleRow extends StatelessWidget {
                         height: 1.4,
                       ),
                     ),
+                  ],
+                  if (warning case final text?) ...[
+                    const SizedBox(height: 4),
+                    HaynWarningBadge(text),
                   ],
                 ],
               ),

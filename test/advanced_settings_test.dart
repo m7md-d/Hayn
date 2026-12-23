@@ -12,6 +12,7 @@ import 'package:hayn/features/settings/presentation/toolbar_settings_screen.dart
 import 'package:hayn/features/settings/providers/advanced_preferences.dart';
 import 'package:hayn/features/settings/providers/avif_pace.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
+import 'package:hayn/features/video_ops/data/video_compress_task.dart';
 import 'package:hayn/shared/widgets/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -81,6 +82,7 @@ void main() {
         lowQuality: true,
         smallDimensions: true,
         largeUpscale: true,
+        photoModelVideo: true,
         smallAvif: 2,
         stillAvif: 2,
         haptics: false,
@@ -95,6 +97,7 @@ void main() {
       expect(read.lowQuality, isTrue);
       expect(read.smallDimensions, isTrue);
       expect(read.largeUpscale, isTrue);
+      expect(read.photoModelVideo, isTrue);
       expect(read.smallAvif, 2);
       expect(read.stillAvif, 2);
       expect(read.haptics, isFalse);
@@ -108,6 +111,7 @@ void main() {
         final fallback = AdvancedSettings.decode(raw);
         expect(fallback.barSlots, 4, reason: raw);
         expect(fallback.largeUpscale, isFalse, reason: raw);
+        expect(fallback.photoModelVideo, isFalse, reason: raw);
         expect(fallback.smallDimensions, isFalse, reason: raw);
         expect(fallback.haptics, isTrue, reason: raw);
         expect(fallback.smallAvif, 0, reason: raw);
@@ -391,6 +395,37 @@ void main() {
       ),
     );
     await press.up();
+  });
+
+  testWidgets('the photo model for videos is off, says its cost, and is saved '
+      '(VID-59)', (tester) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pump(tester, const AdvancedSettingsScreen());
+    final context = tester.element(find.byType(AdvancedSettingsScreen));
+    final l = AppLocalizations.of(context);
+    final container = ProviderScope.containerOf(context);
+    expect(container.read(advancedSettingsProvider).photoModelVideo, isFalse);
+    expect(
+      find.widgetWithText(HaynWarningBadge, l.advancedPhotoModelVideoCost),
+      findsOneWidget,
+    );
+    await tester.tap(find.text(l.advancedPhotoModelVideo));
+    await tester.pumpAndSettle();
+    expect((await AdvancedSettings.load()).photoModelVideo, isTrue);
+    await container.read(advancedSettingsProvider.notifier).resetTools();
+    expect(container.read(advancedSettingsProvider).photoModelVideo, isTrue);
+  });
+
+  test('an upscale keeps its model when it is run again (VID-59)', () {
+    for (final photo in [false, true]) {
+      final task = VideoCompressTask.upscale(
+        assetId: 'video',
+        photoModel: photo,
+      );
+      expect((task.retryTask() as VideoCompressTask).photoModel, photo);
+    }
   });
 
   testWidgets('the advanced screen turns haptics off for the whole app', (

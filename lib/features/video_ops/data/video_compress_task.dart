@@ -110,6 +110,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
     this.sample,
     this.normalized,
   }) : isUpscale = false,
+       photoModel = false,
        saveOriginal = false;
 
   VideoCompressTask.crop({
@@ -121,12 +122,14 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
     this.normalized,
   }) : request = null,
        isUpscale = false,
+       photoModel = false,
        reviewBeforeSave = false,
        sample = null;
 
   VideoCompressTask.upscale({
     required this.assetId,
     this.request,
+    this.photoModel = false,
     this.selection = const VideoSelection(),
     this.sourceRevision,
     this.stagedInput,
@@ -138,6 +141,9 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
 
   final String assetId;
   final bool isUpscale;
+
+  /// Upscaled by the photos' model instead of the video's (VID-59).
+  final bool photoModel;
   final rust.VideoCompressRequest? request;
   final VideoSelection selection;
   final bool saveOriginal;
@@ -190,6 +196,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
         ? VideoCompressTask.upscale(
             assetId: assetId,
             request: request,
+            photoModel: photoModel,
             selection: selection,
             sourceRevision: sourceRevision,
             stagedInput: files.original,
@@ -225,6 +232,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
       ? VideoCompressTask.upscale(
           assetId: assetId,
           request: request,
+          photoModel: photoModel,
           selection: selection,
           sourceRevision: sourceRevision,
           reviewBeforeSave: reviewBeforeSave,
@@ -462,6 +470,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
                   ? (plan.width < plan.height ? plan.width : plan.height)
                   : 0,
               if (isUpscale) 'upscaleInput': [inputWidth, inputHeight],
+              if (photoModel) 'photoModel': true,
               'width': plan.width,
               'height': plan.height,
               'fps': reducedFps ? plan.fps.round() : 0,

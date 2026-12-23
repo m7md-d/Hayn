@@ -163,6 +163,7 @@ class AdvancedSettings {
     this.lowQuality = false,
     this.smallDimensions = false,
     this.largeUpscale = false,
+    this.photoModelVideo = false,
     this.smallAvif = 0,
     this.stillAvif = 1,
     this.haptics = true,
@@ -183,6 +184,9 @@ class AdvancedSettings {
   /// Photos above `upscaleMaxPixels` can be upscaled (IMG-75).
   final bool largeUpscale;
 
+  /// Videos are upscaled by the photos' model (VID-59).
+  final bool photoModelVideo;
+
   /// Animated AVIF: 0 to 2, each step slower into a smaller file (ANIM-20).
   final int smallAvif;
 
@@ -201,6 +205,7 @@ class AdvancedSettings {
     bool? lowQuality,
     bool? smallDimensions,
     bool? largeUpscale,
+    bool? photoModelVideo,
     int? smallAvif,
     int? stillAvif,
     bool? haptics,
@@ -210,6 +215,7 @@ class AdvancedSettings {
     lowQuality: lowQuality ?? this.lowQuality,
     smallDimensions: smallDimensions ?? this.smallDimensions,
     largeUpscale: largeUpscale ?? this.largeUpscale,
+    photoModelVideo: photoModelVideo ?? this.photoModelVideo,
     smallAvif: smallAvif ?? this.smallAvif,
     stillAvif: stillAvif ?? this.stillAvif,
     haptics: haptics ?? this.haptics,
@@ -226,6 +232,7 @@ class AdvancedSettings {
     'lowQuality': lowQuality,
     'smallDimensions': smallDimensions,
     'largeUpscale': largeUpscale,
+    'photoModelVideo': photoModelVideo,
     'smallAvif': smallAvif,
     'stillAvif': stillAvif,
     'haptics': haptics,
@@ -260,6 +267,7 @@ class AdvancedSettings {
       lowQuality: json['lowQuality'] == true,
       smallDimensions: json['smallDimensions'] == true,
       largeUpscale: json['largeUpscale'] == true,
+      photoModelVideo: json['photoModelVideo'] == true,
       smallAvif: _level(json['smallAvif'], 0),
       stillAvif: _level(json['stillAvif'], 1),
       haptics: json['haptics'] != false,
@@ -303,6 +311,7 @@ class AdvancedSettingsNotifier extends Notifier<AdvancedSettings> {
       lowQuality: state.lowQuality,
       smallDimensions: state.smallDimensions,
       largeUpscale: state.largeUpscale,
+      photoModelVideo: state.photoModelVideo,
       smallAvif: state.smallAvif,
       stillAvif: state.stillAvif,
       haptics: state.haptics,
@@ -316,6 +325,9 @@ class AdvancedSettingsNotifier extends Notifier<AdvancedSettings> {
 
   Future<void> setLargeUpscale(bool on) =>
       _save(state.copyWith(largeUpscale: on));
+
+  Future<void> setPhotoModelVideo(bool on) =>
+      _save(state.copyWith(photoModelVideo: on));
 
   Future<void> setSmallAvif(int level) =>
       _save(state.copyWith(smallAvif: level));

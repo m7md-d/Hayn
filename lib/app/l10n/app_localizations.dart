@@ -1004,6 +1004,18 @@ abstract class AppLocalizations {
   /// **'Video'**
   String get advancedSectionVideo;
 
+  /// No description provided for @advancedPhotoModelVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscale videos with the photo model'**
+  String get advancedPhotoModelVideo;
+
+  /// No description provided for @advancedPhotoModelVideoCost.
+  ///
+  /// In en, this message translates to:
+  /// **'6 to 15 times slower'**
+  String get advancedPhotoModelVideoCost;
+
   /// No description provided for @advancedSectionInterface.
   ///
   /// In en, this message translates to:

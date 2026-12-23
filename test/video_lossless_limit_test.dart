@@ -11,12 +11,16 @@ import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/core/isolates/media_task.dart';
+import 'package:hayn/features/settings/providers/advanced_preferences.dart';
 import 'package:hayn/features/video_ops/data/video_compress_task.dart';
 import 'package:hayn/features/video_ops/presentation/video_editor_screen.dart';
 import 'package:hayn/features/video_ops/presentation/widgets/video_trim_controls.dart';
 import 'package:hayn/src/rust/api/video.dart';
 import 'package:hayn/shared/widgets/widgets.dart';
 import 'package:hayn/src/rust/frb_generated.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/pump_until.dart';
 
 // VID-48: past the editor's row limit, a trim without re-encoding is refused
 // with the user's message before anything is queued.
@@ -209,5 +213,58 @@ void main() {
         await tester.pump(const Duration(seconds: 10)); // the queued snack
       },
     );
+  }
+
+  // VID-59: the advanced setting chooses the model of the editor's upscale.
+  for (final photoModel in [false, true]) {
+    testWidgets('upscaling with the photo model $photoModel', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({
+        'allow_large_video_upscale': true, // the clip is 1080p
+      });
+      final runner = _Runner();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            taskRunnerProvider.overrideWith(() => runner),
+            advancedSettingsProvider.overrideWith(
+              () => AdvancedSettingsNotifier(
+                initial: AdvancedSettings(photoModelVideo: photoModel),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            locale: const Locale('ar'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const VideoEditorScreen(
+              assetId: 'v',
+              initialTool: VideoEditorTool.upscale,
+            ),
+          ),
+        ),
+      );
+      final compare = find.descendant(
+        of: find.byType(HaynModalAppBar),
+        matching: find.text('مقارنة الفيديو'),
+      );
+      await pumpUntil(tester, () => compare.evaluate().isNotEmpty);
+      await pumpUntil(tester, () {
+        if (runner.queued.isEmpty) {
+          tester
+              .widget<HaynModalAppBar>(find.byType(HaynModalAppBar))
+              .onDone
+              ?.call();
+        }
+        return runner.queued.isNotEmpty;
+      });
+      final task = runner.queued.single as VideoCompressTask;
+      expect((task.isUpscale, task.photoModel), (true, photoModel));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 10));
+    });
   }
 }

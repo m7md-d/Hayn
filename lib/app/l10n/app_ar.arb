@@ -180,6 +180,8 @@
   "advancedAvifFastest": "أسرع ضغط",
   "advancedAvifStrongest": "أقوى ضغط",
   "advancedSectionVideo": "الفيديو",
+  "advancedPhotoModelVideo": "رفع دقة الفيديو بنموذج الصور",
+  "advancedPhotoModelVideoCost": "أبطأ بـ6 إلى 15 مرة",
   "advancedSectionInterface": "الواجهة",
   "advancedHaptics": "الاهتزاز",
   "toolbarKindPhoto": "صورة",

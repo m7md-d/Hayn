@@ -525,6 +525,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get advancedSectionVideo => 'Video';
 
   @override
+  String get advancedPhotoModelVideo => 'Upscale videos with the photo model';
+
+  @override
+  String get advancedPhotoModelVideoCost => '6 to 15 times slower';
+
+  @override
   String get advancedSectionInterface => 'Interface';
 
   @override

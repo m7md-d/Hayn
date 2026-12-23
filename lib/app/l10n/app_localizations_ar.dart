@@ -539,6 +539,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get advancedSectionVideo => 'الفيديو';
 
   @override
+  String get advancedPhotoModelVideo => 'رفع دقة الفيديو بنموذج الصور';
+
+  @override
+  String get advancedPhotoModelVideoCost => 'أبطأ بـ6 إلى 15 مرة';
+
+  @override
   String get advancedSectionInterface => 'الواجهة';
 
   @override

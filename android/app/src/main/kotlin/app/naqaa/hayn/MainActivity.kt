@@ -147,6 +147,7 @@ class MainActivity : FlutterActivity() {
                                     endUs = call.argument<Number>("endUs")?.toLong(),
                                     crop = call.argument<List<Double>>("crop"),
                                     upscaleInput = call.argument<List<Int>>("upscaleInput"),
+                                    photoModel = call.argument<Boolean>("photoModel") ?: false,
                                 ) { out, error ->
                                     if (error == null) result.success(out) else result.error("export", error, null)
                                 }

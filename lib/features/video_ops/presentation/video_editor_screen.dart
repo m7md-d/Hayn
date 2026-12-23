@@ -296,6 +296,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
         ? VideoCompressTask.upscale(
             assetId: widget.assetId,
             request: compression,
+            photoModel: ref.read(advancedSettingsProvider).photoModelVideo,
             selection: _selection,
             sourceRevision: _revision,
             stagedInput: input,

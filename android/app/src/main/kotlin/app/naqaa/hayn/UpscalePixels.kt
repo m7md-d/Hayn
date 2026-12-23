@@ -19,6 +19,13 @@ internal object UpscalePixels {
     @JvmStatic
     external fun writeTile(values: FloatArray, width: Int, height: Int, tile: IntArray, rgba: ByteBuffer): Boolean
 
+    /** The photos' model: planes, mirrored past the frame. */
+    @JvmStatic
+    external fun readPlanes(rgba: ByteBuffer, width: Int, height: Int, tile: IntArray, values: FloatArray): Boolean
+
+    @JvmStatic
+    external fun writePlanes(values: FloatArray, width: Int, height: Int, tile: IntArray, rgba: ByteBuffer): Boolean
+
     @JvmStatic
     external fun toPlanes(rgb: ByteArray, planes: FloatArray): Boolean
 

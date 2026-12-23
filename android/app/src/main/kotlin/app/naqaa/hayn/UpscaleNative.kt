@@ -62,21 +62,8 @@ internal class UpscaleNative(private val context: Context) {
         loaded?.close()
     }
 
-    private fun open(): Engine {
-        val options = CompiledModel.Options(Accelerator.GPU)
-        options.gpuOptions = CompiledModel.GpuOptions(
-            precision = CompiledModel.GpuOptions.Precision.FP16,
-            serializationDir = gpuCacheDir(context).absolutePath,
-            modelCacheKey = "fallin_x2_608",
-            serializeProgramCache = true,
-        )
-        return withGpuCache(context, ModelPreparation.UPSCALE) {
-            Engine(CompiledModel.create(context.assets, MODEL, options))
-        }
-    }
-
     /** Called in [ModelPreparation]'s process. */
-    fun fillGpuCache() = open().close()
+    fun fillGpuCache() = open(context).close()
 
     /** 608×608 RGB (8-bit, row-major) in, 1216×1216 RGB out. */
     private fun run(tile: ByteArray): ByteArray {
@@ -84,14 +71,15 @@ internal class UpscaleNative(private val context: Context) {
         require(tile.size == n * 3) { "tile of ${tile.size} bytes" }
         check(UpscalePixels.toPlanes(tile, planes))
         val m = 4 * n
-        val loaded = engine ?: open().also { engine = it }
+        val loaded = engine ?: open(context).also { engine = it }
         val y = loaded.run(planes, 3 * m)
         val rgb = ByteArray(m * 3)
         check(UpscalePixels.fromPlanes(y, rgb))
         return rgb
     }
 
-    private class Engine(private val model: CompiledModel) : AutoCloseable {
+    /** Also the video upscale's, when the user chose this model for it. */
+    class Engine(private val model: CompiledModel) : AutoCloseable {
         private var inputs: List<TensorBuffer> = emptyList()
         private var outputs: List<TensorBuffer> = emptyList()
 
@@ -123,9 +111,22 @@ internal class UpscaleNative(private val context: Context) {
         }
     }
 
-    private companion object {
-        const val TAG = "HaynUpscale"
+    companion object {
+        private const val TAG = "HaynUpscale"
         const val SIDE = 608
-        const val MODEL = "models/fallin/fallin_x2_608.tflite"
+        private const val MODEL = "models/fallin/fallin_x2_608.tflite"
+
+        fun open(context: Context): Engine {
+            val options = CompiledModel.Options(Accelerator.GPU)
+            options.gpuOptions = CompiledModel.GpuOptions(
+                precision = CompiledModel.GpuOptions.Precision.FP16,
+                serializationDir = gpuCacheDir(context).absolutePath,
+                modelCacheKey = "fallin_x2_608",
+                serializeProgramCache = true,
+            )
+            return withGpuCache(context, ModelPreparation.UPSCALE) {
+                Engine(CompiledModel.create(context.assets, MODEL, options))
+            }
+        }
     }
 }
