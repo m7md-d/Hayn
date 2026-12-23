@@ -389,6 +389,7 @@ class _VideoComparisonPlayerState extends State<VideoComparisonPlayer>
         });
         return;
       }
+      if (!before.canSteer) return;
       final speed = ahead.abs() <= _syncDeadband
           ? 1.0
           : (1 - ahead.inMicroseconds / _syncHorizon.inMicroseconds).clamp(

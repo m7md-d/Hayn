@@ -65,6 +65,11 @@ abstract class VideoPlayback extends ValueNotifier<VideoPlayerValue> {
   /// Reads the position from the player now, not the last polled sample.
   Future<Duration> currentPosition() async => value.position;
 
+  /// Whether [setSpeed] can close a small offset while playing. AVPlayer
+  /// falls about 60 ms behind at every rate change, and there [playTogether]
+  /// already keeps the players on one clock (UI-71).
+  bool get canSteer => true;
+
   /// Changes the rate of a running player without pausing or seeking.
   Future<void> setSpeed(double speed) async {}
 
@@ -219,7 +224,7 @@ class _AperturePlayback extends VideoPlayback {
   }
 
   @override
-  Future<void> setSpeed(double speed) => _send('speed', {'speed': speed});
+  bool get canSteer => false;
 
   @override
   Future<void> pause() async {

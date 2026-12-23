@@ -43,11 +43,6 @@ final class VideoAperturePlayer: NSObject, FlutterPlatformViewFactory {
     case "play":
       Self.usePlaybackSession()
       player.play()
-    case "speed":
-      // Only nudges a running player; a paused one must stay paused.
-      if player.rate != 0 {
-        player.rate = (args?["speed"] as? NSNumber)?.floatValue ?? 1
-      }
     case "pause":
       player.pause()
     case "volume":

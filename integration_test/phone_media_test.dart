@@ -24,6 +24,7 @@ import 'package:hayn/features/video_ops/data/video_selection.dart';
 import 'package:hayn/features/video_ops/presentation/widgets/video_review_panel.dart';
 import 'package:hayn/features/video_ops/presentation/widgets/video_timeline.dart';
 import 'package:hayn/src/rust/api/video.dart' as rust;
+import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -267,10 +268,26 @@ void main() {
         ),
       );
       final facts = await rust.videoFacts(path: task.review!.output.path);
-      if (facts.transfer != 16 && facts.transfer != 18) {
-        await frame('$name-upscaled', task.review!.output, 2);
-      }
+      expect(facts.transfer, isNot(anyOf(16, 18)));
+      await frame('$name-upscaled', task.review!.output, 2);
       await frame('$name-plain', plain.review!.output, 2);
+      final [a, b] = [
+        for (final kind in ['upscaled', 'plain'])
+          img.copyResize(
+            img.decodePng(base64Decode(report['png:$name-$kind']! as String))!,
+            width: 48,
+            height: 27,
+            interpolation: img.Interpolation.average,
+          ),
+      ];
+      var sum = 0.0;
+      for (final p in a) {
+        final q = b.getPixel(p.x, p.y);
+        sum += (p.r - q.r).abs() + (p.g - q.g).abs() + (p.b - q.b).abs();
+      }
+      final difference = sum / (48 * 27 * 3);
+      note('$name colour difference of 255', difference.toStringAsFixed(2));
+      expect(difference, lessThan(3));
       await task.discardResult();
       await plain.discardResult();
     });

@@ -2,6 +2,7 @@ package app.naqaa.hayn
 
 import android.content.Context
 import android.opengl.GLES20
+import android.opengl.GLES30
 import android.util.Log
 import androidx.media3.common.VideoFrameProcessingException
 import androidx.media3.common.util.GlUtil
@@ -36,6 +37,8 @@ internal class QuickSRNetVideo(
     private var producedTile = false
     private val values = FloatArray(SIDE * SIDE * 3)
     private var inputFbo = 0
+    private var byteFbo = 0
+    private var byteTexture = 0
     private lateinit var source: ByteBuffer
     private lateinit var result: ByteBuffer
 
@@ -65,6 +68,7 @@ internal class QuickSRNetVideo(
                     GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
                     GLES20.GL_TEXTURE_2D, inputTexId, 0,
                 )
+                readAsBytes()
                 source.rewind()
                 GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, source)
                 GlUtil.checkGlError()
@@ -83,6 +87,27 @@ internal class QuickSRNetVideo(
         } catch (error: Exception) {
             throw VideoFrameProcessingException(error, presentationTimeUs)
         }
+    }
+
+    /**
+     * Media3 tone-maps an HDR frame into a half-float texture, already SDR,
+     * which cannot be read as bytes: read an 8-bit copy of it (VID-57).
+     */
+    private fun readAsBytes() {
+        val type = IntArray(1)
+        GLES20.glGetIntegerv(GLES20.GL_IMPLEMENTATION_COLOR_READ_TYPE, type, 0)
+        if (type[0] == GLES20.GL_UNSIGNED_BYTE) return
+        if (byteFbo == 0) {
+            byteTexture = GlUtil.createTexture(width, height, false)
+            byteFbo = GlUtil.createFboForTexture(byteTexture)
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, inputFbo)
+        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, byteFbo)
+        GLES30.glBlitFramebuffer(
+            0, 0, width, height, 0, 0, width, height,
+            GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST,
+        )
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, byteFbo)
     }
 
     private fun render() {
@@ -118,6 +143,8 @@ internal class QuickSRNetVideo(
         } finally {
             worker.shutdown()
             if (inputFbo != 0) GLES20.glDeleteFramebuffers(1, intArrayOf(inputFbo), 0)
+            if (byteFbo != 0) GLES20.glDeleteFramebuffers(1, intArrayOf(byteFbo), 0)
+            if (byteTexture != 0) GLES20.glDeleteTextures(1, intArrayOf(byteTexture), 0)
             super.release()
         }
     }

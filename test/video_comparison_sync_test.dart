@@ -18,6 +18,8 @@ class _Playback extends VideoPlayback {
         ),
       );
 
+  @override
+  bool canSteer = true;
   final speeds = <double>[];
   final seeks = <Duration>[];
 
@@ -112,6 +114,26 @@ void main() {
     await tester.tap(find.byIcon(Icons.pause_rounded));
     await tester.pump();
     expect(before.speeds.last, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // UI-71: on iOS every rate change put the original 60 ms behind.
+  testWidgets('players on one clock are left alone unless far apart', (
+    tester,
+  ) async {
+    before.canSteer = false;
+    await play(tester);
+    final seeks = before.seeks.length;
+    after.at(1000);
+    before.at(3100);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(before.speeds, isEmpty);
+    expect(before.seeks.length, seeks);
+
+    before.at(4400);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(before.seeks.last, const Duration(seconds: 3));
+    expect(before.speeds, isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
