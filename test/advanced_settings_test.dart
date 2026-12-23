@@ -10,6 +10,7 @@ import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/features/settings/presentation/advanced_settings_screen.dart';
 import 'package:hayn/features/settings/presentation/toolbar_settings_screen.dart';
 import 'package:hayn/features/settings/providers/advanced_preferences.dart';
+import 'package:hayn/features/settings/providers/avif_pace.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/shared/widgets/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -125,8 +126,19 @@ void main() {
     expect(HapticsGate.drops('flutter/textinput', vibrate), isFalse);
   });
 
-  Future<ProviderContainer> pump(WidgetTester tester, Widget child) async {
-    final state = ProviderContainer();
+  Future<ProviderContainer> pump(
+    WidgetTester tester,
+    Widget child, {
+    double? pace = 1,
+    double? strongestPace = 1,
+  }) async {
+    final state = ProviderContainer(
+      overrides: [
+        avifPaceProvider.overrideWith(
+          (ref, of) async => of.strongest ? strongestPace : pace,
+        ),
+      ],
+    );
     addTearDown(state.dispose);
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -376,14 +388,14 @@ void main() {
     // Untouched: the usual cost alone, nothing to compare it with.
     expect(
       find.text(
-        '${l.advancedSmallAvifHint(one('3'), one('323 KB'))} '
+        '${l.advancedSmallAvifHint(one('2.9'), one('323 KB'))} '
         '(${l.advancedAvifDefault} · ${l.advancedAvifFastest})',
       ),
       findsOne,
     );
     expect(
       find.text(
-        '${l.advancedStillAvifHint(one('0.9'), one('237 KB'))} '
+        '${l.advancedStillAvifHint(one('0.9'), one('235 KB'))} '
         '(${l.advancedAvifDefault})',
       ),
       findsOne,
@@ -393,7 +405,9 @@ void main() {
     await tester.tap(sliders.first);
     await tester.pumpAndSettle();
     expect(
-      find.text(l.advancedSmallAvifHint(to('3', '6'), to('323 KB', '289 KB'))),
+      find.text(
+        l.advancedSmallAvifHint(to('2.9', '5.3'), to('323 KB', '288 KB')),
+      ),
       findsOne,
     );
 
@@ -403,7 +417,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.text(
-        '${l.advancedStillAvifHint(to('0.9', '0.7'), to('237 KB', '277 KB'))} '
+        '${l.advancedStillAvifHint(to('0.9', '0.7'), to('235 KB', '275 KB'))} '
         '(${l.advancedAvifFastest})',
       ),
       findsOne,
@@ -414,8 +428,8 @@ void main() {
     // Arabic reads from the right: what it was stands right of the arrow and
     // what it becomes left of it, for the time and for the size.
     for (final (hint, before, after) in [
-      (l.advancedSmallAvifHint, ('3', '323 KB'), ('9.5', '275 KB')),
-      (l.advancedStillAvifHint, ('0.9', '237 KB'), ('7', '222 KB')),
+      (l.advancedSmallAvifHint, ('2.9', '323 KB'), ('8.7', '275 KB')),
+      (l.advancedStillAvifHint, ('0.9', '235 KB'), ('7.6', '218 KB')),
     ]) {
       final text =
           '${hint(to(before.$1, after.$1), to(before.$2, after.$2))} '
@@ -452,6 +466,41 @@ void main() {
     final saved = await AdvancedSettings.load();
     expect((saved.smallAvif, saved.stillAvif), (2, 2));
     expect(DarkLibCore.stillAvif, 2);
+  });
+
+  testWidgets("the AVIF examples show this phone's time (IMG-74)", (
+    tester,
+  ) async {
+    addTearDown(() => DarkLibCore.stillAvif = 1);
+    Future<AppLocalizations> open(double? pace, double? strongest) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      final state = await pump(
+        tester,
+        const AdvancedSettingsScreen(),
+        pace: pace,
+        strongestPace: strongest,
+      );
+      await state.read(advancedSettingsProvider.notifier).setStillAvif(2);
+      await tester.pumpAndSettle();
+      return AppLocalizations.of(
+        tester.element(find.byType(AdvancedSettingsScreen)),
+      );
+    }
+
+    String one(String value) => '\u2066$value\u2069';
+    Finder still(AppLocalizations l, String was, String becomes) =>
+        find.textContaining(
+          l.advancedStillAvifHint(
+            '${one(was)} ← ${one(becomes)}',
+            '${one('235 KB')} ← ${one('218 KB')}',
+          ),
+        );
+    // Half the time at the usual setting, a third at the strongest.
+    expect(still(await open(0.5, 1 / 3), '0.5', '2.5'), findsOne);
+    // Three times slower: whole seconds from ten on.
+    expect(still(await open(3, 3), '2.7', '23'), findsOne);
+    // Not timed yet, or it cannot be: no other phone's number.
+    expect(still(await open(null, null), '…', '…'), findsOne);
   });
 }
 

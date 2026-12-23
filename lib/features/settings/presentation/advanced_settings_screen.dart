@@ -7,13 +7,14 @@ import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../providers/advanced_preferences.dart';
+import '../providers/avif_pace.dart';
 import '../providers/preferences_providers.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AdvancedSettingsScreen (SET-01) — opened from a row in Settings: the
 // viewer's toolbar, compressing photos down to quality 1, the time and size of
-// AVIF, upscaling large videos, and haptics. The AVIF examples are measured
-// (ANIM-20, IMG-74).
+// AVIF, upscaling large videos, and haptics. The AVIF examples show
+// this phone's own time (avif_pace.dart, IMG-74).
 // ─────────────────────────────────────────────────────────────────────────────
 
 class AdvancedSettingsScreen extends ConsumerWidget {
@@ -24,6 +25,10 @@ class AdvancedSettingsScreen extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final settings = ref.watch(advancedSettingsProvider);
     final notifier = ref.read(advancedSettingsProvider.notifier);
+    final pace = ref.watch(avifPaceProvider((strongest: false))).valueOrNull;
+    final strongestPace = settings.stillAvif == 2
+        ? ref.watch(avifPaceProvider((strongest: true))).valueOrNull
+        : null;
     final largeVideoUpscale = ref.watch(largeVideoUpscaleProvider).valueOrNull;
 
     return Scaffold(
@@ -62,7 +67,8 @@ class AdvancedSettingsScreen extends ConsumerWidget {
               _StrengthSlider(
                 label: l.advancedSmallAvif,
                 example: l.advancedSmallAvifHint,
-                costs: const [('3', 323), ('6', 289), ('9.5', 275)],
+                costs: const [(2.9, 323), (5.3, 288), (8.7, 275)],
+                paces: [pace, pace, pace],
                 usual: 0,
                 strength: settings.smallAvif,
                 onChanged: notifier.setSmallAvif,
@@ -70,7 +76,8 @@ class AdvancedSettingsScreen extends ConsumerWidget {
               _StrengthSlider(
                 label: l.advancedStillAvif,
                 example: l.advancedStillAvifHint,
-                costs: const [('0.7', 277), ('0.9', 237), ('7', 222)],
+                costs: const [(0.7, 275), (0.9, 235), (7.6, 218)],
+                paces: [pace, pace, strongestPace],
                 usual: 1,
                 strength: settings.stillAvif,
                 onChanged: notifier.setStillAvif,
@@ -123,6 +130,7 @@ class _StrengthSlider extends StatelessWidget {
     required this.label,
     required this.example,
     required this.costs,
+    required this.paces,
     required this.usual,
     required this.strength,
     required this.onChanged,
@@ -131,8 +139,11 @@ class _StrengthSlider extends StatelessWidget {
   final String label;
   final String Function(String time, String size) example;
 
-  /// Seconds and KB at each strength.
-  final List<(String, int)> costs;
+  /// Seconds on an iPhone 13 Pro and KB at each strength.
+  final List<(double, int)> costs;
+
+  /// This phone's time next to that at each strength; null until it is timed.
+  final List<double?> paces;
 
   /// The strength used until the user picks one.
   final int usual;
@@ -146,9 +157,15 @@ class _StrengthSlider extends StatelessWidget {
     // Isolated: "720p" or "KB" before a number turns the numbers and the arrow
     // around in Arabic, and the change reads backwards (IMG-74).
     String isolated(String value) => '\u2066$value\u2069';
+    String seconds(int at) => switch (paces[at]) {
+      null => '…',
+      final pace => (costs[at].$1 * pace).toStringAsFixed(
+        costs[at].$1 * pace < 10 ? 1 : 0,
+      ),
+    };
     final shown = [
-      for (final (time, kb) in {costs[usual], costs[strength]})
-        (isolated(time), isolated('$kb KB')),
+      for (final at in {usual, strength})
+        (isolated(seconds(at)), isolated('${costs[at].$2} KB')),
     ];
     final notes = [
       if (strength == usual) l.advancedAvifDefault,
