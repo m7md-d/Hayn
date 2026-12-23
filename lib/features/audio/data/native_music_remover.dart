@@ -85,7 +85,7 @@ class MusicRemovalFailure implements Exception {
 }
 
 /// Platform bridge to `MusicRemoverNative` (iOS CoreML ANE) and
-/// `MusicRemover` (Android LiteRT NPU/GPU/CPU).
+/// `MusicRemover` (Android LiteRT GPU/CPU).
 class NativeMusicRemover {
   NativeMusicRemover._();
 

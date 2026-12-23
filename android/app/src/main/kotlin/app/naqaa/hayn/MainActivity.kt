@@ -43,7 +43,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onFlutterUiDisplayed() {
         super.onFlutterUiDisplayed()
-        upscale?.prepare()
+        ModelPreparation.start(applicationContext, ModelPreparation.UPSCALE)
         ModelPreparation.start(applicationContext, ModelPreparation.MUSIC)
     }
 
@@ -166,7 +166,7 @@ class MainActivity : FlutterActivity() {
             it.register(flutterEngine.dartExecutor.binaryMessenger)
         }
 
-        // On-device music removal (TIGER-DnR via LiteRT NPU/GPU/CPU, docs/29).
+        // On-device music removal (TIGER-DnR via LiteRT GPU/CPU, docs/29).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MUSIC_REMOVAL_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {

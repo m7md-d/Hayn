@@ -103,7 +103,7 @@ object MusicRemover {
         return mapOf(
             "available" to available,
             "model" to "TIGER-DnR (music branch, 1.4M)",
-            "accelerator" to (engine?.acceleratorLabel ?: "LiteRT (NPU/GPU/CPU)"),
+            "accelerator" to (engine?.acceleratorLabel ?: "LiteRT (GPU/CPU)"),
             "sampleRate" to SAMPLE_RATE,
             "chunkSamples" to CHUNK_SAMPLES,
             "hopSamples" to HOP_SAMPLES,
@@ -554,7 +554,7 @@ object MusicRemover {
         RuntimeException(message, cause)
 }
 
-/// LiteRT CompiledModel engine for TIGER-DnR (music branch) with automatic NPU -> GPU -> CPU selection.
+/// LiteRT CompiledModel engine for TIGER-DnR (music branch) with automatic GPU -> CPU selection.
 private class TigerLiteRtEngine(context: Context) {
     private val stft = TigerKotlinStft()
     private val enc: CompiledModel
@@ -583,7 +583,6 @@ private class TigerLiteRtEngine(context: Context) {
 
     init {
         val candidates = listOf(
-            "LiteRT (NPU+GPU+CPU)" to arrayOf(Accelerator.NPU, Accelerator.GPU, Accelerator.CPU),
             "LiteRT (GPU+CPU)" to arrayOf(Accelerator.GPU, Accelerator.CPU),
             "LiteRT (CPU XNNPACK)" to arrayOf(Accelerator.CPU),
         )

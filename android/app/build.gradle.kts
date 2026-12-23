@@ -4,7 +4,6 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val playDelivery = providers.gradleProperty("haynPlayDelivery").orNull == "true"
 // Set by release.yml, whose runner has no lasting key of its own. Local release
 // builds leave it unset and sign with this machine's debug key.
 val releaseKeystore = providers.environmentVariable("HAYN_KEYSTORE").orNull
@@ -15,19 +14,8 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
-    // Qualcomm's dispatcher and FastRPC need real files in nativeLibraryDir.
+    // Libraries compressed in the APK: a direct download is far smaller.
     packaging { jniLibs { useLegacyPackaging = true } }
-
-    if (playDelivery) {
-        dynamicFeatures += setOf(":fallin_npu")
-        bundle {
-            deviceTargetingConfig = rootProject.file("upscale-device-targeting.xml")
-            deviceGroup {
-                enableSplit = true
-                defaultGroup = "other"
-            }
-        }
-    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -75,9 +63,6 @@ android {
     }
 }
 
-// A direct APK, including flutter run --release, has the working NPU target.
-if (!playDelivery) apply(from = rootProject.file("fallin-npu-runtime.gradle"))
-
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
@@ -99,7 +84,7 @@ dependencies {
     implementation("androidx.media3:media3-transformer:1.11.2")
     implementation("androidx.media3:media3-effect:1.11.2")
     // On-device music removal (TIGER-DnR, docs/29): LiteRT CompiledModel API
-    // with automatic NPU -> GPU -> XNNPACK CPU fallback.
+    // with automatic GPU -> XNNPACK CPU fallback.
     implementation("com.google.ai.edge.litert:litert:2.3.2")
     implementation("com.google.ai.edge.litert:litert-gpu:2.3.2")
 }

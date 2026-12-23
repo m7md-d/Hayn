@@ -16,7 +16,7 @@ TARGET=integration_test/android_hdr_sdr_test.dart
 OUT="build/android-hdr/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
 
-ORG_GRADLE_PROJECT_haynUpscaleQa=true ORG_GRADLE_PROJECT_haynPlayDelivery=false \
+ORG_GRADLE_PROJECT_haynUpscaleQa=true \
   flutter build apk --profile --no-pub --target="$TARGET" \
   --dart-define="HAYN_FIXTURES=http://127.0.0.1:$PORT" \
   --dart-define="HAYN_TEST_HLG_DECODER=${HAYN_TEST_HLG_DECODER:-true}" 2>&1 | tee "$OUT/build.log"

@@ -40,7 +40,7 @@ DEFINES=(--dart-define="HAYN_FIXTURES=http://127.0.0.1:$PORT")
 if [ "$("${ADB[@]}" shell getprop ro.build.version.sdk | tr -d '\r')" -le 35 ]; then
   DEFINES+=(--dart-define=HAYN_OLD_ANDROID=true)
 fi
-ORG_GRADLE_PROJECT_haynUpscaleQa=true ORG_GRADLE_PROJECT_haynPlayDelivery=false \
+ORG_GRADLE_PROJECT_haynUpscaleQa=true \
   flutter build apk --profile --target="$TARGET" "${DEFINES[@]}" >"$OUT/build.log" 2>&1 \
   || { tail -20 "$OUT/build.log" >&2; exit 1; }
 APK="$OUT/hayn-qa.apk"

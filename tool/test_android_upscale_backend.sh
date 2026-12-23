@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# Test the real backend on one Android device using fixtures, without opening Photos.
-# Usage: bash tool/test_android_upscale_backend.sh <adb serial> <qnn_npu|litert_gpu>
+# Test the real upscaling engine on one Android device using fixtures, without opening Photos.
+# Usage: bash tool/test_android_upscale_backend.sh <adb serial>
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 SERIAL="${1:?Android device serial is required}"
-EXPECTED="${2:?Expected backend is required}"
-case "$EXPECTED" in qnn_npu|litert_gpu) ;; *) exit 2 ;; esac
 ADB=(adb -s "$SERIAL")
 QA_PACKAGE=app.naqaa.hayn.upscaleqa
 FIXTURES="${HAYN_UPSCALE_FIXTURES:-$ROOT/build/upscale-fixtures}"
@@ -15,7 +13,7 @@ test -s "$FIXTURES/tile_608_rgb.bin"
 test -s "$FIXTURES/tile_608_onnxruntime_rgb.bin"
 OUT="$ROOT/build/upscale-backend/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
-ORG_GRADLE_PROJECT_haynUpscaleQa=true ORG_GRADLE_PROJECT_haynPlayDelivery=false \
+ORG_GRADLE_PROJECT_haynUpscaleQa=true \
 flutter build apk --profile --no-pub --target=integration_test/upscale_backend_test.dart \
   --dart-define="HAYN_FIXTURES=http://127.0.0.1:$PORT" | tee "$OUT/build.log"
 APK="$OUT/hayn-upscale-qa.apk"
@@ -34,7 +32,7 @@ cleanup() {
   kill "$SERVER" 2>/dev/null || true
   wait "$SERVER" 2>/dev/null || true
   "${ADB[@]}" reverse --remove "tcp:$PORT" || true
-  "${ADB[@]}" logcat -d -v threadtime -T "$START" -s HaynUpscale:I qnn:I tflite:I > "$OUT/backend.log"
+  "${ADB[@]}" logcat -d -v threadtime -T "$START" -s HaynUpscale:I tflite:I > "$OUT/backend.log"
   if "${ADB[@]}" shell pm path "$QA_PACKAGE" | grep '^package:' >/dev/null; then
     "${ADB[@]}" uninstall "$QA_PACKAGE"
   fi
@@ -47,8 +45,4 @@ flutter drive --profile --no-pub --keep-app-running -d "$SERIAL" \
   --use-application-binary "$APK" | tee "$OUT/test.log"
 trap - EXIT
 cleanup
-grep -Fq "Fallin Soft tile backend=$EXPECTED" "$OUT/backend.log"
-if [[ "$EXPECTED" == qnn_npu ]]; then
-  grep -Fq 'QnnGraph_execute done. status 0x0' "$OUT/backend.log"
-fi
-printf 'Verified %s. Logs in %s\n' "$EXPECTED" "$OUT"
+printf 'Logs in %s\n' "$OUT"
