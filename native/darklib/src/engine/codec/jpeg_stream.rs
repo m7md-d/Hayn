@@ -70,6 +70,8 @@ struct Layout {
     width: usize,
     height: usize,
     components: usize,
+    /// The scan has restart markers: a decoder can start at any of them.
+    restarts: bool,
     /// Segments to carry, as ranges of the source, in order.
     carried: Vec<(usize, usize)>,
     /// The carried MPF index: its place in `carried` and where its TIFF header
@@ -89,6 +91,7 @@ impl Layout {
         let mut frame = None;
         let mut carried = Vec::new();
         let mut mpf = None;
+        let mut restarts = false;
         let mut i = 2usize;
         // Header segments up to the first scan.
         let scan = loop {
@@ -136,6 +139,7 @@ impl Layout {
                     return Err(DarkError::Unsupported("jpeg_coding"))
                 }
                 0xDA => break i,
+                0xDD => restarts = body.iter().any(|&b| b != 0),
                 // APP0 (JFIF) and APP14 (Adobe) describe the source's own
                 // coding; the encoder writes its JFIF.
                 0xE0 | 0xEE => {}
@@ -164,6 +168,7 @@ impl Layout {
             width,
             height,
             components,
+            restarts,
             carried,
             mpf,
             primary_end,
@@ -369,6 +374,12 @@ impl JpegRows {
     /// Whether [`JpegRows::open`] takes `src`, from its markers alone.
     pub fn takes(src: &[u8]) -> bool {
         Layout::parse(src).is_ok()
+    }
+
+    /// Whether [`JpegRows::open`] takes `src` and nothing in it lets a decoder
+    /// start anywhere but at the top.
+    pub fn only_in_order(src: &[u8]) -> bool {
+        Layout::parse(src).is_ok_and(|layout| !layout.restarts)
     }
 
     pub fn open(src: Vec<u8>) -> Result<JpegRows> {

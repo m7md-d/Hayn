@@ -1441,19 +1441,11 @@ mod tests {
             use crate::rows_ffi::*;
             let handle = darklib_png_rows_open(name.as_ptr(), &mut w, &mut h);
             assert!(!handle.is_null());
-            assert!(darklib_png_rows_read(
-                handle,
-                first.as_mut_ptr(),
-                first.len()
-            ));
-            assert!(darklib_png_rows_read(handle, rest.as_mut_ptr(), rest.len()));
+            assert!(darklib_rows_read(handle, first.as_mut_ptr(), first.len()));
+            assert!(darklib_rows_read(handle, rest.as_mut_ptr(), rest.len()));
             // Past the end.
-            assert!(!darklib_png_rows_read(
-                handle,
-                first.as_mut_ptr(),
-                first.len()
-            ));
-            darklib_png_rows_close(handle);
+            assert!(!darklib_rows_read(handle, first.as_mut_ptr(), first.len()));
+            darklib_rows_close(handle);
         }
         assert_eq!((w, h), (width, height));
         assert!(rest == &image.rgba[width as usize * 4 * 40..]);
@@ -1463,5 +1455,54 @@ mod tests {
         std::fs::write(&path, encode(&clear, Target::Png).unwrap()).unwrap();
         assert!(png_file_to_jpeg(&path, 95).is_err());
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /// A JPEG without restart markers gives its rows as a whole decode does;
+    /// one with them, which ImageIO reads by region, is left to it.
+    #[test]
+    fn jpeg_rows_are_for_files_read_only_from_the_top() {
+        use crate::rows_ffi::*;
+        let (width, height) = (203u32, 97u32);
+        let rgba: Vec<u8> = (0..width * height)
+            .flat_map(|i| {
+                let (x, y) = (i % width, i / width);
+                [(x + y) as u8, (2 * y) as u8, (x / 2) as u8, 255]
+            })
+            .collect();
+        let image = Decoded {
+            width,
+            height,
+            rgba,
+        };
+        let plain = encode(&image, Target::Jpeg(95)).unwrap();
+        let (mut w, mut h) = (0, 0);
+        let mut open = |jpeg: &[u8]| {
+            // SAFETY: the pointers are to live values.
+            unsafe { darklib_jpeg_rows_open(jpeg.as_ptr(), jpeg.len(), &mut w, &mut h) }
+        };
+        let restarts = jpeg_stream::reencode(&plain, 95).unwrap();
+        assert!(restarts.windows(2).any(|b| b == [0xFF, 0xDD]));
+        assert!(open(&restarts).is_null());
+        assert!(open(&plain[..plain.len() / 2]).is_null());
+        assert!(open(&[]).is_null());
+
+        let rows = open(&plain);
+        assert!(!rows.is_null());
+        let mut read = vec![0u8; image.rgba.len()];
+        // SAFETY: the handle is open, and closed once.
+        unsafe {
+            assert!(darklib_rows_read(rows, read.as_mut_ptr(), read.len()));
+            assert!(!darklib_rows_read(
+                rows,
+                read.as_mut_ptr(),
+                width as usize * 4
+            ));
+            darklib_rows_close(rows);
+        }
+        assert_eq!((w, h), (width, height));
+        let whole = decode(&plain, None).unwrap().rgba;
+        // Two JPEG decoders round their colour conversion differently.
+        let most = read.iter().zip(&whole).skip(width as usize * 4);
+        assert!(most.map(|(a, b)| a.abs_diff(*b)).max() <= Some(4));
     }
 }
