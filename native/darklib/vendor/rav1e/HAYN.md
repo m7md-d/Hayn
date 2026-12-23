@@ -1,0 +1,19 @@
+# rav1e 0.8.1, Hayn's copy
+
+The crate as published, with the changes listed here. Every changed place in
+`src/` names its Hayn issue or experiment (`docs/avif-research/EXPERIMENTS.md`),
+so `grep -rn Hayn src` lists them.
+
+**Left out**, because nothing here builds them: `src/x86` and `src/arm/32`
+(DarkLib asks for `asm` on aarch64 only), `src/bin` and its `[[bin]]` entries,
+`Cargo.lock`, `Cargo.toml.orig` and `cbindgen.toml`.
+
+**Changes:**
+
+- `encoder.rs`: the estimated rate of a 10-bit block is looked up at the 8-bit
+  scale of its table (IMG-79).
+
+**Upstream's own tests** run in this directory with
+`cargo test --release --no-default-features --features asm,threading`.
+
+**Remove when** a published rav1e has these changes, or none is needed.

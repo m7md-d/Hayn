@@ -1,6 +1,6 @@
 # خط الأساس
 
-قياس مسار AVIF في DarkLib كما هو على `feat/avif` قبل أي تجربة (2026-12-24). الأرقام الكاملة في [baseline.csv](../../tool/avif_bench/baseline.csv)، والأداة في [tool/avif_bench](../../tool/avif_bench/src/main.rs). لا تُشحن مع التطبيق، ومقاييسها ليست من اعتماديات DarkLib.
+قياس مسار AVIF في DarkLib كما هو على `feat/avif` قبل أي تجربة (2026-12-24). الأرقام الكاملة في [start.csv](../../tool/avif_bench/start.csv)، و[baseline.csv](../../tool/avif_bench/baseline.csv) آخر حالة محفوظة تُقارن بها التجربة التالية، والأداة في [tool/avif_bench](../../tool/avif_bench/src/main.rs). لا تُشحن مع التطبيق، ومقاييسها ليست من اعتماديات DarkLib.
 
 **هذه أرقام ماك (Apple M6، ‏12 نواة، macOS 27.2، Rust 1.100)، لا جوال.** تصلح للمقارنة بين نسختين، لا لوصف سرعة التطبيق.
 
@@ -85,7 +85,7 @@ target/release/avif_bench compare baseline.csv /tmp/new.csv
 | `paris_tiny` | 15.7 kB · 74.0 · 9 MB | 15.9 kB · 74.7 · 12 MB | 16.3 kB · 74.2 · 8 MB | 16.3 kB · 67.3 · 10 MB |
 | `seine_tiny` | 24.0 kB · 71.8 · 9 MB | 23.9 kB · 72.5 · 11 MB | 24.5 kB · 72.1 · 8 MB | 22.7 kB · 53.5 · 10 MB |
 
-**عيب ظهر هنا:** speed 10 بعمق 10 يشوّه آخر الصورة حين لا يقبل ارتفاعها القسمة على 64. الأثر كبير في الصور الصغيرة، وشريط من 16 سطرًا في `photo_12mp`. التفاصيل في [IMG-79](../14-ISSUES.md).
+**عيب ظهر هنا وأُصلح في EXP-001:** speed 10 بعمق 10 كان يشوّه آخر الصورة ([IMG-79](../14-ISSUES.md)). الجدول أعلاه قبل الإصلاح.
 
 ## المتحركة: 20 إطارًا 720×1280، جودة 75، ‏4 مربعات
 

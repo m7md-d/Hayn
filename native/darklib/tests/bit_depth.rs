@@ -72,6 +72,31 @@ fn darklib_avif_reports_the_depth_it_wrote() {
     }
 }
 
+/// Hayn IMG-79: at speed 10 a 10-bit picture's last rows, below its last whole
+/// 64-row superblock, came out blurred (a mean error of 18 where the rows
+/// above had 4).
+#[test]
+fn the_fastest_ten_bit_encode_keeps_the_last_rows() {
+    let photo = codec::decode(&fixture("seine_sdr_gainmap_srgb.jpg"), None).unwrap();
+    let (w, h) = (photo.width as usize, photo.height as usize);
+    let whole = h / 64 * 64;
+    assert_ne!(whole, h);
+    let target = Target::AvifAt {
+        quality: 80,
+        depth: Some(10),
+        speed: 10,
+    };
+    let shown = codec::decode(&codec::encode(&photo, target).unwrap(), None).unwrap();
+    let error = |rows: std::ops::Range<usize>| {
+        let bytes = rows.start * w * 4..rows.end * w * 4;
+        let pairs = photo.rgba[bytes.clone()].iter().zip(&shown.rgba[bytes]);
+        let sum: usize = pairs.map(|(a, b)| a.abs_diff(*b) as usize).sum();
+        sum as f64 / (rows.len() * w * 3) as f64
+    };
+    let (above, last) = (error(whole - 64..whole), error(whole..h));
+    assert!(last < 1.5 * above, "{last:.1} against {above:.1} above");
+}
+
 #[test]
 fn unreadable_is_zero() {
     assert_eq!(inspect(b"not an image at all").bit_depth, 0);

@@ -60,6 +60,7 @@ version = "0.1.3"
 version = "2.0.1"
 
 [dependencies.rav1e]
+path = "../rav1e"
 version = "0.8.1"
 features = ["threading"]
 default-features = false
@@ -78,6 +79,7 @@ asm = ["rav1e/asm"]
 default = ["asm"]
 
 [target."cfg(target = \"wasm32-unknown-unknown\")".dependencies.rav1e]
+path = "../rav1e"
 version = "0.8.1"
 features = ["wasm"]
 default-features = false
