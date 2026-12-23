@@ -34,8 +34,8 @@ internal fun <T> withGpuCache(context: Context, model: String, load: () -> T): T
 /**
  * Builds a model's GPU programs once after an install or an update of the app
  * or the system, so its first run does not wait (3.1 s for the music model on
- * a Galaxy S25 Edge, VID-53). In a process of its own: LiteRT aborts the
- * process on a GPU it cannot use, and the app must not end with it.
+ * a Galaxy S25 Edge, VID-53). In a process of its own: the app must not
+ * end with a GPU driver that crashes.
  */
 class ModelPreparation : Service() {
     private val worker = Executors.newSingleThreadExecutor()

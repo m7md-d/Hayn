@@ -9,6 +9,13 @@ if [[ ! "$serial" =~ ^emulator-[0-9]+$ || ! -f "$apk" ]]; then
   exit 2
 fi
 
+# R8 removes this unless kept, and LiteRT then aborts the app where a model
+# fails to load instead of falling back (VID-55). Only a release build shows it.
+if ! unzip -p "$apk" 'classes*.dex' | LC_ALL=C grep -a 'Lcom/google/ai/edge/litert/LiteRtException;' >/dev/null; then
+  echo 'LiteRtException is missing from the APK (android/app/proguard-rules.pro).' >&2
+  exit 1
+fi
+
 adb_target=(adb -s "$serial")
 package=app.naqaa.hayn
 mkdir -p build/android-release-startup
