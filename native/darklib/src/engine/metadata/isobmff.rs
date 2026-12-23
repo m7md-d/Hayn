@@ -733,6 +733,18 @@ pub fn primary_extent(b: &[u8]) -> Option<(u32, u32)> {
     item_extent(b, primary).or_else(|| read_grid(b, primary).map(|g| (g.width, g.height)))
 }
 
+/// The primary item's size as shown: its `clap` where it has one in whole
+/// pixels (an iPhone codes an odd size as the even one above and crops it so),
+/// else [`primary_extent`].
+pub(crate) fn shown_extent(b: &[u8]) -> Option<(u32, u32)> {
+    let whole = |p: &[u8], at| (be_u32(p, at + 4) == Some(1)).then(|| be_u32(p, at))?;
+    primary_item_id(b)
+        .and_then(|id| item_properties(b, id))
+        .and_then(|props| props.into_iter().find(|p| p.get(4..8) == Some(b"clap")))
+        .and_then(|clap| Some((whole(&clap, 8)?, whole(&clap, 16)?)))
+        .or_else(|| primary_extent(b))
+}
+
 pub(crate) fn item_extent(b: &[u8], id: u32) -> Option<(u32, u32)> {
     let ispe = item_properties(b, id)?
         .into_iter()

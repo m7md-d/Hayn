@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../../../core/darklib/darklib.dart';
 import '../domain/image_format_policy.dart';
+import '../domain/image_scale.dart';
 import 'image_probe.dart';
 import 'native_image_info.dart';
 
@@ -48,6 +49,30 @@ class SourceFacts {
   /// Bits per channel as stored, from the container (IMG-23): what "match
   /// the source" means for the user's depth choice. Null when unknown.
   final int? bitDepth;
+
+  /// The upright size; null when unknown.
+  ImageSize? get upright => switch ((width, height)) {
+    (final w?, final h?) when w > 0 && h > 0 =>
+      orientation >= 5 ? (width: h, height: w) : (width: w, height: h),
+    _ => null,
+  };
+
+  /// These facts for the same image reduced to [scale] of its sides (IMG-78);
+  /// unchanged at 1 and where the size is unknown.
+  SourceFacts scaled(double scale) {
+    final size = upright;
+    if (scale >= 1 || size == null) return this;
+    final small = scaledSize(width!, height!, scale);
+    return SourceFacts(
+      alpha: alpha,
+      directHdr: directHdr,
+      gainMap: gainMap,
+      width: small.width,
+      height: small.height,
+      orientation: orientation,
+      bitDepth: bitDepth,
+    );
+  }
 
   bool get hasHdr => directHdr == true || gainMap == true;
 

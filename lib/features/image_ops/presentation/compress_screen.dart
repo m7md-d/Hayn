@@ -114,6 +114,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   SourceFacts? _facts; // alpha + HDR of the active source
   bool? get _hasAlpha => _facts?.alpha;
   NativeImageInfo? _info; // real bit depth / alpha / HDR of the source
+  // The share of the photo's sides to write (IMG-78); 1 on every opening.
+  double _scale = 1;
+  double get _chosenScale => _mode == _Mode.advanced ? _scale : 1;
+  bool get _outputGiant => _facts?.scaled(_chosenScale).giant ?? false;
   int _bitDepth = 0; // target: 0 = match source (preserves HDR), 8 = SDR
   EncodedImage? _encoded;
   double _encodeMs = 0; // active image's real encode time (anchors the ETA)
@@ -622,7 +626,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
               width: crop.outWidth,
               height: crop.outHeight,
             )
-          : (_facts?.giant ?? false);
+          : _outputGiant;
       final target = ImageFormatPolicy.resolve(
         choice: request.format,
         hasAlpha: _hasAlpha,
@@ -700,6 +704,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
             keepMetadata: request.keepMetadata,
             keepOriginalTime: request.keepOriginalTime,
             bitDepth: request.bitDepth,
+            scale: request.scale,
             ticket: job.ticket,
           );
         }
@@ -765,6 +770,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       ids: _ids,
       target: _format,
       quality: q,
+      scale: _chosenScale,
       anchorId: anchored ? _ids[_activeAssetIndex] : null,
       anchorRealBytes: anchored ? _encoded!.bytes.length : null,
       anchorMs: anchored ? _encodeMs : null,
@@ -880,7 +886,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
             width: crop.outWidth,
             height: crop.outHeight,
           )
-        : facts.giant;
+        : _outputGiant;
     final resolved = ImageFormatPolicy.resolve(
       choice: choice,
       hasAlpha: facts.alpha,
@@ -892,7 +898,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       sourceAlpha: facts.alpha == true,
       sourceDirectHdr: facts.directHdr == true,
       sourceGainMap: facts.gainMap == true,
+      // An AVIF's gain map stays only at its own size (IMG-78).
       sourceIsAvif:
+          _chosenScale >= 1 &&
           _originBytes != null &&
           ImageProbe.sniff(_originBytes!) == SniffedFormat.avif,
       keepMetadata: _keepMetadata,
@@ -978,7 +986,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
             width: crop.outWidth,
             height: crop.outHeight,
           )
-        : (_facts?.giant ?? false);
+        : _outputGiant;
     final chosen = _offersFormat(_format, giant: giant, caps: caps)
         ? _format
         : DefaultFormat.auto;
@@ -998,6 +1006,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       bitDepth: _isSingle
           ? ImageFormatPolicy.depthFor(_bitDepth, resolved, caps)
           : 0,
+      scale: _chosenScale,
       replaceOriginal: _replaceOriginal,
     );
   }
@@ -1085,6 +1094,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
               keepMetadata: _keepMetadata,
               keepOriginalTime: _keepOriginalTime,
               bitDepth: request.bitDepth,
+              scale: request.scale,
               precomputedId: reuse == null ? null : activeId,
               precomputed: reuse,
               replaceOriginal: _replaceOriginal,
@@ -1113,7 +1123,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
             width: crop.outWidth,
             height: crop.outHeight,
           )
-        : (_facts?.giant ?? false);
+        : _outputGiant;
     bool offered(DefaultFormat f) => _offersFormat(f, giant: giant, caps: caps);
     final shownFormat = offered(_format) ? _format : DefaultFormat.auto;
     final autoResolved = giant
@@ -1259,6 +1269,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
               onChanged: (m) {
                 if (m == _mode) return;
                 setState(() => _mode = m);
+                if (_scale < 1) {
+                  _scheduleEncode();
+                  _scheduleEstimate();
+                }
               },
               items: [
                 HaynSegmentItem(value: _Mode.auto, label: l.compressModeAuto),
@@ -1344,6 +1358,15 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                             _scheduleEncode();
                             _scheduleEstimate();
                           },
+                          size: _facts?.upright,
+                          scale: _scale,
+                          onScaleChanged: crop != null || _isUpscale
+                              ? null
+                              : (v) {
+                                  setState(() => _scale = v);
+                                  _scheduleEncode();
+                                  _scheduleEstimate();
+                                },
                           onKeepMetaChanged: (v) {
                             setState(() => _keepMetadata = v);
                             _scheduleEncode();

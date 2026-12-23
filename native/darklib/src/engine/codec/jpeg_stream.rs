@@ -30,6 +30,7 @@ use mozjpeg_sys as ffi;
 
 use super::{huffman, MAX_DECODE_PIXELS};
 use crate::engine::error::{DarkError, Result};
+use crate::engine::metadata::{exif, xmp};
 
 /// How the re-encode runs. Restart markers let the Huffman pass spread over
 /// threads; without them the scan matches libjpeg's `optimize_coding` byte for
@@ -62,7 +63,34 @@ pub fn reencode_with(src: &[u8], quality: u8, options: Options) -> Result<Vec<u8
     let coded = code(src, &source, quality.clamp(1, 100), options.restart, false)?;
     let optimal = huffman::optimize(&coded, if options.restart { options.threads } else { 1 })?;
     drop(coded);
-    assemble(src, &source, &optimal)
+    assemble(src, &source, &optimal, None)
+}
+
+/// [`reencode`] at `width`×`height`, the upright size (Hayn IMG-78). The
+/// pixels stay in their stored orientation. A gain map stays as it is: it
+/// covers the same picture, and readers stretch it over the primary whatever
+/// the two sizes are.
+pub fn reencode_at(src: &[u8], quality: u8, width: u32, height: u32) -> Result<Vec<u8>> {
+    let source = Layout::parse(src)?;
+    // Its grey profile would not describe the colour JPEG written here.
+    if source.components != 3 {
+        return Err(DarkError::Unsupported("jpeg_components"));
+    }
+    let turned = (5..=8).contains(&crate::engine::metadata::extract(src).orientation);
+    let (w, h) = if turned {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    let mut rows = JpegRows::open(src.to_vec())?;
+    let mut small = super::shrink::Shrink::new(
+        (source.width, source.height),
+        3,
+        (w as usize, h as usize),
+        |out| rows.read(out),
+    )?;
+    let coded = encode_rows(w as usize, h as usize, quality, |out| small.read(out))?;
+    assemble(src, &source, &coded, Some((w, h)))
 }
 
 /// What the source's header says, and where its parts are.
@@ -562,27 +590,50 @@ unsafe fn encode_unwinding(
 /// for any other segment, one that names no motion photo, or a packet that
 /// does not parse (kept as it was).
 fn without_motion_photo_segment(seg: &[u8]) -> Option<Vec<u8>> {
-    const SIG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+    let packet = app1(seg, XMP_SIG)?;
+    if !xmp::mentions_motion_photo(packet) {
+        return None;
+    }
+    app1_segment(XMP_SIG, &xmp::without_motion_photo(packet)?)
+}
+
+/// An EXIF or XMP segment for pixels stored at another size: EXIF names the new
+/// one, XMP none. `None` for any other segment, or one that does not parse.
+fn resized_segment(seg: &[u8], (width, height): (u32, u32)) -> Option<Vec<u8>> {
+    if let Some(tiff) = app1(seg, EXIF_SIG) {
+        return app1_segment(EXIF_SIG, &exif::with_size(tiff, width, height));
+    }
+    let packet = app1(seg, XMP_SIG)?;
+    if !xmp::mentions_pixel_props(packet) {
+        return None;
+    }
+    app1_segment(XMP_SIG, &xmp::without_size_props(packet)?)
+}
+
+const XMP_SIG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+const EXIF_SIG: &[u8] = b"Exif\0\0";
+
+/// What follows `signature` in the APP1 segment `seg`.
+fn app1<'a>(seg: &'a [u8], signature: &[u8]) -> Option<&'a [u8]> {
     if seg.get(..2) != Some(&[0xFF, 0xE1]) {
         return None;
     }
-    let packet = seg.get(4..)?.strip_prefix(SIG)?;
-    if !crate::engine::metadata::xmp::mentions_motion_photo(packet) {
-        return None;
-    }
-    let filtered = crate::engine::metadata::xmp::without_motion_photo(packet)?;
-    let len = SIG.len() + filtered.len() + 2;
-    let len = u16::try_from(len).ok()?;
+    seg.get(4..)?.strip_prefix(signature)
+}
+
+fn app1_segment(signature: &[u8], body: &[u8]) -> Option<Vec<u8>> {
+    let len = u16::try_from(signature.len() + body.len() + 2).ok()?;
     let mut out = vec![0xFF, 0xE1];
     out.extend_from_slice(&len.to_be_bytes());
-    out.extend_from_slice(SIG);
-    out.extend_from_slice(&filtered);
+    out.extend_from_slice(signature);
+    out.extend_from_slice(body);
     Some(out)
 }
 
 /// `coded` with the source's carried segments after its JFIF, then the MPF
-/// images, their index moved to where they now are.
-fn assemble(src: &[u8], s: &Layout, coded: &[u8]) -> Result<Vec<u8>> {
+/// images, their index moved to where they now are. `size`: the stored size
+/// the pixels were given, for the segments that name it.
+fn assemble(src: &[u8], s: &Layout, coded: &[u8], size: Option<(u32, u32)>) -> Result<Vec<u8>> {
     // Keep MPF and the images after the primary only together: an index with
     // nothing after the image, or bytes no index points at, are dropped.
     let tail = src.get(s.primary_end..).unwrap_or_default();
@@ -614,7 +665,10 @@ fn assemble(src: &[u8], s: &Layout, coded: &[u8]) -> Result<Vec<u8>> {
                 continue;
             }
         }
-        out.extend_from_slice(&src[a..b]);
+        match size.and_then(|size| resized_segment(&src[a..b], size)) {
+            Some(seg) => out.extend_from_slice(&seg),
+            None => out.extend_from_slice(&src[a..b]),
+        }
     }
     out.extend_from_slice(&coded[jfif_end..]);
     if let Some((new_tiff, old_tiff)) = mpf_at {
@@ -857,6 +911,44 @@ mod tests {
             let stripped = metadata::strip(&out, metadata::StripPolicy::default()).expect(name);
             assert_eq!(gain_map(&stripped), gain_map(&src), "{name}");
         }
+    }
+
+    /// Hayn IMG-78: the primary at the size asked, stored as it was, the gain
+    /// map and its index as the full size keeps them, and EXIF naming the size.
+    #[test]
+    fn a_smaller_jpeg_keeps_its_gain_map_and_names_its_size() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/");
+        for name in ["seine_sdr_gainmap_srgb.jpg", "apple_gainmap_new.jpg"] {
+            let src = std::fs::read(format!("{dir}{name}")).unwrap();
+            let s = Layout::parse(&src).unwrap();
+            let turned = (5..=8).contains(&metadata::extract(&src).orientation);
+            let (w, h) = ((s.width / 3) as u32, (s.height / 3) as u32);
+            let upright = if turned { (h, w) } else { (w, h) };
+            let out = reencode_at(&src, 85, upright.0, upright.1).unwrap();
+            assert!(out.ends_with(&src[s.primary_end..]), "{name}");
+            let facts = crate::engine::inspect::inspect(&out);
+            assert_eq!((facts.width, facts.height), (w, h), "{name}");
+            assert_eq!(
+                facts.gain_map,
+                crate::engine::inspect::inspect(&src).gain_map,
+                "{name}"
+            );
+            assert_eq!(pixels(&out).to_rgb8().dimensions(), (w, h));
+        }
+    }
+
+    #[test]
+    fn a_smaller_jpeg_is_turned_as_its_source() {
+        let mut app1 = EXIF_SIG.to_vec();
+        app1.extend_from_slice(&metadata::exif::orientation_only(6).unwrap());
+        let src = with_segments(&source(400, 300, 3, false), &[(0xE1, &app1)]);
+        let out = reencode_at(&src, 85, 150, 200).unwrap();
+        assert_eq!(pixels(&out).to_rgb8().dimensions(), (200, 150));
+        assert_eq!(metadata::extract(&out).orientation, 6);
+        assert_eq!(
+            reencode_at(&source(64, 48, 1, false), 85, 32, 24),
+            Err(DarkError::Unsupported("jpeg_components"))
+        );
     }
 
     #[test]

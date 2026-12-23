@@ -65,6 +65,12 @@ class AdvancedSettingsScreen extends ConsumerWidget {
                 onChanged: notifier.setLowQuality,
               ),
               HaynToggleRow(
+                label: l.advancedSmallDimensions,
+                description: l.advancedSmallDimensionsHint,
+                value: settings.smallDimensions,
+                onChanged: notifier.setSmallDimensions,
+              ),
+              HaynToggleRow(
                 label: l.advancedLargeUpscale,
                 description: l.advancedLargeUpscaleHint,
                 value: settings.largeUpscale,

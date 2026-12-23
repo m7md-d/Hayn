@@ -183,12 +183,41 @@ abstract final class DarkLibCore {
   /// the stored orientation and every metadata segment kept as they are, a
   /// gain map included. Null for a source this path does not take
   /// (`unsupportedSource`: progressive, CMYK…), past the budget, or damaged.
+  /// With [size] (upright), the picture at that size (IMG-78).
   static Future<Uint8List?> jpegReencode(
     Uint8List bytes, {
     required int quality,
+    ({int width, int height})? size,
   }) => _call(
     MediaOperation.encode,
-    () => rust_codec.jpegReencode(bytes: bytes, quality: quality),
+    () => size == null
+        ? rust_codec.jpegReencode(bytes: bytes, quality: quality)
+        : rust_codec.jpegReencodeAt(
+            bytes: bytes,
+            quality: quality,
+            width: size.width,
+            height: size.height,
+          ),
+    isEmpty: (b) => b.isEmpty,
+  );
+
+  /// The image upright at [width]×[height], a PNG with its metadata and
+  /// profile (IMG-78). A JPEG is read by rows; null for what must be decoded
+  /// whole until [whole] says there is memory for it, and for what DarkLib
+  /// cannot decode.
+  static Future<Uint8List?> resizeToPng(
+    Uint8List bytes, {
+    required int width,
+    required int height,
+    required bool whole,
+  }) => _call(
+    MediaOperation.bake,
+    () => rust_codec.resizeToPng(
+      bytes: bytes,
+      width: width,
+      height: height,
+      whole: whole,
+    ),
     isEmpty: (b) => b.isEmpty,
   );
 

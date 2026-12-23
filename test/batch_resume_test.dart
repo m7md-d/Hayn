@@ -147,11 +147,13 @@ void main() {
   ImageCompressTask batch({
     List<String> ids = const ['a', 'b', 'c'],
     OriginalReplacement? replacement,
+    double scale = 1,
   }) => ImageCompressTask(
     assetIds: ids,
     format: DefaultFormat.jpeg,
     quality: 40,
     keepMetadata: false,
+    scale: scale,
     replaceOriginal: replacement != null,
     replacement: replacement,
     encode: _encode,
@@ -172,6 +174,22 @@ void main() {
     }
     fail('the batch did not stop');
   }
+
+  test('the chosen size survives a restart; older journals had none', () {
+    final task = ImageCompressTask(
+      assetIds: const ['a'],
+      format: DefaultFormat.jpeg,
+      quality: 40,
+      keepMetadata: false,
+      scale: 720 / 1080,
+    );
+    task.startBatch();
+    final saved = jsonDecode(jsonEncode(task.toJournal())) as Map;
+    final data = saved.cast<String, Object?>();
+    expect(ImageCompressTask.fromJournal('x', data).scale, 720 / 1080);
+    data.remove('scale');
+    expect(ImageCompressTask.fromJournal('x', data).scale, 1);
+  });
 
   test('pauses after the file in hand and resumes from the next', () async {
     final c = container();
@@ -452,34 +470,35 @@ void main() {
     var copies = 0;
     void Function()? afterCopy;
 
-    OriginalReplacement replacement() => OriginalReplacement(
-      android: false,
-      replacer: InPlaceReplacer(
-        android: false,
-        outputSize: (_) async => (48, 32),
-      ),
-      hasMotionVideo: (_) async => false,
-      isLivePhoto: (_) async => false,
-      uprightSize: (_) async => (48, 32),
-      replaceWithCopy:
-          ({
-            required assetId,
-            required bytes,
-            required filename,
-            required keepLocation,
-          }) async {
-            final copy = CopyReplacement(
-              InPlaceStatus.ok,
-              newId: 'copy${copies++}',
-            );
-            afterCopy?.call();
-            return copy;
+    OriginalReplacement replacement([(int, int) output = (48, 32)]) =>
+        OriginalReplacement(
+          android: false,
+          replacer: InPlaceReplacer(
+            android: false,
+            outputSize: (_) async => output,
+          ),
+          hasMotionVideo: (_) async => false,
+          isLivePhoto: (_) async => false,
+          uprightSize: (_) async => (48, 32),
+          replaceWithCopy:
+              ({
+                required assetId,
+                required bytes,
+                required filename,
+                required keepLocation,
+              }) async {
+                final copy = CopyReplacement(
+                  InPlaceStatus.ok,
+                  newId: 'copy${copies++}',
+                );
+                afterCopy?.call();
+                return copy;
+              },
+          deleteAssets: (ids) async {
+            deletions.add(ids);
+            return deleteAnswer;
           },
-      deleteAssets: (ids) async {
-        deletions.add(ids);
-        return deleteAnswer;
-      },
-    );
+        );
 
     setUp(() {
       deletions = [];
@@ -487,6 +506,26 @@ void main() {
       copies = 0;
       afterCopy = null;
     });
+
+    test(
+      'a smaller size replaces the original, another size does not',
+      () async {
+        for (final (output, status) in [
+          ((24, 16), TaskStatus.completed),
+          ((48, 32), TaskStatus.failed),
+        ]) {
+          final c = container();
+          final task = batch(
+            ids: const ['a'],
+            scale: .5,
+            replacement: replacement(output),
+          );
+          await c.read(taskRunnerProvider.notifier).enqueue(task);
+          expect((await settle(c)).status, status, reason: '$output');
+        }
+        expect(copies, 1);
+      },
+    );
 
     test('a full device first deletes the originals already replaced, '
         'then pauses', () async {

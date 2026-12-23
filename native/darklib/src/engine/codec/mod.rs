@@ -24,6 +24,7 @@ mod huffman;
 pub(crate) mod jpeg_stream;
 pub mod png_rows;
 pub mod region;
+pub mod shrink;
 
 /// A decoded image as 8-bit RGBA.
 pub struct Decoded {

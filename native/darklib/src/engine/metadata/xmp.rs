@@ -223,6 +223,12 @@ pub fn without_pixel_props(packet: &[u8]) -> Option<Vec<u8>> {
     without_props(packet, &|name: &[u8]| PIXEL_PROPS.contains(&name))
 }
 
+/// `packet` without the size properties alone, for resized pixels that keep
+/// their stored orientation. `None` on a parse error.
+pub fn without_size_props(packet: &[u8]) -> Option<Vec<u8>> {
+    without_props(packet, &|name: &[u8]| PIXEL_PROPS[1..].contains(&name))
+}
+
 /// Whether `packet` announces an appended Motion Photo / Micro Video.
 pub fn mentions_motion_photo(packet: &[u8]) -> bool {
     [&b"GCamera:MotionPhoto"[..], b"GCamera:MicroVideo"]

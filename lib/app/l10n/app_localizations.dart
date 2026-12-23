@@ -932,6 +932,18 @@ abstract class AppLocalizations {
   /// **'The default minimum is 30%'**
   String get advancedLowQualityHint;
 
+  /// No description provided for @advancedSmallDimensions.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimensions down to 1%'**
+  String get advancedSmallDimensions;
+
+  /// No description provided for @advancedSmallDimensionsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The default minimum is 10%'**
+  String get advancedSmallDimensionsHint;
+
   /// No description provided for @advancedLargeUpscale.
   ///
   /// In en, this message translates to:

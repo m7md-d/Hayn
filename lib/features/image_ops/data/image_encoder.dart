@@ -1,17 +1,22 @@
+import 'dart:io' show File;
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../../../core/diagnostics/media_diagnostics.dart';
 
 import 'package:flutter_avif/flutter_avif.dart' as avif;
 import 'package:flutter_image_compress/flutter_image_compress.dart' as fic;
+import 'package:path_provider/path_provider.dart';
 
 import '../../../core/darklib/darklib.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../../../core/isolates/heavy_work.dart';
+import '../../../core/storage/app_temp_cleanup.dart';
 import 'alpha_flatten.dart';
 import 'native_avif_encoder.dart';
 import 'native_image_encoder.dart';
 import '../domain/image_format_policy.dart';
+import '../domain/image_scale.dart';
 import 'image_probe.dart';
 import 'source_facts.dart';
 
@@ -111,6 +116,8 @@ abstract final class ImageEncoder {
   /// [withinAdmission], the caller already runs in the admission [ticket]
   /// holds, whose estimate covers this encode (the crop, RV-02): it does not
   /// queue again, since a nested admission could wait on its own holder.
+  ///
+  /// [scale] below 1 writes the image at that fraction of its sides (IMG-78).
   static Future<EncodedImage> encode({
     required Uint8List source,
     required DefaultFormat target,
@@ -120,6 +127,7 @@ abstract final class ImageEncoder {
     bool allowFormatFallback = false,
     bool keepOriginalTime = true,
     int bitDepth = 0,
+    double scale = 1,
     HeavyWorkTicket? ticket,
     bool withinAdmission = false,
   }) => MediaDiagnostics.trace((trace) async {
@@ -128,6 +136,16 @@ abstract final class ImageEncoder {
       MediaDiagnostics.record(
         MediaBackend.imageEncoder,
         MediaOperation.encode,
+        MediaDiagnosticCode.preservationRejected,
+      );
+      throw ImageEncodingFailure(target, trace.events);
+    }
+    final small = scale < 1 ? facts.scaled(scale) : null;
+    if (small != null && small.upright == null) {
+      // The fraction of an unknown size is no size.
+      MediaDiagnostics.record(
+        MediaBackend.imageEncoder,
+        MediaOperation.probe,
         MediaDiagnosticCode.preservationRejected,
       );
       throw ImageEncodingFailure(target, trace.events);
@@ -149,18 +167,30 @@ abstract final class ImageEncoder {
         bitDepth: bitDepth,
         jpegRoute: route,
         ticket: activeTicket,
+        size: small?.upright,
       );
       if (withinAdmission) return body();
       return HeavyWork.instance.run(
-        estimateBytes: memoryEstimate(
-          facts,
-          target,
-          source.length,
-          jpegRoute: route,
-          // The depth the attempts give the engine (G2: the same reservation).
-          bitDepth: depthFor(bitDepth, facts),
-          source: ImageProbe.sniff(source),
-        ),
+        estimateBytes: small != null
+            ? _resizeEstimate(
+                facts,
+                small,
+                target,
+                source,
+                jpegRoute: route,
+                keepMetadata: keepMetadata,
+                bitDepth: depthFor(bitDepth, facts),
+              )
+            : memoryEstimate(
+                facts,
+                target,
+                source.length,
+                jpegRoute: route,
+                // The depth the attempts give the engine (G2: the same
+                // reservation).
+                bitDepth: depthFor(bitDepth, facts),
+                source: ImageProbe.sniff(source),
+              ),
         ticket: activeTicket,
         body: body,
       );
@@ -197,6 +227,7 @@ abstract final class ImageEncoder {
     required int bitDepth,
     required JpegRoute jpegRoute,
     required HeavyWorkTicket ticket,
+    ImageSize? size,
   }) async {
     // Terminal: the platform paths below would succeed with a black picture.
     if (await NativeImageEncoder.refusesDamaged(source)) {
@@ -245,9 +276,49 @@ abstract final class ImageEncoder {
       );
     }
 
+    // The size the user chose, before any engine but the ones that write a
+    // smaller image themselves: those get [size] and the original.
+    final sourceDepth = plan.bitDepth;
+    var resized = false;
+    var keepTime = keepOriginalTime;
+    Future<bool> resize() async {
+      final small = await _resizedPng(
+        input,
+        size!,
+        plan,
+        keepOriginalTime: keepTime,
+        ticket: ticket,
+      );
+      if (small == null) return false;
+      if (plan.gainMap == true) {
+        MediaDiagnostics.record(
+          MediaBackend.imageEncoder,
+          MediaOperation.encode,
+          MediaDiagnosticCode.hdrToSdr,
+        );
+      }
+      input = small;
+      plan = SourceFacts.sdr(
+        alpha: plan.alpha,
+        width: size!.width,
+        height: size!.height,
+      );
+      size = null;
+      resized = true;
+      // Its dates are already as asked.
+      keepTime = true;
+      return true;
+    }
+
+    if (size != null &&
+        !_resizesItself(target, plan, jpegRoute, keepMetadata) &&
+        !await resize()) {
+      throw ImageEncodingFailure(target, trace.events);
+    }
+
     // JPEG cannot hold alpha: flatten onto white first, the same on every
     // platform. Metadata is carried over from the original afterwards.
-    final metadataSource = androidPq ? input : source;
+    final metadataSource = androidPq || resized ? input : source;
     var flattened = false;
     if (target == DefaultFormat.jpeg && plan.alpha != false) {
       Uint8List? flat;
@@ -292,11 +363,21 @@ abstract final class ImageEncoder {
     final hasAlpha = plan.alpha;
 
     final candidates = allowFormatFallback
-        ? fallbackChain(target, hasAlpha, giant: facts.giant)
+        ? fallbackChain(
+            target,
+            hasAlpha,
+            giant: ImageFormatPolicy.isGiant(
+              width: size?.width ?? plan.width,
+              height: size?.height ?? plan.height,
+            ),
+          )
         : [target];
     // What every engine is given: the user's 8 or 10, or "match" resolved
-    // from what they encode (an SDR rendition or a flattened PNG is 8).
-    final depth = depthFor(bitDepth, plan);
+    // from what they encode (an SDR rendition or a flattened PNG is 8; an
+    // image only made smaller keeps its source's).
+    final depth = resized && !flattened && (sourceDepth ?? 8) > 8
+        ? depthFor(bitDepth == 0 ? 10 : bitDepth, plan)
+        : depthFor(bitDepth, plan);
     for (final fmt in candidates) {
       if (fmt != target) {
         MediaDiagnostics.record(
@@ -304,6 +385,12 @@ abstract final class ImageEncoder {
           MediaOperation.encode,
           MediaDiagnosticCode.formatFallback,
         );
+      }
+      final route = fmt == target ? jpegRoute : JpegRoute.platform;
+      if (size != null &&
+          !_resizesItself(fmt, plan, route, keepMetadata) &&
+          !await resize()) {
+        continue;
       }
       // Admitted for the target's estimate of the source: a costlier fallback
       // (HEIC to WebP is 1 to 17 bytes a pixel, RV-03), or an SDR rendition or
@@ -334,10 +421,12 @@ abstract final class ImageEncoder {
         quality: quality,
         facts: plan,
         keepMetadata: keepMetadata,
-        keepOriginalTime: keepOriginalTime,
+        keepOriginalTime: keepTime,
         bitDepth: depth,
-        jpegRoute: fmt == target ? jpegRoute : JpegRoute.platform,
+        jpegRoute: route,
         fullFrameAdmitted: fullFrame,
+        size: size,
+        resized: resized && !flattened,
       );
       try {
         final sniffed = ImageProbe.sniff(input);
@@ -408,6 +497,7 @@ abstract final class ImageEncoder {
             keepMetadata: keepMetadata,
             keepSourceProfile:
                 androidPq ||
+                resized ||
                 !(NativeImageEncoder.android && facts.directHdr == true),
           );
           if (carried == null) {
@@ -431,6 +521,123 @@ abstract final class ImageEncoder {
       }
     }
     throw ImageEncodingFailure(target, trace.events);
+  }
+
+  /// Whether the engine for [format] writes a smaller image from the original,
+  /// its HDR gain map with it (IMG-78): DarkLib's JPEG stream on Android, and
+  /// ImageIO for a gain-map photo that keeps its metadata, as at full size.
+  /// Everything else goes through a PNG at the new size.
+  static bool _resizesItself(
+    DefaultFormat format,
+    SourceFacts facts,
+    JpegRoute route,
+    bool keepMetadata,
+  ) =>
+      facts.alpha == false &&
+      facts.directHdr != true &&
+      ((format == DefaultFormat.jpeg && route == JpegRoute.stream) ||
+          (!NativeImageEncoder.android &&
+              facts.gainMap == true &&
+              keepMetadata &&
+              (format == DefaultFormat.heic || format == DefaultFormat.jpeg)));
+
+  /// [source] upright at [size]: a PNG with its metadata and colour profile,
+  /// what every encoder here takes. DarkLib reads a JPEG by rows and decodes
+  /// the other formats it knows whole; the platform decodes HEIC, and on iOS
+  /// all but JPEG, since ImageIO keeps more than 8 bits. Null when none could.
+  static Future<Uint8List?> _resizedPng(
+    Uint8List source,
+    ImageSize size,
+    SourceFacts facts, {
+    required bool keepOriginalTime,
+    required HeavyWorkTicket ticket,
+  }) async {
+    final android = NativeImageEncoder.android;
+    Future<Uint8List?> darklib(Uint8List bytes, {required bool whole}) =>
+        DarkLibCore.resizeToPng(
+          bytes,
+          width: size.width,
+          height: size.height,
+          whole: whole,
+        );
+    Uint8List? out;
+    if (isJpeg(source)) out = await darklib(source, whole: false);
+    if (out == null) {
+      final room = await HeavyWork.instance.grow(
+        ticket,
+        _wholeDecode(facts, source.length),
+      );
+      if (!room) {
+        MediaDiagnostics.record(
+          MediaBackend.imageEncoder,
+          MediaOperation.bake,
+          MediaDiagnosticCode.insufficientMemory,
+        );
+        return null;
+      }
+      Future<Uint8List?> platform() async {
+        final baked = await NativeImageEncoder.bakeUpright(
+          source: source,
+          keepMetadata: true,
+          keepOriginalTime: true,
+          toSdr: facts.hasHdr,
+          size: android ? null : size,
+        );
+        return baked == null || !android ? baked : darklib(baked, whole: true);
+      }
+
+      final platformFirst =
+          !android || ImageProbe.sniff(source) == SniffedFormat.heic;
+      out = platformFirst
+          ? await platform() ?? await darklib(source, whole: true)
+          : await darklib(source, whole: true) ?? await platform();
+    }
+    // As the platform's encoder drops them on iOS; Android keeps them (IMG-12).
+    if (out == null || android || keepOriginalTime) return out;
+    return DarkLibCore.stripDates(out);
+  }
+
+  /// Where a PNG's header says how many bits its channels have.
+  static const _pngDepthAt = 24;
+
+  /// Pixels ImageIO is given whole on iOS after a resize.
+  static const _wholeOnIos = 24 << 20;
+
+  /// The whole decode, and its copy as a PNG.
+  static int _wholeDecode(SourceFacts facts, int sourceBytes) =>
+      ImageFormatPolicy.plannedPixels(facts.width, facts.height) * 9 +
+      2 * sourceBytes;
+
+  /// [memoryEstimate] for an encode that also makes the image smaller: the
+  /// larger of reading the original (by rows for a JPEG) and encoding [small].
+  static int _resizeEstimate(
+    SourceFacts facts,
+    SourceFacts small,
+    DefaultFormat target,
+    Uint8List source, {
+    required JpegRoute jpegRoute,
+    required bool keepMetadata,
+    required int bitDepth,
+  }) {
+    final itself = _resizesItself(target, facts, jpegRoute, keepMetadata);
+    final encode = memoryEstimate(
+      small,
+      target,
+      source.length,
+      jpegRoute: itself ? jpegRoute : JpegRoute.platform,
+      bitDepth: bitDepth,
+      source: itself ? ImageProbe.sniff(source) : SniffedFormat.png,
+    );
+    if (isJpeg(source) &&
+        facts.directHdr != true &&
+        (!itself || jpegRoute == JpegRoute.stream)) {
+      if (itself) return encode;
+      // Rows in, but the smaller pixels and their PNG are held whole: 7.3
+      // bytes a pixel on the S25 for 200 MP to 158 MP.
+      final out = ImageFormatPolicy.plannedPixels(small.width, small.height);
+      return math.max(encode, out * 8 + 2 * source.length + (64 << 20));
+    }
+    return math.max(encode, _wholeDecode(facts, source.length));
   }
 
   /// Peak memory an encode of [facts]' image into [target] needs, for
@@ -593,6 +800,8 @@ abstract final class ImageEncoder {
     int bitDepth = 0,
     JpegRoute jpegRoute = JpegRoute.platform,
     bool fullFrameAdmitted = true,
+    ImageSize? size,
+    bool resized = false,
   }) async {
     final hasAlpha = facts.alpha;
     // An SDR rendition of any HDR source; below iOS 17 a gain map's SDR base.
@@ -701,6 +910,62 @@ abstract final class ImageEncoder {
           keepExif: baked != null && keepMetadata,
         );
         return _result(out, format, backend);
+      }
+
+      // A PNG made here goes to the encoder as a file it reads by rows
+      // (IMG-75): on Android its bytes can be larger than the Java heap they
+      // would cross the channel into, and on iOS ImageIO held 13 bytes a pixel
+      // (2 GB for 158 MP), so a large one goes too, where it is 8-bit.
+      final android = NativeImageEncoder.android;
+      if (resized &&
+          (android ||
+              source[_pngDepthAt] == 8 &&
+                  facts.width! * facts.height! > _wholeOnIos)) {
+        if (format == DefaultFormat.png && android) {
+          backend = MediaBackend.darklib;
+          final out = keepMetadata
+              ? source
+              : await DarkLibCore.stripMetadata(source);
+          return out == null
+              ? null
+              : EncodedImage(out, format, backend: backend);
+        }
+        if (hasAlpha == false &&
+            (format == DefaultFormat.jpeg ||
+                format == DefaultFormat.heic &&
+                    (!android || NativeImageEncoder.androidHeic))) {
+          backend = !android
+              ? MediaBackend.imageIO
+              : format == DefaultFormat.jpeg
+              ? MediaBackend.darklibJpeg
+              : MediaBackend.androidHeic;
+          final path =
+              '${(await getTemporaryDirectory()).path}/hayn-bake-'
+              '${DateTime.now().microsecondsSinceEpoch}.png';
+          try {
+            await File(path).writeAsBytes(source);
+            final out = await NativeImageEncoder.encodePngFile(
+              path,
+              format: format,
+              quality: quality.clamp(1, 100),
+              depth: format != DefaultFormat.heic
+                  ? 8
+                  : android
+                  ? await _androidHeicDepth(bitDepth, facts)
+                  : depthFor(bitDepth, facts),
+            );
+            if (out != null) {
+              return EncodedImage(
+                await _withMetadata(source, out, keepMetadata, backend),
+                format,
+                backend: backend,
+              );
+            }
+            if (android) return null;
+          } finally {
+            await AppTempCleanup.deleteFileIfExists(path);
+          }
+        }
       }
 
       final cf = switch (format) {
@@ -829,6 +1094,7 @@ abstract final class ImageEncoder {
             ? await DarkLibCore.jpegReencode(
                 source,
                 quality: quality.clamp(1, 100),
+                size: size,
               )
             : null;
         if (out != null && !keepMetadata) {
@@ -902,6 +1168,7 @@ abstract final class ImageEncoder {
             // without it the map is dropped, so decode the SDR rendition.
             toSdr: toSdr && !keepMetadata,
             fullFrame: fullFrameAdmitted,
+            size: size,
           );
         } on HeicMetadataPending catch (pending) {
           // The tiles are right; only ImageIO's metadata copy failed. DarkLib
@@ -936,7 +1203,8 @@ abstract final class ImageEncoder {
         }
         // The plugin decodes the whole frame, which an admission for the
         // tiles does not cover; nor can it write the 10 bits asked (G2).
-        if (!fullFrameAdmitted) return null;
+        // Nor does it know the size asked.
+        if (!fullFrameAdmitted || size != null) return null;
       }
 
       // Huge bounds = "keep original dimensions": flutter_image_compress

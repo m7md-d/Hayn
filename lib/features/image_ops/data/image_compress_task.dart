@@ -45,6 +45,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
     required this.keepMetadata,
     this.keepOriginalTime = false,
     this.bitDepth = 0,
+    this.scale = 1,
     this.precomputedId,
     this._precomputed,
     FormatCapabilities? caps,
@@ -74,6 +75,8 @@ class ImageCompressTask extends MediaTask with BatchCursor {
       keepMetadata: data['keepMetadata']! as bool,
       keepOriginalTime: data['keepOriginalTime']! as bool,
       bitDepth: data['bitDepth']! as int,
+      // Absent from a journal written before the choice existed.
+      scale: (data['scale'] as num?)?.toDouble() ?? 1,
       replaceOriginal: data['replaceOriginal']! as bool,
       trash: trash,
       encode: encode,
@@ -122,6 +125,9 @@ class ImageCompressTask extends MediaTask with BatchCursor {
 
   /// Requested bit depth; actual HDR preservation is not yet verified.
   final int bitDepth;
+
+  /// The share of each photo's own sides to write (IMG-78); 1 keeps them.
+  final double scale;
 
   /// Release iOS's tmp-exported originals every this many images (memory).
   static const int _cacheClearEvery = 12;
@@ -180,6 +186,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
     'keepMetadata': keepMetadata,
     'keepOriginalTime': keepOriginalTime,
     'bitDepth': bitDepth,
+    'scale': scale,
     'replaceOriginal': replaceOriginal,
     ...cursorJournal(),
     'deletedBytes': _deletedBytes,
@@ -206,6 +213,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
           keepMetadata: keepMetadata,
           keepOriginalTime: keepOriginalTime,
           bitDepth: bitDepth,
+          scale: scale,
           caps: _caps,
           replaceOriginal: replaceOriginal,
           trash: _trash,
@@ -312,12 +320,12 @@ class ImageCompressTask extends MediaTask with BatchCursor {
         } else if (!await isAnimatedImage(src)) {
           final facts = await SourceInspector.inspect(src);
           // A giant image gets JPEG or HEIC whatever the batch's format
-          // (RUN-01); always at full size.
+          // (RUN-01), by the size it is written at.
           final target = ImageFormatPolicy.resolve(
             choice: format,
             hasAlpha: facts.alpha,
             caps: _caps,
-            giant: facts.giant,
+            giant: facts.scaled(scale).giant,
           );
           if (_cancelled) return;
           try {
@@ -330,6 +338,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
               keepMetadata: keepMetadata,
               keepOriginalTime: keepTime,
               bitDepth: bitDepth,
+              scale: scale,
               ticket: _ticket = HeavyWorkTicket(),
             );
           } on HeavyWorkWithdrawn {
@@ -369,6 +378,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
             encoded: encoded,
             filename: await outputFilename(entity, encoded.extension),
             keepMetadata: keepMetadata,
+            scale: scale,
             cancelled: () => _cancelled,
           );
           switch (outcome) {

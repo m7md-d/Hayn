@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../settings/providers/preferences_providers.dart' show DefaultFormat;
+import '../domain/image_scale.dart';
 import 'heif_alpha.dart';
 import 'heif_hlg.dart';
 import 'image_probe.dart';
@@ -48,6 +49,7 @@ abstract final class NativeImageEncoder {
     bool toSdr = false,
     bool bakeOrientation = false,
     bool fullFrame = true,
+    ImageSize? size,
   }) async {
     try {
       final res = await channel.invokeMethod<Uint8List>('encodeImage', {
@@ -60,6 +62,7 @@ abstract final class NativeImageEncoder {
         'toSdr': toSdr,
         if (bakeOrientation) 'bakeOrientation': true,
         if (!fullFrame) 'fullFrame': false,
+        if (size != null) ...{'width': size.width, 'height': size.height},
       });
       if (res == null || res.isEmpty) {
         MediaDiagnostics.record(
@@ -391,6 +394,8 @@ abstract final class NativeImageEncoder {
   /// as the decoder reads them, untagged, for a caller that carries the
   /// source's profile itself (the crop). The PNG arrives as a file
   /// (PERF-02), so a large one never sits whole on the Java heap.
+  ///
+  /// iOS only: [size] draws the upright pixels at that size (IMG-78).
   static Future<Uint8List?> bakeUpright({
     required Uint8List source,
     required bool keepMetadata,
@@ -398,6 +403,7 @@ abstract final class NativeImageEncoder {
     bool toSdr = false,
     int maxEdge = 0,
     BakeColours colours = BakeColours.keep,
+    ImageSize? size,
   }) async {
     final backend = bakeBackend;
     if (await refusesDamaged(source)) return null;
@@ -450,6 +456,7 @@ abstract final class NativeImageEncoder {
           'space': Float32List.fromList([...space.toXyzD50, ...space.transfer]),
         if (android) 'orientation': _storedOrientation(inspected),
         if (toneMapHlg) 'toneMapHlg': true,
+        if (size != null) ...{'width': size.width, 'height': size.height},
       };
       var res = android
           ? await _readTemp(

@@ -257,7 +257,7 @@ import VideoToolbox
               data, format: format, quality: quality,
               keepMetadata: keepMetadata, keepOriginalTime: keepTime,
               targetDepth: bitDepth, toSdr: toSdr,
-              bakeOrientation: bakeOrientation,
+              bakeOrientation: bakeOrientation, size: Self.size(args),
               fullFrameAdmitted: fullFrame, needsFullFrame: &needsFullFrame,
               metadataPending: &metadataPending)
             DispatchQueue.main.async {
@@ -313,7 +313,7 @@ import VideoToolbox
           DispatchQueue.global(qos: .userInitiated).async {
             let out = ImageBaker.bakeUprightPng(
               data, keepMetadata: keepMeta, keepOriginalTime: keepTime2,
-              toSdr: toSdr)
+              toSdr: toSdr, size: Self.size(args))
             DispatchQueue.main.async {
               result(out.map { FlutterStandardTypedData(bytes: $0) })
             }
@@ -587,6 +587,15 @@ import VideoToolbox
     }
   }
 
+  /// The upright size asked for (IMG-78); nil for the image's own.
+  private static func size(_ args: [String: Any]?) -> CGSize? {
+    guard let width = (args?["width"] as? NSNumber)?.intValue, width > 0,
+          let height = (args?["height"] as? NSNumber)?.intValue, height > 0 else {
+      return nil
+    }
+    return CGSize(width: width, height: height)
+  }
+
   private static func int32Array(_ data: Data) -> [Int] {
     let count = data.count / MemoryLayout<Int32>.size
     if count == 0 { return [] }
@@ -770,6 +779,9 @@ private enum MetadataStripper {
 /// metadata onto them. The tiles are returned as they are, for DarkLib to
 /// write the metadata: a metadata failure is not a reason to redraw the
 /// pixels at eight times the memory (G2, user decision 2026-12-20).
+///
+/// [size]: the upright size to write, smaller than the source's (IMG-78). For
+/// photos whose HDR gain map goes with them; the rest is resized before.
 private enum ImageEncoderNative {
   /// Debug builds only (`debugHeicTilesFailure`): "tiles" or "metadata".
   static var debugFailure: String?
@@ -777,7 +789,7 @@ private enum ImageEncoderNative {
   static func encode(
     _ data: Data, format: String, quality: Int, keepMetadata: Bool,
     keepOriginalTime: Bool, targetDepth: Int, toSdr: Bool,
-    bakeOrientation: Bool = false,
+    bakeOrientation: Bool = false, size: CGSize? = nil,
     fullFrameAdmitted: Bool, needsFullFrame: inout Bool,
     metadataPending: inout Bool
   ) -> Data? {
@@ -795,6 +807,7 @@ private enum ImageEncoderNative {
       return nil
     }
 
+    let fullWidth = image.width
     let uti: CFString
     switch format.lowercased() {
     case "heic": uti = "public.heic" as CFString
@@ -807,6 +820,17 @@ private enum ImageEncoderNative {
 
     let srcProps = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
       as? [CFString: Any]
+    if let size = size {
+      let turned = ((srcProps?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) >= 5
+      guard let small = ImageBaker.bake(
+        image, exifOrientation: 1,
+        size: turned ? CGSize(width: size.height, height: size.width) : size
+      ) else {
+        NSLog("hayn/encode: resize failed")
+        return nil
+      }
+      image = small
+    }
     // For opaque SDR 10-bit HEIC from an 8-bit source (no HDR gain map to
     // copy), encode via bounded-memory 512×512 VideoToolbox HEVC Main10 tiles
     // so even a 200 MP 8-bit photo encodes at 10 bits without a 1.56 GB
@@ -828,7 +852,7 @@ private enum ImageEncoderNative {
     // Tiles redraw a crop of the source per tile: only JPEG and HEIC decode
     // just that region (M-07); a PNG or WebP would decode whole per tile or be
     // cached whole, outside the bounded estimate (Hayn RUN-07).
-    let wantTiledHeic10 = targetDepth == 10 && format.lowercased() == "heic"
+    let wantTiledHeic10 = size == nil && targetDepth == 10 && format.lowercased() == "heic"
       && image.bitsPerComponent <= 8 && !hasAlpha0 && !hasGainMap0
       && ImageEncoderNative.decodesByRegion(source)
     if wantTiledHeic10 {
@@ -930,6 +954,11 @@ private enum ImageEncoderNative {
     // The source's Depth (8) copied with its metadata made ImageIO write the
     // 16-bit redraw as an 8-bit HEIC (IMG-68).
     if force10Bit || force8Bit { props.removeValue(forKey: kCGImagePropertyDepth) }
+    if size != nil, var exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+      exif[kCGImagePropertyExifPixelXDimension] = image.width
+      exif[kCGImagePropertyExifPixelYDimension] = image.height
+      props[kCGImagePropertyExifDictionary] = exif
+    }
     CGImageDestinationAddImage(dest, image, props as CFDictionary)
 
     // The HDR gain map (Apple stores HDR as a base image + this auxiliary) is
@@ -948,7 +977,9 @@ private enum ImageEncoderNative {
       for auxType in auxTypes {
         if let aux = CGImageSourceCopyAuxiliaryDataInfoAtIndex(
           source, 0, auxType) {
-          CGImageDestinationAddAuxiliaryDataInfo(dest, auxType, aux)
+          CGImageDestinationAddAuxiliaryDataInfo(
+            dest, auxType,
+            size == nil ? aux : Self.shrunkGainMap(aux, by: image.width, of: fullWidth))
         }
       }
     }
@@ -963,6 +994,43 @@ private enum ImageEncoderNative {
       + "keepTime:\(keepOriginalTime) 8bit:\(force8Bit) 10bit:\(force10Bit) "
       + "\(data.count) → \(result.count)")
     return result
+  }
+
+  /// Apple's 8-bit grey gain map, reduced as its photo was so a small photo does
+  /// not carry a map larger than itself. Any other layout as it is: readers
+  /// stretch the map over the photo whatever the two sizes are.
+  private static func shrunkGainMap(_ aux: CFDictionary, by width: Int, of full: Int)
+    -> CFDictionary
+  {
+    guard var info = aux as? [CFString: Any],
+          var layout = info[kCGImageAuxiliaryDataInfoDataDescription] as? [CFString: Any],
+          (layout[kCGImagePropertyPixelFormat] as? NSNumber)?.uint32Value
+            == kCVPixelFormatType_OneComponent8,
+          let data = info[kCGImageAuxiliaryDataInfoData] as? Data,
+          let w = layout[kCGImagePropertyWidth] as? Int,
+          let h = layout[kCGImagePropertyHeight] as? Int,
+          let stride = layout[kCGImagePropertyBytesPerRow] as? Int,
+          data.count >= stride * h, full > 0,
+          let provider = CGDataProvider(data: data as CFData) else { return aux }
+    let toW = max(1, w * width / full)
+    let toH = max(1, h * width / full)
+    let grey = CGColorSpaceCreateDeviceGray()
+    guard let map = CGImage(
+      width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: stride,
+      space: grey, bitmapInfo: [], provider: provider, decode: nil,
+      shouldInterpolate: true, intent: .defaultIntent),
+      let ctx = CGContext(
+        data: nil, width: toW, height: toH, bitsPerComponent: 8, bytesPerRow: toW,
+        space: grey, bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return aux }
+    ctx.interpolationQuality = .high
+    ctx.draw(map, in: CGRect(x: 0, y: 0, width: toW, height: toH))
+    guard let pixels = ctx.data else { return aux }
+    layout[kCGImagePropertyWidth] = toW
+    layout[kCGImagePropertyHeight] = toH
+    layout[kCGImagePropertyBytesPerRow] = toW
+    info[kCGImageAuxiliaryDataInfoDataDescription] = layout
+    info[kCGImageAuxiliaryDataInfoData] = Data(bytes: pixels, count: toW * toH)
+    return info as CFDictionary
   }
 
   /// Build destination properties by COPYING the whole source set and then
@@ -1173,7 +1241,8 @@ private enum ImageEncoderNative {
 /// PNG is lossless, so this never degrades the image (no quality hack).
 private enum ImageBaker {
   static func bakeUprightPng(
-    _ data: Data, keepMetadata: Bool, keepOriginalTime: Bool, toSdr: Bool
+    _ data: Data, keepMetadata: Bool, keepOriginalTime: Bool, toSdr: Bool,
+    size: CGSize? = nil
   ) -> Data? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil),
           CGImageSourceGetCount(source) > 0,
@@ -1186,9 +1255,7 @@ private enum ImageBaker {
     let orientation =
       (props?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
     let upright: CGImage
-    if orientation == 1 {
-      upright = image
-    } else if let baked = Self.bake(image, exifOrientation: orientation) {
+    if let baked = Self.bake(image, exifOrientation: orientation, size: size) {
       upright = baked
     } else {
       NSLog("hayn/bake: orientation bake failed for ori\(orientation)")
@@ -1209,6 +1276,11 @@ private enum ImageBaker {
     }
     // Pixels are physically upright now → every orientation field must read 1.
     destProps[kCGImagePropertyOrientation] = 1
+    if size != nil, var exif = destProps[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+      exif[kCGImagePropertyExifPixelXDimension] = upright.width
+      exif[kCGImagePropertyExifPixelYDimension] = upright.height
+      destProps[kCGImagePropertyExifDictionary] = exif
+    }
     if var tiff = destProps[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
       tiff[kCGImagePropertyTIFFOrientation] = 1
       destProps[kCGImagePropertyTIFFDictionary] = tiff
@@ -1228,8 +1300,9 @@ private enum ImageBaker {
   /// Redraw applying the EXIF orientation in a Quartz context that preserves
   /// the image's RGB colour space (e.g. Display P3) and bit depth (8 or 16
   /// bpc) as well as any alpha channel. Non-RGB spaces fall back to sRGB.
-  static func bake(_ image: CGImage, exifOrientation o: Int) -> CGImage? {
-    if o == 1 { return image }
+  /// [size]: the upright size to draw it at, the image's own when nil.
+  static func bake(_ image: CGImage, exifOrientation o: Int, size: CGSize? = nil) -> CGImage? {
+    if o == 1 && size == nil { return image }
     let w = image.width
     let h = image.height
     let swap = (o >= 5 && o <= 8)
@@ -1249,10 +1322,15 @@ private enum ImageBaker {
       bitmap |= CGBitmapInfo.byteOrder16Little.rawValue
     }
     guard let ctx = CGContext(
-      data: nil, width: outW, height: outH, bitsPerComponent: bpc,
+      data: nil, width: size.map { Int($0.width) } ?? outW,
+      height: size.map { Int($0.height) } ?? outH, bitsPerComponent: bpc,
       bytesPerRow: 0, space: space, bitmapInfo: bitmap
     ) else {
       return nil
+    }
+    if let size = size {
+      ctx.interpolationQuality = .high
+      ctx.scaleBy(x: size.width / CGFloat(outW), y: size.height / CGFloat(outH))
     }
     let wf = CGFloat(w)
     let hf = CGFloat(h)
@@ -1273,7 +1351,7 @@ private enum ImageBaker {
     case 8: // Rotate 90 CCW
       transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: hf, ty: 0)
     default:
-      return image
+      transform = .identity
     }
     ctx.concatenate(transform)
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: wf, height: hf))

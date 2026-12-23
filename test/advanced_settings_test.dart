@@ -79,6 +79,7 @@ void main() {
         barSlots: 5,
         tools: {ViewerKind.video: _videoMusicFirst},
         lowQuality: true,
+        smallDimensions: true,
         largeUpscale: true,
         smallAvif: 2,
         stillAvif: 2,
@@ -92,6 +93,7 @@ void main() {
         defaultViewerTools[ViewerKind.photo],
       );
       expect(read.lowQuality, isTrue);
+      expect(read.smallDimensions, isTrue);
       expect(read.largeUpscale, isTrue);
       expect(read.smallAvif, 2);
       expect(read.stillAvif, 2);
@@ -106,6 +108,7 @@ void main() {
         final fallback = AdvancedSettings.decode(raw);
         expect(fallback.barSlots, 4, reason: raw);
         expect(fallback.largeUpscale, isFalse, reason: raw);
+        expect(fallback.smallDimensions, isFalse, reason: raw);
         expect(fallback.haptics, isTrue, reason: raw);
         expect(fallback.smallAvif, 0, reason: raw);
         expect(fallback.stillAvif, 1, reason: raw);
@@ -234,6 +237,37 @@ void main() {
     // easing it 75 ms toward each of 99 values.
     expect(slider.divisions, isNull);
   });
+
+  testWidgets(
+    'the dimensions slider is the compress screen\'s, from 10% or 1%',
+    (tester) async {
+      Widget card(ValueChanged<double>? onScale) => Scaffold(
+        body: SingleChildScrollView(
+          child: HaynAdvancedSettingsCard(
+            format: DefaultFormat.jpeg,
+            quality: 50,
+            keepMetadata: true,
+            size: (width: 4000, height: 3000),
+            onScaleChanged: onScale,
+            onFormatChanged: (_) {},
+            onQualityChanged: (_) {},
+            onKeepMetaChanged: (_) {},
+          ),
+        ),
+      );
+      final state = await pump(tester, card((_) {}));
+      double min() => tester.widget<Slider>(find.byType(Slider).last).min;
+      expect(find.byType(Slider), findsNWidgets(2));
+      expect(min(), 300);
+      await state
+          .read(advancedSettingsProvider.notifier)
+          .setSmallDimensions(true);
+      await tester.pumpAndSettle();
+      expect(min(), 30);
+      await pump(tester, card(null));
+      expect(find.byType(Slider), findsOneWidget);
+    },
+  );
 
   testWidgets('dragging the quality track tells the screen once, where it '
       'ends, while its number follows the finger', (tester) async {

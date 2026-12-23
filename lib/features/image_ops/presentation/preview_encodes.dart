@@ -16,6 +16,7 @@ class PreviewRequest {
     required this.keepMetadata,
     required this.keepOriginalTime,
     required this.bitDepth,
+    this.scale = 1,
     this.replaceOriginal = false,
   });
 
@@ -25,6 +26,7 @@ class PreviewRequest {
   final bool keepMetadata;
   final bool keepOriginalTime;
   final int bitDepth;
+  final double scale;
   final bool replaceOriginal;
 
   @override
@@ -36,6 +38,7 @@ class PreviewRequest {
       other.keepMetadata == keepMetadata &&
       other.keepOriginalTime == keepOriginalTime &&
       other.bitDepth == bitDepth &&
+      other.scale == scale &&
       other.replaceOriginal == replaceOriginal;
 
   @override
@@ -46,6 +49,7 @@ class PreviewRequest {
     keepMetadata,
     keepOriginalTime,
     bitDepth,
+    scale,
     replaceOriginal,
   );
 }

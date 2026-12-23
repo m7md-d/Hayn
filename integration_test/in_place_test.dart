@@ -309,15 +309,19 @@ void main() {
   });
 
   // ── "Replace original" in the compress screen (EDIT-15) ──────────────────
-  ImageCompressTask replaceTask(List<String> ids, {bool keep = false}) =>
-      ImageCompressTask(
-        assetIds: ids,
-        format: DefaultFormat.heic,
-        quality: 50,
-        keepMetadata: keep,
-        replaceOriginal: true,
-        trash: trash,
-      );
+  ImageCompressTask replaceTask(
+    List<String> ids, {
+    bool keep = false,
+    double scale = 1,
+  }) => ImageCompressTask(
+    assetIds: ids,
+    scale: scale,
+    format: DefaultFormat.heic,
+    quality: 50,
+    keepMetadata: keep,
+    replaceOriginal: true,
+    trash: trash,
+  );
 
   Future<AssetEntity> foreignTitled(String prefix) async {
     final hits = await PhotoManager.getAssetListPaged(
@@ -391,6 +395,23 @@ void main() {
       (summary.hasDate, summary.hasCamera, summary.hasGps),
       (true, true, true), // all kept, location too
     );
+  });
+
+  testWidgets('replace original at half the size (IMG-78)', (_) async {
+    final asset = (await GallerySaver.saveImage(
+      await _fixture('photo-12mp.jpg'),
+      filename: 'hayn-test-replace-half-$stamp.jpg',
+    ))!;
+    final before = await row(asset.id);
+    final task = replaceTask([asset.id], keep: true, scale: .5);
+    expect((await task.run().toList()).last, isA<TaskSucceeded>());
+    expect(task.outputAssetIds, [asset.id]);
+    final after = await row(asset.id);
+    expect(after['mime_type'], 'image/heic');
+    for (final side in ['width', 'height']) {
+      expect(int.parse('${after[side]}') * 2, int.parse('${before[side]}'));
+    }
+    expect(after['datetaken'], before['datetaken']);
   });
 
   testWidgets('replace original leaves a Motion Photo as it is (EDIT-15)', (

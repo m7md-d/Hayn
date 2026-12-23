@@ -6,9 +6,11 @@ import '../../app/theme/design_tokens.dart';
 import '../../core/capabilities/format_capabilities.dart';
 import '../../features/image_ops/data/native_avif_encoder.dart';
 import '../../features/image_ops/domain/image_format_policy.dart';
+import '../../features/image_ops/domain/image_scale.dart';
 import '../../features/settings/providers/advanced_preferences.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 import 'controls.dart';
+import 'dimensions_slider.dart';
 import 'sheets.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -29,6 +31,9 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
     required this.onFormatChanged,
     required this.onQualityChanged,
     required this.onKeepMetaChanged,
+    this.size,
+    this.scale = 1,
+    this.onScaleChanged,
     this.bitDepth,
     this.onBitDepthChanged,
     this.sourceBitDepth,
@@ -48,6 +53,12 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
   final ValueChanged<DefaultFormat> onFormatChanged;
   final ValueChanged<double> onQualityChanged;
   final ValueChanged<bool> onKeepMetaChanged;
+
+  /// The photo's upright size and the share of it to write. Without
+  /// [onScaleChanged] there is no dimensions slider (the crop, the upscale).
+  final ImageSize? size;
+  final double scale;
+  final ValueChanged<double>? onScaleChanged;
 
   /// Output bit depth: 0 = match the source (keeps HDR), 8 = force SDR, 10 =
   /// deep colour. Null hides the row; it's only shown for deep-colour-capable
@@ -189,6 +200,9 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
     final lowQuality = ref.watch(
       advancedSettingsProvider.select((s) => s.lowQuality),
     );
+    final smallDimensions = ref.watch(
+      advancedSettingsProvider.select((s) => s.smallDimensions),
+    );
     final minQuality = lowQuality ? 1.0 : 30.0;
     final formatDisplay = format == DefaultFormat.auto
         ? l.formatAutoResolved(
@@ -281,6 +295,17 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
             step: lowQuality ? 1 : null,
             onChanged: onQualityChanged,
           ),
+
+          // ── Dimensions slider ───────────────────────────────────────────
+          if (onScaleChanged case final onScaleChanged?) ...[
+            const Divider(height: AppSpacing.lg),
+            DimensionsSlider(
+              size: size,
+              scale: scale,
+              minScale: smallDimensions ? .01 : .1,
+              onChanged: onScaleChanged,
+            ),
+          ],
 
           // ── Bit depth (HEIC/AVIF only — where deep colour / HDR applies) ──
           if (_showBitDepth(caps)) ...[

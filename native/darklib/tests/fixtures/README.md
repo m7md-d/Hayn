@@ -180,3 +180,9 @@ P3 بـICC وحده بلا وسم لون آخر موجود في `apple_gainmap_*
 | الملف | ما فيه | المصدر | البند |
 |---|---|---|---|
 | `hayn_progressive_64.avif` | AVIF بطبقتين: الأولى 32×32 والأخيرة 64×64. يفصل حدًا لا يتسع إلا للطبقة الأولى | تدرج اصطناعي 64×64، بلا رخصة، بـ`avifenc 1.4.2 --layered --scaling-mode:u 1/2 src.png --scaling-mode:u 1 src.png` (aom 3.15.3) | IMG-59 |
+
+## من iPhone
+
+| الملف | ما فيه | المصدر | البند |
+|---|---|---|---|
+| `iphone_odd_clap.heic` | HEIC بمقاس 201×151، مرمّز 202×152 وفيه `clap` | `apple_heic_10bit_p3.heic` مصغرة بهين على iPhone 13 Pro | IMG-78 |

@@ -32,10 +32,18 @@ pub struct Injected {
 pub fn inject_reporting(encoded: &[u8], meta: &Canonical) -> Injected {
     let format = detect(encoded);
     let carry::Prepared {
-        ready,
+        mut ready,
         extended,
         mut dropped,
     } = carry::prepared(meta, format == ImageFormat::Jpeg);
+    // The size EXIF names is the source's; a crop or a resize has its own.
+    let size = match format {
+        ImageFormat::Avif | ImageFormat::Heic => super::isobmff::shown_extent(encoded),
+        _ => crate::engine::codec::header_dimensions(encoded),
+    };
+    if let (Some(tiff), Some((w, h))) = (&ready.exif, size) {
+        ready.exif = Some(super::exif::with_size(tiff, w, h));
+    }
     // A container outside the supported layouts comes back as it was.
     let whole = |out: Option<Vec<u8>>| out.ok_or_else(|| present(&ready));
     let written = match format {

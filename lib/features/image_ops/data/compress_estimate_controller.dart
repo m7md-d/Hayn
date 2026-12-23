@@ -44,6 +44,7 @@ class CompressEstimateController {
     required List<String> ids,
     required DefaultFormat target,
     required int quality,
+    double scale = 1,
     String? anchorId,
     int? anchorRealBytes,
     double? anchorMs,
@@ -68,8 +69,9 @@ class CompressEstimateController {
     final items = [
       for (final f in facts)
         EstimateItem(
-          pixels: f.width * f.height,
-          sourceBytes: f.sizeBytes,
+          // A smaller photo is encoded as one that was always that size.
+          pixels: (f.width * f.height * scale * scale).round(),
+          sourceBytes: (f.sizeBytes * scale * scale).round(),
           family: SourceFamilyFromMime.of(f.mimeType, ext: _ext(f.title)),
         ),
     ];

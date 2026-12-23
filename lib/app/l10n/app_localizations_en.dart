@@ -484,6 +484,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get advancedLowQualityHint => 'The default minimum is 30%';
 
   @override
+  String get advancedSmallDimensions => 'Dimensions down to 1%';
+
+  @override
+  String get advancedSmallDimensionsHint => 'The default minimum is 10%';
+
+  @override
   String get advancedLargeUpscale => 'Upscale large photos';
 
   @override

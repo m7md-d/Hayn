@@ -313,6 +313,40 @@ pub fn with_orientation_1(tiff: &[u8]) -> Vec<u8> {
     out
 }
 
+/// A copy of `tiff` whose pixel size tags, where it has them (PixelXDimension
+/// and PixelYDimension, IFD0's ImageWidth and ImageLength), say `width` and
+/// `height`: what the pixels now are.
+pub fn with_size(tiff: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let mut out = tiff.to_vec();
+    let Some((le, ifd0)) = header(tiff) else {
+        return out;
+    };
+    let t = Tiff { b: tiff, le };
+    let ifd0 = read_ifd(&t, ifd0).unwrap_or_default();
+    let exif = ifd0
+        .iter()
+        .find(|e| e.0 == 0x8769)
+        .and_then(|e| read_ifd(&t, t.u32(e.3)? as usize))
+        .unwrap_or_default();
+    for (tag, typ, count, at) in ifd0.into_iter().chain(exif) {
+        let value = match tag {
+            0x0100 | 0xA002 => width,
+            0x0101 | 0xA003 => height,
+            _ => continue,
+        };
+        let bytes = match (typ, count, u16::try_from(value)) {
+            (3, 1, Ok(v)) if le => v.to_le_bytes().to_vec(),
+            (3, 1, Ok(v)) => v.to_be_bytes().to_vec(),
+            (4, 1, _) if le => value.to_le_bytes().to_vec(),
+            (4, 1, _) => value.to_be_bytes().to_vec(),
+            _ => continue,
+        };
+        // Inside `out`: `read_ifd` checked the whole entry.
+        out[at..at + bytes.len()].copy_from_slice(&bytes);
+    }
+    out
+}
+
 /// Bytes of one value of TIFF `typ`; 0 for an unknown type.
 fn type_size(typ: u16) -> usize {
     match typ {
@@ -551,6 +585,37 @@ mod tests {
         assert!(s.has_date);
         assert!(s.has_camera);
         assert_eq!(s.tag_count, 5); // 4 in IFD0 + 1 in GPS IFD
+    }
+
+    /// Both byte orders, SHORT and LONG; a TIFF without the tags is as it was.
+    #[test]
+    fn the_size_tags_take_the_new_size() {
+        for le in [true, false] {
+            let b16 = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+            let b32 = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+            let mut t = if le { b"II".to_vec() } else { b"MM".to_vec() };
+            t.extend(b16(0x2A));
+            t.extend(b32(8));
+            t.extend(b16(1));
+            for v in [b16(0x8769), b16(4)] {
+                t.extend(v);
+            }
+            t.extend(b32(1));
+            t.extend(b32(26));
+            t.extend(b32(0));
+            t.extend(b16(2));
+            t.extend([b16(0xA002), b16(4)].concat());
+            t.extend([b32(1), b32(4000)].concat());
+            t.extend([b16(0xA003), b16(3)].concat());
+            t.extend(b32(1));
+            t.extend([b16(3000), b16(0)].concat());
+            t.extend(b32(0));
+            let out = with_size(&t, 1440, 1080);
+            assert_eq!(out.len(), t.len());
+            assert_eq!(out[36..40], b32(1440));
+            assert_eq!(out[48..50], b16(1080));
+        }
+        assert_eq!(with_size(&sample_tiff(), 10, 10), sample_tiff());
     }
 
     #[test]

@@ -105,7 +105,8 @@ void main() {
     'REV-02a (G1): SourceInspector must not fabricate dims via TgaDecoder',
     () async {
       final bytes = Uint8List(20)
-        ..[2] = 2 // uncompressed true-color byte pattern
+        ..[2] =
+            2 // uncompressed true-color byte pattern
         ..[12] = 1
         ..[14] = 1
         ..[16] = 0x20; // ASCII space — accepted by TgaDecoder as 32 bpp
@@ -184,8 +185,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
 
-      final slider = find.byType(Slider);
-      expect(slider, findsOneWidget);
+      // Quality; the dimensions slider is under it.
+      final slider = find.byType(Slider).first;
       tester.widget<Slider>(slider).onChangeEnd!(50);
       await tester.pump(const Duration(milliseconds: 360));
       // Job 1 still running -> on HEAD, _waiting = true.

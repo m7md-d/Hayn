@@ -108,6 +108,31 @@ pub fn jpeg_reencode(bytes: Vec<u8>, quality: u32) -> Result<Vec<u8>, String> {
     codec::jpeg_stream::reencode(&bytes, quality.clamp(1, 100) as u8).map_err(|e| e.to_string())
 }
 
+/// [`jpeg_reencode`] at the upright size `width`×`height`, its gain map with
+/// it. Throws `unsupported:<why>` for a grey JPEG too.
+pub fn jpeg_reencode_at(
+    bytes: Vec<u8>,
+    quality: u32,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, String> {
+    codec::jpeg_stream::reencode_at(&bytes, quality.clamp(1, 100) as u8, width, height)
+        .map_err(|e| e.to_string())
+}
+
+/// The image upright at `width`×`height` as an 8-bit PNG with its metadata and
+/// profile (Hayn IMG-78). A JPEG is read by rows; `unsupported:whole_decode`
+/// for the rest until `whole` says there is room to decode it whole. Throws
+/// `preservation_required:…` for PQ/HLG and `unsupported:profile_not_rgb`.
+pub fn resize_to_png(
+    bytes: Vec<u8>,
+    width: u32,
+    height: u32,
+    whole: bool,
+) -> Result<Vec<u8>, String> {
+    codec::shrink::resize_to_png(&bytes, width, height, whole).map_err(|e| e.to_string())
+}
+
 /// The PNG file at `path` as JPEG, read a few rows at a time, with the
 /// encoder settings of [`jpeg_reencode`]. Opaque images; no metadata.
 pub fn jpeg_from_png_file(path: String, quality: u32) -> Result<Vec<u8>, String> {

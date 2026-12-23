@@ -18,6 +18,7 @@ PreviewRequest _request({
   bool keepMetadata = true,
   DefaultFormat format = DefaultFormat.heic,
   int quality = 80,
+  double scale = 1,
 }) => PreviewRequest(
   assetId: id,
   format: format,
@@ -25,6 +26,7 @@ PreviewRequest _request({
   keepMetadata: keepMetadata,
   keepOriginalTime: false,
   bitDepth: 0,
+  scale: scale,
 );
 
 EncodedImage _result(int tag) =>
@@ -40,6 +42,7 @@ void main() {
     expect(previews.reusable(_request(keepMetadata: false)), isNull);
     expect(previews.reusable(_request(format: DefaultFormat.jpeg)), isNull);
     expect(previews.reusable(_request(quality: 81)), isNull);
+    expect(previews.reusable(_request(scale: .5)), isNull);
     expect(previews.reusable(_request(id: 'B')), isNull);
   });
 

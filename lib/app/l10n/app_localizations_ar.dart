@@ -498,6 +498,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get advancedLowQualityHint => 'الحد الأدنى الافتراضي 30٪';
 
   @override
+  String get advancedSmallDimensions => 'الأبعاد حتى 1٪';
+
+  @override
+  String get advancedSmallDimensionsHint => 'الحد الأدنى الافتراضي 10٪';
+
+  @override
   String get advancedLargeUpscale => 'رفع الدقة للصور الكبيرة';
 
   @override

@@ -5,6 +5,7 @@ import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../trash/data/trash_repository.dart';
 import 'image_encoder.dart';
+import '../domain/image_scale.dart';
 import 'in_place_replacer.dart';
 import 'native_in_place_editor.dart';
 
@@ -114,6 +115,8 @@ class OriginalReplacement {
   /// Puts [encoded] in [original]'s place. Throws [InPlaceFailure] when it
   /// could not; the original is then intact (or, on Android, its backup is
   /// in the trash: [InPlaceFailure.backupKept]).
+  /// [encoded] is checked to be [source]'s size, reduced to [scale] of its
+  /// sides, unless [expectedSize] gives another.
   /// The outcome, and the photo that now holds the picture: the same asset
   /// on Android, the new copy on iOS.
   Future<(ReplaceOutcome, String?)> replace({
@@ -125,13 +128,21 @@ class OriginalReplacement {
     required bool Function() cancelled,
     bool requireSmaller = true,
     (int, int)? expectedSize,
+    double scale = 1,
     bool forceCarryDate = false,
   }) async {
     if (requireSmaller && encoded.bytes.length >= source.length) {
       _record(MediaDiagnosticCode.notSmaller);
       return (ReplaceOutcome.notSmaller, null);
     }
-    final expected = expectedSize ?? await _uprightSize(source);
+    final expected =
+        expectedSize ??
+        switch (await _uprightSize(source)) {
+          (final w, final h) => switch (scaledSize(w, h, scale)) {
+            (:final width, :final height) => (width, height),
+          },
+          null => null,
+        };
     if (_android) {
       var output = encoded;
       // MediaStore re-derives DATE_TAKEN from the written file (EDIT-11).

@@ -170,6 +170,8 @@
   "advancedSectionPhotos": "Photos",
   "advancedLowQuality": "Quality down to 1%",
   "advancedLowQualityHint": "The default minimum is 30%",
+  "advancedSmallDimensions": "Dimensions down to 1%",
+  "advancedSmallDimensionsHint": "The default minimum is 10%",
   "advancedLargeUpscale": "Upscale large photos",
   "advancedLargeUpscaleHint": "Photos above 24 megapixels take longer.",
   "advancedSmallAvif": "Animated AVIF compression strength",

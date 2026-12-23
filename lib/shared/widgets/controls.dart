@@ -160,7 +160,10 @@ class HaynValueSlider extends StatelessWidget {
     required this.max,
     required this.onChanged,
     required this.label,
+    this.onChangeStart,
     this.onChangeEnd,
+    this.haptics = true,
+    this.semanticFormatter,
     this.step,
     this.valueLabel,
     this.helper,
@@ -173,6 +176,14 @@ class HaynValueSlider extends StatelessWidget {
   final double min;
   final double max;
   final ValueChanged<double> onChanged;
+
+  final ValueChanged<double>? onChangeStart;
+
+  /// A tick on every new value; off where the caller gives its own.
+  final bool haptics;
+
+  /// What a screen reader says for a value; the track's percentage when null.
+  final String Function(double value)? semanticFormatter;
 
   /// The value where a drag or tap ended.
   final ValueChanged<double>? onChangeEnd;
@@ -241,6 +252,8 @@ class HaynValueSlider extends StatelessWidget {
             min: min,
             max: max,
             divisions: step == null ? divisions : null,
+            semanticFormatterCallback: semanticFormatter,
+            onChangeStart: onChangeStart,
             onChangeEnd: onChangeEnd == null
                 ? null
                 : (v) => onChangeEnd!(_snap(v)),
@@ -248,7 +261,7 @@ class HaynValueSlider extends StatelessWidget {
               final snapped = _snap(v);
               // Undivided, a drag reports every pixel: tick on a new value.
               if (snapped == value.clamp(min, max)) return;
-              HapticFeedback.selectionClick();
+              if (haptics) HapticFeedback.selectionClick();
               onChanged(snapped);
             },
           ),
