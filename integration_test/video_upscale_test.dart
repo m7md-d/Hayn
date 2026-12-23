@@ -15,6 +15,7 @@ import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/features/image_ops/data/gallery_saver.dart';
 import 'package:hayn/features/library/presentation/asset_detail_screen.dart';
 import 'package:hayn/features/library/presentation/providers/library_provider.dart';
+import 'package:hayn/features/library/presentation/widgets/video_playback.dart';
 import 'package:hayn/features/settings/presentation/advanced_settings_screen.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/features/tasks/presentation/task_detail_screen.dart';
@@ -28,13 +29,13 @@ import 'package:hayn/features/video_ops/presentation/video_editor_screen.dart';
 import 'package:hayn/features/video_ops/presentation/video_failure_text.dart';
 import 'package:hayn/features/video_ops/presentation/widgets/video_compress_settings.dart';
 import 'package:hayn/features/video_ops/presentation/widgets/video_preparation_panel.dart';
+import 'package:hayn/features/video_ops/presentation/widgets/video_review_panel.dart';
 import 'package:hayn/features/video_ops/presentation/widgets/video_trim_controls.dart';
 import 'package:hayn/shared/widgets/widgets.dart';
 import 'package:hayn/src/rust/api/video.dart' as rust;
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
-import 'package:video_player/video_player.dart';
 
 class _SingleVideoLibrary extends LibraryNotifier {
   _SingleVideoLibrary(this.asset);
@@ -335,9 +336,10 @@ void main() {
         }
         final compare = find.widgetWithText(TextButton, l.videoReviewAction);
         await _waitFor(tester, () => compare.evaluate().isNotEmpty);
-        if (Platform.isAndroid && !upscale) {
+        if (!upscale) {
           // Media3's software HEVC fallback on the emulator reduces the output
-          // to 512 px. Exercise the real, exact-size AVC export here.
+          // to 512 px, and an iPhone starts on HEVC. Exercise the real,
+          // exact-size AVC export here.
           final advanced = find.widgetWithText(
             HaynListCell,
             l.videoCompressionAdvanced,
@@ -406,12 +408,11 @@ void main() {
           tester.getTopLeft(slider).dy,
           greaterThanOrEqualTo(tester.getBottomLeft(comparison).dy),
         );
-        final controllers = tester
-            .widgetList<VideoPlayer>(find.byType(VideoPlayer))
-            .map((player) => player.controller)
-            .toList();
-        expect(controllers, hasLength(2));
-        expect(controllers.map((c) => c.value.volume), containsAll([0, 1]));
+        final controllers = await _players(tester);
+        // The iOS player does not report its volume.
+        if (Platform.isAndroid) {
+          expect(controllers.map((c) => c.value.volume), containsAll([0, 1]));
+        }
         final bar = tester.widget<Slider>(slider);
         bar.onChangeStart!(0);
         bar.onChanged!(400);
@@ -874,11 +875,7 @@ void main() {
 
       final comparison = find.byType(HaynComparisonViewer);
       await _waitFor(tester, () => comparison.evaluate().isNotEmpty);
-      final controllers = tester
-          .widgetList<VideoPlayer>(find.byType(VideoPlayer))
-          .map((player) => player.controller)
-          .toList();
-      expect(controllers, hasLength(2));
+      final controllers = await _players(tester);
       await tester.tap(find.byTooltip(l.photoPlay));
       await _waitFor(
         tester,
@@ -907,6 +904,19 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+}
+
+/// The comparison's two players, once both are open (TEST-04: not by the
+/// plugin's widget, which iOS does not use there).
+Future<List<VideoPlayback>> _players(WidgetTester tester) async {
+  final comparison = find.byWidgetPredicate((w) => w is VideoComparisonPlayer);
+  List<VideoPlayback> open() =>
+      (tester.state(comparison) as dynamic).players as List<VideoPlayback>;
+  await _waitFor(
+    tester,
+    () => comparison.evaluate().isNotEmpty && open().length == 2,
+  );
+  return open();
 }
 
 Future<void> _waitFor(WidgetTester tester, bool Function() condition) async {

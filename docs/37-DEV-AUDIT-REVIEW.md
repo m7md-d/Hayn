@@ -223,7 +223,17 @@ source ~/.config/hayn-development.zsh && flutter test --no-pub test_native/dev_a
 - Flutter: المجموعة كاملة **650 / 650**؛ لا اختبار فاشل باقٍ في `dev_audit_defects_test.dart`. و`flutter analyze` بلا أخطاء أو تحذيرات.
 - الأجهزة: `batch_resume_device_test.dart` (الدفعات والسباقات) على Galaxy S25 Edge وiPhone 13 Pro ومحاكيي iOS 27.2 وAndroid 15؛ و`audio_close_test.dart` على الثلاثة الأولى؛ ونافذة الحذف الحقيقية على محاكي iOS.
 
-### بنود أصلية (Swift / Kotlin / نظام ملفات) تحتاج تحققًا يدويًا أو أصليًا عند الإصلاح
+### 5.6 الدفعة الأخيرة (2026-12-23)
+
+لا بند مفتوح باقٍ من هذه المراجعة.
+
+- **`REV-28a`:** أُصلح، [VID-56](14-ISSUES.md).
+- **`REV-26`:** أُثبت على نسخة release لـAndroid على المحاكي: `debugInjectInPlaceFailure` و`debugMediaRow` و`debugVideoProbe` و`debugVideoEncoders` و`debugMusicHooks` كلها تُرفض، والقناة نفسها تجيب عن `memoryInfo`.
+- **`REV-18`: لم يثبت، ولم يُغيَّر الكود.** على محاكي iOS 27.2 كتب المحرك على قرص يمتلئ فعلًا: مقطع 30 ثانية يمتلئ القرص أثناءه، ثم مقطعا ثانية وثانيتين بمساحة 24 و16 و12 و8 و4 و0 كيلوبايت. نجح أقصرها حيث وسعته المساحة، وكل ما سواه رجع بخطأ `process`، بلا تعليق ولا انهيار، والمحرك عمل بعده.
+- **`REV-16`:** أُقفل بقرار المستخدم. أخطاء فك الصوت تصل من `dequeueInputBuffer` و`dequeueOutputBuffer`، وهما داخل الغلاف؛ والباقي لم يُشاهَد.
+- **`REV-17d`:** أُقفل بقرار المستخدم. يحتاج مهمة تبدأ قبل تنظيف الإقلاع بأجزاء من الثانية.
+
+### بنود أصلية (Swift / Kotlin / نظام ملفات) تحتاج تحققًا يدويًا أو أصليًا عند الإصلاح (سجل سابق، أُقفل كله في §5.6)
 - **`REV-18` (`MusicRemoverNative.swift`):** اختبار على iOS لحالة فشل `AVAssetWriter` أثناء الكتابة (امتلاء قرص/خطأ كاتب) للتأكد من عدم التعليق أو انهيار `NSInternalInconsistencyException` وإغلاق `reader`/`writer` عبر `defer`، مع عينة `CMBlockBuffer` غير متصلة لاختبار `lengthAtOffset`.
 - **`REV-16` (`MusicRemover.kt`):** توسيع `integration_test/music_resources_test.dart` بحقن فشل في `getOutputBuffer`/`outputFormat` (يجب أن يرجع `source`) وفشل `out.flush()` في `StreamingWavWriter.finish()` (يجب أن يسجل `closed("wav")` ويحافظ على الاستثناء الأصلي).
 - **`REV-26` (`MainActivity.kt`):** بناء release لـAndroid ومحاولة استدعاء `debugInjectInPlaceFailure` على قناة `hayn/metadata` والتأكد من رفضه.

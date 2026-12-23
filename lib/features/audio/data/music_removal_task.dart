@@ -87,12 +87,17 @@ class MusicRemovalTask extends MediaTask {
     required this.input,
     this.strength = 1.0,
     this.saveToGallery = true,
+    this.forCompression = false,
   }) : id =
            'rmmusic-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
 
   final MusicRemovalInput input;
   final double strength;
   final bool saveToGallery;
+
+  /// The video goes on to a compression, which reads MP4 and keeps no
+  /// subtitles: MP4 whatever the source, without them.
+  final bool forCompression;
 
   @override
   final String id;
@@ -148,6 +153,7 @@ class MusicRemovalTask extends MediaTask {
           input: input,
           strength: strength,
           saveToGallery: saveToGallery,
+          forCompression: forCompression,
         )
       : null;
 
@@ -301,7 +307,10 @@ class MusicRemovalTask extends MediaTask {
     String finalOutputPath = cleanAudioPath;
     String? savedAssetId;
     final muxedPath = input.isVideo
-        ? p.join(tmpDir.path, 'hayn_nomusic_$stamp.mp4')
+        ? p.join(
+            tmpDir.path,
+            'hayn_nomusic_$stamp${muxedExtension(sourcePath, forCompression: forCompression)}',
+          )
         : null;
     if (muxedPath != null) _tempPaths.add(muxedPath);
 
@@ -322,6 +331,7 @@ class MusicRemovalTask extends MediaTask {
         audioOffsetUs: androidEngine && !_decodedFromTimelinePcm
             ? timeline?.audioStartUs ?? 0
             : 0,
+        subtitles: !forCompression,
       );
       for (final args in commands) {
         final ok = await _ffmpeg(args);
@@ -338,7 +348,9 @@ class MusicRemovalTask extends MediaTask {
           yield const TaskProgress(progress: 0.94, phase: 'save');
           final saved = await GallerySaver.saveVideo(
             File(muxedPath),
-            filename: '${p.basenameWithoutExtension(sourceName)}_no_music.mp4',
+            filename:
+                '${p.basenameWithoutExtension(sourceName)}_no_music'
+                '${p.extension(muxedPath)}',
             creationDate: DateTime.now(),
           );
           if (saved != null) {
@@ -376,6 +388,16 @@ class MusicRemovalTask extends MediaTask {
     yield const TaskSucceeded();
   }
 
+  /// An MKV stays an MKV (user decision 2026-12-23): MP4 takes none of the
+  /// subtitles an MKV may hold (SRT, ASS, PGS). Anything else is an MP4.
+  @visibleForTesting
+  static String muxedExtension(
+    String sourcePath, {
+    bool forCompression = false,
+  }) => !forCompression && p.extension(sourcePath).toLowerCase() == '.mkv'
+      ? '.mkv'
+      : '.mp4';
+
   /// The FFmpeg sessions after the native engine, in order (N1). Android's
   /// engine writes PCM ([pcmPath]): one AAC encode makes the clean M4A, with
   /// the priming FFmpeg's encoder records (VID-21). A video then takes those
@@ -391,6 +413,7 @@ class MusicRemovalTask extends MediaTask {
     String? muxedPath,
     int? movieDurationMs,
     int audioOffsetUs = 0,
+    bool subtitles = true,
   }) => [
     if (pcmPath != null)
       [
@@ -424,13 +447,17 @@ class MusicRemovalTask extends MediaTask {
         '0:v',
         '-map',
         '1:a',
-        '-map',
-        '0:s?',
+        if (subtitles) ...['-map', '0:s?', '-c:s', 'copy'],
+        // The fonts an MKV carries for its ASS subtitles.
+        if (p.extension(muxedPath) == '.mkv') ...[
+          '-map',
+          '0:t?',
+          '-c:t',
+          'copy',
+        ],
         '-c:v',
         'copy',
         '-c:a',
-        'copy',
-        '-c:s',
         'copy',
         '-movflags',
         '+faststart',

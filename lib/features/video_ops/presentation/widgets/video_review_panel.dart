@@ -229,6 +229,10 @@ class _VideoComparisonPlayerState extends State<VideoComparisonPlayer>
 
   bool get _canPlay => _visible && _foreground;
 
+  /// The original's player and the output's, on either platform.
+  @visibleForTesting
+  List<VideoPlayback> get players => [?_before, ?_after];
+
   @override
   void initState() {
     super.initState();

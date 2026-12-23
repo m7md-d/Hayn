@@ -307,7 +307,8 @@ class _SeparateAudioResultScreenState
       if (widget.result.isVideo) {
         final saved = await GallerySaver.saveVideo(
           File(widget.result.outputPath),
-          filename: '${baseName}_no_music.mp4',
+          filename:
+              '${baseName}_no_music${p.extension(widget.result.outputPath)}',
           creationDate: DateTime.now(),
         );
         if (!mounted) return;

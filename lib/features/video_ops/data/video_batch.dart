@@ -300,6 +300,7 @@ class VideoJobTask extends VideoTask {
       soundTask = _music = MusicRemovalTask(
         input: MusicRemovalInput.video(assetId: assetId),
         saveToGallery: false,
+        forCompression: true,
       );
     }
     var succeeded = false;

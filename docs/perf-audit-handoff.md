@@ -176,6 +176,7 @@
 
 ### G3 · P0-04 · عمل خارج الحجز
 
+- **مقفل بقرار المستخدم (2026-12-23)** — لم يثبت انهيار في أي توليفة.
 - **المسار** — `lib/core/isolates/task_runner.dart`، `TaskRunner.enqueue → _start → MediaTask.run`، و`lib/core/isolates/heavy_work.dart`، `HeavyWork.run → _admit → _room` و`watch/grow`. في `android/app/src/main/kotlin/app/naqaa/hayn/MainActivity.kt`، `configureFlutterEngine`، فرع `memoryInfo`، وفي `ios/Runner/AppDelegate.swift`، `AppDelegate.didInitializeImplicitFlutterEngine`، فرع `memoryInfo` واستدعاء `os_proc_available_memory`.
 - **الدليل** — [Verified] الحد الافتراضي مهمتان داخل البوابة. عند تعذر قراءة الذاكرة يبقى العدد فقط. Android يرسل availMem وthreshold العامين. `room()` لقطة بلا حجز. مسارات مستقلة أدناه يمكنها العمل معًا. لا تثبت هذه الوقائع حدوث OOM في توليفة بعينها.
 - **الثابت والنطاق** — عالج موردًا واحدًا في جلسة. سجّل وقت الحجز وحجمه ومالك تحريره، وافصل الذاكرة عن القرص وعن جلسات codec. احتفظ بترتيب الانتظار وسحب التذاكر و`withinAdmission` للقص و`child()` لإعادة قبول JPEG و`HeavyWork.watch` للتسلسل. لا تحجز مرتين للعمل نفسه، ولا تجعل مهمة تنتظر نفسها أو تحتجز جلسة ترميز طيلة مراجعة النتيجة.
@@ -299,6 +300,7 @@
 
 ### A2 · P1-04 · إنشاء العمال لكل شريط AV1
 
+- **مقفل بقرار المستخدم (2026-12-23)** — إنشاء 48 خيطًا قيس على الماك بـ0.44 مللي ثانية للصورة.
 - **المسار** — `native/darklib/src/engine/codec/avif_dav1d.rs`، `decoder_threads → decode_rendered_rows → decode_obus → decode_with_ctx → picture_rows → Planes::rows` (~585). يتلقى مفك RD عدد عماله بصورة مستقلة.
 - **الدليل** — [Verified] ينشئ `std::thread::scope` عمالًا ويضمهم داخل حلقة أشرطة `BAND_ROWS`=256 عندما يتحقق فرع التوازي. [Calculated] صورة مفردة 4032×3024 بأربعة عمال تعني 12 شريطًا و48 إنشاءً تراكميًا. لا ينطبق الحساب على بلاطة مرّرت بخيط واحد.
 - **الثابت والنطاق** — ثبّت عمر العمال عبر الأشرطة إن أثبت D-CPU الكلفة. احتفظ بترتيب sink وعمر مؤشرات الصورة ونتيجة الفشل عند إغلاقه. لا تغيّر RD أو مصفوفة اللون أو دقة التحويل.
@@ -452,6 +454,7 @@
 
 ### R1 · P2-02 · هرم AVIF كامل على القرص
 
+- **مقفل بقرار المستخدم (2026-12-23)** — الجزء المؤثر أُصلح في IMG-69، والباقي مساحة مؤقتة تُحذف عند الإغلاق.
 - **الحالة (2026-12-20)** — أُصلحت إعادة القراءة: [IMG-69](14-ISSUES.md#img-69--p2--هرم-avif-يُقرأ-من-القرص-لبناء-كل-مستوى-r1). تقييد القرص وإيقاف البناء عند الإغلاق لم يُنفذا (يحتاجان الجسر).
 - **قرار المستخدم (2026-12-20)** — فتح `BufWriter` بـ1 MiB لكل مستوى من الهرم بالتوازي مقبول: نحو 6 MiB مؤقتة. لا يُغيَّر.
 
@@ -475,6 +478,7 @@
 
 ### P1 · P2-03 · دمج الشفافية قبل JPEG
 
+- **مقفل بقرار المستخدم (2026-12-23)** — PNG الوسيط عقد مقصود لنقل بيانات الصورة بطريقة موحدة ([10-DARKLIB](10-DARKLIB.md#png-الوسيط-عقد-مقصود)). ما تحته ملاحظة التقرير، لا مهمة.
 - **المسار** — `lib/features/image_ops/data/image_encoder.dart`، `ImageEncoder._admitted` → `lib/features/image_ops/data/alpha_flatten.dart`، `AlphaFlatten.toOpaquePng → _readable → DarkLibCore.flattenOnWhite` → `native/darklib/src/api/codec.rs`، `flatten_on_white` → `native/darklib/src/engine/codec/mod.rs`، `flatten_on_white` → `ImageEncoder._tryEncode`، JPEG المنصة.
 - **الدليل** — [Verified] يفك Rust إلى RGBA ويملأ RGB ثم يضغط PNG يُفك لإنتاج JPEG. [Calculated] أثناء الدمج 48 مليون بكسل × (4+3) = 336 MB قبل ناتج PNG. لا ينطبق على JPEG متتابع معتم.
 - **الثابت والنطاق** — مرّر RGB المدمج إلى مرمّز JPEG دون PNG عند دعم المسار. حافظ على معادلة التقريب فوق الأبيض، الاتجاه المخبوز مرة واحدة، profile الأصلي وفق سياسة SDR، والتحقق من فقد ألفا HEIC قبل الدمج. لا تغير دلالة الألفا المجهولة أو تستبدل المرمز ضمن الدفعة.
@@ -483,6 +487,9 @@
 <a id="p2"></a>
 
 ### P2 · P2-03 · سقوط القص إلى صورة كاملة
+
+- **مقفل بقرار المستخدم (2026-12-23)** — مسار نادر ولا قياس يثبت ضررًا.
+- **قرار المستخدم (2026-12-23)** — PNG الوسيط فيه عقد مقصود ([10-DARKLIB](10-DARKLIB.md#png-الوسيط-عقد-مقصود))، فلا يُستهدف.
 
 - **المسار** — `lib/features/image_ops/data/image_crop_task.dart`، `ImageCropTask.crop → _crop → NativeImageEncoder.bakeUpright` عند الحاجة، ثم `_decodeRgba → Isolate.run → transformRgba → ImageEncoder.encode` مع withinAdmission. ملفات المنصة في P4.
 - **الدليل** — [Verified] عند رفض القص الإقليمي قد تُخبز الصورة إلى PNG، ثم يفك Flutter الصورة كاملة ويصدر rawRgba. يعيد transformRgba ترميز الجزء PNG قبل مسار الوجهة. طلب grow موجود للأبعاد المعلومة. مقدار نسخ isolate يحتاج D-UI.
@@ -493,6 +500,7 @@
 
 ### P3 · P2-03 · PNG كامل بعد رفع الدقة
 
+- **مقفل بقرار المستخدم (2026-12-23)** — PNG الوسيط عقد مقصود لنقل بيانات الصورة بطريقة موحدة ([10-DARKLIB](10-DARKLIB.md#png-الوسيط-عقد-مقصود)). ما تحته ملاحظة التقرير، لا مهمة.
 - **المسار** — نهاية U1، `native/darklib/src/engine/upscale/mod.rs`، `Job::finish → png` → `lib/features/image_ops/data/image_upscaler.dart`، `ImageUpscaler._run` → `lib/features/image_ops/data/image_upscale_task.dart`، `ImageUpscaleTask.encodeUpscaled → SourceInspector.inspect → ImageEncoder.encode`. راجع `lib/features/image_ops/presentation/compress_screen.dart`، `_loadUpscaleActive/_runEncode/_apply` وإعادة استعمال `_upscaledBytes`.
 - **الدليل** — [Verified] ينبني PNG للصورة المكبرة حتى إن كانت الوجهة JPEG أو HEIC، ثم يمر إلى مفك جديد. يُستعمل أيضًا لتغيير إعدادات المعاينة دون إعادة inference. [Calculated] رفع ×2 لكل ضلع يضاعف عدد البكسلات أربع مرات، من 12 إلى 48 MP تقريبًا.
 - **الثابت والنطاق** — افصل إعادة استعمال الناتج عن وسيط النقل في فرع واحد. لا تحذف PNG النهائي المطلوب ولا تستبدله بسطح كامل يحتجز ذاكرة أعلى دون حجز. احفظ ICC ونقل metadata من الأصل وتمييز RGB المعتم وRGBA والعمق وخيار الوقت. لا تعِد تشغيل النموذج لكل تغيير جودة.
@@ -502,6 +510,7 @@
 
 ### P4 · P2-03 · جسر المنصة إلى AVIF
 
+- **مقفل بقرار المستخدم (2026-12-23)** — PNG الوسيط عقد مقصود لنقل بيانات الصورة بطريقة موحدة ([10-DARKLIB](10-DARKLIB.md#png-الوسيط-عقد-مقصود)). ما تحته ملاحظة التقرير، لا مهمة.
 - **المسار** — `lib/features/image_ops/data/image_encoder.dart`، `ImageEncoder._tryEncode` بعد تعذر التحويل المباشر → `lib/features/image_ops/data/native_image_encoder.dart`، `NativeImageEncoder.bakeUpright` → `android/app/src/main/kotlin/app/naqaa/hayn/PlatformDecoder.kt`، `PlatformDecoder.bakeUprightToFile` ثم `_readTemp`، أو `ios/Runner/AppDelegate.swift`، `ImageBaker.bakeUprightPng` → `DarkLibCore.transcode` في سلسلة A1.
 - **الدليل** — [Verified] يمر الناتج المخبوز عبر PNG قبل إعادة فكّه في Rust في هذا الفرع. يتفرع PQ AVIF في Android إلى toneMapPqAvif وHLG HEIC قد يسقط إلى HeifHlg.decodeSdr. يوجد fallback أخير لـflutter_avif.
 - **الثابت والنطاق** — استهدف مصدرًا يتطلب مفك المنصة مثل HEIC. قلّل دورة PNG مع إبقاء مساحة اللون والاتجاه وألفا HEIC ورفض التالف والعمق المطلوب والفرق بين HDR ونسخة SDR. لا تُعد ByteArrayOutputStream لكامل الصورة على Java heap ولا تتجاوز رفض DarkLibPreservationFailure.

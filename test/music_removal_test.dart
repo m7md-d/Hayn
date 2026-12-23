@@ -322,6 +322,35 @@ void main() {
     }
   });
 
+  // REV-28a: an MKV with subtitles failed at the last step, as an MP4.
+  test('an MKV stays an MKV with its subtitles and fonts', () {
+    expect(MusicRemovalTask.muxedExtension('/s/v.MKV'), '.mkv');
+    for (final other in ['/s/v.mp4', '/s/v.mov', '/s/v.webm']) {
+      expect(MusicRemovalTask.muxedExtension(other), '.mp4');
+    }
+    expect(
+      MusicRemovalTask.muxedExtension('/s/v.mkv', forCompression: true),
+      '.mp4',
+    );
+    List<String> maps(String muxed, {bool subtitles = true}) {
+      final mux = MusicRemovalTask.finishCommands(
+        pcmPath: null,
+        cleanAudioPath: '/t/a.m4a',
+        sourcePath: '/s/v.mkv',
+        muxedPath: muxed,
+        subtitles: subtitles,
+      ).single;
+      return [
+        for (final (i, arg) in mux.indexed)
+          if (arg == '-map') mux[i + 1],
+      ];
+    }
+
+    expect(maps('/t/v.mkv'), ['0:v', '1:a', '0:s?', '0:t?']);
+    expect(maps('/t/v.mp4'), ['0:v', '1:a', '0:s?']);
+    expect(maps('/t/v.mp4', subtitles: false), ['0:v', '1:a']);
+  });
+
   // N3 and N4 with FFmpeg sessions the test finishes.
   group('fallback and ownership', () {
     const ffmpeg = MethodChannel('flutter.arthenica.com/ffmpeg_kit');
