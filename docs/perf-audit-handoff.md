@@ -64,7 +64,7 @@
 - **RE** — `ravif 0.11.3/src/av1encoder.rs`، `Encoder::encode_rgba` و`encode_raw_planes` و`init_frame_3` و`encode_to_av1`. `rav1e 0.6.6/src/api/config/mod.rs`، `Config::with_threads/new_context`، و`src/api/context.rs`، `Context::new_frame`. `rayon 1.12.0`. تميّز سلسلة الفيديو المتحرك التي تستدعي rav1e مباشرة عن ravif للثابت.
 - **FB** — `flutter_rust_bridge 2.12.0` على الجانبين. `lib/src/rust/frb_generated.dart` و`native/darklib/src/frb_generated.rs` داخل Hayn. في حزمة Dart، `lib/src/third_party/flutter_foundation_serialization/write_buffer.dart`، `WriteBuffer.putUint8List/_append`. في crate، `src/thread_pool/io.rs`، `SimpleThreadPool::execute`.
 - **FF** — `ffmpeg_kit_flutter_new_min 3.6.2`، FFmpeg 8.1.2 حسب الحزمة. `lib/ffprobe_kit.dart`، `FFprobeKit.executeWithArgumentsAsync` و`lib/ffmpeg_kit.dart`، `FFmpegKit.executeWithArgumentsAsync/cancel`. سجّل إصدار المحرك المحمّل عند القياس.
-- **منصات** — `androidx.media3:media3-transformer` و`media3-effect` بالإصدار 1.9.2، `com.google.ai.edge.litert:litert` و`litert-gpu` بالإصدار 2.3.2. `flutter_avif 3.1.0`، `photo_manager 3.9.0`، `flutter_image_compress 2.4.0`، Dart `image 4.8.0`، Rust `image 0.25.10`، `libwebp-sys 0.9.6`، `mozjpeg-sys 2.2.3`. لا تغيّر التثبيت ضمن إصلاح أداء موضعي.
+- **منصات** — `androidx.media3:media3-transformer` و`media3-effect` بالإصدار 1.11.2 (كان 1.9.2 حتى 2026-12-23)، `com.google.ai.edge.litert:litert` و`litert-gpu` بالإصدار 2.3.2. `flutter_avif 3.1.0`، `photo_manager 3.9.0`، `flutter_image_compress 2.4.0`، Dart `image 4.8.0`، Rust `image 0.25.10`، `libwebp-sys 0.9.6`، `mozjpeg-sys 2.2.3`. لا تغيّر التثبيت ضمن إصلاح أداء موضعي.
 
 ## Self-Audit Warnings
 

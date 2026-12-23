@@ -93,10 +93,11 @@ dependencies {
     // (BitmapFactory ignores orientation). androidx works on all minSdk levels.
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     // Video compression with the hardware encoders (VideoCompressor, docs/27
-    // §5). Same version as the ExoPlayer video_player_android ships (1.9.2),
-    // which is why it adds only ~138 KB; keep them in step.
-    implementation("androidx.media3:media3-transformer:1.9.2")
-    implementation("androidx.media3:media3-effect:1.9.2")
+    // §5). This also lifts the ExoPlayer that video_player_android ships
+    // (1.9.2) to the same version, so nothing is there twice. 1.11.0 fixed
+    // saturated PQ colours turning black in SDR (VID-58).
+    implementation("androidx.media3:media3-transformer:1.11.2")
+    implementation("androidx.media3:media3-effect:1.11.2")
     // On-device music removal (TIGER-DnR, docs/29): LiteRT CompiledModel API
     // with automatic NPU -> GPU -> XNNPACK CPU fallback.
     implementation("com.google.ai.edge.litert:litert:2.3.2")
