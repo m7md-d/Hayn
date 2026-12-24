@@ -456,6 +456,7 @@ struct SpeedTweaks {
     pub sgr_complexity_full: Option<bool>,
     pub use_satd_subpel: Option<bool>,
     pub inter_tx_split: Option<bool>,
+    pub fast_still: bool,
     pub fine_directional_intra: Option<bool>,
     pub complex_prediction_modes: Option<bool>,
     pub partition_range: Option<(u8, u8)>,
@@ -480,6 +481,9 @@ impl SpeedTweaks {
                 _ => (16, 16),
             }),
 
+            // Hayn EXP-002: rav1e's own search at 9 and 10 took over twice the
+            // work for larger files. The block sizes above are not used then.
+            fast_still: speed >= 9,
             complex_prediction_modes: Some(speed <= 1), // 2x-3x slower, 2% better
             sgr_complexity_full: Some(speed <= 2), // 15% slower, barely improves anything -/+1%
 
@@ -520,6 +524,7 @@ impl SpeedTweaks {
         let mut speed_settings = SpeedSettings::from_preset(self.speed_preset);
 
         speed_settings.multiref = false;
+        speed_settings.prediction.fast_still = self.fast_still;
         speed_settings.rdo_lookahead_frames = 1;
         speed_settings.scene_detection_mode = SceneDetectionSpeed::None;
         speed_settings.motion.include_near_mvs = false;

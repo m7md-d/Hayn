@@ -97,6 +97,50 @@ fn the_fastest_ten_bit_encode_keeps_the_last_rows() {
     assert!(last < 1.5 * above, "{last:.1} against {above:.1} above");
 }
 
+/// Hayn EXP-002: the fast speeds split a block that the picture's edge cuts
+/// until it fits. A size that breaks that shifts everything coded after it.
+#[test]
+fn the_fast_speeds_keep_pictures_of_any_size() {
+    let photo = codec::decode(&fixture("seine_sdr_gainmap_srgb.jpg"), None).unwrap();
+    let sizes = [
+        (1, 1),
+        (7, 5),
+        (9, 17),
+        (31, 33),
+        (65, 127),
+        (130, 66),
+        (257, 71),
+    ];
+    for (width, height) in sizes {
+        let rows = photo.rgba.chunks_exact(photo.width as usize * 4);
+        let img = Decoded {
+            width,
+            height,
+            rgba: rows
+                .take(height as usize)
+                .flat_map(|row| &row[..width as usize * 4])
+                .copied()
+                .collect(),
+        };
+        for (speed, depth) in [(9, 8), (9, 10), (10, 8), (10, 10)] {
+            let target = Target::AvifAt {
+                quality: 80,
+                depth: Some(depth),
+                speed,
+            };
+            let shown = codec::decode(&codec::encode(&img, target).unwrap(), None).unwrap();
+            assert_eq!((shown.width, shown.height), (width, height));
+            let pairs = img.rgba.iter().zip(&shown.rgba);
+            let off: usize = pairs.map(|(a, b)| a.abs_diff(*b) as usize).sum();
+            let mean = off as f64 / img.rgba.len() as f64;
+            assert!(
+                mean < 6.0,
+                "{width}x{height} speed {speed} {depth} bits: {mean:.1}"
+            );
+        }
+    }
+}
+
 #[test]
 fn unreadable_is_zero() {
     assert_eq!(inspect(b"not an image at all").bit_depth, 0);

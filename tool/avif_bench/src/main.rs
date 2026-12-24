@@ -1,7 +1,8 @@
 //! Bench of DarkLib's AVIF path (docs/avif-research/BASELINE.md).
 //!
 //!   avif_bench corpus <dir>                 build and check the test images
-//!   avif_bench run <dir> <out.csv> [name]   measure (only images named so)
+//!   avif_bench run <dir> <out.csv> [name [speed]]
+//!                                           measure (only images named so)
 //!   avif_bench compare <old.csv> <new.csv>  deltas, and BD-rate over quality
 //!
 //! Every measurement runs in a process of its own (`child`), so its peak
@@ -32,8 +33,9 @@ fn main() -> Res<()> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
         ["corpus", dir] => corpus(Path::new(dir)),
-        ["run", dir, out] => run(Path::new(dir), out, ""),
-        ["run", dir, out, only] => run(Path::new(dir), out, only),
+        ["run", dir, out] => run(Path::new(dir), out, "", ""),
+        ["run", dir, out, only] => run(Path::new(dir), out, only, ""),
+        ["run", dir, out, only, speed] => run(Path::new(dir), out, only, speed),
         ["compare", old, new] => compare(old, new),
         ["child", op, input, output, quality, speed, depth, runs] => child(
             op,
@@ -45,7 +47,8 @@ fn main() -> Res<()> {
             runs.parse()?,
         ),
         _ => Err(
-            "usage: avif_bench corpus <dir> | run <dir> <csv> [name] | compare <csv> <csv>".into(),
+            "usage: avif_bench corpus <dir> | run <dir> <csv> [name [speed]] | compare <csv> <csv>"
+                .into(),
         ),
     }
 }
@@ -369,7 +372,8 @@ fn spawn(
     Ok(String::from_utf8(out.stdout)?.trim().to_string())
 }
 
-fn run(dir: &Path, csv: &str, only: &str) -> Res<()> {
+fn run(dir: &Path, csv: &str, only: &str, only_speed: &str) -> Res<()> {
+    let timed = |speed: u8| only_speed.is_empty() || only_speed == speed.to_string();
     let work = std::env::temp_dir().join(format!("avif_bench_{}", std::process::id()));
     std::fs::create_dir_all(&work)?;
     let mut table = format!("{HEADER}\n");
@@ -397,7 +401,7 @@ fn run(dir: &Path, csv: &str, only: &str) -> Res<()> {
             [80, 9, 10],
             [80, 10, 10],
         ];
-        for [quality, speed, depth] in settings {
+        for [quality, speed, depth] in settings.into_iter().filter(|s| timed(s[1])) {
             let (avif, back) = (work.join("out.avif"), work.join("back.raw"));
             let runs = if speed == 4 { 1 } else { 3 };
             let cost = spawn("encode", &raw, &avif, [quality, speed, depth], runs)?;
@@ -510,7 +514,9 @@ fn compare(old: &str, new: &str) -> Res<()> {
     let column = |name| HEADER.split(',').position(|h| h == name).expect("a column");
     let num = |row: &[String], name| row[column(name)].parse::<f64>().ok();
     let mut text = String::from("| image | op | q | speed | bits | time | CPU | instr | peak MB | size | SSIMU2 | bytes |\n|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|---|\n");
-    let mut curves: BTreeMap<&str, [Vec<(f64, f64)>; 2]> = BTreeMap::new();
+    const SCORES: [&str; 3] = ["ssimu2", "ssim", "psnr"];
+    let mut curves: BTreeMap<&str, [[Vec<(f64, f64)>; 2]; 3]> = BTreeMap::new();
+    let mut costs: BTreeMap<(&str, u8), Vec<[f64; 3]>> = BTreeMap::new();
     for (key, a) in &old {
         let Some(b) = new.get(key) else { continue };
         let pct = |name| match (num(a, name), num(b, name)) {
@@ -544,28 +550,54 @@ fn compare(old: &str, new: &str) -> Res<()> {
             pct("bytes"),
             diff("ssimu2"),
         )?;
+        let ratio = |name| Some(num(b, name)? / num(a, name)?);
+        if let (Some(ms), Some(cpu), Some(instr)) = (ratio("ms"), ratio("cpu_ms"), ratio("ginstr"))
+        {
+            costs
+                .entry((&key.1, key.3))
+                .or_default()
+                .push([ms, cpu, instr]);
+        }
         if key.1 == "encode" && (key.3, key.4) == (9, 8) {
-            let point = |r: &[String]| Some((num(r, "ssimu2")?, num(r, "bytes")?.ln()));
-            if let (Some(x), Some(y)) = (point(a), point(b)) {
-                let c = curves.entry(&key.0).or_default();
-                c[0].push(x);
-                c[1].push(y);
+            for (score, c) in SCORES.iter().zip(curves.entry(&key.0).or_default()) {
+                let point = |r: &[String]| Some((num(r, score)?, num(r, "bytes")?.ln()));
+                if let (Some(x), Some(y)) = (point(a), point(b)) {
+                    c[0].push(x);
+                    c[1].push(y);
+                }
             }
         }
     }
-    println!("{text}\nBD-rate at speed 9, 8 bits, over SSIMULACRA2 (negative: smaller at equal quality)\n");
-    let mut all = Vec::new();
-    for (name, [a, b]) in curves {
-        if let Some(rate) = metrics::bd_rate(a, b) {
-            println!("- {name}: {rate:+.2}%");
-            all.push(rate);
-        }
-    }
-    if !all.is_empty() {
+    println!("{text}\n| op, speed | time | CPU | instr |\n|---|--:|--:|--:|");
+    for ((op, speed), ratios) in costs {
+        let mean = |i: usize| {
+            let logs: f64 = ratios.iter().map(|r| r[i].ln()).sum();
+            ((logs / ratios.len() as f64).exp() - 1.0) * 100.0
+        };
         println!(
-            "- mean: {:+.2}%",
-            all.iter().sum::<f64>() / all.len() as f64
+            "| {op} {speed} | {:+.1}% | {:+.1}% | {:+.1}% |",
+            mean(0),
+            mean(1),
+            mean(2)
         );
     }
+    println!("\nBD-rate at speed 9, 8 bits (negative: smaller at equal quality)\n");
+    println!("| image | SSIMU2 | SSIM | PSNR |\n|---|--:|--:|--:|");
+    let mut sums = [(0.0, 0); 3];
+    for (name, scores) in curves {
+        let mut row = format!("| {name} |");
+        for ([a, b], sum) in scores.into_iter().zip(&mut sums) {
+            match metrics::bd_rate(a, b) {
+                Some(rate) => {
+                    write!(row, " {rate:+.2}% |")?;
+                    *sum = (sum.0 + rate, sum.1 + 1);
+                }
+                None => row += " — |",
+            }
+        }
+        println!("{row}");
+    }
+    let mean = sums.map(|(sum, n)| format!("{:+.2}%", sum / f64::from(n.max(1))));
+    println!("| **mean** | {} |", mean.join(" | "));
     Ok(())
 }

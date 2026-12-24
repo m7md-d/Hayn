@@ -3511,7 +3511,19 @@ fn encode_tile<'a, T: Pixel>(
         tile_bo.0.y + BlockSize::BLOCK_64X64.height_mi() > ts.mi_height;
 
       // Encode SuperBlock
-      if fi.config.speed_settings.partition.encode_bottomup
+      if fi.config.speed_settings.prediction.fast_still
+        && fi.frame_type == FrameType::KEY
+      {
+        crate::still::encode_superblock(
+          fi,
+          ts,
+          &mut cw,
+          &mut sbs_qe.w_pre_cdef,
+          &mut sbs_qe.w_post_cdef,
+          tile_bo,
+          &mut enc_stats,
+        );
+      } else if fi.config.speed_settings.partition.encode_bottomup
         || is_straddle_sbx
         || is_straddle_sby
       {

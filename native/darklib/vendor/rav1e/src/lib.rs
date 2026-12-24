@@ -108,6 +108,7 @@ mod recon_intra;
 mod scan_order;
 mod segmentation;
 mod stats;
+mod still;
 #[doc(hidden)]
 pub mod tiling;
 mod token_cdfs;

@@ -597,7 +597,7 @@ fn supersample_chroma_bsize(
   }
 }
 
-type IntraEdgeBuffer<T> = Aligned<[MaybeUninit<T>; 4 * MAX_TX_SIZE + 1]>;
+pub type IntraEdgeBuffer<T> = Aligned<[MaybeUninit<T>; 4 * MAX_TX_SIZE + 1]>;
 
 #[cfg(any(test, feature = "bench"))]
 type IntraEdgeMock<T> = Aligned<[T; 4 * MAX_TX_SIZE + 1]>;

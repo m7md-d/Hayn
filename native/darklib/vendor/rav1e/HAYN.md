@@ -12,6 +12,10 @@ so `grep -rn Hayn src` lists them.
 
 - `encoder.rs`: the estimated rate of a 10-bit block is looked up at the 8-bit
   scale of its table (IMG-79).
+- `still.rs` (new file, EXP-002): the modes and block sizes of a key frame
+  chosen by prediction error, each block coded once. Off unless
+  `speed_settings.prediction.fast_still` is set, which ravif does at speeds 9
+  and 10; the call is in `encode_tile`.
 
 **Upstream's own tests** run in this directory with
 `cargo test --release --no-default-features --features asm,threading`.
