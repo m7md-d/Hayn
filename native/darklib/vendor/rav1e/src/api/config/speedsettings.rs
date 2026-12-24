@@ -102,6 +102,7 @@ impl Default for SpeedSettings {
         prediction_modes: PredictionModesSetting::ComplexAll,
         fine_directional_intra: true,
         fast_still: false,
+        fast_inter: false,
       },
       motion: MotionSpeedSettings {
         include_near_mvs: true,
@@ -282,6 +283,10 @@ pub struct PredictionSpeedSettings {
   /// Choose the modes and block sizes of key frames by prediction error alone
   /// and code each block once (Hayn, `still.rs`).
   pub fast_still: bool,
+
+  /// In frames with references, code only the two motions and the few intra
+  /// modes that predict best, not every one there is (Hayn, EXP-011).
+  pub fast_inter: bool,
 }
 
 /// Range of block sizes to use.

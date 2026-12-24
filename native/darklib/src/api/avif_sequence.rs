@@ -407,6 +407,16 @@ fn unorm(value: f32) -> u8 {
     (value.round() as i32).clamp(0, 255) as u8
 }
 
+/// rav1e's preset, choosing by prediction error what it would code to compare
+/// (EXP-011). Key frames too at the fastest speed: its preset has one block
+/// size, which makes drawings and text 40% larger; the others gain nothing.
+fn speed_settings(speed: u8) -> SpeedSettings {
+    let mut settings = SpeedSettings::from_preset(speed);
+    settings.prediction.fast_inter = speed >= 8;
+    settings.prediction.fast_still = speed >= 10;
+    settings
+}
+
 /// One rav1e encoder and the IVF file its packets go to.
 struct Stream {
     context: Context<u8>,
@@ -447,7 +457,7 @@ impl Stream {
             // rav1e shares a frame's work between tiles only. Four cost 1 to
             // 3% in size on real video and take under half the time (ANIM-20).
             tiles: s.threads as usize,
-            speed_settings: SpeedSettings::from_preset(s.speed),
+            speed_settings: speed_settings(s.speed),
             ..Default::default()
         };
         let context = Config::new()

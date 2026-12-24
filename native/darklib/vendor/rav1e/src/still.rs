@@ -8,7 +8,10 @@
 //! only predicted, and scored by the Hadamard transform of what it leaves
 //! (SATD) plus the price of naming it. The block is then coded once.
 //!
-//! Invariants:
+//! In an animation's other frames the same decision proposes the intra modes
+//! that compete with motion (`intra_choices`, EXP-011).
+//!
+//! Invariants of `encode_tile`:
 //! - The frame has one CDEF strength and no loop restoration.
 //! - Decisions read reconstructed neighbours, so blocks are decided and coded
 //!   in bitstream order. Nothing is rolled back.
@@ -29,12 +32,17 @@ use crate::stats::EncoderStats;
 use crate::tiling::*;
 use crate::transform::*;
 use crate::util::*;
+use arrayvec::ArrayVec;
 
 // Fitted by BD-rate (SSIMULACRA2, SSIM, PSNR) on the pictures of
 // `tool/avif_bench`; the best is flat around each.
 
 /// What a block costs beside its residual, in bits.
 const BLOCK_BITS: f64 = 6.0;
+/// The same in an animation. Video is smooth with faint noise, which splitting
+/// predicts well from the source but not from its reconstruction: key frames
+/// came out up to 40% larger at 6.
+const BLOCK_BITS_MOVING: f64 = 40.0;
 /// What the signs and sizes of the two chroma-from-luma slopes cost, in bits.
 const SLOPE_BITS: f64 = 5.0;
 /// SATD measures 8×8 pieces whatever the block. A larger transform codes a
@@ -172,7 +180,9 @@ fn plan_block<T: Pixel>(
     return 0.0;
   }
   // The least a block costs beside its residual.
-  let naming = fi.me_lambda * BLOCK_BITS;
+  let bits =
+    if fi.sequence.still_picture { BLOCK_BITS } else { BLOCK_BITS_MOVING };
+  let naming = fi.me_lambda * bits;
   let whole = if fits(ts, bsize, bo) {
     let weight = match bsize {
       BlockSize::BLOCK_32X32 => WEIGHT_32,
@@ -263,7 +273,7 @@ fn encode_block<T: Pixel>(
   cw.bc.blocks.set_segmentation_idx(bo, bsize, segment);
   let tx_size = max_txsize_rect_lookup[bsize as usize];
   let (luma, delta, left_y) =
-    decide_luma(fi, ts, cw, bsize, bo, tx_size, plan);
+    decide_luma(fi, ts, cw, bsize, bo, tx_size, plan.direction(bsize, bo));
   let (chroma, slopes, left_uv) =
     decide_chroma(fi, ts, cw, bsize, bo, (luma, delta));
   let angles =
@@ -294,6 +304,39 @@ fn encode_block<T: Pixel>(
     true,
     Some(stats),
   );
+}
+
+/// Luma mode, chroma mode, angles and slopes.
+pub type IntraChoice = (PredictionMode, PredictionMode, AngleDelta, CFLParams);
+
+/// The intra modes worth coding to compare with the best motion of a block:
+/// the one its SATD picks, that with chroma following luma, and the two flat
+/// ones. SATD alone picks badly in video, whose noise it counts and the
+/// quantizer drops.
+pub fn intra_choices<T: Pixel>(
+  fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>, cw: &ContextWriter,
+  bsize: BlockSize, bo: TileBlockOffset,
+) -> ArrayVec<IntraChoice, 4> {
+  let area = Area::BlockStartingAt { bo: bo.0 };
+  let source = ts.input_tile.planes[0].subregion(area);
+  let width = bsize.width().min(source.rect().width);
+  let height = bsize.height().min(source.rect().height);
+  let direction =
+    Tensor::of((0..height).map(|y| &source[y][..width])).direction();
+
+  let tx_size = max_txsize_rect_lookup[bsize as usize];
+  let (luma, y, _) = decide_luma(fi, ts, cw, bsize, bo, tx_size, direction);
+  let (chroma, slopes, _) = decide_chroma(fi, ts, cw, bsize, bo, (luma, y));
+  let mut choices = ArrayVec::new();
+  let uv = if chroma == luma { y } else { 0 };
+  choices.push((luma, chroma, AngleDelta { y, uv }, slopes));
+  if chroma != luma {
+    choices.push((luma, luma, AngleDelta { y, uv: y }, CFLParams::default()));
+  }
+  for flat in [PredictionMode::DC_PRED, PredictionMode::SMOOTH_PRED] {
+    choices.push((flat, flat, AngleDelta::default(), CFLParams::default()));
+  }
+  choices
 }
 
 /// The price in SATD units of a symbol with probability `p` of 512.
@@ -369,16 +412,21 @@ impl Tensor {
 
 fn decide_luma<T: Pixel>(
   fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>, cw: &ContextWriter,
-  bsize: BlockSize, bo: TileBlockOffset, tx_size: TxSize, plan: &Plan,
+  bsize: BlockSize, bo: TileBlockOffset, tx_size: TxSize,
+  direction: Option<(PredictionMode, i8)>,
 ) -> (PredictionMode, i8, u32) {
   let lambda = fi.me_lambda;
-  let odds = cdf_to_pdf(cw.get_cdf_intra_mode_kf(bo));
+  let odds = cdf_to_pdf(if fi.frame_type.has_inter() {
+    cw.get_cdf_intra_mode(bsize)
+  } else {
+    cw.get_cdf_intra_mode_kf(bo)
+  });
   let mut edges = Aligned::uninit_array();
   let edges = intra_edges(fi, ts, &mut edges, 0, bsize, bo, tx_size);
   RAV1E_INTRA_MODES[..LUMA_MODES]
     .iter()
     .map(|&mode| (mode, 0))
-    .chain(plan.direction(bsize, bo))
+    .chain(direction)
     .map(|(mode, delta)| {
       let mut bits = price(odds[mode as usize], lambda);
       if mode.is_directional() {

@@ -15,7 +15,10 @@ so `grep -rn Hayn src` lists them.
 - `still.rs` (new file, EXP-002): the modes and block sizes of a key frame
   chosen by prediction error, each block coded once. Off unless
   `speed_settings.prediction.fast_still` is set, which ravif does at speeds 9
-  and 10; the call is in `encode_tile_group`.
+  and 10 and `avif_sequence.rs` at 10; the call is in `encode_tile_group`.
+- `rdo.rs` (EXP-011): under `speed_settings.prediction.fast_inter`, which
+  `avif_sequence.rs` sets, a frame with references codes two motions and the
+  intra modes of `still.rs`' `intra_choices` to compare, not all there are.
 - Work whose result nothing read (EXP-003): the loop filters are not applied to
   a still picture's reconstruction, which `Packet::rec` then leaves out, and no
   smaller planes or motion statistics are made for it; `rdo_loop_decision`

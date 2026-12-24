@@ -821,7 +821,7 @@ fn luma_chroma_mode_rdo<T: Pixel>(
   mvs: [MotionVector; 2], ref_frames: [RefType; 2],
   mode_set_chroma: &[PredictionMode], luma_mode_is_intra: bool,
   mode_context: usize, mv_stack: &ArrayVec<CandidateMV, 9>,
-  angle_delta: AngleDelta,
+  angle_delta: AngleDelta, cfl: CFLParams,
 ) {
   let PlaneConfig { xdec, ydec, .. } = ts.input.planes[1].cfg;
 
@@ -877,8 +877,9 @@ fn luma_chroma_mode_rdo<T: Pixel>(
         }
 
         // TODO(yushin): luma and chroma would have different decision based on chroma format
-        let need_recon_pixel =
-          luma_mode_is_intra && tx_size.block_size() != bsize;
+        let need_recon_pixel = luma_mode_is_intra
+          && (tx_size.block_size() != bsize
+            || chroma_mode == PredictionMode::UV_CFL_PRED);
 
         encode_block_pre_cdef(&fi.sequence, ts, cw, wr, bsize, tile_bo, skip);
         let (has_coeff, tx_dist) = encode_block_post_cdef(
@@ -894,7 +895,7 @@ fn luma_chroma_mode_rdo<T: Pixel>(
           bsize,
           tile_bo,
           skip,
-          CFLParams::default(),
+          cfl,
           tx_size,
           tx_type,
           mode_context,
@@ -926,6 +927,7 @@ fn luma_chroma_mode_rdo<T: Pixel>(
           best.rd_cost = rd;
           best.pred_mode_luma = luma_mode;
           best.pred_mode_chroma = chroma_mode;
+          best.pred_cfl_params = cfl;
           best.angle_delta = angle_delta;
           best.ref_frames = ref_frames;
           best.mvs = mvs;
@@ -996,7 +998,33 @@ pub fn rdo_mode_decision<T: Pixel>(
   let is_chroma_block =
     has_chroma(tile_bo, bsize, xdec, ydec, fi.sequence.chroma_sampling);
 
-  if !best.skip {
+  let fast = fi.frame_type.has_inter()
+    && fi.config.speed_settings.prediction.fast_inter;
+  if !best.skip && fast {
+    for (luma, chroma, angles, cfl) in
+      crate::still::intra_choices(fi, ts, cw, bsize, tile_bo)
+    {
+      luma_chroma_mode_rdo(
+        luma,
+        fi,
+        bsize,
+        tile_bo,
+        ts,
+        cw,
+        rdo_type,
+        &cw_checkpoint,
+        &mut best,
+        [MotionVector::default(); 2],
+        [INTRA_FRAME, NONE_FRAME],
+        &[chroma],
+        true,
+        0,
+        &ArrayVec::new(),
+        angles,
+        cfl,
+      );
+    }
+  } else if !best.skip {
     best = intra_frame_rdo_mode_decision(
       fi,
       ts,
@@ -1010,7 +1038,11 @@ pub fn rdo_mode_decision<T: Pixel>(
     );
   }
 
-  if best.pred_mode_luma.is_intra() && is_chroma_block && bsize.cfl_allowed() {
+  if !fast
+    && best.pred_mode_luma.is_intra()
+    && is_chroma_block
+    && bsize.cfl_allowed()
+  {
     cw.bc.blocks.set_segmentation_idx(tile_bo, bsize, best.sidx);
 
     let chroma_mode = PredictionMode::UV_CFL_PRED;
@@ -1270,10 +1302,13 @@ fn inter_frame_rdo_mode_decision<T: Pixel>(
     }
   }
 
+  let fast = fi.config.speed_settings.prediction.fast_inter;
   let num_modes_rdo = if fi.config.speed_settings.prediction.prediction_modes
     >= PredictionModesSetting::ComplexAll
   {
     inter_mode_set.len()
+  } else if fast {
+    2
   } else {
     9 // This number is determined by AWCY test
   };
@@ -1362,6 +1397,16 @@ fn inter_frame_rdo_mode_decision<T: Pixel>(
     sorted.sort_by_key(|((_mode, _i), _mvs, satd)| *satd);
   }
 
+  if fast {
+    // Several modes often name one motion; the two tries go to different ones.
+    let mut tried = ArrayVec::<_, 20>::new();
+    sorted.retain(|&mut ((_mode, i), mvs, _satd)| {
+      let new = !tried.contains(&(i, mvs));
+      tried.push((i, mvs));
+      new
+    });
+  }
+
   sorted.iter().take(num_modes_rdo).for_each(
     |&((luma_mode, i), mvs, _satd)| {
       let mode_set_chroma = ArrayVec::from([luma_mode]);
@@ -1383,6 +1428,7 @@ fn inter_frame_rdo_mode_decision<T: Pixel>(
         mode_contexts[i],
         &mv_stacks[i],
         AngleDelta::default(),
+        CFLParams::default(),
       );
     },
   );
@@ -1532,6 +1578,7 @@ fn intra_frame_rdo_mode_decision<T: Pixel>(
       0,
       &ArrayVec::<CandidateMV, 9>::new(),
       AngleDelta::default(),
+      CFLParams::default(),
     );
   });
 
@@ -1566,6 +1613,7 @@ fn intra_frame_rdo_mode_decision<T: Pixel>(
           0,
           &mv_stack,
           AngleDelta { y, uv },
+          CFLParams::default(),
         );
       }
       best.angle_delta

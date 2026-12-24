@@ -2,6 +2,7 @@
 // The coded samples are pinned: the same bytes on every device, since a frame
 // is split into the same four tiles on all (ANIM-20). Before the tiles they
 // were byte for byte what flutter_avif (libavif 0.11.1 + rav1e 0.6.6) wrote.
+// Last changed by EXP-011 (docs/avif-research), half the work a frame.
 // Also checks structure and progress, and prints time and peak memory.
 // Rust optimised in a debug build:
 //   CARGO_PROFILE_DEV_OPT_LEVEL=3 flutter test integration_test/avif_sequence_encode_test.dart -d <device>
@@ -38,8 +39,8 @@ const _cases = [
     frames: 30,
     alpha: false,
     samples:
-        '7acbe23e588c39b6f4d63d2d76fd4d83 07d030f51c827e7f53159610bc51f201',
-    fast: '6444f5b886f9d3d98b85715f2b36bdde dce5ee6b5aa363e6c6419590ad537880',
+        '1842139606aa11f60624c8ae4f140f4e 1e225017fdcf33169fd400e5c4f5431d',
+    fast: '66da7ffdf1931c72d4214e814b4b4229 22bd6e5e878bec0c45efe6c1eef3cba5',
   ),
   (
     name: 'sticker',
@@ -48,8 +49,8 @@ const _cases = [
     frames: 20,
     alpha: true,
     samples:
-        '03caea923baaeef5978c4a005df46b73 0f5562a237bd1816f7a5e643c7182ae4',
-    fast: '1217871084d9b8f11f9c324a35f335e4 750481f2a37fdbe4cbc0b3838ca2cf34',
+        '64da5e1fc5e4f5ce2f38e3392a5cf0f0 0f5562a237bd1816f7a5e643c7182ae4',
+    fast: 'a5b6695b534cecf5fa22703cf0a680ea 12f0050aa9f2c8a107757428a49807a5',
   ),
   (
     name: 'hd',
@@ -58,8 +59,8 @@ const _cases = [
     frames: 20,
     alpha: false,
     samples:
-        '382bb5b324a921c42cfd4612f22d262a 5cf1ccf58502c3b9b91959970b3613af',
-    fast: '63a0a8c559cee30766bb4a97a2e2781b 30db6b86639dfb65d8b1dd2af677b22a',
+        '83d341f71d41e0f9ad14e02b1b852e02 074362d00a225b8f4a0769350271ecdb',
+    fast: 'd150febdb2212ff2fda51e60b60ad70d 06482a31a4b80a3375fd4ad461124dfa',
   ),
 ];
 
