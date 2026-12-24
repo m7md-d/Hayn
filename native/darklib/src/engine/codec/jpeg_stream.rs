@@ -32,6 +32,9 @@ use super::{huffman, MAX_DECODE_PIXELS};
 use crate::engine::error::{DarkError, Result};
 use crate::engine::metadata::{exif, xmp};
 
+/// libjpeg's `JPEG_MAX_DIMENSION`: it opens no longer side (IMG-88).
+const MAX_SIDE: usize = 65_500;
+
 /// How the re-encode runs. Restart markers let the Huffman pass spread over
 /// threads; without them the scan matches libjpeg's `optimize_coding` byte for
 /// byte, at the cost of one thread.
@@ -190,6 +193,9 @@ impl Layout {
         }
         if width as u64 * height as u64 > MAX_DECODE_PIXELS {
             return Err(DarkError::TooLarge);
+        }
+        if width.max(height) > MAX_SIDE {
+            return Err(DarkError::Unsupported("jpeg_side"));
         }
         let primary_end = primary_end(b, scan)?;
         Ok(Layout {
@@ -981,6 +987,18 @@ mod tests {
         assert!(reencode(&bad, 80).is_err());
         // No EOI at all.
         assert!(reencode(&src[..s.primary_end - 2], 80).is_err());
+    }
+
+    #[test]
+    fn a_side_libjpeg_does_not_open_is_not_taken() {
+        let base = source(64, 48, 3, false);
+        let at = base.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+        for (height, taken) in [(65_500u16, true), (65_501, false)] {
+            let mut tall = base.clone();
+            tall[at + 5..at + 7].copy_from_slice(&height.to_be_bytes());
+            assert_eq!(JpegRows::takes(&tall), taken, "{height}");
+            assert_eq!(JpegRows::open(tall).is_ok(), taken, "{height}");
+        }
     }
 
     #[test]

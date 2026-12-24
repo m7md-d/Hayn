@@ -98,13 +98,17 @@ class ImageUpscaleTask extends MediaTask {
 
   /// The file the enlarging writes and the work that writes it, this task's
   /// from the start: a cancel ends [run] before it takes the result (IMG-86).
+  /// The future holds the enlarged photo, so it goes with it.
   File? _output;
   Future<void>? _enlarging;
 
   /// Whether the preview's encode or upscaled pixels are still held (L1).
   @visibleForTesting
   bool get holdsPayload =>
-      _precomputed != null || _upscaledBytes != null || _upscaledFile != null;
+      _precomputed != null ||
+      _upscaledBytes != null ||
+      _upscaledFile != null ||
+      _enlarging != null;
 
   @override
   final String id = 'upscale-${DateTime.now().microsecondsSinceEpoch}';
@@ -383,6 +387,7 @@ class ImageUpscaleTask extends MediaTask {
         _enlarging = done;
         yield* progress.stream;
         upscaledPng = await done;
+        _enlarging = null;
         if (output != null && upscaledPng != null) {
           _upscaledFile = await LargeUpscale.read(output);
         }
@@ -525,9 +530,11 @@ class ImageUpscaleTask extends MediaTask {
     final file = _upscaledFile;
     _upscaledFile = null;
     await file?.delete();
+    final enlarging = _enlarging;
+    _enlarging = null;
     if (_output case final output?) {
       // A cancelled one stops after its tile; until then it writes the file.
-      await _enlarging;
+      await enlarging;
       await AppTempCleanup.deleteFileIfExists(output.path);
     }
   }

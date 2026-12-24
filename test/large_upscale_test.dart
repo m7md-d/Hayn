@@ -272,6 +272,7 @@ void main() {
     _Job.next.complete();
     await ended;
     await cleaned;
+    expect(task.holdsPayload, isFalse, reason: 'the history keeps the task');
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(temp.listSync(), isEmpty);
   });
