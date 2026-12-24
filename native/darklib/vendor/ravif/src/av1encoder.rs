@@ -498,7 +498,9 @@ impl SpeedTweaks {
             // 4px blocks disabled at 5
 
             fine_directional_intra: Some(speed <= 6),
-            fast_deblock: Some(speed >= 7 && !high_quality), // mixed bag?
+            // Hayn EXP-005: `high_quality` holds below quality 80, not above it.
+            // With `fast_still` the full search there was no better.
+            fast_deblock: Some(speed >= 9 || speed >= 7 && !high_quality), // mixed bag?
 
             // 8px blocks disabled at 8
             lrf: Some(low_quality && speed <= 8), // hardly any help for hi-q images. recovers some q at low quality
@@ -516,7 +518,8 @@ impl SpeedTweaks {
                 3 => 512,
                 4 => 256,
                 _ => 128,
-            } * if high_quality { 2 } else { 1 },
+            // Hayn EXP-005: files of small pictures 1-2% smaller at 256.
+            } * if high_quality || speed >= 9 { 2 } else { 1 },
         }
     }
 
@@ -582,7 +585,15 @@ fn rav1e_config(p: &Av1EncodeConfig) -> Config {
         let threads = p.threads.unwrap_or_else(rayon::current_num_threads);
         threads.min((p.width * p.height) / (p.speed.min_tile_size as usize).pow(2))
     };
-    let speed_settings = p.speed.speed_settings();
+    let mut speed_settings = p.speed.speed_settings();
+    let mut quantizer = p.quantizer;
+    // Hayn EXP-006: alpha is a mask, not a thing to look at.
+    if p.speed.fast_still && p.chroma_sampling != ChromaSampling::Cs400 {
+        speed_settings.transform.quant_matrices = true;
+        // The matrices widen most steps. A sixteenth less keeps a quality's
+        // SSIMULACRA2 where it was.
+        quantizer -= quantizer / 16;
+    }
     let cfg = Config::new()
         .with_encoder_config(EncoderConfig {
         width: p.width,
@@ -604,8 +615,8 @@ fn rav1e_config(p: &Av1EncodeConfig) -> Config {
         max_key_frame_interval: 0,
         reservoir_frame_delay: None,
         low_latency: false,
-        quantizer: p.quantizer,
-        min_quantizer: p.quantizer as _,
+        quantizer,
+        min_quantizer: quantizer as _,
         bitrate: 0,
         tune: Tune::Psychovisual,
         tile_cols: 0,
@@ -684,4 +695,3 @@ fn encode_to_av1<P: rav1e::Pixel>(p: &Av1EncodeConfig, init: impl FnOnce(&mut Fr
     }
     Ok(out)
 }
-

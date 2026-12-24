@@ -3,6 +3,8 @@
 //!   avif_bench corpus <dir>                 build and check the test images
 //!   avif_bench run <dir> <out.csv> [name [speed]]
 //!                                           measure (only images named so)
+//!   avif_bench score <image.raw> <avif>     PSNR, SSIM, SSIMULACRA2, alpha error of
+//!                                           a file another encoder wrote
 //!   avif_bench compare <old.csv> <new.csv>  deltas, and BD-rate over quality
 //!
 //! Every measurement runs in a process of its own (`child`), so its peak
@@ -37,6 +39,11 @@ fn main() -> Res<()> {
         ["run", dir, out, only] => run(Path::new(dir), out, only, ""),
         ["run", dir, out, only, speed] => run(Path::new(dir), out, only, speed),
         ["compare", old, new] => compare(old, new),
+        ["score", raw, avif] => {
+            let shown = codec::decode(&std::fs::read(avif)?, None)?;
+            println!("{}", metrics::quality(&load(Path::new(raw))?, &shown)?);
+            Ok(())
+        }
         ["child", op, input, output, quality, speed, depth, runs] => child(
             op,
             input,

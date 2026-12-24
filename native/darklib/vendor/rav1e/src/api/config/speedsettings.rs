@@ -96,6 +96,7 @@ impl Default for SpeedSettings {
         tx_domain_rate: false,
         rdo_tx_decision: true,
         enable_inter_tx_split: false,
+        quant_matrices: false,
       },
       prediction: PredictionSpeedSettings {
         prediction_modes: PredictionModesSetting::ComplexAll,
@@ -221,6 +222,11 @@ pub struct TransformSpeedSettings {
 
   /// Enable tx split for inter mode block.
   pub enable_inter_tx_split: bool,
+
+  /// Give high frequencies wider steps (Hayn, `quantize/qm.rs`). For color
+  /// pictures under `fast_still` only: the square transforms it uses are all
+  /// there are matrices for.
+  pub quant_matrices: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

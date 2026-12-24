@@ -226,11 +226,13 @@ fn encode_block<T: Pixel>(
   let segment = *select_segment(fi, ts, bo, bsize, false).start();
   cw.bc.blocks.set_segmentation_idx(bo, bsize, segment);
   let tx_size = max_txsize_rect_lookup[bsize as usize];
-  let (luma, delta) = decide_luma(fi, ts, cw, bsize, bo, tx_size);
-  let (chroma, slopes) = decide_chroma(fi, ts, cw, bsize, bo, (luma, delta));
+  let (luma, delta, left_y) = decide_luma(fi, ts, cw, bsize, bo, tx_size);
+  let (chroma, slopes, left_uv) =
+    decide_chroma(fi, ts, cw, bsize, bo, (luma, delta));
   let angles =
     AngleDelta { y: delta, uv: if chroma == luma { delta } else { 0 } };
-  let skip = false;
+  // Skipping anything more shows as steps in smooth gradients.
+  let skip = left_y == 0 && left_uv == 0;
   encode_block_pre_cdef(&fi.sequence, ts, cw, w, bsize, bo, skip);
   encode_block_post_cdef(
     fi,
@@ -342,7 +344,7 @@ fn main_direction<T: Pixel>(
 fn decide_luma<T: Pixel>(
   fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>, cw: &ContextWriter,
   bsize: BlockSize, bo: TileBlockOffset, tx_size: TxSize,
-) -> (PredictionMode, i8) {
+) -> (PredictionMode, i8, u32) {
   let lambda = fi.me_lambda;
   let odds = cdf_to_pdf(cw.get_cdf_intra_mode_kf(bo));
   let mut edges = Aligned::uninit_array();
@@ -352,7 +354,7 @@ fn decide_luma<T: Pixel>(
     .iter()
     .map(|&mode| (mode, 0))
     .chain(direction)
-    .min_by_key(|&(mode, delta)| {
+    .map(|(mode, delta)| {
       let mut bits = price(odds[mode as usize], lambda);
       if mode.is_directional() {
         let cdf = &cw.fc.angle_delta_cdf
@@ -360,9 +362,12 @@ fn decide_luma<T: Pixel>(
         bits += price(cdf_to_pdf(cdf)[(delta + 3) as usize], lambda);
       }
       let param = IntraParam::AngleDelta(delta);
-      satd_of(fi, ts, 0, mode, bo, tx_size, &edges, &[], param) + bits
+      let left = satd_of(fi, ts, 0, mode, bo, tx_size, &edges, &[], param);
+      (left + bits, (mode, delta, left))
     })
+    .min_by_key(|&(cost, _)| cost)
     .unwrap()
+    .1
 }
 
 /// The chroma mode, and the slopes when it is predicted from luma. The
@@ -370,11 +375,11 @@ fn decide_luma<T: Pixel>(
 fn decide_chroma<T: Pixel>(
   fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>, cw: &ContextWriter,
   bsize: BlockSize, bo: TileBlockOffset, (luma, delta): (PredictionMode, i8),
-) -> (PredictionMode, CFLParams) {
+) -> (PredictionMode, CFLParams, u32) {
   let PlaneConfig { xdec, ydec, .. } = ts.input.planes[1].cfg;
   let sampling = fi.sequence.chroma_sampling;
   if !has_chroma(bo, bsize, xdec, ydec, sampling) {
-    return (luma, CFLParams::default());
+    return (luma, CFLParams::default(), 0);
   }
   let tx_size = bsize.largest_chroma_tx_size(xdec, ydec);
   let mut buffers = [Aligned::uninit_array(), Aligned::uninit_array()];
@@ -406,13 +411,15 @@ fn decide_chroma<T: Pixel>(
     odds[..pdf.len()].copy_from_slice(&pdf);
   }
 
-  let mut best = (PredictionMode::DC_PRED, CFLParams::default());
-  let mut best_cost = cost(ts, PredictionMode::DC_PRED, &[], [0; 2])
-    + price(odds[PredictionMode::DC_PRED as usize], lambda);
+  let left = cost(ts, PredictionMode::DC_PRED, &[], [0; 2]);
+  let mut best = (PredictionMode::DC_PRED, CFLParams::default(), left);
+  let mut best_cost =
+    left + price(odds[PredictionMode::DC_PRED as usize], lambda);
   if luma != PredictionMode::DC_PRED {
-    let c = cost(ts, luma, &[], [0; 2]) + price(odds[luma as usize], lambda);
+    let left = cost(ts, luma, &[], [0; 2]);
+    let c = left + price(odds[luma as usize], lambda);
     if c < best_cost {
-      (best, best_cost) = ((luma, CFLParams::default()), c);
+      (best, best_cost) = ((luma, CFLParams::default(), left), c);
     }
   }
   if cfl_allowed {
@@ -421,15 +428,13 @@ fn decide_chroma<T: Pixel>(
       source_ac(&mut ac, ts, bsize, bo, xdec, ydec, fi.cpu_feature_level);
     let slopes = [1, 2].map(|p| cfl_slope(ts, p, bo, tx_size, ac));
     if slopes != [0; 2] {
-      let c = cost(ts, PredictionMode::UV_CFL_PRED, ac, slopes)
+      let left = cost(ts, PredictionMode::UV_CFL_PRED, ac, slopes);
+      let c = left
         + price(odds[PredictionMode::UV_CFL_PRED as usize], lambda)
-        // Sign and size of both slopes.
         + (lambda * SLOPE_BITS) as u32;
       if c < best_cost {
-        best = (
-          PredictionMode::UV_CFL_PRED,
-          CFLParams::from_alpha(slopes[0], slopes[1]),
-        );
+        let slopes = CFLParams::from_alpha(slopes[0], slopes[1]);
+        best = (PredictionMode::UV_CFL_PRED, slopes, left);
       }
     }
   }

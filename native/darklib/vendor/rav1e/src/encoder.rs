@@ -666,6 +666,8 @@ pub struct FrameInvariants<T: Pixel> {
   pub ac_delta_q: [i8; 3],
   pub lambda: f64,
   pub me_lambda: f64,
+  /// Whether frequencies have steps of their own (Hayn EXP-006).
+  pub using_qmatrix: bool,
   pub dist_scale: [DistortionScale; 3],
   pub me_range_scale: u8,
   pub use_tx_domain_distortion: bool,
@@ -934,6 +936,7 @@ impl<T: Pixel> FrameInvariants<T> {
       lambda: 0.0,
       dist_scale: Default::default(),
       me_lambda: 0.0,
+      using_qmatrix: config.speed_settings.transform.quant_matrices,
       me_range_scale: 1,
       use_tx_domain_distortion,
       use_tx_domain_rate,
@@ -1188,6 +1191,7 @@ impl<T: Pixel> FrameInvariants<T> {
       ac_delta_q: self.ac_delta_q,
       lambda: self.lambda,
       me_lambda: self.me_lambda,
+      using_qmatrix: self.using_qmatrix,
       dist_scale: self.dist_scale,
       me_range_scale: self.me_range_scale,
       use_tx_domain_distortion: self.use_tx_domain_distortion,
@@ -1563,6 +1567,17 @@ pub fn encode_tx_block<T: Pixel, W: Writer>(
   // SAFETY: forward_transform initialized coeffs
   let coeffs = unsafe { slice_assume_init_mut(coeffs) };
 
+  if fi.using_qmatrix {
+    debug_assert!(!rdo_type.needs_tx_dist());
+    qm::MATRICES.weigh(
+      p,
+      qidx,
+      coeffs,
+      tx_size,
+      fi.sequence.bit_depth,
+      fi.ac_delta_q[p],
+    );
+  }
   let eob = ts.qc.quantize(coeffs, qcoeffs, tx_size, tx_type);
 
   let has_coeff = if need_recon_pixel || rdo_type.needs_coeff_rate() {
@@ -1596,17 +1611,30 @@ pub fn encode_tx_block<T: Pixel, W: Writer>(
   };
 
   // Reconstruct
-  dequantize(
-    qidx,
-    qcoeffs,
-    eob,
-    rcoeffs,
-    tx_size,
-    fi.sequence.bit_depth,
-    fi.dc_delta_q[p],
-    fi.ac_delta_q[p],
-    fi.cpu_feature_level,
-  );
+  if fi.using_qmatrix {
+    qm::MATRICES.dequantize(
+      p,
+      qidx,
+      qcoeffs,
+      rcoeffs,
+      tx_size,
+      fi.sequence.bit_depth,
+      fi.dc_delta_q[p],
+      fi.ac_delta_q[p],
+    );
+  } else {
+    dequantize(
+      qidx,
+      qcoeffs,
+      eob,
+      rcoeffs,
+      tx_size,
+      fi.sequence.bit_depth,
+      fi.dc_delta_q[p],
+      fi.ac_delta_q[p],
+      fi.cpu_feature_level,
+    );
+  }
   // SAFETY: dequantize initialized rcoeffs
   let rcoeffs = unsafe { slice_assume_init_mut(rcoeffs) };
 

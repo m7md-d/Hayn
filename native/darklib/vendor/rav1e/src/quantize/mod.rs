@@ -9,6 +9,7 @@
 
 #![allow(non_upper_case_globals)]
 
+pub mod qm;
 mod tables;
 
 cfg_if::cfg_if! {

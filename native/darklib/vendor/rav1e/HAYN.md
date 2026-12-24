@@ -20,6 +20,10 @@ so `grep -rn Hayn src` lists them.
   a still picture's reconstruction, which `Packet::rec` then leaves out, and no
   smaller planes or motion statistics are made for it; `rdo_loop_decision`
   returns when there is one CDEF strength and no loop restoration.
+- `quantize/qm.rs` (new file, EXP-006): quantization matrices, written in
+  `header.rs` and applied in `encode_tx_block`. Off unless
+  `speed_settings.transform.quant_matrices` is set, which ravif does for color
+  at speeds 9 and 10.
 - `deblock.rs`: `sse_plane` counts bands of rows on all threads (EXP-004).
 
 **Upstream's own tests** run in this directory with

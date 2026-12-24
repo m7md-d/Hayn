@@ -751,7 +751,15 @@ impl<W: io::Write> UncompressedHeader for BitWriter<W, BigEndian> {
         self.write_delta_q(fi.ac_delta_q[2])?;
       }
     }
-    self.write_bit(false)?; // no qm
+    self.write_bit(fi.using_qmatrix)?; // using_qmatrix
+    if fi.using_qmatrix {
+      // Two levels would do without `separate_uv_delta_q`, but every sequence
+      // with colors has it here.
+      assert!(fi.sequence.chroma_sampling != ChromaSampling::Cs400);
+      for level in crate::quantize::qm::LEVELS {
+        self.write::<4, u8>(level)?;
+      }
+    }
 
     // segmentation
     self.write_segment_data(fi, &fs.segmentation)?;
