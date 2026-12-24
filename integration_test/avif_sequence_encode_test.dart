@@ -39,8 +39,8 @@ const _cases = [
     frames: 30,
     alpha: false,
     samples:
-        '080721f7bf1131794112c405e21f04ee 670d14726713dbbbd941014703cc4502',
-    fast: '98f2ec42f3f17ebf347d9e069ff02355 0cd89f0a06b1bc1210ef8546c69032a2',
+        '080721f7bf1131794112c405e21f04ee 7ccd1451792884ea6b5c1191263f3222',
+    fast: '98f2ec42f3f17ebf347d9e069ff02355 d019174e8ed066243079e92488f3a917',
   ),
   (
     name: 'sticker',
@@ -49,8 +49,8 @@ const _cases = [
     frames: 20,
     alpha: true,
     samples:
-        '932773e99b0efd13a289042bb4ca2e65 4831d2d90c3609b49691c26bb8ea5fbe',
-    fast: '63b33abde9de6f2b1b5c01f738bfa1e6 cd742036e0c72a2b8c54d39155ea1588',
+        '932773e99b0efd13a289042bb4ca2e65 f7db57b630b0d7fa69795ff4eb985cc2',
+    fast: '63b33abde9de6f2b1b5c01f738bfa1e6 71ed1d008749cd3d2270918cc5201ade',
   ),
   (
     name: 'hd',
@@ -59,8 +59,8 @@ const _cases = [
     frames: 20,
     alpha: false,
     samples:
-        'ee80a2af1b682b1cfb25de28c8957b04 5c307ebdcd6ad33e84200696797e07fb',
-    fast: '709367ec19dee6868141b1dc6b859592 74e1a2399fed87aecb8595aaf997b426',
+        'ee80a2af1b682b1cfb25de28c8957b04 1ae0b5cfd7116e956ab8662fab4e4285',
+    fast: '709367ec19dee6868141b1dc6b859592 4a9d78f5c37b0f76d69645b7dedea4b3',
   ),
 ];
 

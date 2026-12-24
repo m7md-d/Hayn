@@ -21,7 +21,9 @@ so `grep -rn Hayn src` lists them.
   intra modes of `still.rs`' `intra_choices` to compare, not all there are.
   Motions are ranked with the price of naming them, the second is coded only
   when close to the first, and a block is tried whole before it is split,
-  which a block that motion alone describes never is (EXP-016).
+  which a block that motion alone describes never is (EXP-016). A block equal
+  to what its nearest motion finds is searched no further, nor is an exact
+  match in `me.rs` (EXP-018).
 - `rate.rs` (EXP-016): with `low_latency`, P frames take a coarser step, for
   the B frames that are not there to take it.
 - `quantize/mod.rs`: the last coefficient is found many at a time (EXP-015).

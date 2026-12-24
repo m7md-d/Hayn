@@ -1150,6 +1150,42 @@ pub fn rdo_mode_decision<T: Pixel>(
   }
 }
 
+/// Whether the block is exactly what `mv` finds in the reference, in every
+/// plane: the still parts of a screen, and an opaque animation's alpha (Hayn,
+/// EXP-018).
+fn is_copy<T: Pixel>(
+  fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>,
+  cw: &mut ContextWriter, bsize: BlockSize, tile_bo: TileBlockOffset,
+  ref_frames: [RefType; 2], mv: MotionVector,
+) -> bool {
+  let area = Area::BlockStartingAt { bo: tile_bo.0 };
+  let mvs = [mv, MotionVector::default()];
+  let monochrome = fi.sequence.chroma_sampling == ChromaSampling::Cs400;
+  // Luma alone first: it settles most blocks.
+  [(true, 0..1), (false, 1..3)].into_iter().all(|(luma_only, planes)| {
+    if monochrome && !luma_only {
+      return true;
+    }
+    let mode = PredictionMode::NEARESTMV;
+    motion_compensate(
+      fi, ts, cw, mode, ref_frames, mvs, bsize, tile_bo, luma_only,
+    );
+    planes.into_iter().all(|p| {
+      let source = ts.input_tile.planes[p].subregion(area);
+      let copy = ts.rec.planes[p].subregion(area);
+      let &PlaneConfig { xdec, ydec, .. } = source.plane_cfg;
+      source
+        .rows_iter()
+        .zip(copy.rows_iter())
+        .take(bsize.height() >> ydec)
+        .all(|(source, copy)| {
+          let width = (bsize.width() >> xdec).min(source.len());
+          source[..width] == copy[..width]
+        })
+    })
+  })
+}
+
 /// Roughly how many bits it takes to name a motion. A vector of its own is
 /// written as the difference from the nearest neighbour's.
 fn naming_bits<T: Pixel>(
@@ -1225,6 +1261,33 @@ fn inter_frame_rdo_mode_decision<T: Pixel>(
     if !mv_stack.is_empty() {
       pmv[0] = mv_stack[0].this_mv;
     }
+
+    if fi.config.speed_settings.prediction.fast_inter
+      && is_copy(fi, ts, cw, bsize, tile_bo, ref_frames, pmv[0])
+    {
+      // Nothing is left to search for, and skipping it leaves no error.
+      luma_chroma_mode_rdo(
+        PredictionMode::NEARESTMV,
+        fi,
+        bsize,
+        tile_bo,
+        ts,
+        cw,
+        rdo_type,
+        cw_checkpoint,
+        &mut best,
+        [pmv[0], MotionVector::default()],
+        ref_frames,
+        &[PredictionMode::NEARESTMV],
+        false,
+        mode_contexts[i],
+        &mv_stack,
+        AngleDelta::default(),
+        CFLParams::default(),
+      );
+      return best;
+    }
+
     if mv_stack.len() > 1 {
       pmv[1] = mv_stack[1].this_mv;
     }

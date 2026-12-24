@@ -410,10 +410,19 @@ fn unorm(value: f32) -> u8 {
 /// rav1e's preset, choosing by prediction error what it would code to compare
 /// (EXP-011). Key frames too at the fastest speed: its preset has one block
 /// size, which makes drawings and text 40% larger; the others gain nothing.
-fn speed_settings(speed: u8) -> SpeedSettings {
+///
+/// Frames coded in order make no use of the ones ahead: the window that held
+/// ten of them changed no byte (EXP-018). Alpha is close to lossless, where
+/// CDEF has nothing to clean, and a new scene leaves it as it was.
+fn speed_settings(speed: u8, alpha: bool) -> SpeedSettings {
     let mut settings = SpeedSettings::from_preset(speed);
     settings.prediction.fast_inter = speed >= 8;
     settings.prediction.fast_still = speed >= 10;
+    settings.rdo_lookahead_frames = 1;
+    if alpha {
+        settings.scene_detection_mode = SceneDetectionSpeed::None;
+        settings.cdef = false;
+    }
     settings
 }
 
@@ -457,7 +466,7 @@ impl Stream {
             // rav1e shares a frame's work between tiles only. Four cost 1 to
             // 3% in size on real video and take under half the time (ANIM-20).
             tiles: s.threads as usize,
-            speed_settings: speed_settings(s.speed),
+            speed_settings: speed_settings(s.speed, alpha),
             // Every frame predicted from the one before it, in order. rav1e's
             // pyramid of reordered frames searches three references and their
             // pairs: a fifth to a third more work, and larger files on real

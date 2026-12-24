@@ -736,22 +736,25 @@ fn full_pixel_me<T: Pixel>(
       w,
       h,
     );
-    fullpel_diamond_search(
-      fi,
-      po,
-      org_region,
-      p_ref,
-      &mut results,
-      fi.sequence.bit_depth,
-      pmv,
-      lambda,
-      mvx_min,
-      mvx_max,
-      mvy_min,
-      mvy_max,
-      w,
-      h,
-    );
+    // No step from an exact match can do better (Hayn, EXP-018).
+    if results.rd.sad != 0 {
+      fullpel_diamond_search(
+        fi,
+        po,
+        org_region,
+        p_ref,
+        &mut results,
+        fi.sequence.bit_depth,
+        pmv,
+        lambda,
+        mvx_min,
+        mvx_max,
+        mvy_min,
+        mvy_max,
+        w,
+        h,
+      );
+    }
 
     if results.rd.cost < best.rd.cost {
       *best = results;
