@@ -4,7 +4,6 @@ import '../../app/l10n/app_localizations.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../app/theme/design_tokens.dart';
 import '../../core/capabilities/format_capabilities.dart';
-import '../../features/image_ops/data/native_avif_encoder.dart';
 import '../../features/image_ops/domain/image_format_policy.dart';
 import '../../features/image_ops/domain/image_scale.dart';
 import '../../features/settings/providers/advanced_preferences.dart';
@@ -91,20 +90,14 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
   final bool Function(DefaultFormat format)? offered;
 
   /// What Auto becomes for this image, when the caller knows better than the
-  /// device default (a giant image's Auto is HEIC or JPEG).
+  /// usual one (a giant image's Auto is HEIC or JPEG).
   final DefaultFormat? autoResolved;
 
-  DefaultFormat _auto(FormatCapabilities caps) =>
-      autoResolved ?? DefaultFormat.resolveAuto(caps);
+  DefaultFormat get _auto => autoResolved ?? DefaultFormat.autoUsual;
 
   Future<void> _openFormatPicker(BuildContext context, WidgetRef ref) async {
     final l = AppLocalizations.of(context);
     final caps = ref.read(formatCapabilitiesProvider);
-    // Probe the REAL hardware AV1 encoder (cached) so capable devices don't see
-    // the stale "software/slower" warning. flutter_avif is software, but the
-    // native MediaCodec path makes AVIF hardware-accelerated where available.
-    final avifHardware =
-        caps.supportsAvifHardware || await NativeAvifEncoder.isAvailable();
     final options = <HaynPickerOption<DefaultFormat>>[
       HaynPickerOption(
         value: DefaultFormat.auto,
@@ -118,7 +111,6 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
         note: formatNote?.call(DefaultFormat.avif),
         label: 'AVIF',
         description: l.formatAvifDesc,
-        warning: avifHardware ? null : l.formatAvifSoftwareWarning,
       ),
       if (caps.supportsHeic)
         HaynPickerOption(
@@ -155,7 +147,6 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
       ),
     ];
 
-    if (!context.mounted) return;
     await showHaynPickerSheet<DefaultFormat>(
       context: context,
       title: l.compressFormat,
@@ -172,21 +163,21 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
   /// (HEIC/AVIF) and when the caller wired it up. JPEG/WebP/PNG hide it.
   bool _showBitDepth(FormatCapabilities caps) {
     if (bitDepth == null || onBitDepthChanged == null) return false;
-    final effective = format == DefaultFormat.auto ? _auto(caps) : format;
+    final effective = format == DefaultFormat.auto ? _auto : format;
     return effective == DefaultFormat.heic || effective == DefaultFormat.avif;
   }
 
   /// The depth shown, as it is encoded: a 10 the format does not offer is 8.
   int _depth(FormatCapabilities caps) => ImageFormatPolicy.depthFor(
     bitDepth!,
-    format == DefaultFormat.auto ? _auto(caps) : format,
+    format == DefaultFormat.auto ? _auto : format,
     caps,
   );
 
   /// 10 bits for AVIF always (DarkLib), for HEIC where the encoder writes
   /// it (IMG-23).
   bool _offersTenBit(FormatCapabilities caps) {
-    final effective = format == DefaultFormat.auto ? _auto(caps) : format;
+    final effective = format == DefaultFormat.auto ? _auto : format;
     return ImageFormatPolicy.offersTenBit(effective, caps);
   }
 
@@ -207,7 +198,7 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
     final formatDisplay = format == DefaultFormat.auto
         ? l.formatAutoResolved(
             DefaultFormat.labelFor(
-              _auto(caps),
+              _auto,
               supportsHeic: caps.supportsHeic,
               supportsHeif: caps.supportsHeif,
             ),

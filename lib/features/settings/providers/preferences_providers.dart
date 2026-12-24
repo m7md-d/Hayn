@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../../core/capabilities/format_capabilities.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Preference providers — persisted in SharedPreferences so user defaults and
@@ -49,15 +48,9 @@ enum DefaultFormat {
     return 'HEIC';
   }
 
-  /// Resolves the "Auto" choice using the priority chain:
-  ///   AVIF (with hw)  →  HEIC / HEIF  →  WebP  →  JPEG.
-  /// JPEG is the universal fallback when nothing else fits.
-  static DefaultFormat resolveAuto(FormatCapabilities caps) {
-    if (caps.supportsAvifHardware) return DefaultFormat.avif;
-    if (caps.supportsHeic || caps.supportsHeif) return DefaultFormat.heic;
-    if (caps.supportsWebp) return DefaultFormat.webp;
-    return DefaultFormat.jpeg;
-  }
+  /// What "Auto" is for most photos (user decision 2026-12-24), where there is
+  /// no photo to ask about; `ImageFormatPolicy.resolve` decides for one.
+  static const autoUsual = DefaultFormat.avif;
 }
 
 class DefaultFormatNotifier extends Notifier<DefaultFormat> {

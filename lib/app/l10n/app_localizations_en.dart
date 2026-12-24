@@ -677,9 +677,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get formatAvifDesc => 'Smallest, modern format';
 
   @override
-  String get formatAvifSoftwareWarning => 'A bit heavier on this device';
-
-  @override
   String get formatHeicDesc => 'Similar quality, smaller size';
 
   @override

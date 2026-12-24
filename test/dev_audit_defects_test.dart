@@ -379,7 +379,6 @@ void main() {
         memory: () async => const DeviceMemory(available: 1 << 30, reserve: 0),
       );
       const caps = FormatCapabilities(
-        supportsAvifHardware: false,
         supportsHeic: true,
         supportsHeif: false,
         supportsWebp: true,
@@ -476,7 +475,6 @@ void main() {
     'REV-27: overflowed dimensions in SourceFacts must still route WebP to HEIC via giant policy',
     () {
       const caps = FormatCapabilities(
-        supportsAvifHardware: false,
         supportsHeic: true,
         supportsHeif: false,
         supportsWebp: true,

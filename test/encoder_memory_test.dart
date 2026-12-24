@@ -229,6 +229,49 @@ void main() {
     }
   });
 
+  // IMG-83: 8 B/px whatever the picture. The highest peaks of the two phones
+  // (integration_test/avif_memory_test.dart, 2026-12-24), less twice the
+  // source, which the estimate adds itself.
+  test('an AVIF reserves what the phones used for it', () {
+    for (final (mp, source, depth, used) in [
+      (12, SniffedFormat.jpeg, 8, 9.4),
+      (12, SniffedFormat.jpeg, 10, 15.7),
+      (12, SniffedFormat.heic, 8, 15.5),
+      (12, SniffedFormat.heic, 10, 21.0),
+      (12, SniffedFormat.png, 10, 14.7),
+      (12, SniffedFormat.avif, 8, 13.6),
+      (12, SniffedFormat.avif, 10, 16.3),
+      (48, SniffedFormat.jpeg, 10, 7.3),
+      (48, SniffedFormat.heic, 10, 14.0),
+    ]) {
+      int estimate({int? chosen, bool? alpha = false}) =>
+          ImageEncoder.memoryEstimate(
+            SourceFacts(
+              alpha: alpha,
+              directHdr: false,
+              gainMap: false,
+              width: mp * 1000,
+              height: 1000,
+              bitDepth: depth,
+            ),
+            DefaultFormat.avif,
+            0,
+            bitDepth: chosen ?? depth,
+            source: source,
+          );
+      final reason = '$mp MP $source, $depth bits';
+      expect(estimate(), greaterThan(used * mp * 1e6), reason: reason);
+      // "Match" reserves for the depth it writes.
+      expect(estimate(chosen: 0), estimate(), reason: reason);
+      // A transparent picture is never written in cells.
+      expect(
+        estimate(alpha: true),
+        mp == 12 ? estimate() : greaterThan(estimate()),
+        reason: reason,
+      );
+    }
+  });
+
   test('Android HDR admits a full decode before a tiled HEIC encode', () {
     final previousAndroid = NativeImageEncoder.onAndroid;
     NativeImageEncoder.onAndroid = true;
@@ -283,6 +326,45 @@ void main() {
       contains(MediaDiagnosticCode.insufficientMemory),
     );
     expect(api.transcodes, isNot(contains(CodecFormat.webp)));
+  });
+
+  // IMG-83: Auto is AVIF now, and a phone with no room for it still has some
+  // for HEIC in bands. An AVIF the user chose stays refused.
+  test('Auto goes on to HEIC where an AVIF does not fit', () async {
+    final asked = <Object?>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'encodeImage') {
+        asked.add((call.arguments as Map)['format']);
+      }
+      // 200 MB to use: 48 MP is 384 MB as AVIF and 48 MB as HEIC.
+      return call.method == 'memoryInfo'
+          ? {'available': 300 << 20, 'threshold': 100 << 20}
+          : null;
+    });
+    for (final auto in [true, false]) {
+      asked.clear();
+      api.transcodes.clear();
+      await expectLater(
+        ImageEncoder.encode(
+          source: Uint8List(16),
+          target: DefaultFormat.avif,
+          allowFormatFallback: auto,
+          quality: 80,
+          facts: const SourceFacts(
+            alpha: false,
+            directHdr: false,
+            gainMap: false,
+            width: 8000,
+            height: 6000,
+            bitDepth: 8,
+          ),
+          keepMetadata: false,
+        ),
+        throwsA(isA<ImageEncodingFailure>()), // no engine here
+      );
+      expect(asked, auto ? contains('heic') : isEmpty);
+      expect(api.transcodes, isNot(contains(CodecFormat.avif)));
+    }
   });
 
   test(

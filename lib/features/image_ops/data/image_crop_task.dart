@@ -368,6 +368,7 @@ class ImageCropTask extends MediaTask {
           facts.width != null &&
           facts.height != null &&
           outPixels > ImageFormatPolicy.giantPixels,
+      preferHeic: true,
     ).format;
     final byRegion =
         source == SniffedFormat.jpeg || source == SniffedFormat.heic;
@@ -449,6 +450,7 @@ class ImageCropTask extends MediaTask {
       hasAlpha: facts.alpha,
       caps: caps,
       giant: estGiant,
+      preferHeic: true,
     );
     final depth = ImageEncoder.depthFor(bitDepth, facts);
 
@@ -748,6 +750,7 @@ class ImageCropTask extends MediaTask {
         width: cropped.width,
         height: cropped.height,
       ),
+      preferHeic: true,
     );
     return ImageEncoder.encode(
       source: named,

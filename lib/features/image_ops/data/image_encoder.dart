@@ -211,6 +211,26 @@ abstract final class ImageEncoder {
         MediaOperation.encode,
         MediaDiagnosticCode.insufficientMemory,
       );
+      // Auto's AVIF does not fit this phone: HEIC, in bands, does.
+      if (target == DefaultFormat.avif && allowFormatFallback) {
+        MediaDiagnostics.record(
+          MediaBackend.imageEncoder,
+          MediaOperation.encode,
+          MediaDiagnosticCode.formatFallback,
+        );
+        return encode(
+          source: source,
+          target: DefaultFormat.heic,
+          quality: quality,
+          facts: facts,
+          keepMetadata: keepMetadata,
+          allowFormatFallback: true,
+          keepOriginalTime: keepOriginalTime,
+          bitDepth: bitDepth,
+          scale: scale,
+          ticket: job.child(),
+        );
+      }
       throw ImageEncodingFailure(target, trace.events);
     }
   });
@@ -643,7 +663,8 @@ abstract final class ImageEncoder {
   /// Peak memory an encode of [facts]' image into [target] needs, for
   /// [HeavyWork]: bytes per pixel above what the app held before, measured on
   /// a 195 MP source on the Galaxy S25 Edge (2026-10-09, docs/18-PERFORMANCE.md:
-  /// HEIC 0.6, PNG 5.7, JPEG 6.8, AVIF 7.2, WebP 17 where it failed) and
+  /// HEIC 0.6, PNG 5.7, JPEG 6.8, WebP 17 where it failed; AVIF is
+  /// [_avifPerPixel]) and
   /// rounded up, plus twice the source bytes (Dart's copy and the
   /// platform's). HEIC goes in bands (RUN-01), the rest decode whole. The
   /// streaming JPEG path holds DarkLib's copy of the source and two codings of
@@ -691,7 +712,12 @@ abstract final class ImageEncoder {
     final perPixel = switch (target) {
       DefaultFormat.heic => 1,
       DefaultFormat.jpeg => 9,
-      DefaultFormat.avif => 8,
+      DefaultFormat.avif => _avifPerPixel(
+        px,
+        depthFor(bitDepth, facts),
+        facts.alpha,
+        source,
+      ),
       DefaultFormat.png => 9,
       DefaultFormat.webp || DefaultFormat.auto => 17,
     };
@@ -710,6 +736,27 @@ abstract final class ImageEncoder {
         ? 8
         : perPixel;
     return px * budget + 2 * sourceBytes;
+  }
+
+  /// Bytes per pixel of an AVIF encode, over the highest peaks on the iPhone 13
+  /// Pro and the S25 Edge (IMG-83, integration_test/avif_memory_test.dart).
+  /// DarkLib writes an opaque picture above 16 Mpx in cells and any other
+  /// whole, at 16 bits a sample for 10. A HEIC or AVIF is decoded besides.
+  static int _avifPerPixel(
+    int pixels,
+    int depth,
+    bool? alpha,
+    SniffedFormat? source,
+  ) {
+    final cells = alpha == false && pixels > 16 << 20;
+    final encode = cells
+        ? 8
+        : depth == 10
+        ? 17
+        : 10;
+    return source == SniffedFormat.heic || source == SniffedFormat.avif
+        ? encode + 7
+        : encode;
   }
 
   /// Whether [memoryEstimate] admits a 10-bit HEIC for the bounded tiles
@@ -755,6 +802,7 @@ abstract final class ImageEncoder {
     }
 
     add(target);
+    if (target == DefaultFormat.avif) add(DefaultFormat.heic); // was Auto's
     add(DefaultFormat.webp); // mid fallback (cheap, wide support on Android)
     if (hasAlpha != false) {
       add(DefaultFormat.png); // alpha-safe floor, always available

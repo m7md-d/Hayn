@@ -207,7 +207,7 @@
    - يرفض شبكتين مختلفتين في اللوحة أو التقطيع أو حجم البلاطة أو الاتجاه، وملفًا فيه غير الشبكة وبلاطاتها.
    - يكتب بنية آبل: عناصر مخفية، و`auxC`، و`auxl`.
    - الميتاداتا وICC تُضاف بعده كما في أي HEIC.
-4. **[format_capabilities.dart](../lib/core/capabilities/format_capabilities.dart):** `heicKeepsAlpha` صار `true` على Android. فالقائمة و«تلقائي» يقترحان HEIF للصورة الشفافة كما في iOS.
+4. **[format_capabilities.dart](../lib/core/capabilities/format_capabilities.dart):** `heicKeepsAlpha` صار `true` على Android. فالقائمة تقترح HEIF للصورة الشفافة كما في iOS.
 
 5. **القص (2026-12-11):**
    - [RegionCrop.kt](../android/app/src/main/kotlin/app/naqaa/hayn/RegionCrop.kt) يرسل منطقة القص إلى `HeicTiles` مع شبكة الشفافية للمصدر الشفاف، ويعيد المسارين.

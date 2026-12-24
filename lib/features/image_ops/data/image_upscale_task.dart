@@ -131,6 +131,12 @@ class ImageUpscaleTask extends MediaTask {
       hasAlpha: facts.alpha,
       caps: caps,
       giant: facts.giant,
+      preferHeic: facts.autoPrefersHeic(
+        caps: caps,
+        sourceIsAvif: false,
+        keepMetadata: keepMetadata,
+        bitDepth: bitDepth,
+      ),
     );
     final result = await ImageEncoder.encode(
       source: upscaledPng,

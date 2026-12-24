@@ -152,7 +152,6 @@ void main() {
         caps: const FormatCapabilities(
           supportsHeic: true,
           supportsHeif: true,
-          supportsAvifHardware: false,
           supportsWebp: true,
         ),
       ),

@@ -15,7 +15,6 @@ import 'package:hayn/features/settings/providers/preferences_providers.dart';
 // real peak.
 void main() {
   const caps = FormatCapabilities(
-    supportsAvifHardware: false,
     supportsHeic: true,
     supportsHeif: false,
     supportsWebp: true,

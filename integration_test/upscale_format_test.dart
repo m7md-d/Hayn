@@ -60,7 +60,7 @@ void main() {
 
   testWidgets('an opaque upscale saves as Auto picks, and as HEIF', (_) async {
     final caps = FormatCapabilities.detect();
-    final auto = DefaultFormat.resolveAuto(caps);
+    final auto = DefaultFormat.autoUsual;
     for (final source in [_jpeg(), _png(alpha: false)]) {
       final up = await upscale(source);
       final (format, facts) = await save(source, up, DefaultFormat.auto);

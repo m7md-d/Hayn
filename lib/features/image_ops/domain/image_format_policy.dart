@@ -105,9 +105,10 @@ abstract final class ImageFormatPolicy {
 
   /// Resolve the concrete target format for an encode.
   ///
-  /// * [choice] == auto → the efficiency tree, branched on [hasAlpha]:
-  ///   - alpha:    AVIF → HEIC/HEIF → WebP → **PNG**   (never JPEG)
-  ///   - no alpha: AVIF → HEIC/HEIF → WebP → JPEG
+  /// * [choice] == auto → AVIF (user decision 2026-12-24): DarkLib writes it
+  ///   on every phone and it keeps alpha. With [preferHeic], HEIC where there
+  ///   is one: a crop, which streams into HEIC but holds the whole photo for
+  ///   AVIF, and what `SourceFacts.autoPrefersHeic` says.
   /// * [choice] forced → honoured as-is. A forced JPEG on an alpha image is
   ///   the user's permission to flatten it (see [losses]).
   /// * [giant] → only what [offers] allows: a choice it does not offer (a
@@ -118,6 +119,7 @@ abstract final class ImageFormatPolicy {
     required bool? hasAlpha,
     required FormatCapabilities caps,
     bool giant = false,
+    bool preferHeic = false,
   }) {
     if (giant) {
       if (choice != DefaultFormat.auto &&
@@ -136,20 +138,10 @@ abstract final class ImageFormatPolicy {
     }
     if (choice != DefaultFormat.auto) return ResolvedImageFormat(choice);
 
-    // Auto — walk the efficiency tree. AVIF and HEIC/HEIF and WebP all keep
-    // alpha, so the only difference the alpha branch makes is the final
-    // fallback: PNG (alpha-safe) vs JPEG (opaque).
-    if (caps.supportsAvifHardware) {
-      return const ResolvedImageFormat(DefaultFormat.avif);
-    }
-    if (caps.supportsHeic || caps.supportsHeif) {
-      return const ResolvedImageFormat(DefaultFormat.heic);
-    }
-    if (caps.supportsWebp) {
-      return const ResolvedImageFormat(DefaultFormat.webp);
-    }
     return ResolvedImageFormat(
-      hasAlpha != false ? DefaultFormat.png : DefaultFormat.jpeg,
+      preferHeic && (caps.supportsHeic || caps.supportsHeif)
+          ? DefaultFormat.heic
+          : DefaultFormat.autoUsual,
     );
   }
 

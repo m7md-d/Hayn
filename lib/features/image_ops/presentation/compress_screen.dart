@@ -118,6 +118,21 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   double _scale = 1;
   double get _chosenScale => _mode == _Mode.advanced ? _scale : 1;
   bool get _outputGiant => _facts?.scaled(_chosenScale).giant ?? false;
+
+  bool get _sourceIsAvif =>
+      _originBytes != null &&
+      ImageProbe.sniff(_originBytes!) == SniffedFormat.avif;
+
+  /// Whether Auto is HEIC for the active image (ImageFormatPolicy.resolve).
+  bool _preferHeic(FormatCapabilities caps) =>
+      _crop != null ||
+      (_facts?.autoPrefersHeic(
+            caps: caps,
+            sourceIsAvif: _sourceIsAvif,
+            keepMetadata: _keepMetadata,
+            bitDepth: _isSingle ? _bitDepth : 0,
+          ) ??
+          false);
   int _bitDepth = 0; // target: 0 = match source (preserves HDR), 8 = SDR
   EncodedImage? _encoded;
   double _encodeMs = 0; // active image's real encode time (anchors the ETA)
@@ -632,6 +647,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
         hasAlpha: _hasAlpha,
         caps: caps,
         giant: giant,
+        preferHeic: _preferHeic(caps),
       );
       final job = _previews.begin(request);
       setState(() {
@@ -887,11 +903,13 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
             height: crop.outHeight,
           )
         : _outputGiant;
+    final caps = ref.read(formatCapabilitiesProvider);
     final resolved = ImageFormatPolicy.resolve(
       choice: choice,
       hasAlpha: facts.alpha,
-      caps: ref.read(formatCapabilitiesProvider),
+      caps: caps,
       giant: giant,
+      preferHeic: _preferHeic(caps),
     ).format;
     final lost = ImageFormatPolicy.losses(
       format: resolved,
@@ -899,10 +917,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       sourceDirectHdr: facts.directHdr == true,
       sourceGainMap: facts.gainMap == true,
       // An AVIF's gain map stays only at its own size (IMG-78).
-      sourceIsAvif:
-          _chosenScale >= 1 &&
-          _originBytes != null &&
-          ImageProbe.sniff(_originBytes!) == SniffedFormat.avif,
+      sourceIsAvif: _chosenScale >= 1 && _sourceIsAvif,
       keepMetadata: _keepMetadata,
       platformCopiesGainMap: Platform.isIOS,
     );
@@ -995,6 +1010,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       hasAlpha: _hasAlpha,
       caps: caps,
       giant: giant,
+      preferHeic: _preferHeic(caps),
     ).format;
     return PreviewRequest(
       assetId: id,
@@ -1126,14 +1142,13 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
         : _outputGiant;
     bool offered(DefaultFormat f) => _offersFormat(f, giant: giant, caps: caps);
     final shownFormat = offered(_format) ? _format : DefaultFormat.auto;
-    final autoResolved = giant
-        ? ImageFormatPolicy.resolve(
-            choice: DefaultFormat.auto,
-            hasAlpha: _hasAlpha,
-            caps: caps,
-            giant: true,
-          ).format
-        : DefaultFormat.resolveAuto(caps);
+    final autoResolved = ImageFormatPolicy.resolve(
+      choice: DefaultFormat.auto,
+      hasAlpha: _hasAlpha,
+      caps: caps,
+      giant: giant,
+      preferHeic: _preferHeic(caps),
+    ).format;
     final upscaleError = _upscaleErrorMessage(l);
     final sourceError =
         upscaleError ?? (_assetMissing ? l.upscaleReadFailed : null);

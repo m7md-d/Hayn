@@ -13,13 +13,11 @@ import 'package:hayn/features/settings/providers/preferences_providers.dart';
 const _android = FormatCapabilities(
   supportsHeic: false,
   supportsHeif: true,
-  supportsAvifHardware: false,
   supportsWebp: true,
 );
 const _ios = FormatCapabilities(
   supportsHeic: true,
   supportsHeif: false,
-  supportsAvifHardware: false,
   supportsWebp: true,
   heicKeepsAlpha: true,
 );

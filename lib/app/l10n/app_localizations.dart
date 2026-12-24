@@ -1274,12 +1274,6 @@ abstract class AppLocalizations {
   /// **'Smallest, modern format'**
   String get formatAvifDesc;
 
-  /// No description provided for @formatAvifSoftwareWarning.
-  ///
-  /// In en, this message translates to:
-  /// **'A bit heavier on this device'**
-  String get formatAvifSoftwareWarning;
-
   /// No description provided for @formatHeicDesc.
   ///
   /// In en, this message translates to:

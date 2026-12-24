@@ -5,7 +5,6 @@ import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
 import '../../../../core/batch/batch_savings_estimator.dart';
-import '../../../../core/capabilities/format_capabilities.dart';
 import '../../../../data/index/index_providers.dart';
 import '../../../settings/providers/preferences_providers.dart';
 import '../../../../shared/widgets/bar_tray.dart';
@@ -276,11 +275,8 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
   Widget build(BuildContext context) {
     // Resolve `auto` to the codec that will actually run — the compress screen
     // models the real codec too, so both land on the same number.
-    final caps = ref.watch(formatCapabilitiesProvider);
     final raw = ref.watch(defaultFormatProvider);
-    final format = raw == DefaultFormat.auto
-        ? DefaultFormat.resolveAuto(caps)
-        : raw;
+    final format = raw == DefaultFormat.auto ? DefaultFormat.autoUsual : raw;
     final quality = qualityIntFor(ref.watch(defaultQualityProvider));
     final ids = ref.watch(libraryProvider.select((s) => s.selectedIds));
     final key = Object.hash(Object.hashAllUnordered(ids), format, quality);

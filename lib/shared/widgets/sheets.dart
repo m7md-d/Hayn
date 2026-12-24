@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../app/theme/design_tokens.dart';
-import 'badges.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Bottom sheets — single helper with the app's drag handle, radius and surface
@@ -152,17 +151,12 @@ class HaynPickerOption<T> {
     required this.label,
     this.description,
     this.icon,
-    this.warning,
     this.note,
   });
   final T value;
   final String label;
   final String? description;
   final IconData? icon;
-
-  /// Optional warning shown as a yellow pill next to the label
-  /// (e.g. "Software encoding — slower" for AVIF without hw accel).
-  final String? warning;
 
   /// Optional light note under the description, not a warning (e.g. "Without
   /// transparency" when this choice drops something the source has).
@@ -272,23 +266,9 @@ class _PickerSheetBodyState<T> extends State<_PickerSheetBody<T>> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    widget.options[i].label,
-                                    style: theme.textTheme.bodyLarge,
-                                  ),
-                                ),
-                                if (widget.options[i].warning != null) ...[
-                                  const SizedBox(width: AppSpacing.s2),
-                                  Flexible(
-                                    child: HaynWarningBadge(
-                                      widget.options[i].warning!,
-                                    ),
-                                  ),
-                                ],
-                              ],
+                            Text(
+                              widget.options[i].label,
+                              style: theme.textTheme.bodyLarge,
                             ),
                             if (widget.options[i].description != null) ...[
                               const SizedBox(height: 2),

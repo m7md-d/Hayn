@@ -492,7 +492,6 @@ void main() {
         format: DefaultFormat.webp,
         quality: 80,
         caps: const FormatCapabilities(
-          supportsAvifHardware: false,
           supportsHeic: true,
           supportsHeif: false,
           supportsWebp: true,
@@ -600,7 +599,6 @@ void main() {
       });
 
       const caps = FormatCapabilities(
-        supportsAvifHardware: false,
         supportsHeic: true,
         supportsHeif: false,
         supportsWebp: true,

@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/capabilities/format_capabilities.dart';
 import '../../../data/index/index_providers.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../domain/compress_estimator.dart';
@@ -61,9 +60,8 @@ class CompressEstimateController {
 
     // Model the codec that will actually run: resolve `auto` to the concrete
     // target (so the prior matches the selection chip, which resolves too).
-    final caps = ref.read(formatCapabilitiesProvider);
     final codec = target == DefaultFormat.auto
-        ? DefaultFormat.resolveAuto(caps)
+        ? DefaultFormat.autoUsual
         : target;
 
     final items = [

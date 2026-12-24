@@ -17,6 +17,7 @@ import '../domain/image_format_policy.dart';
 import 'gallery_saver.dart';
 import '../../animated/data/image_sequence.dart';
 import 'image_encoder.dart';
+import 'image_probe.dart';
 import 'in_place_replacer.dart';
 import 'native_in_place_editor.dart' show InPlaceStatus;
 import 'original_replacement.dart';
@@ -326,6 +327,12 @@ class ImageCompressTask extends MediaTask with BatchCursor {
             hasAlpha: facts.alpha,
             caps: _caps,
             giant: facts.scaled(scale).giant,
+            preferHeic: facts.autoPrefersHeic(
+              caps: _caps,
+              sourceIsAvif: ImageProbe.sniff(src) == SniffedFormat.avif,
+              keepMetadata: keepMetadata,
+              bitDepth: bitDepth,
+            ),
           );
           if (_cancelled) return;
           try {

@@ -238,7 +238,6 @@
   "formatAutoResolved": "Auto · {format}",
   "@formatAutoResolved": { "placeholders": { "format": { "type": "String" } } },
   "formatAvifDesc": "Smallest, modern format",
-  "formatAvifSoftwareWarning": "A bit heavier on this device",
   "formatHeicDesc": "Similar quality, smaller size",
   "formatWebpDesc": "Smaller than JPEG, broadly supported",
   "formatJpegDesc": "Works on every device",

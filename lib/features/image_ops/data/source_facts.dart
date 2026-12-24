@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
+import '../../../core/capabilities/format_capabilities.dart';
 import '../../../core/darklib/darklib.dart';
 import '../domain/image_format_policy.dart';
 import '../domain/image_scale.dart';
+import 'image_encoder.dart';
 import 'image_probe.dart';
 import 'native_image_info.dart';
 
@@ -79,6 +81,20 @@ class SourceFacts {
   /// Over the giant threshold: JPEG and HEIC only (RUN-01). Unknown size is
   /// not giant.
   bool get giant => ImageFormatPolicy.isGiant(width: width, height: height);
+
+  /// Whether Auto takes HEIC because AVIF would lose something here. On iOS
+  /// only: ImageIO copies a photo's HDR gain map into a HEIC while AVIF keeps
+  /// only an AVIF's own, and Photos has no thumbnail for a 10-bit AVIF
+  /// (IMG-23), the depth [bitDepth] or a deeper source asks for.
+  bool autoPrefersHeic({
+    required FormatCapabilities caps,
+    required bool sourceIsAvif,
+    required bool keepMetadata,
+    required int bitDepth,
+  }) =>
+      caps.supportsHeic &&
+      (gainMap == true && !sourceIsAvif && keepMetadata ||
+          ImageEncoder.depthFor(bitDepth, this) == 10);
 }
 
 abstract final class SourceInspector {

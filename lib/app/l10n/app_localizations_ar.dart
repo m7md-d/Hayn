@@ -694,9 +694,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get formatAvifDesc => 'الأصغر حجمًا، صيغة حديثة';
 
   @override
-  String get formatAvifSoftwareWarning => 'أثقل قليلًا على هذا الجهاز';
-
-  @override
   String get formatHeicDesc => 'جودة قريبة بحجم أصغر';
 
   @override

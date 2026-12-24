@@ -16,6 +16,7 @@ import 'package:hayn/core/diagnostics/media_diagnostics.dart';
 import 'package:hayn/core/isolates/heavy_work.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
+import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/features/image_ops/data/source_facts.dart';
 import 'package:hayn/features/image_ops/presentation/compress_screen.dart';
 import 'package:hayn/features/library/presentation/providers/asset_entity_cache.dart';
@@ -155,11 +156,12 @@ void main() {
         ProviderScope(
           overrides: [
             mediaIndexDatabaseProvider.overrideWithValue(db),
+            // Through the platform channel this test holds.
+            defaultFormatProvider.overrideWith(_JpegDefault.new),
             formatCapabilitiesProvider.overrideWithValue(
               const FormatCapabilities(
                 supportsHeic: false,
                 supportsHeif: false,
-                supportsAvifHardware: false,
                 supportsWebp: false,
               ),
             ),
@@ -340,4 +342,9 @@ void main() {
       );
     },
   );
+}
+
+class _JpegDefault extends DefaultFormatNotifier {
+  @override
+  DefaultFormat build() => DefaultFormat.jpeg;
 }

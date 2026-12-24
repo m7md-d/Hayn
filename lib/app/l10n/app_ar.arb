@@ -231,7 +231,6 @@
   "formatAutoResolved": "تلقائي · {format}",
   "@formatAutoResolved": { "placeholders": { "format": { "type": "String" } } },
   "formatAvifDesc": "الأصغر حجمًا، صيغة حديثة",
-  "formatAvifSoftwareWarning": "أثقل قليلًا على هذا الجهاز",
   "formatHeicDesc": "جودة قريبة بحجم أصغر",
   "formatWebpDesc": "أصغر من JPEG، مدعوم في كثير من البرامج",
   "formatJpegDesc": "يعمل على كل جهاز",
