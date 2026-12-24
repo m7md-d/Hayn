@@ -36,8 +36,34 @@ final _tasksFilterProvider = StateProvider<_TasksFilter>(
   (ref) => _TasksFilter.all,
 );
 
+/// A finished video the user can still save, which clearing deletes.
+bool _unsaved(TaskState t) =>
+    t.status == TaskStatus.completed &&
+    t.savedAssetIds.isEmpty &&
+    switch (t.task) {
+      VideoCompressTask(sample: null, :final review?) =>
+        review.mismatch == null,
+      _ => false,
+    };
+
 class TasksScreen extends ConsumerWidget {
   const TasksScreen({super.key});
+
+  Future<void> _clear(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.lightImpact();
+    if (ref.read(taskRunnerProvider).any(_unsaved)) {
+      final l = AppLocalizations.of(context);
+      final clear = await showHaynDestructiveConfirm(
+        context: context,
+        title: l.tasksClearCompleted,
+        message: l.discardChangesMessage,
+        confirmLabel: l.tasksClearAll,
+        cancelLabel: l.commonCancel,
+      );
+      if (!clear || !context.mounted) return;
+    }
+    ref.read(taskRunnerProvider.notifier).clearFinished();
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -76,10 +102,7 @@ class TasksScreen extends ConsumerWidget {
             actions: [
               if (hasFinished)
                 TextButton(
-                  onPressed: () {
-                    HapticFeedback.lightImpact();
-                    ref.read(taskRunnerProvider.notifier).clearFinished();
-                  },
+                  onPressed: () => _clear(context, ref),
                   child: Text(l.tasksClearCompleted),
                 ),
               IconButton(

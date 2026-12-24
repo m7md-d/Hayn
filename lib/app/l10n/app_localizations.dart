@@ -662,6 +662,24 @@ abstract class AppLocalizations {
   /// **'Clear history'**
   String get tasksClearCompleted;
 
+  /// No description provided for @tasksClearAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear All'**
+  String get tasksClearAll;
+
+  /// No description provided for @discardChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard Changes'**
+  String get discardChanges;
+
+  /// No description provided for @discardChangesMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Any unsaved changes will be lost.'**
+  String get discardChangesMessage;
+
   /// No description provided for @taskCancelButton.
   ///
   /// In en, this message translates to:

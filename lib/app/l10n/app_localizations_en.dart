@@ -302,6 +302,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tasksClearCompleted => 'Clear history';
 
   @override
+  String get tasksClearAll => 'Clear All';
+
+  @override
+  String get discardChanges => 'Discard Changes';
+
+  @override
+  String get discardChangesMessage => 'Any unsaved changes will be lost.';
+
+  @override
   String get taskCancelButton => 'Cancel';
 
   @override

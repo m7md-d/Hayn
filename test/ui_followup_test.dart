@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -32,6 +33,7 @@ import 'package:hayn/features/library/presentation/widgets/asset_filmstrip.dart'
 import 'package:hayn/features/video_ops/data/remove_audio_task.dart';
 import 'package:hayn/features/video_ops/data/video_batch.dart';
 import 'package:hayn/features/video_ops/data/video_compress_task.dart';
+import 'package:hayn/features/video_ops/data/video_selection.dart';
 import 'package:hayn/features/video_ops/presentation/video_batch_screen.dart';
 import 'package:hayn/src/rust/api/video.dart' as rust;
 import 'package:hayn/shared/widgets/app_bars.dart';
@@ -114,6 +116,20 @@ class _Tasks extends TaskRunner {
 
   @override
   Future<void> enqueue(MediaTask task) async => enqueued.add(task);
+}
+
+/// A comparison ready to save, held until the history is cleared.
+class _Review extends VideoCompressTask {
+  _Review() : super.crop(assetId: 'a', selection: const VideoSelection());
+
+  @override
+  VideoReviewFiles? get review => (
+    original: File('/missing/a.mp4'),
+    output: File('/missing/b.mp4'),
+    start: Duration.zero,
+    crop: null,
+    mismatch: null,
+  );
 }
 
 void main() {
@@ -927,6 +943,89 @@ void main() {
       await tester.pump();
     },
   );
+
+  testWidgets('leaving an unsaved result asks first (AUD-50)', (tester) async {
+    final state = container(_Library(const LibraryState()), _Tasks([]));
+    addTearDown(state.dispose);
+    await prepare(tester, state, home: const Text('before'));
+    tester
+        .state<NavigatorState>(find.byType(Navigator).first)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => const SeparateAudioResultScreen(
+              result: MusicRemovalResult(
+                isVideo: true,
+                originalPath: '/missing/orig.mp4',
+                cleanAudioPath: '/missing/clean.m4a',
+                outputPath: '/missing/out.mp4',
+                displayName: 'missing.mp4',
+                strength: 1.0,
+                elapsedMs: 100,
+                accelerator: 'test',
+              ),
+            ),
+          ),
+        );
+    await tester.pumpAndSettle();
+    final screen = find.byType(SeparateAudioResultScreen);
+    final l = AppLocalizations.of(tester.element(screen));
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text(l.discardChangesMessage), findsOneWidget);
+    await tester.tap(find.text(l.commonCancel));
+    await tester.pumpAndSettle();
+    expect(screen, findsOneWidget);
+
+    await tester.binding.handlePopRoute(); // Android's back
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l.discardChanges).last);
+    await tester.pumpAndSettle();
+    expect(screen, findsNothing);
+  });
+
+  testWidgets('Clear history asks only over an unsaved video (AUD-50)', (
+    tester,
+  ) async {
+    TaskState done(MediaTask task, [List<String> saved = const []]) =>
+        TaskState(
+          task: task,
+          status: TaskStatus.completed,
+          enqueuedAt: DateTime.now(),
+          savedAssetIds: saved,
+        );
+    for (final (tasks, asks) in [
+      ([done(_Review())], true),
+      (
+        [
+          done(_Review(), ['copy']),
+        ],
+        false,
+      ),
+      (
+        [
+          done(RemoveAudioTask(assetId: 'a'), ['copy']),
+        ],
+        false,
+      ),
+    ]) {
+      final state = container(_Library(const LibraryState()), _Tasks(tasks));
+      await prepare(tester, state, home: const TasksScreen());
+      final l = AppLocalizations.of(tester.element(find.byType(TasksScreen)));
+      await tester.tap(find.text(l.tasksClearCompleted));
+      await tester.pumpAndSettle();
+      if (asks) {
+        expect(find.text(l.discardChangesMessage), findsOneWidget);
+        expect(state.read(taskRunnerProvider), hasLength(1));
+        await tester.tap(find.text(l.tasksClearAll));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text(l.discardChangesMessage), findsNothing);
+      expect(state.read(taskRunnerProvider), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
+    }
+  });
 
   testWidgets(
     'UI-56: the result scrubber runs left to right in Arabic, like the viewer',

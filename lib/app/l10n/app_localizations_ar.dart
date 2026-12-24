@@ -303,6 +303,15 @@ class AppLocalizationsAr extends AppLocalizations {
   String get tasksClearCompleted => 'مسح السجل';
 
   @override
+  String get tasksClearAll => 'مسح الكل';
+
+  @override
+  String get discardChanges => 'تجاهل التغييرات';
+
+  @override
+  String get discardChangesMessage => 'سيتم فقد أي تغييرات لم يتم حفظها.';
+
+  @override
   String get taskCancelButton => 'إلغاء';
 
   @override
