@@ -145,3 +145,41 @@ fn the_fast_speeds_keep_pictures_of_any_size() {
 fn unreadable_is_zero() {
     assert_eq!(inspect(b"not an image at all").bit_depth, 0);
 }
+
+/// EXP-009: what is transparent keeps its edges at the fast speeds, whatever
+/// quality the colours were asked for.
+#[test]
+fn the_fast_speeds_keep_sharp_transparency() {
+    let (width, height) = (256u32, 192u32);
+    // Hard-edged one and two pixel lines, as text and icons have.
+    let alpha = |i: usize| -> u8 {
+        let (x, y) = (i % 256, i / 256);
+        if x % 23 < 2 || (x + y) % 31 == 0 {
+            255
+        } else {
+            0
+        }
+    };
+    let rgba = (0..(width * height) as usize)
+        .flat_map(|i| [40, 90, 200, alpha(i)])
+        .collect();
+    let source = Decoded {
+        width,
+        height,
+        rgba,
+    };
+    for speed in [9, 10] {
+        let target = Target::AvifAt {
+            quality: 50,
+            depth: Some(8),
+            speed,
+        };
+        let back = codec::decode(&codec::encode(&source, target).unwrap(), None).unwrap();
+        let worst = (0..(width * height) as usize)
+            .map(|i| back.rgba[i * 4 + 3].abs_diff(alpha(i)))
+            .max()
+            .unwrap();
+        println!("speed {speed}: worst alpha error {worst}");
+        assert!(worst <= 16, "speed {speed}: alpha off by {worst}");
+    }
+}

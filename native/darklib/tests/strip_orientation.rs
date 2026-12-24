@@ -60,7 +60,7 @@ fn crc32(data: &[u8]) -> u32 {
 }
 
 fn jpeg_with(tiff: &[u8]) -> Vec<u8> {
-    let plain = codec::encode(&source(), Target::Jpeg(95)).unwrap();
+    let plain = codec::encode(source(), Target::Jpeg(95)).unwrap();
     let mut app1 = b"Exif\0\0".to_vec();
     app1.extend_from_slice(tiff);
     let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1];
@@ -71,7 +71,7 @@ fn jpeg_with(tiff: &[u8]) -> Vec<u8> {
 }
 
 fn png_with(tiff: &[u8]) -> Vec<u8> {
-    let plain = codec::encode(&source(), Target::Png).unwrap();
+    let plain = codec::encode(source(), Target::Png).unwrap();
     let ihdr_end = 8 + 12 + 13; // signature + IHDR chunk
     let mut out = plain[..ihdr_end].to_vec();
     out.extend_from_slice(&(tiff.len() as u32).to_be_bytes());

@@ -9,6 +9,7 @@
 //! carries EXIF/XMP/ICC and, for AVIF→AVIF, the ISO 21496-1 HDR gain map; it
 //! reports what happened to a gain map in [`HdrOutcome`].
 
+use std::borrow::Cow;
 use std::io::Cursor;
 
 use image::{
@@ -27,10 +28,23 @@ pub mod region;
 pub mod shrink;
 
 /// A decoded image as 8-bit RGBA.
+#[derive(Clone)]
 pub struct Decoded {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+impl<'a> From<&'a Decoded> for Cow<'a, Decoded> {
+    fn from(img: &'a Decoded) -> Self {
+        Cow::Borrowed(img)
+    }
+}
+
+impl From<Decoded> for Cow<'_, Decoded> {
+    fn from(img: Decoded) -> Self {
+        Cow::Owned(img)
+    }
 }
 
 /// What to encode to.
@@ -403,7 +417,7 @@ const AVIF_SPEED: u8 = 9;
 /// silent single-item encode of the whole frame, which is the memory peak the
 /// grid exists to avoid (Hayn RUN-08).
 fn encode_avif(
-    img: &Decoded,
+    img: Cow<Decoded>,
     quality: u8,
     depth: Option<u8>,
     speed: u8,
@@ -412,13 +426,15 @@ fn encode_avif(
 ) -> Result<Vec<u8>> {
     let px = (img.width as u64) * (img.height as u64);
     if px > grid_above_px && img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
-        return encode_avif_grid(img, quality, depth, speed, tile);
+        return encode_avif_grid(&img, quality, depth, speed, tile);
     }
     encode_avif_single(img, quality, depth, speed)
 }
 
-/// Encode a decoded image to `target`.
-pub fn encode(img: &Decoded, target: Target) -> Result<Vec<u8>> {
+/// Encode a decoded image to `target`. One that is given away is freed as soon
+/// as an AVIF encode has read it (Hayn EXP-010).
+pub fn encode<'a>(img: impl Into<Cow<'a, Decoded>>, target: Target) -> Result<Vec<u8>> {
+    let img = img.into();
     match target {
         Target::Avif { quality, depth } => encode_avif(
             img,
@@ -491,18 +507,28 @@ pub fn encode(img: &Decoded, target: Target) -> Result<Vec<u8>> {
 
 /// Single-item AVIF encode via ravif (rav1e), at `depth` (8 or 10) or the
 /// encoder's default (10) when `None`.
-fn encode_avif_single(img: &Decoded, quality: u8, depth: Option<u8>, speed: u8) -> Result<Vec<u8>> {
-    use rgb::FromSlice;
+fn encode_avif_single(
+    img: Cow<Decoded>,
+    quality: u8,
+    depth: Option<u8>,
+    speed: u8,
+) -> Result<Vec<u8>> {
+    struct Pixels<'a>(Cow<'a, Decoded>);
+    impl AsRef<[rgb::RGBA8]> for Pixels<'_> {
+        fn as_ref(&self) -> &[rgb::RGBA8] {
+            rgb::FromSlice::as_rgba(self.0.rgba.as_slice())
+        }
+    }
+    let (width, height) = (img.width as usize, img.height as usize);
     let depth = depth.map(|d| if d >= 10 { 10 } else { 8 });
     let res = ravif::Encoder::new()
         .with_quality(quality.clamp(1, 100) as f32)
+        // Edges at 80, the default, were up to 35 levels off; now 8 (EXP-009).
+        // The other speeds keep the bytes they are pinned to.
+        .with_alpha_quality(if speed >= 9 { 95.0 } else { 80.0 })
         .with_depth(depth)
         .with_speed(speed.clamp(1, 10))
-        .encode_rgba(ravif::Img::new(
-            img.rgba.as_rgba(),
-            img.width as usize,
-            img.height as usize,
-        ))
+        .encode_rgba(Pixels(img), width, height)
         .map_err(|_| DarkError::Malformed("avif encode failed"))?;
     Ok(res.avif_file)
 }
@@ -549,7 +575,7 @@ fn encode_avif_grid(
                     cell.rgba[d..d + 4].copy_from_slice(&img.rgba[s..s + 4]);
                 }
             }
-            let avif = encode_avif_single(&cell, quality, depth, speed)?;
+            let avif = encode_avif_single(Cow::Borrowed(&cell), quality, depth, speed)?;
             if av1c.is_none() {
                 av1c = isobmff::av1c_raw(&avif);
             }
@@ -663,7 +689,7 @@ pub fn transcode(
         }
     }
 
-    let out = encode(&decode(bytes, max_edge)?, target)?;
+    let out = encode(decode(bytes, max_edge)?, target)?;
     let carried = metadata::inject_reporting(&out, &carried);
     Ok(Transcoded {
         bytes: carried.bytes,
@@ -686,18 +712,19 @@ fn transcode_hdr_avif(
 ) -> Option<Vec<u8>> {
     use crate::engine::metadata::isobmff;
     let tmap = isobmff::read_tmap(bytes)?;
-    let coded = |rgba_img: &Decoded| -> Option<isobmff::CodedItem> {
-        let avif = encode_avif_single(rgba_img, quality, depth, speed).ok()?;
+    let coded = |img: Decoded| -> Option<isobmff::CodedItem> {
+        let (width, height) = (img.width, img.height);
+        let avif = encode_avif_single(Cow::Owned(img), quality, depth, speed).ok()?;
         Some(isobmff::CodedItem {
             payload: isobmff::extract_primary_av1(&avif)?,
             av1c_box: isobmff::av1c_raw(&avif)?,
-            width: rgba_img.width,
-            height: rgba_img.height,
+            width,
+            height,
         })
     };
-    let base = coded(&decode(bytes, None).ok()?)?;
+    let base = coded(decode(bytes, None).ok()?)?;
     let (gw, gh, grgba) = avif_dav1d::decode_item(bytes, tmap.gainmap_id, 0).ok()?;
-    let gm = coded(&Decoded {
+    let gm = coded(Decoded {
         width: gw,
         height: gh,
         rgba: grgba,
@@ -720,11 +747,11 @@ mod tests {
             height: 36,
             rgba: [90u8, 140, 200, 255].repeat(40 * 36),
         };
-        let out = encode_avif(&img, 70, Some(8), 8, 100, 16).unwrap();
+        let out = encode_avif((&img).into(), 70, Some(8), 8, 100, 16).unwrap();
         let primary = crate::engine::metadata::isobmff::primary_item_id(&out).unwrap();
         assert!(crate::engine::metadata::isobmff::read_grid(&out, primary).is_some());
         assert!(
-            encode_avif(&img, 70, Some(8), 8, 100, 0).is_err(),
+            encode_avif((&img).into(), 70, Some(8), 8, 100, 0).is_err(),
             "tile 0 fails"
         );
     }
@@ -1023,11 +1050,11 @@ mod tests {
                 .flatten()
                 .collect();
             let avif = encode_avif_single(
-                &Decoded {
+                Cow::Owned(Decoded {
                     width: w,
                     height: h,
                     rgba: px,
-                },
+                }),
                 90,
                 None,
                 8,

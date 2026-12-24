@@ -64,10 +64,10 @@ fn private_metadata_goes_colour_stays() {
     }
 
     // The old behaviour, for the comparison to tell right from wrong.
-    let control = codec::encode(&codec::decode(P3_PNG, None).unwrap(), LOSSLESS_WEBP).unwrap();
+    let control = codec::encode(codec::decode(P3_PNG, None).unwrap(), LOSSLESS_WEBP).unwrap();
     assert!(metadata::extract(&control).icc.is_none());
     write("control_no_profile.webp", &control);
-    let control = codec::encode(&codec::decode(P3_JPEG_EXIF, None).unwrap(), Target::Png).unwrap();
+    let control = codec::encode(codec::decode(P3_JPEG_EXIF, None).unwrap(), Target::Png).unwrap();
     assert!(metadata::extract(&control).icc.is_none());
     write("control_jpeg_no_profile.png", &control);
 }

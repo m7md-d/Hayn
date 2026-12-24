@@ -358,7 +358,7 @@ fn still_avif_bytes_are_pinned() {
                 depth,
                 speed,
             };
-            let bytes = encode(&image(alpha), target).unwrap();
+            let bytes = encode(image(alpha), target).unwrap();
             got.push((bytes.len(), fnv(&bytes)));
         }
     }

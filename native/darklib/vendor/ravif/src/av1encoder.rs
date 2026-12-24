@@ -7,6 +7,9 @@ use rav1e::prelude::*;
 use rayon::prelude::*;
 use rgb::RGB8;
 use rgb::RGBA8;
+use std::sync::Arc;
+
+type Pixels<'a> = Arc<dyn AsRef<[RGBA8]> + Send + Sync + 'a>;
 
 /// For [`Encoder::with_internal_color_space`]
 #[derive(Debug, Copy, Clone)]
@@ -165,68 +168,68 @@ impl Encoder {
 /// Once done with config, call one of the `encode_*` functions
 impl Encoder {
 
-    /// Make a new AVIF image from RGBA pixels (non-premultiplied, alpha last)
+    /// Make a new AVIF image from RGBA pixels (non-premultiplied, alpha last),
+    /// `width` by `height` of them without gaps.
     ///
-    /// Make the `Img` for the `buffer` like this:
-    ///
-    /// ```rust,ignore
-    /// Img::new(&pixels_rgba[..], width, height)
-    /// ```
-    ///
-    /// If you have pixels as `u8` slice, then first do:
-    ///
-    /// ```rust,ignore
-    /// use rgb::ComponentSlice;
-    /// let pixels_rgba = pixels_u8.as_rgba();
-    /// ```
+    /// Hayn EXP-010: `pixels` is dropped as soon as it is converted, so a picture
+    /// given away is not held while it is encoded.
     ///
     /// If all pixels are opaque, the alpha channel will be left out automatically.
     ///
     /// This function takes 8-bit inputs, but will generate an AVIF file using 10-bit depth.
     ///
     /// returns AVIF file with info about sizes about AV1 payload.
-    pub fn encode_rgba(&self, in_buffer: Img<&[rgb::RGBA<u8>]>) -> Result<EncodedImage, Error> {
+    pub fn encode_rgba<'a>(&self, pixels: impl AsRef<[RGBA8]> + Send + Sync + 'a, width: usize, height: usize) -> Result<EncodedImage, Error> {
+        if width == 0 || height == 0 || pixels.as_ref().len() < width * height {
+            return Err(Error::TooFewPixels);
+        }
         // Hayn EXP-007: an opaque picture has no colors to clean, and the rows
         // are converted on all threads.
-        let use_alpha = in_buffer.rows().any(|row| row.iter().any(|px| px.a != 255));
-        let new_alpha = if use_alpha { self.convert_alpha(in_buffer) } else { None };
-        let buffer = new_alpha.as_ref().map(|b| b.as_ref()).unwrap_or(in_buffer);
+        let use_alpha = pixels.as_ref().iter().any(|px| px.a != 255);
+        let clean = if use_alpha { self.convert_alpha(Img::new(pixels.as_ref(), width, height)) } else { None };
+        let buffer: Pixels<'a> = match clean {
+            Some(clean) => { drop(pixels); Arc::new(clean.into_contiguous_buf().0) },
+            None => Arc::new(pixels),
+        };
+        let size = (width, height);
         let ten_bits = self.depth == Some(10) || self.depth.is_none() && !use_alpha;
         match (ten_bits, &self.color_space) {
-            (true, ColorSpace::YCbCr) => self.encode_rows(buffer, use_alpha, 10, |px| rgb_to_10_bit_ycbcr(px, BT601), to_ten),
-            (true, ColorSpace::RGB) => self.encode_rows(buffer, use_alpha, 10, rgb_to_10_bit_gbr, to_ten),
-            (false, ColorSpace::YCbCr) => self.encode_rows(buffer, use_alpha, 8, |px| rgb_to_8_bit_ycbcr(px, BT601), |a| a),
-            (false, ColorSpace::RGB) => self.encode_rows(buffer, use_alpha, 8, rgb_to_8_bit_gbr, |a| a),
+            (true, ColorSpace::YCbCr) => self.encode_rows(buffer, size, use_alpha, 10, |px| rgb_to_10_bit_ycbcr(px, BT601), to_ten),
+            (true, ColorSpace::RGB) => self.encode_rows(buffer, size, use_alpha, 10, rgb_to_10_bit_gbr, to_ten),
+            (false, ColorSpace::YCbCr) => self.encode_rows(buffer, size, use_alpha, 8, |px| rgb_to_8_bit_ycbcr(px, BT601), |a| a),
+            (false, ColorSpace::RGB) => self.encode_rows(buffer, size, use_alpha, 8, rgb_to_8_bit_gbr, |a| a),
         }
     }
 
-    fn encode_rows<P: rav1e::Pixel + Default>(&self, buffer: Img<&[RGBA8]>, use_alpha: bool, bit_depth: u8, color: impl Fn(RGB8) -> (P, P, P) + Send + Sync, alpha: impl Fn(u8) -> P + Send + Sync) -> Result<EncodedImage, Error> {
+    fn encode_rows<P: rav1e::Pixel + Default>(&self, buffer: Pixels<'_>, (width, height): (usize, usize), use_alpha: bool, bit_depth: u8, color: impl Fn(RGB8) -> (P, P, P) + Send + Sync, alpha: impl Fn(u8) -> P + Send + Sync) -> Result<EncodedImage, Error> {
         let matrix_coefficients = match self.color_space {
             ColorSpace::YCbCr => MatrixCoefficients::BT601,
             ColorSpace::RGB => MatrixCoefficients::Identity,
         };
-        let init_color = |frame: &mut Frame<P>| {
+        // Each lets go of the picture when it has read it.
+        let alpha_buffer = use_alpha.then(|| buffer.clone());
+        let init_color = move |frame: &mut Frame<P>| {
             let [y, u, v] = &mut frame.planes;
             let [y, u, v] = [y, u, v].map(|p| { let stride = p.cfg.stride; p.data_origin_mut().par_chunks_mut(stride) });
-            let rows = buffer.buf().par_chunks(buffer.stride()).take(buffer.height());
+            let rows = (*buffer).as_ref().par_chunks(width).take(height);
             rows.zip(y).zip(u).zip(v).for_each(|(((row, y), u), v)| {
-                for (((px, y), u), v) in row[..buffer.width()].iter().zip(y).zip(u).zip(v) {
+                for (((px, y), u), v) in row.iter().zip(y).zip(u).zip(v) {
                     (*y, *u, *v) = color(px.rgb());
                 }
             });
             Ok(())
         };
-        let init_alpha = |frame: &mut Frame<P>| {
+        let init_alpha = alpha_buffer.map(|buffer| move |frame: &mut Frame<P>| {
             let plane = &mut frame.planes[0];
             let stride = plane.cfg.stride;
-            for (row, out) in buffer.rows().zip(plane.data_origin_mut().chunks_mut(stride)) {
+            for (row, out) in (*buffer).as_ref().chunks(width).take(height).zip(plane.data_origin_mut().chunks_mut(stride)) {
                 for (px, a) in row.iter().zip(out) {
                     *a = alpha(px.a);
                 }
             }
             Ok(())
-        };
-        self.encode_frames(buffer.width(), buffer.height(), init_color, use_alpha.then_some(init_alpha), PixelRange::Full, matrix_coefficients, bit_depth)
+        });
+        self.encode_frames(width, height, init_color, init_alpha, PixelRange::Full, matrix_coefficients, bit_depth)
     }
 
     fn convert_alpha(&self, in_buffer: Img<&[RGBA8]>) -> Option<ImgVec<RGBA8>> {

@@ -1,12 +1,15 @@
 # ravif 0.11.3 on rav1e 0.8
 
-The crate as published, with two changes:
+The crate as published, with these changes:
 
 - `Cargo.toml` asks for `rav1e` 0.8.1, the copy in `../rav1e`, instead of 0.6.6
   (Hayn ANIM-20), and quiets `rgb`'s deprecation warnings.
 - `av1encoder.rs`, speeds 9 and 10 only: rav1e's `fast_still` and quantization
   matrices, with the settings measured for them (EXP-002, EXP-005, EXP-006 in
   `docs/avif-research/EXPERIMENTS.md`). Other speeds write what they did.
+- `av1encoder.rs`, every speed, the same bytes: rows are converted on all
+  threads (EXP-007), and `encode_rgba` takes the pixels and drops them once
+  converted (EXP-010).
 
 - **Why:** rav1e 0.8 has arm64 assembly for the forward transforms and SATD
   that 0.6 runs in plain Rust. Two rav1e versions cannot be linked together:

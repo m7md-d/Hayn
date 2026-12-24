@@ -89,7 +89,7 @@ fn an_opaque_source_gives_an_image_without_an_alpha_channel() {
     // Android cannot write HEIC for a transparent source, and every probe
     // reads an RGBA PNG as transparent (UI-44).
     for (alpha, presence) in [(false, Presence::Absent), (true, Presence::Present)] {
-        let png = codec::encode(&fixture(700, 530, alpha), Target::Png).unwrap();
+        let png = codec::encode(fixture(700, 530, alpha), Target::Png).unwrap();
         let enlarged = enlarge(&png, None).unwrap();
         assert_eq!(inspect(&enlarged).alpha, presence, "alpha {alpha}");
     }
@@ -236,7 +236,7 @@ fn small_images_are_mirrored_to_the_model_side() {
 
 #[test]
 fn refuses_a_wrong_tile_and_an_unfinished_image() {
-    let png = codec::encode(&fixture(700, 20, false), Target::Png).unwrap();
+    let png = codec::encode(fixture(700, 20, false), Target::Png).unwrap();
     let mut job = Job::open(&png, None).unwrap();
     assert_eq!(job.tile_count(), 2);
     assert_eq!(job.put(0, &[0; 12]), Err(Failure::Engine));
@@ -319,7 +319,7 @@ fn requires_a_matching_platform_rendition_for_heic() {
     let plan = plan(SDR_HEIC, false).unwrap();
     assert!(plan.platform_decode);
     assert_eq!(Job::open(SDR_HEIC, None).err(), Some(Failure::Unsupported));
-    let wrong = codec::encode(&fixture(2, 2, false), Target::Png).unwrap();
+    let wrong = codec::encode(fixture(2, 2, false), Target::Png).unwrap();
     assert_eq!(Job::open(SDR_HEIC, Some(&wrong)).err(), Some(Failure::Read));
 }
 
@@ -372,7 +372,7 @@ fn enlarge_strips(source: &[u8], normalized: Option<&[u8]>) -> Result<Vec<u8>> {
 #[test]
 fn strips_give_the_pixels_of_the_whole_image_path() {
     for (width, height) in [(17, 13), (700, 530), (1100, 609), (1795, 1170), (520, 1700)] {
-        let png = codec::encode(&fixture(width, height, false), Target::Png).unwrap();
+        let png = codec::encode(fixture(width, height, false), Target::Png).unwrap();
         let whole = codec::decode(&enlarge(&png, None).unwrap(), None).unwrap();
         let strips = codec::decode(&enlarge_strips(&png, None).unwrap(), None).unwrap();
         assert_eq!((strips.width, strips.height), (width * 2, height * 2));
@@ -437,9 +437,9 @@ fn strips_read_jpeg_and_formats_that_decode_whole() {
 
 #[test]
 fn strips_refuse_transparency_tiles_out_of_order_and_an_unfinished_image() {
-    let clear = codec::encode(&fixture(700, 530, true), Target::Png).unwrap();
+    let clear = codec::encode(fixture(700, 530, true), Target::Png).unwrap();
     assert_eq!(enlarge_strips(&clear, None).err(), Some(Failure::TooLarge));
-    let png = codec::encode(&fixture(700, 20, false), Target::Png).unwrap();
+    let png = codec::encode(fixture(700, 20, false), Target::Png).unwrap();
     let path = std::env::temp_dir().join(format!("darklib-order-{}.png", std::process::id()));
     let mut job = strips::Job::open(&png, None, &path).unwrap();
     assert_eq!(job.tile(1).err(), Some(Failure::Engine));
@@ -454,7 +454,7 @@ fn strips_refuse_transparency_tiles_out_of_order_and_an_unfinished_image() {
 #[test]
 fn a_truncated_source_ends_as_it_does_under_the_limit() {
     for target in [Target::Png, Target::Jpeg(90)] {
-        let mut source = codec::encode(&fixture(700, 1300, false), target).unwrap();
+        let mut source = codec::encode(fixture(700, 1300, false), target).unwrap();
         source.truncate(source.len() * 2 / 3);
         assert_eq!(
             enlarge_strips(&source, None).err(),

@@ -127,7 +127,7 @@ fn picture(w: u32, h: u32) -> Decoded {
 #[test]
 fn one_item_tiles_are_the_whole_decode() {
     let avif = codec::encode(
-        &picture(700, 450),
+        picture(700, 450),
         Target::Avif {
             quality: 90,
             depth: None,

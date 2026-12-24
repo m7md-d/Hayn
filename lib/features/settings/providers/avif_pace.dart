@@ -41,8 +41,9 @@ avifPaceProvider = FutureProvider.autoDispose
 
 final _quickestMs = <bool, double>{};
 
-/// The same runs on an iPhone 13 Pro (profile, 2026-12-23).
-const _iPhoneFastestMs = 108;
+/// The same runs on an iPhone 13 Pro (profile, 2026-12-23). The fastest was 108
+/// there; the encoder now takes 0.35 of that time, measured on a Mac (IMG-80).
+const _iPhoneFastestMs = 38;
 const _iPhoneStrongestMs = 1580;
 
 const _edge = 1024;
