@@ -458,6 +458,11 @@ impl Stream {
             // 3% in size on real video and take under half the time (ANIM-20).
             tiles: s.threads as usize,
             speed_settings: speed_settings(s.speed),
+            // Every frame predicted from the one before it, in order. rav1e's
+            // pyramid of reordered frames searches three references and their
+            // pairs: a fifth to a third more work, and larger files on real
+            // video. Only cross-fades are smaller with it (Hayn, EXP-016).
+            low_latency: true,
             ..Default::default()
         };
         let context = Config::new()

@@ -81,6 +81,12 @@ const DQP_Q57: &[i64; FRAME_NSUBTYPES] = &[
   (2.0 * (33_810_170.0 / 86_043_287.0) * (1i64 << 57) as f64) as i64,
 ];
 
+// Without reordering every frame is a P frame, so nothing takes the coarser
+// steps of B frames and the same quantizer codes finer, larger files. This
+// much coarser P frames give back the size and the quality of the pyramid
+// (Hayn, EXP-016).
+const LOW_LATENCY_P_DQP_Q57: i64 = (0.3 * (1i64 << 57) as f64) as i64;
+
 // For 8-bit-depth inter frames, log_q_y is derived from log_target_q with a
 //  linear model:
 //  log_q_y = log_target_q + (log_target_q >> 32) * Q_MODEL_MUL + Q_MODEL_ADD
@@ -731,8 +737,11 @@ impl RCState {
       // Derive quantizer directly from frame type.
       let bit_depth = ctx.config.bit_depth;
       let chroma_sampling = ctx.config.chroma_sampling;
-      let (log_base_q, log_q) =
+      let (log_base_q, mut log_q) =
         Self::calc_flat_quantizer(ctx.config.quantizer as u8, bit_depth, fti);
+      if ctx.config.low_latency && fti == FRAME_SUBTYPE_P {
+        log_q += LOW_LATENCY_P_DQP_Q57;
+      }
       QuantizerParameters::new_from_log_q(
         log_base_q,
         log_q,

@@ -30,6 +30,7 @@ use crate::header::ReferenceMode;
 use crate::lrf::*;
 use crate::mc::MotionVector;
 use crate::me::estimate_motion;
+use crate::me::get_mv_rate;
 use crate::me::MVSamplingMode;
 use crate::me::MotionSearchResult;
 use crate::motion_compensate;
@@ -1149,6 +1150,23 @@ pub fn rdo_mode_decision<T: Pixel>(
   }
 }
 
+/// Roughly how many bits it takes to name a motion. A vector of its own is
+/// written as the difference from the nearest neighbour's.
+fn naming_bits<T: Pixel>(
+  fi: &FrameInvariants<T>, mode: PredictionMode, mv: MotionVector,
+  neighbours: &[CandidateMV],
+) -> f64 {
+  match mode {
+    PredictionMode::NEARESTMV | PredictionMode::NEAREST_NEARESTMV => 1.0,
+    PredictionMode::NEWMV => {
+      let near =
+        neighbours.first().map_or_else(Default::default, |c| c.this_mv);
+      2.0 + f64::from(get_mv_rate(mv, near, fi.allow_high_precision_mv))
+    }
+    _ => 3.0,
+  }
+}
+
 #[profiling::function]
 fn inter_frame_rdo_mode_decision<T: Pixel>(
   fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>,
@@ -1188,7 +1206,6 @@ fn inter_frame_rdo_mode_decision<T: Pixel>(
   assert!(!ref_frames_set.is_empty());
 
   let mut inter_mode_set = ArrayVec::<(PredictionMode, usize), 20>::new();
-  let mut mvs_set = ArrayVec::<[MotionVector; 2], 20>::new();
   let mut satds = ArrayVec::<u32, 20>::new();
   let mut mv_stacks = ArrayVec::<_, 20>::new();
   let mut mode_contexts = ArrayVec::<_, 7>::new();
@@ -1313,7 +1330,10 @@ fn inter_frame_rdo_mode_decision<T: Pixel>(
     9 // This number is determined by AWCY test
   };
 
-  inter_mode_set.iter().for_each(|&(luma_mode, i)| {
+  // Several modes often name one motion: only the first, which is also the
+  // cheapest to name, is worth predicting.
+  let mut motions = ArrayVec::<_, 20>::new();
+  inter_mode_set.retain(|&mut (luma_mode, i)| {
     let mvs = match luma_mode {
       PredictionMode::NEWMV | PredictionMode::NEW_NEWMV => mvs_from_me[i],
       PredictionMode::NEARESTMV | PredictionMode::NEAREST_NEARESTMV => {
@@ -1350,10 +1370,16 @@ fn inter_frame_rdo_mode_decision<T: Pixel>(
         unimplemented!();
       }
     };
-    mvs_set.push(mvs);
+    if fast && motions.contains(&(i, mvs)) {
+      return false;
+    }
+    motions.push((i, mvs));
+    true
+  });
 
+  for (&(luma_mode, i), &(_, mvs)) in inter_mode_set.iter().zip(&motions) {
     // Calculate SATD for each mode
-    if num_modes_rdo != inter_mode_set.len() {
+    if fast || num_modes_rdo != inter_mode_set.len() {
       let tile_rect = ts.tile_rect();
       let rec = &mut ts.rec.planes[0];
       let po = tile_bo.plane_offset(rec.plane_cfg);
@@ -1385,30 +1411,34 @@ fn inter_frame_rdo_mode_decision<T: Pixel>(
         fi.sequence.bit_depth,
         fi.cpu_feature_level,
       );
-      satds.push(satd);
+      satds.push(if fast {
+        // What leaves the least is often a vector fitted to the noise, which
+        // costs more to name than it saves.
+        satd
+          + (fi.me_lambda * naming_bits(fi, luma_mode, mvs[0], &mv_stacks[i]))
+            as u32
+      } else {
+        satd
+      });
     } else {
       satds.push(0);
     }
-  });
+  }
 
   let mut sorted =
-    izip!(inter_mode_set, mvs_set, satds).collect::<ArrayVec<_, 20>>();
-  if num_modes_rdo != sorted.len() {
-    sorted.sort_by_key(|((_mode, _i), _mvs, satd)| *satd);
+    izip!(inter_mode_set, motions, satds).collect::<ArrayVec<_, 20>>();
+  if fast || num_modes_rdo != sorted.len() {
+    sorted.sort_by_key(|((_mode, _i), _motion, satd)| *satd);
   }
 
   if fast {
-    // Several modes often name one motion; the two tries go to different ones.
-    let mut tried = ArrayVec::<_, 20>::new();
-    sorted.retain(|&mut ((_mode, i), mvs, _satd)| {
-      let new = !tried.contains(&(i, mvs));
-      tried.push((i, mvs));
-      new
-    });
+    // The second is worth coding when it comes close to the first.
+    let close = sorted[0].2 + sorted[0].2 / 10;
+    sorted.retain(|&mut (_mode, _motion, satd)| satd <= close);
   }
 
   sorted.iter().take(num_modes_rdo).for_each(
-    |&((luma_mode, i), mvs, _satd)| {
+    |&((luma_mode, i), (_, mvs), _satd)| {
       let mode_set_chroma = ArrayVec::from([luma_mode]);
 
       luma_chroma_mode_rdo(
@@ -2012,6 +2042,16 @@ pub fn rdo_partition_decision<T: Pixel, W: Writer>(
   for &partition in partition_types {
     // Do not re-encode results we already have
     if partition == cached_block.part_type {
+      continue;
+    }
+
+    // Motion alone, with nothing left worth coding, already describes the
+    // whole block: its quarters would say the same four times (Hayn, EXP-016).
+    if fi.config.speed_settings.prediction.fast_inter
+      && partition == PARTITION_SPLIT
+      && best_partition == PARTITION_NONE
+      && best_pred_modes.first().is_some_and(|mode| mode.skip)
+    {
       continue;
     }
 

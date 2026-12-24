@@ -3008,7 +3008,12 @@ fn encode_partition_topdown<T: Pixel, W: Writer>(
       bsize,
       tile_bo,
       &rdo_output,
-      &[PartitionType::PARTITION_SPLIT, PartitionType::PARTITION_NONE],
+      // Whole first where that can settle it (`rdo_partition_decision`).
+      if fi.config.speed_settings.prediction.fast_inter {
+        &[PartitionType::PARTITION_NONE, PartitionType::PARTITION_SPLIT]
+      } else {
+        &[PartitionType::PARTITION_SPLIT, PartitionType::PARTITION_NONE]
+      },
       rdo_type,
       inter_cfg,
     );

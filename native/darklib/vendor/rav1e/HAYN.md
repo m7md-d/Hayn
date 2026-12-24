@@ -19,6 +19,12 @@ so `grep -rn Hayn src` lists them.
 - `rdo.rs` (EXP-011): under `speed_settings.prediction.fast_inter`, which
   `avif_sequence.rs` sets, a frame with references codes two motions and the
   intra modes of `still.rs`' `intra_choices` to compare, not all there are.
+  Motions are ranked with the price of naming them, the second is coded only
+  when close to the first, and a block is tried whole before it is split,
+  which a block that motion alone describes never is (EXP-016).
+- `rate.rs` (EXP-016): with `low_latency`, P frames take a coarser step, for
+  the B frames that are not there to take it.
+- `quantize/mod.rs`: the last coefficient is found many at a time (EXP-015).
 - Work whose result nothing read (EXP-003): the loop filters are not applied to
   a still picture's reconstruction, which `Packet::rec` then leaves out, and no
   smaller planes or motion statistics are made for it; `rdo_loop_decision`
