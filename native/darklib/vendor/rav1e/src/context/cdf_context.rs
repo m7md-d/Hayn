@@ -602,12 +602,19 @@ impl<const CDF_LEN_MAX_PLUS_1: usize>
   ) -> &mut [u16; CDF_LEN] {
     debug_assert!(CDF_LEN < CDF_LEN_MAX_PLUS_1);
     debug_assert!(cdf.offset <= u16::MAX.into());
+    if !self.kept {
+      // SAFETY: `cdf` was made from a reference into `fc`.
+      return unsafe {
+        let cdf = (fc as *mut _ as *mut u8).add(cdf.offset);
+        &mut *(cdf as *mut [u16; CDF_LEN])
+      };
+    }
     // SAFETY: Maintain an invariant of non-zero spare capacity, so that
     // branching may be deferred until writes are issued. Benchmarks indicate
     // this is faster than first testing capacity and possibly reallocating.
     unsafe {
       let len = self.data.len();
-      let new_len = len + usize::from(self.kept);
+      let new_len = len + 1;
       let capacity = self.data.capacity();
       debug_assert!(new_len <= capacity);
       let dst = self.data.as_mut_ptr().add(len) as *mut u16;

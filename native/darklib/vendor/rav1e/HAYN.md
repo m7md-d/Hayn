@@ -55,7 +55,7 @@ so `grep -rn Hayn src` lists them.
   decided like the others, and one that crosses the edge is always split.
 - `ec.rs`: the range encoder's window holds up to four whole bytes;
   `cdf_context.rs`: `CDFContextLog::stop`, for a writer that never rolls back,
-  as `still.rs` (EXP-012).
+  as `still.rs`, and copies nothing then (EXP-012, EXP-027).
 - `deblock.rs`: `sse_plane` counts bands of rows on all threads (EXP-004).
 
 **Upstream's own tests** run in this directory with
