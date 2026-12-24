@@ -96,7 +96,7 @@ def export(checkpoint, scratch, android_only, ios_only):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("checkpoint", type=Path)
-    parser.add_argument("--scratch", type=Path, default=ROOT / "build/quicksrnet-video/export")
+    parser.add_argument("--scratch", type=Path, default=ROOT / "test-data/quicksrnet-video/export")
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--android-only", action="store_true")
     target.add_argument("--ios-only", action="store_true")

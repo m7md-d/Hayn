@@ -7,12 +7,13 @@ cd "$ROOT"
 SERIAL="${1:?Android device serial is required}"
 ADB=(adb -s "$SERIAL")
 QA_PACKAGE=app.naqaa.hayn.upscaleqa
-FIXTURES="${HAYN_UPSCALE_FIXTURES:-$ROOT/build/upscale-fixtures}"
+FIXTURES="${HAYN_UPSCALE_FIXTURES:-$ROOT/test-data/upscale-fixtures}"
 PORT="${HAYN_UPSCALE_PORT:-18765}"
 test -s "$FIXTURES/tile_608_rgb.bin"
 test -s "$FIXTURES/tile_608_onnxruntime_rgb.bin"
 OUT="$ROOT/build/upscale-backend/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
+"$ROOT/tool/keep_last_runs.sh" "$ROOT/build/upscale-backend"
 ORG_GRADLE_PROJECT_haynUpscaleQa=true \
 flutter build apk --profile --no-pub --target=integration_test/upscale_backend_test.dart \
   --dart-define="HAYN_FIXTURES=http://127.0.0.1:$PORT" | tee "$OUT/build.log"

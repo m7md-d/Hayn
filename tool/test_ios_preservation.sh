@@ -7,7 +7,7 @@ cd "$ROOT"
 BUNDLE_ID="app.naqaa.hayn"
 # Other suites on the same throwaway device: integration_test/ios_region_test.dart,
 # and integration_test/orientation_album_test.dart (needs the quadrant images in
-# build/orientation-quadrants/orientation-fixtures, docs/26-ORIENTATION-TESTS.md). HAYN_KEEP_SIMULATOR=1 leaves the device booted
+# test-data/orientation-quadrants/orientation-fixtures, docs/26-ORIENTATION-TESTS.md). HAYN_KEEP_SIMULATOR=1 leaves the device booted
 # afterwards so its Photos album can be looked at; delete it by hand then.
 TARGET="${1:-integration_test/ios_preservation_test.dart}"
 if [ "$#" -gt 0 ]; then shift; fi
@@ -34,6 +34,7 @@ cleanup() {
     if [ -n "$container" ] && [ -d "$container/Documents/$kind-results" ]; then
       local out="$ROOT/build/ios-$kind/$stamp"
       mkdir -p "$out"
+      "$ROOT/tool/keep_last_runs.sh" "$ROOT/build/ios-$kind"
       if cp -R "$container/Documents/$kind-results/." "$out/"; then
         echo "Synthetic test artifacts: $out"
       else
@@ -65,7 +66,7 @@ cp native/darklib/tests/fixtures/meta_*.{jpg,png} "$CONTAINER/Documents/preserva
 cp native/darklib/tests/fixtures/apple_gainmap_new.jpg native/darklib/tests/fixtures/apple_heic_hlg.heic \
   "$CONTAINER/Documents/preservation-fixtures/"
 if [[ "$TARGET" == *avif_arsenal_test.dart ]]; then
-  cp build/avif-arsenal/bundle.json "$CONTAINER/Documents/avif-arsenal.json"
+  cp test-data/avif-arsenal/bundle.json "$CONTAINER/Documents/avif-arsenal.json"
 fi
 if [[ "$TARGET" == *video_hdr_test.dart ]]; then
   cp native/darkvid/tests/fixtures/hevc_pq_colr_unspecified.mp4 "$CONTAINER/Documents/"
@@ -75,28 +76,28 @@ if [[ "$TARGET" == *video_fragments_test.dart ]]; then
   cp -R "$HAYN_FRAGMENT_FIXTURES" "$CONTAINER/Documents/video-fragments"
 fi
 # Orientation quadrant images, when made (orientation_album_test.dart).
-if [ -d build/orientation-quadrants/orientation-fixtures ]; then
-  cp -R build/orientation-quadrants/orientation-fixtures "$CONTAINER/Documents/"
+if [ -d test-data/orientation-quadrants/orientation-fixtures ]; then
+  cp -R test-data/orientation-quadrants/orientation-fixtures "$CONTAINER/Documents/"
 fi
-if [ -f build/video-research/x264_gop30.mp4 ]; then
+if [ -f test-data/video-research/x264_gop30.mp4 ]; then
   mkdir -p "$CONTAINER/Documents/video-research"
-  cp build/video-research/x264_gop30.mp4 "$CONTAINER/Documents/video-research/"
+  cp test-data/video-research/x264_gop30.mp4 "$CONTAINER/Documents/video-research/"
 fi
-if [ -f build/video-research/x264_gop30_rot90.mov ]; then
+if [ -f test-data/video-research/x264_gop30_rot90.mov ]; then
   mkdir -p "$CONTAINER/Documents/video-research"
-  cp build/video-research/x264_gop30_rot90.mov "$CONTAINER/Documents/video-research/"
+  cp test-data/video-research/x264_gop30_rot90.mov "$CONTAINER/Documents/video-research/"
 fi
 for fixture in quadrants.mp4 quadrants-rot90.mov quadrants-rot180.mov quadrants-rot270.mov hlg60_rot90.mov fast-source.mp4 stale-duration.mp4 settings-source.mp4 reordered-tail.mp4 clap_x264.mp4; do
-  if [ -f "build/video-research/$fixture" ]; then
+  if [ -f "test-data/video-research/$fixture" ]; then
     mkdir -p "$CONTAINER/Documents/video-research"
-    cp "build/video-research/$fixture" "$CONTAINER/Documents/video-research/"
+    cp "test-data/video-research/$fixture" "$CONTAINER/Documents/video-research/"
   fi
 done
 # A Live Photo's still and paired video, when made (ios_in_place_test.dart;
 # tool/make_live_video.swift makes the video from a still with Apple's
 # ContentIdentifier, docs/17-TODO T-18).
-if [[ "$TARGET" == *ios_in_place_test.dart && -d build/live-photo ]]; then
-  cp -R build/live-photo "$CONTAINER/Documents/"
+if [[ "$TARGET" == *ios_in_place_test.dart && -d test-data/live-photo ]]; then
+  cp -R test-data/live-photo "$CONTAINER/Documents/"
 fi
 if [[ "$TARGET" == *image_upscale_test.dart ]]; then
   FIXTURE_DIR="$CONTAINER/Documents/upscale-live"
@@ -105,8 +106,8 @@ if [[ "$TARGET" == *image_upscale_test.dart ]]; then
 fi
 # The performance photo (tool/test_performance.sh fetches it), for the region
 # suite and the replace-original case of ios_in_place_test.dart.
-if [ -f build/perf-fixtures/photo-12mp.jpg ]; then
-  cp build/perf-fixtures/photo-12mp.jpg "$CONTAINER/Documents/preservation-fixtures/"
+if [ -f test-data/perf-fixtures/photo-12mp.jpg ]; then
+  cp test-data/perf-fixtures/photo-12mp.jpg "$CONTAINER/Documents/preservation-fixtures/"
 fi
 if [ -n "${HAYN_ANIMATION_QA_FIXTURE:-}" ]; then
   cp "$HAYN_ANIMATION_QA_FIXTURE" "$CONTAINER/Documents/animation-qa-source.mp4"

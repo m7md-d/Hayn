@@ -16,7 +16,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 BUNDLE_ID="app.naqaa.hayn"
 TARGET="integration_test/performance_test.dart"
-FIXTURES="$ROOT/build/perf-fixtures"
+FIXTURES="$ROOT/test-data/perf-fixtures"
 PHOTO_URL="https://upload.wikimedia.org/wikipedia/commons/c/cc/Mill_Creek_Canyon_Earthworks%2C_Double_Ring_Pond_-_2.jpg"
 PHOTO_SHA=1bab9167b80213bfce142819e956933c359550eb15c4288fd63016e78f451dce
 
@@ -86,7 +86,7 @@ if [ "${HAYN_PERF_LARGE:-}" = 1 ]; then
   FILES=(photo-200mp.jpg photo-12mp.jpg)
 fi
 
-OUT="$ROOT/build/performance/$PLATFORM-$(date +%Y%m%d-%H%M%S)"
+OUT="$ROOT/test-data/performance/$PLATFORM-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
 # Which generator wrote the HEIC (files made before this note came from Apple).
 { cat "$FIXTURES/.generator" 2>/dev/null || echo apple; } >"$OUT/fixtures-generator.txt"

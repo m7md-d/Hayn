@@ -20,7 +20,7 @@
 | `sps` و`sps-stream` في HEVC | البكسلات تطابق `(0,0,544,328)` | البكسلات نفسها، ونسبة العرض تتبع مقاس الحاوية لكل ملف |
 | `reference` بعد قصّ البكسلات وترميزها، في H.264 وHEVC | المستطيل المطلوب | المستطيل المطلوب |
 
-كرّر `clap` في HEVC نفس اختلاف الجهة المقيس في H.264. قورنت SHA-256 لكل حزمة فيديو بالترتيب. طابقت الحزم الـ150 المصدر في متغيّرات `clap` وSPS لكلا الترميزين. قرأ FFmpeg المستطيل المطلوب في `clap` الموجب ونسختي SPS، وطابق المرجع المصيّر. قيم SPS في H.264 هي 112 و48 و52 و20 من اليسار واليمين والأعلى والأسفل بوحدة بكسلين. [بنية H.264](../build/crop-album/h264/structure.json) · [بنية HEVC](../build/crop-album/hevc/structure.json) · [نتائج iOS H.264](../build/crop-album/ios-h264-results.txt) · [نتائج iOS HEVC](../build/crop-album/ios-hevc-results.txt) · [لقطات المقارنة](../build/crop-album/apple-photos-h264-comparison.png)
+كرّر `clap` في HEVC نفس اختلاف الجهة المقيس في H.264. قورنت SHA-256 لكل حزمة فيديو بالترتيب. طابقت الحزم الـ150 المصدر في متغيّرات `clap` وSPS لكلا الترميزين. قرأ FFmpeg المستطيل المطلوب في `clap` الموجب ونسختي SPS، وطابق المرجع المصيّر. قيم SPS في H.264 هي 112 و48 و52 و20 من اليسار واليمين والأعلى والأسفل بوحدة بكسلين. [بنية H.264](../test-data/crop-album/h264/structure.json) · [بنية HEVC](../test-data/crop-album/hevc/structure.json) · [نتائج iOS H.264](../test-data/crop-album/ios-h264-results.txt) · [نتائج iOS HEVC](../test-data/crop-album/ios-hevc-results.txt) · [لقطات المقارنة](../test-data/crop-album/apple-photos-h264-comparison.png)
 
 ## 2. مقارنة كاتب Apple بكاتب Hayn
 
@@ -32,57 +32,57 @@
 | `apple-plus` | `320/1, 224/1, 64/1, 32/1` | 104 | 40 |
 | `apple-minus` | `320/1, 224/1, 64/1, -32/1` | 40 | 104 |
 
-أبعاد مدخل العينة 640×368 وأبعاد `tkhd` ‏320×224 في الملفات الثلاثة. لملف `apple-plus` أعاد `CMVideoFormatDescriptionGetCleanAperture` مع `originIsAtTopLeft: true` المستطيل `(224,104,320,224)`. أعاد `CVImageBufferGetCleanRect` المستطيل `(224,40,320,224)` بإحداثيات من أسفل اليسار. يصف الرقمان نفس النافذة لأن `368 − 40 − 224 = 104`. المصغّر ومولّد صور AVFoundation طابقا النافذة عند 104. بكسلات تشغيل Photos طابقت النافذة عند 40 من أعلى اليسار. اسم الدالة الداخلية المستخدمة في Photos غير مقاس. [الحقول الخام](../build/crop-album/clip-probe/aperture-values.txt) · [سجل قارئ Apple](../build/crop-album/clip-probe/mac-avf-apple.log) · [نتيجة اختبار الألبوم](../build/crop-album/clip-probe/apple-results.txt)
+أبعاد مدخل العينة 640×368 وأبعاد `tkhd` ‏320×224 في الملفات الثلاثة. لملف `apple-plus` أعاد `CMVideoFormatDescriptionGetCleanAperture` مع `originIsAtTopLeft: true` المستطيل `(224,104,320,224)`. أعاد `CVImageBufferGetCleanRect` المستطيل `(224,40,320,224)` بإحداثيات من أسفل اليسار. يصف الرقمان نفس النافذة لأن `368 − 40 − 224 = 104`. المصغّر ومولّد صور AVFoundation طابقا النافذة عند 104. بكسلات تشغيل Photos طابقت النافذة عند 40 من أعلى اليسار. اسم الدالة الداخلية المستخدمة في Photos غير مقاس. [الحقول الخام](../test-data/crop-album/clip-probe/aperture-values.txt) · [سجل قارئ Apple](../test-data/crop-album/clip-probe/mac-avf-apple.log) · [نتيجة اختبار الألبوم](../test-data/crop-album/clip-probe/apple-results.txt)
 
 ## 3. تعديلات الحاوية التي قيس أثرها
 
-- لعينة `(256,110,365,203)` أعطى `AVAssetImageGenerator` الحد عند 36.6٪، و`AVPlayerLayer` مباشرة عند 63.4٪، وتشغيل Photos عند 63.3٪. أعاد تشغيل نفس الملف عبر `AVVideoComposition` الحد إلى 36.6٪. متغيرا `tapt` للفتحة الكاملة والمقصوصة أعطيا 63.4٪ في العرض المباشر. في العينة الزوجية أعطى مقاما الإزاحة 1 و2 نتيجة 63.6٪ نفسها. [قياسات الجولة](27-VIDEO-RESEARCH.md#13-جهة-القص-وتفاصيل-مهمة-الفيديو-2026-12-04) · [أدلة العارض](../build/ios-video-editor/diagnosis/)
+- لعينة `(256,110,365,203)` أعطى `AVAssetImageGenerator` الحد عند 36.6٪، و`AVPlayerLayer` مباشرة عند 63.4٪، وتشغيل Photos عند 63.3٪. أعاد تشغيل نفس الملف عبر `AVVideoComposition` الحد إلى 36.6٪. متغيرا `tapt` للفتحة الكاملة والمقصوصة أعطيا 63.4٪ في العرض المباشر. في العينة الزوجية أعطى مقاما الإزاحة 1 و2 نتيجة 63.6٪ نفسها. [قياسات الجولة](27-VIDEO-RESEARCH.md#13-جهة-القص-وتفاصيل-مهمة-الفيديو-2026-12-04) · [أدلة العارض](../test-data/ios-video-editor/diagnosis/)
 - في تجربة سابقة على عينة بدوران 90°، ضبط `pasp` على 1:1 غيّر النسبة التي قرأها FFprobe من 5:6 إلى 1:1، وبقيت بكسلات `AVPlayerLayer` على حالها. أعادت نسخة بأبعاد كاملة في `tkhd` مع `pasp=1:1` قياس 720×1280 في فهرس Photos، وظهرت الدائرة المرجعية مقطوعة من اليسار أثناء التشغيل وفي تبويب الفيديو. النسخة المصيّرة 540×800 عرضت الدائرة كاملة في المسارين. [اختبار العرض ومحرّر Photos](27-VIDEO-RESEARCH.md#7-قص-ios-داخل-hayn-وphotos-وإعادة-التحرير-2026-12-04)
-- `track-clip` أضاف `clip/crgn` للمسار عند `(224,104,320,224)`. `movie-clip-only` وضعه على مستوى الفيلم عند المستطيل نفسه. `movie-clip` وضع مستطيل الفيلم عند `(0,0,320,224)` ونقل المسار بمقدار `(-224,-104)`. عرضت المتغيّرات الثلاثة بكسلات الإطار كاملة في المصغّر والتشغيل. `track-canvas` أضاف إلى الحالة الأخيرة أبعاد 320×224 في `tkhd`، فتغيّرت نسبة العرض أثناء التشغيل وبقيت بكسلات الإطار كاملة. تطابقت حزم الفيديو الـ150 مع المصدر. أعاد مولّد الصور على macOS الإطار كاملًا لعينات MOV من هذه المتغيّرات. [نتائج Photos](../build/crop-album/clip-probe/clip-results.txt) · [سجل AVFoundation](../build/crop-album/clip-probe/mac-avf.log) · [ملفات الاختبار](../build/crop-album/clip-probe/fixtures/)
+- `track-clip` أضاف `clip/crgn` للمسار عند `(224,104,320,224)`. `movie-clip-only` وضعه على مستوى الفيلم عند المستطيل نفسه. `movie-clip` وضع مستطيل الفيلم عند `(0,0,320,224)` ونقل المسار بمقدار `(-224,-104)`. عرضت المتغيّرات الثلاثة بكسلات الإطار كاملة في المصغّر والتشغيل. `track-canvas` أضاف إلى الحالة الأخيرة أبعاد 320×224 في `tkhd`، فتغيّرت نسبة العرض أثناء التشغيل وبقيت بكسلات الإطار كاملة. تطابقت حزم الفيديو الـ150 مع المصدر. أعاد مولّد الصور على macOS الإطار كاملًا لعينات MOV من هذه المتغيّرات. [نتائج Photos](../test-data/crop-album/clip-probe/clip-results.txt) · [سجل AVFoundation](../test-data/crop-album/clip-probe/mac-avf.log) · [ملفات الاختبار](../test-data/crop-album/clip-probe/fixtures/)
 
 ## 4. الحفظ على عنصر المكتبة وقص Photos نفسه
 
-- اجتاز `integration_test/video_editor_test.dart` الحالات الـ12 على المحاكي. تحقّق اختبار `asymmetric crops keep both seams in the library player` من جهة القص داخل Hayn في أفقي وعمودي بدوران 90°. فتح اختبار Apple المستقل عنصر `hayn-asymmetric-quadrants` المعدّل على معرّفه نفسه. ظهر الحد في المصغّر عند نحو 37٪ وفي تشغيل Photos عند 64٪. [سجل تكامل Hayn](../build/crop-album/ios-hayn-hevc.log) · [لقطات عنصر المكتبة](../build/crop-album/ios-saved-item-fresh/hayn-asymmetric-quadrants/manifest.json)
-- في اختبار PhotoKit مستقل، حُفظ قصّ `(360,130,800,450)` ونطاق 1.2–6.4 ثانية من MOV ‏H.264/AAC على نفس المعرّف. أعادت `.current` ملف `FullSizeRender.mov` مطابقًا لخرج DarkVid، وطابقت 193 حزمة فيديو و226 حزمة صوت نطاقي المصدر. أعاد الرجوع الأصل إلى 1280×720 ومدّة 8 ثوانٍ وبصمة المصدر. [ملفات اختبار الحفظ والرجوع](../build/ios-lossless-video-save/) · [وصف الاختبار](27-VIDEO-RESEARCH.md#10-حفظ-القص-والمدة-على-عنصر-photos-نفسه-بلا-إعادة-ترميز-2026-12-04)
-- عند قصّ الحواف من داخل Apple Photos على محاكي iOS 27.2، بقي الأصل مطابقًا وظهر سجل `com.apple.photo` ومصغّر مقصوص. في اختبار H.264 مستقل افتُتحت جلسة ترميز HEVC بعد «تم» وقبل المشاركة، ثم توقفت خدمة التحويل بالشرط `minimumSegmentFrameCount > 0`. لم يُستلم ملف تعديل iOS مكتمل من تلك الجولة. على مكتبة اختبار macOS، قصّ Photos مصدر H.264 ‏1280×720 إلى HEVC ‏924×500 بحزم فيديو جديدة وإزاحة `clap` صفر. [مقارنة البنية](27-VIDEO-RESEARCH.md#8-مقارنة-بنية-قص-الحواف-من-المصدر-نفسه-2026-12-04) · [سجل التحويل](../build/photos-share-timing/)
+- اجتاز `integration_test/video_editor_test.dart` الحالات الـ12 على المحاكي. تحقّق اختبار `asymmetric crops keep both seams in the library player` من جهة القص داخل Hayn في أفقي وعمودي بدوران 90°. فتح اختبار Apple المستقل عنصر `hayn-asymmetric-quadrants` المعدّل على معرّفه نفسه. ظهر الحد في المصغّر عند نحو 37٪ وفي تشغيل Photos عند 64٪. [سجل تكامل Hayn](../test-data/crop-album/ios-hayn-hevc.log) · [لقطات عنصر المكتبة](../test-data/crop-album/ios-saved-item-fresh/hayn-asymmetric-quadrants/manifest.json)
+- في اختبار PhotoKit مستقل، حُفظ قصّ `(360,130,800,450)` ونطاق 1.2–6.4 ثانية من MOV ‏H.264/AAC على نفس المعرّف. أعادت `.current` ملف `FullSizeRender.mov` مطابقًا لخرج DarkVid، وطابقت 193 حزمة فيديو و226 حزمة صوت نطاقي المصدر. أعاد الرجوع الأصل إلى 1280×720 ومدّة 8 ثوانٍ وبصمة المصدر. [ملفات اختبار الحفظ والرجوع](../test-data/ios-lossless-video-save/) · [وصف الاختبار](27-VIDEO-RESEARCH.md#10-حفظ-القص-والمدة-على-عنصر-photos-نفسه-بلا-إعادة-ترميز-2026-12-04)
+- عند قصّ الحواف من داخل Apple Photos على محاكي iOS 27.2، بقي الأصل مطابقًا وظهر سجل `com.apple.photo` ومصغّر مقصوص. في اختبار H.264 مستقل افتُتحت جلسة ترميز HEVC بعد «تم» وقبل المشاركة، ثم توقفت خدمة التحويل بالشرط `minimumSegmentFrameCount > 0`. لم يُستلم ملف تعديل iOS مكتمل من تلك الجولة. على مكتبة اختبار macOS، قصّ Photos مصدر H.264 ‏1280×720 إلى HEVC ‏924×500 بحزم فيديو جديدة وإزاحة `clap` صفر. [مقارنة البنية](27-VIDEO-RESEARCH.md#8-مقارنة-بنية-قص-الحواف-من-المصدر-نفسه-2026-12-04) · [سجل التحويل](../test-data/photos-share-timing/)
 
 ## 5. قياسات Android وتقارير macOS
 
-معرض Samsung 15.9.02.2 على Galaxy S25 Edge فعلي شغّل نسختي SPS بالقص الصحيح في H.264 وHEVC. في مصغّرة H.264 تطابق موضع الحواف وظهر فرق سطوع 74 من 255 بين رقعتين داخل اللون نفسه، وتكرر بعد إعادة فتح الألبوم. كان الفرق صفرًا في التشغيل ومصغّرة HEVC. عرض Samsung كامل الإطار مع `clap`. على محاكي Android 15، عرض Google Photos قص SPS في H.264 من أعلى اليسار وأعطى القص الصحيح في HEVC. [قياسات Samsung وGoogle Photos](27-VIDEO-RESEARCH.md#معرض-samsung-على-الهاتف) · [سجل مصغّرة Samsung H.264](../build/crop-album/samsung-h264-results.txt)
+معرض Samsung 15.9.02.2 على Galaxy S25 Edge فعلي شغّل نسختي SPS بالقص الصحيح في H.264 وHEVC. في مصغّرة H.264 تطابق موضع الحواف وظهر فرق سطوع 74 من 255 بين رقعتين داخل اللون نفسه، وتكرر بعد إعادة فتح الألبوم. كان الفرق صفرًا في التشغيل ومصغّرة HEVC. عرض Samsung كامل الإطار مع `clap`. على محاكي Android 15، عرض Google Photos قص SPS في H.264 من أعلى اليسار وأعطى القص الصحيح في HEVC. [قياسات Samsung وGoogle Photos](27-VIDEO-RESEARCH.md#معرض-samsung-على-الهاتف) · [سجل مصغّرة Samsung H.264](../test-data/crop-album/samsung-h264-results.txt)
 
-ظهرت في جولات المحاكي تقارير مهلات إيقاف XPC لخدمات النظام وتقارير `SIGTRAP` لخدمات منها `intelligencetasksd` و`splashboardd`. خلل جهة القص قيس أثناء تشغيل ناجح. تقرير خدمة تحويل Photos المذكور أعلاه وقع في تجربة ترميز قصّ Apple. [تقارير جولة مقارنة الألبومات](../build/crop-album/diagnostic-reports.json) · [تقارير جولة الكاتب وQuickTime](../build/crop-album/clip-probe/diagnostic-reports.json)
+ظهرت في جولات المحاكي تقارير مهلات إيقاف XPC لخدمات النظام وتقارير `SIGTRAP` لخدمات منها `intelligencetasksd` و`splashboardd`. خلل جهة القص قيس أثناء تشغيل ناجح. تقرير خدمة تحويل Photos المذكور أعلاه وقع في تجربة ترميز قصّ Apple. [تقارير جولة مقارنة الألبومات](../test-data/crop-album/diagnostic-reports.json) · [تقارير جولة الكاتب وQuickTime](../test-data/crop-album/clip-probe/diagnostic-reports.json)
 
 ## أوامر إعادة القياس
 
 الأوامر من جذر المشروع. يطبع مشغّل الاختبارات UUID للمحاكي المعزول في سطر `Simulator kept for inspection`. قيمة `SIMULATOR_UUID` في أوامر الالتقاط هي معرّف المحاكي الجديد لكل جولة.
 
 ```bash
-bash tool/video_research/make_numbered.sh build/video-research
+bash tool/video_research/make_numbered.sh test-data/video-research
 HAYN_KEEP_SIMULATOR=1 bash tool/test_ios_preservation.sh integration_test/video_editor_test.dart
-bash tool/video_research/capture_crop_album_ios.sh "$SIMULATOR_UUID" build/video-research build/crop-album/rerun-saved --existing hayn-asymmetric-quadrants
+bash tool/video_research/capture_crop_album_ios.sh "$SIMULATOR_UUID" test-data/video-research test-data/crop-album/rerun-saved --existing hayn-asymmetric-quadrants
 ```
 
 ```bash
-python3 tool/video_research/crop_album.py prepare build/crop-album/h264
-python3 tool/video_research/crop_album.py prepare build/crop-album/hevc --codec hevc
+python3 tool/video_research/crop_album.py prepare test-data/crop-album/h264
+python3 tool/video_research/crop_album.py prepare test-data/crop-album/hevc --codec hevc
 for codec in h264 hevc; do
-  python3 tool/video_research/crop_album.py verify ffmpeg "build/crop-album/$codec"
+  python3 tool/video_research/crop_album.py verify ffmpeg "test-data/crop-album/$codec"
 done
-bash tool/video_research/capture_crop_album_ios.sh "$SIMULATOR_UUID" build/crop-album/h264 build/crop-album/rerun-ios-h264
-python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-h264 build/crop-album/rerun-ios-h264
+bash tool/video_research/capture_crop_album_ios.sh "$SIMULATOR_UUID" test-data/crop-album/h264 test-data/crop-album/rerun-ios-h264
+python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-h264 test-data/crop-album/rerun-ios-h264
 ```
 
 في جولة HEVC استُبدلت مسارات عينات H.264 ومجلد اللقطات بالمسارات المقابلة لـHEVC، وملف التوقعات بـ`apple-photos-ios27.2-hevc`.
 
 ```bash
-mkdir -p build/crop-album/rerun-apple-native
-swiftc -parse-as-library tool/video_research/write_apple_aperture.swift -o build/crop-album/rerun-apple-native/writer
-build/crop-album/rerun-apple-native/writer build/crop-album/rerun-apple-native/apple-plus.mp4 32
-build/crop-album/rerun-apple-native/writer build/crop-album/rerun-apple-native/apple-minus.mp4 -32
-bash tool/video_research/capture_crop_album_ios.sh "$SIMULATOR_UUID" build/crop-album/rerun-apple-native build/crop-album/rerun-apple-capture apple-plus apple-minus
-python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-native-writer build/crop-album/rerun-apple-capture
+mkdir -p test-data/crop-album/rerun-apple-native
+swiftc -parse-as-library tool/video_research/write_apple_aperture.swift -o test-data/crop-album/rerun-apple-native/writer
+test-data/crop-album/rerun-apple-native/writer test-data/crop-album/rerun-apple-native/apple-plus.mp4 32
+test-data/crop-album/rerun-apple-native/writer test-data/crop-album/rerun-apple-native/apple-minus.mp4 -32
+bash tool/video_research/capture_crop_album_ios.sh "$SIMULATOR_UUID" test-data/crop-album/rerun-apple-native test-data/crop-album/rerun-apple-capture apple-plus apple-minus
+python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-native-writer test-data/crop-album/rerun-apple-capture
 
-python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-quicktime-clip build/crop-album/clip-probe/photos
+python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-quicktime-clip test-data/crop-album/clip-probe/photos
 ```
 
 سُجّلت جولات H.264 وHEVC والكاتب الأصلي على مكتبات محاكٍ مؤقتة. مجلد `build` يحتوي الأدلة المحلية. تعريفات التوقعات وأدوات إعادة القياس في [crop_album_expectations.json](../tool/video_research/crop_album_expectations.json) و[أداة التقاط Photos](../tool/video_research/capture_crop_album_ios.sh).

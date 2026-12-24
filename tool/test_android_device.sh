@@ -38,10 +38,11 @@ fi
 OUT="$ROOT/build/android-device/$(date +%Y%m%d-%H%M%S)"
 STAGE="$OUT/fixtures"
 mkdir -p "$STAGE/strip-sources" "$STAGE/strip-expected"
+"$ROOT/tool/keep_last_runs.sh" "$ROOT/build/android-device"
 cp native/darklib/tests/fixtures/*.{avif,heic,jpg,png} "$STAGE/"
 # Fallin Soft's tile and ONNX Runtime's result (tool/upscale/convert_fallin.py).
-if [ -d build/upscale-fixtures ]; then
-  cp build/upscale-fixtures/tile_608_*.bin "$STAGE/"
+if [ -d test-data/upscale-fixtures ]; then
+  cp test-data/upscale-fixtures/tile_608_*.bin "$STAGE/"
 fi
 cp "$STRIP/strip-orientation-sources/"* "$STAGE/strip-sources/"
 cp "$STRIP/strip-orientation/"* "$STAGE/strip-expected/"
@@ -93,9 +94,9 @@ if [[ "$TARGET" == *in_place_test* ]]; then
     -d "file://$FOREIGN" >/dev/null 2>&1 || true
   # A 12 MP camera photo for "replace original" (EDIT-15), from
   # tool/test_performance.sh: served, and pushed once more as a foreign file.
-  if [ -f build/perf-fixtures/photo-12mp.jpg ]; then
-    cp build/perf-fixtures/photo-12mp.jpg "$STAGE/"
-    "${ADB[@]}" push build/perf-fixtures/photo-12mp.jpg \
+  if [ -f test-data/perf-fixtures/photo-12mp.jpg ]; then
+    cp test-data/perf-fixtures/photo-12mp.jpg "$STAGE/"
+    "${ADB[@]}" push test-data/perf-fixtures/photo-12mp.jpg \
       "/sdcard/Pictures/hayn-replace-foreign-$(date +%s).jpg" >/dev/null
     "${ADB[@]}" shell content call --uri content://media --method scan_volume \
       --arg external_primary >/dev/null 2>&1 || true

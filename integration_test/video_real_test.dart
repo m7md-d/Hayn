@@ -19,8 +19,8 @@ import 'package:hayn/src/rust/api/video.dart' as rust;
 // iPhone's own clip on the iPhone, the S25's on the S25. Trim, crop and
 // compress with the real tasks; each result read back by DarkVid and the
 // platform reader. A measurement as much as a gate: the VREAL lines go to
-// docs/27. Runners: tool/test_ios_device.sh (build/video-real-ios) and
-// tool/test_android_device.sh (HAYN_EXTRA_FIXTURES=build/video-real-android).
+// docs/27. Runners: tool/test_ios_device.sh (test-data/video-real-ios) and
+// tool/test_android_device.sh (HAYN_EXTRA_FIXTURES=test-data/video-real-android).
 // Results stay in the gallery (hayn-test-vreal-*).
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();

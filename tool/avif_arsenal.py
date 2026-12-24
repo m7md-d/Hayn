@@ -6,7 +6,7 @@ must never become a black picture. Everything is made from scratch here with
 avifenc (libavif), plus SVT-AV1 through ffmpeg and Apple's encoder where
 present, and from the licensed fixtures in native/darklib/tests/fixtures.
 
-Output directory (default build/avif-arsenal):
+Output directory (default test-data/avif-arsenal):
   sound/NAME.avif, damaged/NAME.avif
   reference/NAME.png   libavif's picture of a sound file, 8 bits a channel
   manifest.tsv         name, sound|damaged, libavif reads it, reference, tags
@@ -299,7 +299,7 @@ def generate(out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("out", nargs="?", type=Path, default=ROOT / "build/avif-arsenal")
+    parser.add_argument("out", nargs="?", type=Path, default=ROOT / "test-data/avif-arsenal")
     out = parser.parse_args().out.resolve()
     # Only a directory this script made before is replaced.
     if out.exists() and any(out.iterdir()) and not (out / "manifest.tsv").is_file():

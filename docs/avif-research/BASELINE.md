@@ -6,18 +6,18 @@
 
 ## الإعادة
 
-الصورة الأصلية `build/perf-fixtures/photo-12mp.jpg` (رخصة CC0، مثبتة بـSHA-256) ينزّلها [test_performance.sh](../../tool/test_performance.sh). من `tool/avif_bench`:
+الصورة الأصلية `test-data/perf-fixtures/photo-12mp.jpg` (رخصة CC0، مثبتة بـSHA-256) ينزّلها [test_performance.sh](../../tool/test_performance.sh). من `tool/avif_bench`:
 
 ```bash
 cargo build --release --locked
 ```
 
 ```bash
-target/release/avif_bench corpus ../../build/avif-bench
+target/release/avif_bench corpus ../../test-data/avif-bench
 ```
 
 ```bash
-target/release/avif_bench run ../../build/avif-bench /tmp/new.csv
+target/release/avif_bench run ../../test-data/avif-bench /tmp/new.csv
 ```
 
 ```bash

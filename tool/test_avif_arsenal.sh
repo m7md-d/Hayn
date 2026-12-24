@@ -36,6 +36,7 @@ QA_PACKAGE=app.naqaa.hayn.upscaleqa
 PORT=18767
 OUT="$ROOT/build/avif-arsenal-run/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
+"$ROOT/tool/keep_last_runs.sh" "$ROOT/build/avif-arsenal-run"
 DEFINES=(--dart-define="HAYN_FIXTURES=http://127.0.0.1:$PORT")
 if [ "$("${ADB[@]}" shell getprop ro.build.version.sdk | tr -d '\r')" -le 35 ]; then
   DEFINES+=(--dart-define=HAYN_OLD_ANDROID=true)

@@ -29,6 +29,7 @@ if [ "$#" -gt 2 ]; then exit 2; fi
 mkdir -p build/animation-qa
 base="$PWD/build/animation-qa"
 out="$(mktemp -d "$base/run.XXXXXX")"
+tool/keep_last_runs.sh "$base"
 source="$base/big-buck-bunny.mp4"
 heic="$PWD/native/darklib/tests/fixtures/android_heifwriter_grid.heic"
 digest=badb5340b91a89f7b9910dc42f507bb2afdf857e054012c100d56ea3bde775a6

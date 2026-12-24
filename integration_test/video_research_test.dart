@@ -13,8 +13,8 @@ import 'package:video_player/video_player.dart';
 // `clap`). A measurement, not a pass/fail gate: each line is recorded in
 // docs/27. Run via tool/test_android_device.sh with
 // HAYN_TEST_TARGET=integration_test/video_research_test.dart and
-// HAYN_EXTRA_FIXTURES=build/video-research, or tool/test_ios_device.sh on
-// an iPhone (it copies build/video-research when present).
+// HAYN_EXTRA_FIXTURES=test-data/video-research, or tool/test_ios_device.sh on
+// an iPhone (it copies test-data/video-research when present).
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('hayn/metadata');

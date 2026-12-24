@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 target=integration_test/ui_followup_test.dart
 mkdir -p build/ui-followup
 out=$(mktemp -d "$PWD/build/ui-followup/run.XXXXXX")
+tool/keep_last_runs.sh build/ui-followup
 python3 tool/ui_followup/make_fixtures.py "$out/fixtures"
 options=(--dart-define=HAYN_EXPECT_FULLSCREEN_LANDSCAPE=true)
 if [ -n "${HAYN_UI_FOLLOWUP_VIDEO:-}" ]; then

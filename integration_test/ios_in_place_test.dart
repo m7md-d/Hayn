@@ -116,7 +116,7 @@ void main() {
           )
         : const <File>[];
     if (stills.isEmpty) {
-      markTestSkipped('no Live Photo in build/live-photo (T-18)');
+      markTestSkipped('no Live Photo in test-data/live-photo (T-18)');
       return;
     }
     final still = stills.first.path;
@@ -192,7 +192,7 @@ void main() {
     final photo = File(
       '${documents.path}/preservation-fixtures/photo-12mp.jpg',
     );
-    expect(photo.existsSync(), isTrue, reason: 'build/perf-fixtures');
+    expect(photo.existsSync(), isTrue, reason: 'test-data/perf-fixtures');
     final camera = await photo.readAsBytes();
     final ids = <String>[];
     for (final n in ['a', 'b', 'c']) {

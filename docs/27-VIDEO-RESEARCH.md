@@ -30,14 +30,14 @@
 | Minecraft | 480×848 → 960×1696 | 0.67 ث | 1.40 ث |
 | أوراق شجر، خرج 4K | 1920×1080 → 3840×2160 | 2.19 ث | 5.01 ث |
 
-فُحص كل طابع عرض في النواتج ومدة الفيديو ومطابقة بايتات حزم AAC وتوقيتها للعينة، حيث يوجد صوت. حجم حزمة Core ML النموذجية التي استُعملت في قياس الماك 55,557 بايت وفيها 22,860 معاملًا. تطابق الناتج مع PyTorch بمتوسط فرق نحو 0.26 من 255 على المدخل الاصطناعي. تعرض المقارنات مدخل الرفع على اليسار، وLanczos في الوسط، وQuickSRNet على اليمين. يعرض الصف السفلي الرقعة نفسها، بتكرار البكسلات ×2 للمدخل وبالحجم الفعلي للناتجين. فحصت الأداة مصادر الأعمدة عند الثواني 1 و4 و7. ملفات MP4 والتقرير ونتائج الجولات في `build/quicksrnet-video/`. تبقى قياسات الهاتف والذاكرة والحرارة خارج تجربة الماك، وتبقى مقارنة المظهر والوميض للمستخدم. [أوزان ×2](https://raw.githubusercontent.com/quic/aimet-model-zoo/develop/aimet_zoo_torch/quicksrnet/model/model_cards/quicksrnet_small_2x_w8a8.json) · [Leaves in summer، Joaquim Baeta، CC BY 4.0](https://commons.wikimedia.org/wiki/File:Leaves_in_summer.webm) · [Big Buck Bunny، Blender Foundation، CC BY 3.0](https://github.com/bower-media-samples/big-buck-bunny-1080p-60fps-30s)
+فُحص كل طابع عرض في النواتج ومدة الفيديو ومطابقة بايتات حزم AAC وتوقيتها للعينة، حيث يوجد صوت. حجم حزمة Core ML النموذجية التي استُعملت في قياس الماك 55,557 بايت وفيها 22,860 معاملًا. تطابق الناتج مع PyTorch بمتوسط فرق نحو 0.26 من 255 على المدخل الاصطناعي. تعرض المقارنات مدخل الرفع على اليسار، وLanczos في الوسط، وQuickSRNet على اليمين. يعرض الصف السفلي الرقعة نفسها، بتكرار البكسلات ×2 للمدخل وبالحجم الفعلي للناتجين. فحصت الأداة مصادر الأعمدة عند الثواني 1 و4 و7. ملفات MP4 والتقرير ونتائج الجولات في `test-data/quicksrnet-video/`. تبقى قياسات الهاتف والذاكرة والحرارة خارج تجربة الماك، وتبقى مقارنة المظهر والوميض للمستخدم. [أوزان ×2](https://raw.githubusercontent.com/quic/aimet-model-zoo/develop/aimet_zoo_torch/quicksrnet/model/model_cards/quicksrnet_small_2x_w8a8.json) · [Leaves in summer، Joaquim Baeta، CC BY 4.0](https://commons.wikimedia.org/wiki/File:Leaves_in_summer.webm) · [Big Buck Bunny، Blender Foundation، CC BY 3.0](https://github.com/bower-media-samples/big-buck-bunny-1080p-60fps-30s)
 
 #### أثر حزم تجربة المقاسات الأربعة على حجم التطبيق
 
 - **Lanczos** يستعمل مرشح FFmpeg المشحون ويضيف صفر بايت من ملفات النماذج.
 - **iOS** خرج ملف Core ML واحد بصيغة `.mlmodelc` يدعم المقاسات الأربعة بوزن 59,073 بايت. ظهر بزيادة 47,120 بايت في تجربة ZIP. هدف التصدير iOS 15، والاختبار شغّله على الماك بالمقاسات الأربعة وراجع الناتج مقابل PyTorch. [أبعاد Core ML المرنة](https://apple.github.io/coremltools/docs-guides/source/flexible-inputs.html)
 - **Android** خرج ملف TFLite ثابت لكل مقاس. وزن الملف بأوزان FP16 هو 52,580 بايت، وبصيغة FP32 هو 97,432 بايت. باستعمال طريقة تخزين TFLite بلا ضغط الموجودة في APK، أضاف قياس ZIP ‏52,808 بايت لمقاس واحد و211,220 بايت للمقاسات الأربعة بأوزان FP16. أضافت FP32 في السيناريو نفسه 97,644 و390,564 بايت على التوالي. قورنت نتائج الملفات مع PyTorch عبر CPU الماك. [تخزين أوزان Float16 في LiteRT](https://developers.google.com/edge/litert/conversion/tensorflow/quantization/post_training_quantization)
-- Core ML متاح في النظام وLiteRT مشحون في هين. الأرقام تخص ملفات النماذج؛ يُقاس حجم كود الربط وملفات الكاش وأي نموذج NPU مترجم لكل شريحة عند تحديد مسار الشحن. الأحجام والمقارنات الآلية في `build/quicksrnet-video/package-sizes.json`.
+- Core ML متاح في النظام وLiteRT مشحون في هين. الأرقام تخص ملفات النماذج؛ يُقاس حجم كود الربط وملفات الكاش وأي نموذج NPU مترجم لكل شريحة عند تحديد مسار الشحن. الأحجام والمقارنات الآلية في `test-data/quicksrnet-video/package-sizes.json`.
 
 ### نموذج الرفع داخل Hayn (2026-12-11)
 
@@ -53,7 +53,7 @@
 
 اختبار [التصدير والحفظ](../integration_test/video_upscale_test.dart) يقرأ النسخة من الألبوم ويقيس 304×640 ← 608×1280 في فيديو مدوّر بسبعة إطارات متغيرة المدد وصوت AAC. يفحص [قارئ مستقل](../tool/video_research/check_upscale.py) سبعة طوابع عرض ومددها، بصمات حزم AAC وطوابعها، وألوان الأرباع وموقع تقاطعاتها. نجح محاكي Android 15 ARM64 بمرمّز H.264 البرمجي، وأجرى LiteRT العمليات الخمس في تقسيم OpenGL واحد. استغرقت المهمة 8.343 ثانية واجتاز الملف المحفوظ فحص القارئ المستقل نفسه. نتيجة محاكي Android تخص العينة الاصطناعية. [قياس الجهازين المتبقي](17-TODO.md#t-25--أداء-رفع-دقة-الفيديو-على-الهاتفين)
 
-تحقق نموذج iOS FP16 على **iPhone 13 Pro، iOS 18.7.2** باستخدام تطبيق اختبار منفصل يستدعي `QuickSRNetVideo` من كود هين. أظهرت خطة Core ML اختيار Neural Engine للالتفافات الأربع وجميع عمليات النموذج المحسوبة. سجّل Instruments اثني عشر استدلالًا لـ`quicksrnet_x2` وطابق كل واحد منها فترة `Neural Engine Prediction` في سجل العتاد. السجل المحلي في `build/quicksrnet-video/ane/iphone.trace`، وخلاصة المطابقة في `iphone-trace-summary.json` في المجلد نفسه. اجتاز FP16 أيضًا الحفظ في Photos على محاكي iOS 27.2، وفحص الأبعاد والمدة والصوت والاتجاه بقارئ مستقل. بُني إصدار iOS وتحققت بايتات النموذج المرفق. [طريقة رصد Core ML](https://developer.apple.com/videos/play/wwdc2022/10027/)
+تحقق نموذج iOS FP16 على **iPhone 13 Pro، iOS 18.7.2** باستخدام تطبيق اختبار منفصل يستدعي `QuickSRNetVideo` من كود هين. أظهرت خطة Core ML اختيار Neural Engine للالتفافات الأربع وجميع عمليات النموذج المحسوبة. سجّل Instruments اثني عشر استدلالًا لـ`quicksrnet_x2` وطابق كل واحد منها فترة `Neural Engine Prediction` في سجل العتاد. السجل المحلي في `test-data/quicksrnet-video/ane/iphone.trace`، وخلاصة المطابقة في `iphone-trace-summary.json` في المجلد نفسه. اجتاز FP16 أيضًا الحفظ في Photos على محاكي iOS 27.2، وفحص الأبعاد والمدة والصوت والاتجاه بقارئ مستقل. بُني إصدار iOS وتحققت بايتات النموذج المرفق. [طريقة رصد Core ML](https://developer.apple.com/videos/play/wwdc2022/10027/)
 
 للتكرار تُنشأ العينتان بـ`bash tool/video_research/make_upscale_fixture.sh <مسار>/video-upscale-input.mov <مسار>/video-upscale-large.mov`. يضبط iOS المتغير `HAYN_VIDEO_UPSCALE_FIXTURE` على الملف الأول ويشغّل `bash tool/test_ios_preservation.sh integration_test/video_upscale_test.dart`. في Android يوضع الملفان تحت دليل اسمه `video-upscale`، ويضبط مسار الدليل في `HAYN_EXTRA_FIXTURES` والهدف في `HAYN_TEST_TARGET=integration_test/video_upscale_test.dart` مع `bash tool/test_android_device.sh <serial>`. على محاكي Android تُضاف `ORG_GRADLE_PROJECT_haynUpscaleQa=true` لاختيار حزمة الاختبار التي تسمح بمرمّز المحاكي. بعد الحفظ، يُمرَّر المصدر والخرج إلى `python3 tool/video_research/check_upscale.py <source> <output>`. يُفحص خرج الضغط المشترك بإضافة `--size 480 1010`.
 
@@ -261,7 +261,7 @@
 
 ## 6. مقطعان حقيقيان (2026-12-02، T-19)
 
-قدّمهما المستخدم للاختبار، ولا يدخلان المستودع (`build/video-real-*`). كل مقطع جُرّب على هاتفه فقط.
+قدّمهما المستخدم للاختبار، ولا يدخلان المستودع (`test-data/video-real-*`). كل مقطع جُرّب على هاتفه فقط.
 
 | | iPhone 13 Pro: ‏`IMG_2156.MOV` | S25 Edge: مقطع Samsung |
 |---|---|---|
@@ -312,11 +312,11 @@
 
 **طلب النسخة المعدلة.** سلّم PhotoKit ‏`.original` بحجم 87,971 بايت وظهر مورد `FullSizeRender.mov` في القائمة. انتهت مهلة طلب `.current` بعد 7 ثوانٍ ولم يصل الملف. واختيار «حفظ في الملفات» من مشاركة Photos بقي على «يجري التحضير» حتى نهاية الرصد، فلم يُقَس ملف مشاركة صادر. ظهور المورد أو مصغّر القص لا يثبت توفر فيديو التعديل.
 
-أدلة الجولة محليًا في `build/ios-video-crop-investigation/`: صور Hayn وPhotos وAVPlayerLayer، وملفات المصدر والقياس، و`photos-conversion-unified.log` وتقارير `.ips` في `crashes/`. توقفت أداة القياس المؤقتة قبل اعتماد `UIScene`، وتوقفت محاولة قراءة نص لقطة الشاشة في أداة Swift على الماك. تُفصل تقارير الأداتين عن انهيارات خدمة Photos. يتتبع `crashes/summary.txt` أيضًا تقارير خدمات المحاكي ذات مكدسات مختلفة عن مسار تصدير الفيديو. أُوقف محاكيا التجربة مع إبقاء أدلتهما.
+أدلة الجولة محليًا في `test-data/ios-video-crop-investigation/`: صور Hayn وPhotos وAVPlayerLayer، وملفات المصدر والقياس، و`photos-conversion-unified.log` وتقارير `.ips` في `crashes/`. توقفت أداة القياس المؤقتة قبل اعتماد `UIScene`، وتوقفت محاولة قراءة نص لقطة الشاشة في أداة Swift على الماك. تُفصل تقارير الأداتين عن انهيارات خدمة Photos. يتتبع `crashes/summary.txt` أيضًا تقارير خدمات المحاكي ذات مكدسات مختلفة عن مسار تصدير الفيديو. أُوقف محاكيا التجربة مع إبقاء أدلتهما.
 
 ## 8. مقارنة بنية قص الحواف من المصدر نفسه (2026-12-04)
 
-قُص كل مصدر داخل محرر Photos بحواف فقط. قُرئ مستطيل القص من سجل التعديل، وطُوبقت جهة الصورة من الإطار المفكوك، ثم طُبق المستطيل على نفس بايتات المصدر في DarkVid. قارَن قارئ الصناديق أحجام `tkhd` و`stsd` و`tapt` وقيم `clap`، وقارن FFprobe بصمة كل حزمة مشفّرة مرتبة حتى يفصل تغيير الحاوية عن إعادة الترميز. ملفات الأدلة والبرنامج والنتائج في `build/photos-structure-investigation/`.
+قُص كل مصدر داخل محرر Photos بحواف فقط. قُرئ مستطيل القص من سجل التعديل، وطُوبقت جهة الصورة من الإطار المفكوك، ثم طُبق المستطيل على نفس بايتات المصدر في DarkVid. قارَن قارئ الصناديق أحجام `tkhd` و`stsd` و`tapt` وقيم `clap`، وقارن FFprobe بصمة كل حزمة مشفّرة مرتبة حتى يفصل تغيير الحاوية عن إعادة الترميز. ملفات الأدلة والبرنامج والنتائج في `test-data/photos-structure-investigation/`.
 
 ### Photos على محاكي iOS 27.2
 
@@ -351,7 +351,7 @@
 - تجهيز النسخة المعدلة وتحويلها للتوافق مرحلتان منفصلتان. في اختبار الماك أعلاه أنتجت مرحلة حفظ القص 161,941 بايت HEVC من أصل 87,971 بايت قبل التصدير. بقيت المدة 8 ثوانٍ وبقي الصوت نفسه، وارتفع متوسط معدل بت الفيديو من 13,849 إلى 91,106 بت/ث. سلّم تصدير 720p لاحقًا ملف H.264 مختلفًا بحجم 135,284 بايت.
 - متوسط معدل البت ومدة الفيديو يحددان الحجم تقريبًا، لذا يمكن لملف القص أن يزيد رغم صغر أبعاده. لا ينسب رفض الحجم لدى Discord إلى ترميز عند المستلم. توثيق Discord يصف فحص الحجم قبل ضغط التطبيق على الجوال؛ ملف الفيديو الذي سُلّم له في واقعة المستخدم وترميزه وحجمه غير مقاسة.
 
-أدلة المحاكي في `build/photos-share-timing/`: سجل XCUITest، وسجل خدمة Apple، وبطاقة المعلومات، ولقطات الموارد من قاعدة المكتبة للقراءة فقط، وتقارير الأعطال. تقارير `AppIntentsLiveEntityService` و`intelligencetasksd` في نفس الجولة ظهرت قبل تنفيذ القص وتوقفت في `libswiftXPC` بـ`SIGTRAP`؛ مسار تعطل ترميز Photos أعطى `SIGABRT` في `AVAssetWritingPlanner`.
+أدلة المحاكي في `test-data/photos-share-timing/`: سجل XCUITest، وسجل خدمة Apple، وبطاقة المعلومات، ولقطات الموارد من قاعدة المكتبة للقراءة فقط، وتقارير الأعطال. تقارير `AppIntentsLiveEntityService` و`intelligencetasksd` في نفس الجولة ظهرت قبل تنفيذ القص وتوقفت في `libswiftXPC` بـ`SIGTRAP`؛ مسار تعطل ترميز Photos أعطى `SIGABRT` في `AVAssetWritingPlanner`.
 
 [خيارات المشاركة في صور iPhone](https://support.apple.com/en-us/guide/iphone/iphf28f17237/ios) · [تحويل HEVC للتوافق](https://support.apple.com/en-us/116944) · [فحص حجم المرفقات في Discord](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ) · [T-20](17-TODO.md)
 
@@ -364,7 +364,7 @@
 - بقي `.original` مطابقًا للمصدر. أعاد `revertAssetContentToOriginal` القياسات 1280×720 و8 ثوانٍ وملف المصدر المطابق، مع المعرّف نفسه.
 - الاختبار يثبت حفظ هذا الناتج بلا إعادة ترميز واستعادة الأصل عبر PhotoKit. عينة الاختبار أفقية غير مدوّرة، ومن دون تعديل سابق من Photos. اختبار تشغيل محرر Photos، والاتجاه، والعينات السابقة التعديل، والآيفون الفعلي باقي ضمن [T-20](17-TODO.md).
 
-الملفات ونتيجة مقارنة الحزم في `build/ios-lossless-video-save/`. [وثائق PHContentEditingOutput](https://developer.apple.com/documentation/photos/phcontenteditingoutput) · [قرار المحرر والحفظ](19-VIDEO-PLAN.md#قرار-المستخدم-بشأن-المحرر-والحفظ-2026-12-04)
+الملفات ونتيجة مقارنة الحزم في `test-data/ios-lossless-video-save/`. [وثائق PHContentEditingOutput](https://developer.apple.com/documentation/photos/phcontenteditingoutput) · [قرار المحرر والحفظ](19-VIDEO-PLAN.md#قرار-المستخدم-بشأن-المحرر-والحفظ-2026-12-04)
 
 ## 11. تكامل المحرر الموحد (2026-12-04)
 
@@ -375,7 +375,7 @@
 - عند ضغط فيديو مقصوص سابقًا، يمرر مركّب AVFoundation إطارًا طُبّقت عليه فتحة العرض أصلًا. أدّى تعويض الإزاحة مرة ثانية إلى انتقال عند 520 بدل 200 بكسل وظهور حافة سوداء. أخذ مستطيل الضغط إحداثياته من بداية الإطار الظاهر. بعد التصحيح وجد فك FFmpeg الانتقال عند 198 بكسلًا من 840 مع وصول البكسلات إلى الحافتين.
 - بُني Android للمعمارية المدعومة `arm64-v8a`. نتائج ترميز العتاد على الهاتفين، ومحرر Photos عند إعادة تحرير الفيديو أو الرجوع على الآيفون ضمن [T-20](17-TODO.md).
 
-القياسات وسجل مراجعة إشعارات توقف خدمات المحاكي في `build/ios-video-editor/verification/`. تشغيل المجموعة المعزولة عبر `tool/test_ios_preservation.sh integration_test/video_editor_test.dart`. العينات من `tool/video_research/make_numbered.sh build/video-research`.
+القياسات وسجل مراجعة إشعارات توقف خدمات المحاكي في `test-data/ios-video-editor/verification/`. تشغيل المجموعة المعزولة عبر `tool/test_ios_preservation.sh integration_test/video_editor_test.dart`. العينات من `tool/video_research/make_numbered.sh test-data/video-research`.
 
 ## 12. فتح الفيديو على iOS وتشخيص الفشل (2026-12-04)
 
@@ -401,7 +401,7 @@
 
 **ضغط الفيديو:** أظهر FFprobe ‏20 إطارًا/ث عند طلب 24 من عينة 60 إطارًا/ث. استعمل التركيب شبكة الهدف الزمنية فصار الناتج 24 إطارًا/ث، ومدته 2.450 ث. وفي مسار AVFoundation على الماك خرجت عينة HLG ذات الدوران إلى H.264 ‏BT.709 ‏360×640 عند 24 إطارًا/ث، وبقيت مدة مساري الفيديو وAAC ست ثوانٍ. تسجّل واجهة المهام القيم المخططة والمقروءة، وتذكر كل حقل اختلف مع القيم. رسالة المستخدم السابقة لا تحوي القياسات اللازمة لحسم اختلاف الأبعاد أو المدة.
 
-نجحت اختبارات الفيديو العشرة على المحاكي و329 اختبار Flutter. لإعادة الجولة، ولّد العينات عبر `bash tool/video_research/make_numbered.sh build/video-research` وشغّل `bash tool/test_ios_preservation.sh integration_test/video_editor_test.dart`. أدلة العرض وفحص إشعارات macOS في `build/ios-video-editor/diagnosis/`. سجّلت تقارير الإقلاع مهلات توقف XPC لخدمات النظام وتقارير SIGTRAP لـ`splashboardd` و`SettingsSearchReindexService`، دون تقرير انهيار من Hayn في الجولة المرصودة. [Apple: اتجاه الإزاحة في Core Video](https://developer.apple.com/documentation/corevideo/cvimagecleanaperture/verticaloffset) · [سجل العيوب](14-ISSUES.md) · [T-20](17-TODO.md)
+نجحت اختبارات الفيديو العشرة على المحاكي و329 اختبار Flutter. لإعادة الجولة، ولّد العينات عبر `bash tool/video_research/make_numbered.sh test-data/video-research` وشغّل `bash tool/test_ios_preservation.sh integration_test/video_editor_test.dart`. أدلة العرض وفحص إشعارات macOS في `test-data/ios-video-editor/diagnosis/`. سجّلت تقارير الإقلاع مهلات توقف XPC لخدمات النظام وتقارير SIGTRAP لـ`splashboardd` و`SettingsSearchReindexService`، دون تقرير انهيار من Hayn في الجولة المرصودة. [Apple: اتجاه الإزاحة في Core Video](https://developer.apple.com/documentation/corevideo/cvimagecleanaperture/verticaloffset) · [سجل العيوب](14-ISSUES.md) · [T-20](17-TODO.md)
 
 ## 14. ضغط ملف يحمل مدة فيلم مضاعفة (2026-12-04)
 
@@ -409,7 +409,7 @@
 
 صحّح DarkVid مدة العرض التي يقرأها التخطيط والمحرر، باستخدام مدة الفيلم حدًا أعلى ونهاية مسارات الفيديو والصوت حدًا لما يمكن عرضه. بقيت قاعدة رفض الحفظ عند اختلاف الناتج عن الخطة. يُختبر المسار الكامل من التخطيط إلى ترميز AVFoundation وحفظ PhotoKit، ويُختبر رفض ناتج نصف المدة حتى لو سجّلت ترويسته مدة الخطة. في حالة ضابطة كان الفيديو 18.667 ث والصوت أطول، فأبقى الفحص مدة الصوت. [Apple، مدة المسار وقائمة التحرير](https://developer.apple.com/documentation/quicktime-file-format/track_header_atom/duration)
 
-أثبت FFprobe أن الملف المحفوظ يضم 560 إطارًا ويدوم 18.667 ث، وظهر لون الجزء الأخير في الفحص عند 18.5 ث. نجحت اختبارات الانحدار الثلاثة على محاكي جديد واختبارات محرر الفيديو العشرة و329 اختبار Flutter، ونجح بناء iOS دون توقيع وAndroid arm64. أدلة إعادة الإنتاج ولقطتا واجهة الضغط بالعربية في `build/ios-video-editor/halfway/`. تشغيل `bash tool/test_ios_preservation.sh integration_test/video_compression_regression_test.dart` بعد توليد العينات يعيد الاختبارات الثلاثة. لا تكفي مطابقة الرقمين للحكم على سبب بلاغ الهاتف من غير فحص نسخته الحالية. [VID-08 وVID-09](14-ISSUES.md) · [T-20](17-TODO.md)
+أثبت FFprobe أن الملف المحفوظ يضم 560 إطارًا ويدوم 18.667 ث، وظهر لون الجزء الأخير في الفحص عند 18.5 ث. نجحت اختبارات الانحدار الثلاثة على محاكي جديد واختبارات محرر الفيديو العشرة و329 اختبار Flutter، ونجح بناء iOS دون توقيع وAndroid arm64. أدلة إعادة الإنتاج ولقطتا واجهة الضغط بالعربية في `test-data/ios-video-editor/halfway/`. تشغيل `bash tool/test_ios_preservation.sh integration_test/video_compression_regression_test.dart` بعد توليد العينات يعيد الاختبارات الثلاثة. لا تكفي مطابقة الرقمين للحكم على سبب بلاغ الهاتف من غير فحص نسخته الحالية. [VID-08 وVID-09](14-ISSUES.md) · [T-20](17-TODO.md)
 
 ## 15. فحص ملف المستخدم ذي متوسط الإطارات المضلل (2026-12-04)
 
@@ -417,7 +417,7 @@
 
 لا تمثّل العينة المطوّلة إعادة عرض كل إطار مرتين. ترتيب `ctts` يضع آخر عيّنة في ترتيب الفك عند 18.633 ث، قبل عيّنة تظهر عند 18.650 ث. حدّد DarkVid نهاية العرض من آخر طابع عرض مع الخطوة الثابتة، واشترط توافق نهاية الصوت قبل تصحيح التداخل. اختبرنا أيضًا وقفة في آخر إطار في ترتيب العرض وملفًا بصوت يستمر حتى نهاية الوسم الطويل. كلاهما يحتفظ بتوقيته.
 
-استورد اختبار المحاكي ملف المستخدم إلى Photos، وقرأ Hayn النسخة الحالية منه وضغطها إلى H.264 بدقة 480×854 وحفظ نسخة. أكد FFprobe ‏1120 إطارًا عند 60 إطارًا/ث ومدة 18.667 ث لمساري الفيديو والصوت. وفي ناتج القص بلا إعادة ترميز، تطابقت بصمات 1120 حزمة فيديو و806 حزم صوت مع المصدر. النسخة المستقلة `timing-corrected.mp4` لها الأبعاد الأصلية وتطابق البصمات نفسها، وحُفظت بجوار سجلات فحص المصدر في `build/ios-video-editor/user-sample/`. تحقّقنا من ثبات SHA-256 للملف المرفق.
+استورد اختبار المحاكي ملف المستخدم إلى Photos، وقرأ Hayn النسخة الحالية منه وضغطها إلى H.264 بدقة 480×854 وحفظ نسخة. أكد FFprobe ‏1120 إطارًا عند 60 إطارًا/ث ومدة 18.667 ث لمساري الفيديو والصوت. وفي ناتج القص بلا إعادة ترميز، تطابقت بصمات 1120 حزمة فيديو و806 حزم صوت مع المصدر. النسخة المستقلة `timing-corrected.mp4` لها الأبعاد الأصلية وتطابق البصمات نفسها، وحُفظت بجوار سجلات فحص المصدر في `test-data/ios-video-editor/user-sample/`. تحقّقنا من ثبات SHA-256 للملف المرفق.
 
 إعادة الإنتاج: بعد توليد العينات، يشغّل `integration_test/video_compression_regression_test.dart` عينة `reordered-tail.mp4` ذات بنية مشابهة مرورًا بمهمة الضغط وحفظ PhotoKit. ويختبر `integration_test/video_editor_test.dart` الحفظ المباشر وقائمة السهم. نجحت 17 حالة على المحاكي تشمل اختبار الملف المرفق، و329 اختبار Flutter و29 اختبار DarkVid. نجح بناء iOS دون توقيع وبناء Android arm64. [VID-10 وVID-11](14-ISSUES.md)
 
@@ -439,30 +439,30 @@
 - **Google Photos على المحاكي:** في `sps-stream` انتقل مفكك H.264 في المحاكي `c2.goldfish.h264.decoder` من 640×368 إلى 320×224 ثم أبلغ `raw.crop.left=0` و`raw.crop.top=0`. يوافق ذلك البكسلات المقيسة. الكود المنشور لـGoldfish يمرر العرض والارتفاع من SPS ويكوّن مستطيل الخرج منهما. لفيديو HEVC استخدم Google Photos المفكك `c2.android.hevc.decoder`، وطبّق المستطيل الصحيح في المصغّر والتشغيل لكلتا نسختي SPS. بقيت نتائج `clap` والمرجع مثل H.264. [مصدر Goldfish](https://android.googlesource.com/device/generic/goldfish-opengl/%2B/5d4c81a2b81d761edcd39fb3184c924cf54534c0/system/codecs/c2/decoders/avcdec/C2GoldfishAvcDec.cpp#572)
 - **HEVC في Apple Photos:** كرر `clap` اختلاف المصغّر والتشغيل. في متغيرَي SPS طابقت البكسلات النافذة `(0,0,544,328)`، أي تطبيق إزاحتي اليمين والأسفل وحدهما في عينة المحاكي. ظهر خط الفصل عند نحو 59٪ أفقيًا و56٪ رأسيًا. عُرضت النافذة الجزئية بأبعاد الحاوية نفسها، أي 320×224 أو 640×368 بحسب المتغير، وبهذا تتغير النسبة أيضًا.
 - **عنصر Hayn المحفوظ نفسه:** على محاكٍ جديد فتحنا عنصر `hayn-asymmetric-quadrants` الذي حفظه اختبار Hayn على معرّفه نفسه عبر PhotoKit. يحدد الملف `(256,110,365,203)`. ظهر حد الفصل في مصغّر Photos عند نحو 37٪ وفي تشغيل Photos عند 64٪. بذلك تكررت الظاهرة على عنصر معدَّل في المكتبة إضافة إلى ملفات الاختبار المستوردة كعناصر جديدة.
-- **تقارير macOS:** رصدنا مهل إيقاف XPC لخدمات نظام المحاكي عند بدء التشغيل، وتوقف `intelligencetasksd` داخل Swift XPC. انتهى اختبار قراءة القص وتشغيله بنجاح. تفاصيل الخدمة والإشارة في `build/crop-album/diagnostic-reports.json`.
+- **تقارير macOS:** رصدنا مهل إيقاف XPC لخدمات نظام المحاكي عند بدء التشغيل، وتوقف `intelligencetasksd` داخل Swift XPC. انتهى اختبار قراءة القص وتشغيله بنجاح. تفاصيل الخدمة والإشارة في `test-data/crop-album/diagnostic-reports.json`.
 
 ### إعادة اختبار الألبوم
 
 من جذر المشروع. يستخدم الاختبار ملفات اصطناعية فقط. Apple يطابق اسم الملف في بطاقة المعلومات ويشترط حالة التشغيل قبل أخذ اللقطة. Android يستورد ملفًا واحدًا كل مرة إلى محاكي مخصص ويأخذ لقطة العارض بعد فتحه من الشبكة. يقارن المحلّل بكسلات المصغّر والتشغيل ويقيس نسبة عرض الفيديو إلى ارتفاعه. التوقعات المثبتة في [crop_album_expectations.json](../tool/video_research/crop_album_expectations.json) تخص التطبيق والمفكك والإصدار المسمّاة فيه.
 
 ```bash
-python3 tool/video_research/crop_album.py prepare build/crop-album/h264
-python3 tool/video_research/crop_album.py verify ffmpeg build/crop-album/h264
+python3 tool/video_research/crop_album.py prepare test-data/crop-album/h264
+python3 tool/video_research/crop_album.py verify ffmpeg test-data/crop-album/h264
 HAYN_KEEP_SIMULATOR=1 bash tool/test_ios_preservation.sh integration_test/video_editor_test.dart
-bash tool/video_research/capture_crop_album_ios.sh "$SIMULATOR_UUID" build/crop-album/h264 build/crop-album/ios-capture
-python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-h264 build/crop-album/ios-capture
+bash tool/video_research/capture_crop_album_ios.sh "$SIMULATOR_UUID" test-data/crop-album/h264 test-data/crop-album/ios-capture
+python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-h264 test-data/crop-album/ios-capture
 ```
 
-لإعادة HEVC على iOS، ولّد عيناته بـ`prepare build/crop-album/hevc --codec hevc`، وأعد استخدام أمر الالتقاط بمجلد العينات الجديد على محاكٍ نظيف، ثم قارنه بالملف المرجعي `apple-photos-ios27.2-hevc`. لفحص عنصر اختبار Hayn الذي عُدّل في مكانه، أضف `--existing hayn-asymmetric-quadrants` إلى أمر الالتقاط بعد تشغيل تكامل Hayn مباشرة.
+لإعادة HEVC على iOS، ولّد عيناته بـ`prepare test-data/crop-album/hevc --codec hevc`، وأعد استخدام أمر الالتقاط بمجلد العينات الجديد على محاكٍ نظيف، ثم قارنه بالملف المرجعي `apple-photos-ios27.2-hevc`. لفحص عنصر اختبار Hayn الذي عُدّل في مكانه، أضف `--existing hayn-asymmetric-quadrants` إلى أمر الالتقاط بعد تشغيل تكامل Hayn مباشرة.
 
 لجولة Android، استخدم AVD فارغًا باسم `HaynCropAlbum35` وصورة `system-images;android-35;google_apis;arm64-v8a` على هذا الماك. استخدم رقم المحاكي من `adb devices`، وافتح النظام قبل البدء.
 
 ```bash
-python3 tool/video_research/capture_crop_album_android.py "$ANDROID_SERIAL" build/crop-album/h264 build/crop-album/android-capture
-python3 tool/video_research/crop_album.py verify google-photos-api35-h264 build/crop-album/android-capture
-python3 tool/video_research/crop_album.py prepare build/crop-album/hevc --codec hevc
-python3 tool/video_research/capture_crop_album_android.py "$ANDROID_SERIAL" build/crop-album/hevc build/crop-album/android-hevc
-python3 tool/video_research/crop_album.py verify google-photos-api35-hevc build/crop-album/android-hevc
+python3 tool/video_research/capture_crop_album_android.py "$ANDROID_SERIAL" test-data/crop-album/h264 test-data/crop-album/android-capture
+python3 tool/video_research/crop_album.py verify google-photos-api35-h264 test-data/crop-album/android-capture
+python3 tool/video_research/crop_album.py prepare test-data/crop-album/hevc --codec hevc
+python3 tool/video_research/capture_crop_album_android.py "$ANDROID_SERIAL" test-data/crop-album/hevc test-data/crop-album/android-hevc
+python3 tool/video_research/crop_album.py verify google-photos-api35-hevc test-data/crop-album/android-hevc
 ```
 
 ### معرض Samsung على الهاتف
@@ -481,13 +481,13 @@ python3 tool/video_research/crop_album.py verify google-photos-api35-hevc build/
 أعد الاختبار بنسخ الست عينات من كل ترميز إلى مجلد جديد يبدأ اسمه بـ`HaynCropTest`، وتسمية كل ملف مثل `h264-clap.mp4` أو `hevc-sps-stream.mp4`. افتح الألبوم في Samsung Gallery بحيث تظهر البلاطات الـ12، ثم شغّل الأوامر التالية.
 
 ```bash
-python3 tool/video_research/capture_crop_album_samsung.py "$ANDROID_SERIAL" HaynCropTest_1205 build/crop-album/samsung
+python3 tool/video_research/capture_crop_album_samsung.py "$ANDROID_SERIAL" HaynCropTest_1205 test-data/crop-album/samsung
 for codec in h264 hevc; do
-  python3 tool/video_research/crop_album.py verify "samsung-gallery-15.9-s25-edge-$codec" "build/crop-album/samsung/$codec"
+  python3 tool/video_research/crop_album.py verify "samsung-gallery-15.9-s25-edge-$codec" "test-data/crop-album/samsung/$codec"
 done
 ```
 
-الأدلة في `build/crop-album/`، وفيها بنية الملفات، ولقطات الألبومين، وسجل المفكك على Android، وملخص تقارير macOS. بقي مسار حفظ Hayn على iOS بقص `clap` وحده. راجع [VID-03](14-ISSUES.md) و[T-20](17-TODO.md).
+الأدلة في `test-data/crop-album/`، وفيها بنية الملفات، ولقطات الألبومين، وسجل المفكك على Android، وملخص تقارير macOS. بقي مسار حفظ Hayn على iOS بقص `clap` وحده. راجع [VID-03](14-ISSUES.md) و[T-20](17-TODO.md).
 
 ## 17. صيغة `clap` التي يكتبها Apple نفسه (2026-12-05)
 
@@ -506,15 +506,15 @@ done
 لإعادة الاختبار المرجعي، ابنِ مولّد Apple على الماك، وشغّله مرة لكل إشارة، والتقط الملفين في محاكٍ معزول كما في §16.
 
 ```bash
-mkdir -p build/crop-album/apple-native
-swiftc -parse-as-library tool/video_research/write_apple_aperture.swift -o build/crop-album/apple-native/writer
-build/crop-album/apple-native/writer build/crop-album/apple-native/apple-plus.mp4 32
-build/crop-album/apple-native/writer build/crop-album/apple-native/apple-minus.mp4 -32
-bash tool/video_research/capture_crop_album_ios.sh "$SIMULATOR_UUID" build/crop-album/apple-native build/crop-album/apple-capture apple-plus apple-minus
-python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-native-writer build/crop-album/apple-capture
+mkdir -p test-data/crop-album/apple-native
+swiftc -parse-as-library tool/video_research/write_apple_aperture.swift -o test-data/crop-album/apple-native/writer
+test-data/crop-album/apple-native/writer test-data/crop-album/apple-native/apple-plus.mp4 32
+test-data/crop-album/apple-native/writer test-data/crop-album/apple-native/apple-minus.mp4 -32
+bash tool/video_research/capture_crop_album_ios.sh "$SIMULATOR_UUID" test-data/crop-album/apple-native test-data/crop-album/apple-capture apple-plus apple-minus
+python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-native-writer test-data/crop-album/apple-capture
 ```
 
-أدلة الجولة في `build/crop-album/clip-probe/`، بما فيها حقول الملف الخام ولقطات Photos وبيانات الماك.
+أدلة الجولة في `test-data/crop-album/clip-probe/`، بما فيها حقول الملف الخام ولقطات Photos وبيانات الماك.
 
 ## 18. قص البكسلات بالمرمّز العتادي (2026-12-05)
 
@@ -534,7 +534,7 @@ python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-native-wri
 
 يتحقق `video_editor_test.dart` من اختيار وجهة الحفظ، واتجاهات القص، وPhotoKit، وقص مصدر يحمل `clap` قديمًا. يتحقق `video_edit_test.dart` من عدم وجود مرمّز عتادي على المحاكي ومن الحواف والصوت والحجم على S25. يقيس `verify-rendered` الإطار بمعزل عن Hayn، ويقارن `verify-copy` بصمات SHA-256 للحزم. بقي قارئ `clap` وSPS والمشغّل الخاص بملفات `clap` الخارجية. أدوات توليد ملفات المقارنة القديمة ما زالت تستعمل كتابة القص الوصفي في DarkVid لإعادة الاختبار.
 
-الأدلة المحلية تشمل [السجلات على iPhone](../build/vid03-spatial-iphone-final.log)، [السجلات على S25](../build/vid03-spatial-s25-8k.log)، [الرجوع في Photos وبصمة الأصل](../build/vid03-photos-revert-rtl/results.txt)، [مصغّر Samsung لـH.264](../build/vid03-samsung-rendered/h264/rendered/thumbnail.png)، و[عرض ملف 8K المقصوص](../build/vid03-samsung-8k/hevc/rendered/playback.png). بقية مصفوفة التحرير ومقارنة HDR في [T-20](17-TODO.md).
+الأدلة المحلية تشمل [السجلات على iPhone](../test-data/vid03-spatial-iphone-final.log)، [السجلات على S25](../test-data/vid03-spatial-s25-8k.log)، [الرجوع في Photos وبصمة الأصل](../test-data/vid03-photos-revert-rtl/results.txt)، [مصغّر Samsung لـH.264](../test-data/vid03-samsung-rendered/h264/rendered/thumbnail.png)، و[عرض ملف 8K المقصوص](../test-data/vid03-samsung-8k/hevc/rendered/playback.png). بقية مصفوفة التحرير ومقارنة HDR في [T-20](17-TODO.md).
 
 تقارير macOS خلال الاختبار سجلت `XPC_EXIT_REASON_SIGTERM_TIMEOUT` لخدمات المحاكي ومنها `contactsd` و`linkd`. سجل `adb` ‏`SIGABRT` عند رفض منفذ خادمه داخل العزل، وبدأ بعد السماح للاتصال. لم يظهر تقرير انهيار لـHayn أو لخدمة تحويل Photos خلال قياس القص والترجيع.
 
@@ -546,7 +546,7 @@ python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-native-wri
 - **أثر بيانات HDR10:** أُبقيت وحدات الفيديو VCL وإشارة PQ مطابقة وتغيّرت رسائل SEI الخاصة بالإضاءة والماستر وحدها. قورنت نسخة كاملة ونسخ بلا `mdcv` أو `clli` أو كليهما من العينة الاصطناعية، وزوج كامل/بلا البيانات من عينة Chromium. أعطى `AVAssetImageGenerator` على الماك تحت `forceSDR` بصمات RGB ‏16 بت متطابقة في ثلاثة أزمنة لكل زوج. على Galaxy أعطى قارئ المصغّر `MediaMetadataRetriever` وصف النقطتين وحد الانتقال نفسه للإطارين اللذين أعادهما في زوج Chromium، وتعذّر عليه إرجاع إطار في الزمنين الآخرين في النسختين. القياس يغطّي خرج التحويل إلى SDR وعينات المصغّر؛ سطوع لوحة HDR أثناء التشغيل لم يُقس. [توثيق Apple لمسار توليد الإطارات](https://developer.apple.com/documentation/AVFoundation/AVAssetImageGenerator/dynamicRangePolicy-swift.property)
 - **Photos:** على iPhone 13 Pro أُعيد قص عيّنتي H.264 وHEVC من Hayn داخل Photos وأعاد Hayn فتحهما. ظهر ملف HEVC بعد «تم» وقبل المشاركة. أعطى «الحالي» و«تلقائي» إلى «الملفات» المورد الحالي نفسه بايتًا ببايت في عينة HEVC، وأعطى «الأكثر توافقًا» H.264. أعاد «إرجاع» أصل عينة HEVC بالبصمة نفسها. أُسقطت إعادة اختبارات الفتح والمشاركة على الآيفون من المتابعة بقرار المستخدم.
 
-سجلات الجهازين ومقارنة الإطارات وبصمات HDR10 تحت `build/video-final-check/`، وقياسات Photos في `build/vid03-follow-up/photos-sharing.json`.
+سجلات الجهازين ومقارنة الإطارات وبصمات HDR10 تحت `test-data/video-final-check/`، وقياسات Photos في `test-data/vid03-follow-up/photos-sharing.json`.
 
 ## 20. توقيت خفض الإطارات على Android (2026-12-05)
 
@@ -555,7 +555,7 @@ python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-native-wri
 - **تجربة Media3 الحالية على S25:** اختار `PassthroughShaderProgram` المؤقت أول إطار لكل خانة محسوبة من طابع أول إطار. اختبرنا القطع 2–7 ث لنفس فيديو 8K عند 24. نتج 120 إطارًا مع تطابق حزم AAC الـ235 مع القياس السابق، لكن الفاصل الأول كان 70.144 مللي ثانية، ثم 41.666 أو 41.667 مللي ثانية. المدة المرئية 5.028478 ث لأن أول إطار دخل بعد بداية القطع بـ28.478 مللي ثانية. في حالة ترك معدل المصدر خرجت 149 عينة. على عينة Chromium PQ خرج 47 إطارًا عند نحو 24 إطارًا/ث وبقي HEVC Main10/PQ. لم تدخل هذه التجربة التطبيق. يُربط الجدول النهائي ببداية القص ونهاية مسار الفيديو، ويُختبر VFR وحدود القص، ويُفحص عدد الإطارات وتوقيتاتها قبل الحفظ عند اختيار معدل صريح.
 - **تجربة Media3 ‏1.12.0-rc01:** تُفعّل `setVideoFrameAggregationParameters` مع `FrameProcessor`. تطلب الحزمة `compileSdk` ‏37، و`DefaultGlFrameProcessor.Factory` في هذه النسخة يتطلب API 26 وفق الشفرة، مقابل حد Hayn الأدنى 24. في تطبيق اختبار معزول على Galaxy API 37، توقف هذا المسار في عينتي 8K وPQ بعد مهلة عشر ثوان من دون عينة خرج. استُخدم SDK ‏36 مع تجاوز فحص AAR للنموذج لأن منصة 37 لم تتوفر عبر `sdkmanager`. النتيجة تخص هذا الإعداد التجريبي. [تهيئة FrameProcessor](https://raw.githubusercontent.com/androidx/media/1.12.0-rc01/libraries/transformer/src/main/java/androidx/media3/transformer/Composition.java#L126) · [حد المنصة](https://raw.githubusercontent.com/androidx/media/1.12.0-rc01/libraries/effect/src/main/java/androidx/media3/effect/DefaultGlFrameProcessor.java#L78)
 
-الطوابع المحسوبة وملفات النموذج وسجلات التصدير في `build/vid15-investigation/`.
+الطوابع المحسوبة وملفات النموذج وسجلات التصدير في `test-data/vid15-investigation/`.
 
 ## 21. قياس الجدول المثبت على بداية القص (2026-12-05)
 
@@ -570,7 +570,7 @@ python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-native-wri
 
 في حالات الخمس ثوان طابقت الطوابع شبكة العرض عند التقريب إلى الميكروثانية. حزم AAC في نواتج 24 المختبرة مع ضابط «معدل المصدر» تطابقت بايتًا ببايت، واحتفظ ضابط 8K بكل طوابع العرض الـ149. في ضابطي VFR وPQ بقي التوقيت الذي وصل إلى المشفّر مطابقًا للمصدر لكن فقدت القراءة آخر عينة VFR وآخر عينتين PQ بعد قطع الدفق في ترتيب الفك. في تجربة عزل الفيديو، سمح فك إطارات ما بعد الحد بالوصول إلى المراجع اللازمة، مع تقييد ناتج الشبكة زمنيًا. نتجت 48 عينة PQ عند 24/ث بالضبط في ثانيتين، وبقيت عينة VFR عند 120 إطارًا في خمس ثوان. بقي دمج قراءة المراجع مع مسار الصوت في التطبيق واختباره ضمن [VID-16](14-ISSUES.md).
 
-ملفات القياس في `build/vid15-measure/results.json` و`build/vid15-measure/read-through/results.json`.
+ملفات القياس في `test-data/vid15-measure/results.json` و`test-data/vid15-measure/read-through/results.json`.
 
 ## 22. اختبار حدود القص مع الصوت ونطاق المنصات (2026-12-05)
 
@@ -589,7 +589,7 @@ python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-native-wri
 
 **الماك:** قارئ التركيب هو اختبار لإطار Apple بمعزل عن الكاتب. مدخل DarkVid لقص المدة وحدها احتفظ بحزم الفيديو والصوت في PQ وAVC وبكل إطارات نافذة العرض، 60 و100، في ثانيتين وخمس ثوان على الترتيب. تطبيق iPad على الماك يستخدم جسر iOS. محرك تصدير مستقل للديسكتوب غير منفذ. [خطة الكمبيوتر](19-VIDEO-PLAN.md#تشغيل-تطبيق-الآيفون-على-الماك)
 
-الأدلة في `build/vid16-av/results.json` و`build/vid16-av/mac-cli/*-avf-*.csv`. تغير الوسم `hev1` إلى `hvc1` في نسخة PQ للآيفون، وتطابقت بايتات وطوابع كل الحزم مع المصدر.
+الأدلة في `test-data/vid16-av/results.json` و`test-data/vid16-av/mac-cli/*-avf-*.csv`. تغير الوسم `hev1` إلى `hvc1` في نسخة PQ للآيفون، وتطابقت بايتات وطوابع كل الحزم مع المصدر.
 
 ## 23. التحقق من توقيت الفيديو المحفوظ (2026-12-06)
 
@@ -609,21 +609,21 @@ python3 tool/video_research/crop_album.py verify apple-photos-ios27.2-native-wri
 يشغّل المطور الاختبار بتوليد العينات، وتمرير مجلدها إلى منفذ الهاتف، ثم فحص نسخة الحفظ مستقلاً.
 
 ```sh
-python3 tool/video_research/check_timing.py build/video-timing/timing
-HAYN_VIDEO_FIXTURE_DIR=build/video-timing/timing tool/test_ios_device.sh integration_test/video_timing_test.dart
-HAYN_EXTRA_FIXTURES=build/video-timing/timing HAYN_TEST_TARGET=integration_test/video_timing_test.dart tool/test_android_device.sh
-python3 tool/video_research/check_timing.py build/video-timing/timing "$SAVED_RESULTS_DIR"
+python3 tool/video_research/check_timing.py test-data/video-timing/timing
+HAYN_VIDEO_FIXTURE_DIR=test-data/video-timing/timing tool/test_ios_device.sh integration_test/video_timing_test.dart
+HAYN_EXTRA_FIXTURES=test-data/video-timing/timing HAYN_TEST_TARGET=integration_test/video_timing_test.dart tool/test_android_device.sh
+python3 tool/video_research/check_timing.py test-data/video-timing/timing "$SAVED_RESULTS_DIR"
 ```
 
 ## 24. اقتطاع نهاية الصوت عند تصدير iOS (2026-12-11)
 
 عينة المستخدم MP4، ‏AVC ‏480×854 بمعدل 30 إطارًا/ث، وصوت AAC-LC عند 48 كيلوهرتز. يقرأ FFprobe ‏183 إطارًا ينتهي عرضها عند 6.100000 ث، و292 حزمة AAC بما فيها حزمة التهيئة. تضع قوائم التعديل نهاية مسار الصوت والحاوية عند 6.201000 ث. أرسل هين النهاية نفسها إلى الجسر، لكن `AVAsset.duration` على الماك أعطى 6.178333 ث. أعاد `AVAssetTrack.timeRange` ‏6.201000 ث للصوت، و`AVAssetReader` قرأ النهاية الكاملة عند طلبها صراحة. تفعيل `AVURLAssetPreferPreciseDurationAndTimingKey` أعطى القيم نفسها لهذه العينة. [خيار القراءة الدقيقة من Apple](https://developer.apple.com/documentation/avfoundation/avurlassetpreferprecisedurationandtimingkey)
 
-عزل قياس مدة `AVAsset` خصم تهيئة AAC التاريخية من Apple. يحمل الملف `elst.media_time = 1024` عينة ومعه مجموعتا `sgpd` و`sbgp` من نوع `roll`، فتقرأ واجهة المسار مدة 6.201000 ث. حساب مدة الأصل يطابق `6.201 + (1024 − 2112) / 48000 = 6.178333333` ث. في نسخ الاختبار، حرّك تعديل `elst.media_time` وحده مدة الأصل بمقدار التعديل عينةً بعينة، مع بقاء مدة المسار 6.201 ث. أعادت قيمة 2112 نتيجة 6.201 ث في حساب المدة. تكرر خصم الفرق نفسه، 1088 عينة، في ملفات AAC صوتية مستقلة عند 32 و44.1 و48 كيلوهرتز. تغيير مدة `tkhd` أو `mdhd` أو مدة آخر حزمة في `stts` لم يغير الناتج في العينة. عند إزالة مجموعتي `roll` من نسخة الاختبار، أصبحت قراءة المسار نفسها 6.178333 ث. المصفوفة المحلية في `build/video-duration-study/header-ab.tsv`. [تهيئة AAC الضمنية](https://developer.apple.com/documentation/quicktime-file-format/historical_solution_implicit_encoder_delay) · [تمثيل التهيئة الصريح](https://developer.apple.com/documentation/quicktime-file-format/using_track_structures_to_represent_encode_delay_explictly)
+عزل قياس مدة `AVAsset` خصم تهيئة AAC التاريخية من Apple. يحمل الملف `elst.media_time = 1024` عينة ومعه مجموعتا `sgpd` و`sbgp` من نوع `roll`، فتقرأ واجهة المسار مدة 6.201000 ث. حساب مدة الأصل يطابق `6.201 + (1024 − 2112) / 48000 = 6.178333333` ث. في نسخ الاختبار، حرّك تعديل `elst.media_time` وحده مدة الأصل بمقدار التعديل عينةً بعينة، مع بقاء مدة المسار 6.201 ث. أعادت قيمة 2112 نتيجة 6.201 ث في حساب المدة. تكرر خصم الفرق نفسه، 1088 عينة، في ملفات AAC صوتية مستقلة عند 32 و44.1 و48 كيلوهرتز. تغيير مدة `tkhd` أو `mdhd` أو مدة آخر حزمة في `stts` لم يغير الناتج في العينة. عند إزالة مجموعتي `roll` من نسخة الاختبار، أصبحت قراءة المسار نفسها 6.178333 ث. المصفوفة المحلية في `test-data/video-duration-study/header-ab.tsv`. [تهيئة AAC الضمنية](https://developer.apple.com/documentation/quicktime-file-format/historical_solution_implicit_encoder_delay) · [تمثيل التهيئة الصريح](https://developer.apple.com/documentation/quicktime-file-format/using_track_structures_to_represent_encode_delay_explictly)
 
 كان `VideoCompressorNative` يحصر النهاية المطلوبة بمدة `AVAsset` عبر `CMTimeMinimum`. استخدم تصدير التطبيق على محاكي iOS 27.2 نهاية تقابل 296,560 عينة صوت. طلب DarkVid يقابل 297,648 عينة، والفرق 1088 عينة أو 22.667 مللي ثانية. ظهر الفرق نفسه عند الضغط دون رفع، وعند الرفع مع إعادة ترميز AAC بـ128 كيلوبت/ث. في الرفع مع نسخ الصوت طابقت بايتات وطوابع حزم AAC الـ291 الأولى المصدر. خرجت الحزمة الأخيرة من نطاق العرض، وقُصت 400 عينة من الحزمة السابقة. طابقت طوابع إطارات الصورة الـ183 المصدر بدقة ميكروثانية.
 
-نسخة القياس على macOS 27.2.1 استخدمت كود المرمّز نفسه. تمديد نافذة القراءة وحدها مع بقاء تعليمات تركيب الصورة عند المدة الأقصر أعطى خطأ `AVFoundationErrorDomain:-11841`. أعاد استخدام نهاية المسارات في نافذة القراءة والكتابة وتعليمات التركيب الملف إلى 6.201000 ث بأبعاد 960×1708 ومعدل البت الذي خططه التطبيق. تطابقت طوابع الإطارات الـ183 وحزم AAC الـ292 وطوابعها مع المصدر. سجلات القياس المحلية في `build/video-duration-study`، ونتائج محاكي iOS في `build/ios-video-editor/20261211-180805`.
+نسخة القياس على macOS 27.2.1 استخدمت كود المرمّز نفسه. تمديد نافذة القراءة وحدها مع بقاء تعليمات تركيب الصورة عند المدة الأقصر أعطى خطأ `AVFoundationErrorDomain:-11841`. أعاد استخدام نهاية المسارات في نافذة القراءة والكتابة وتعليمات التركيب الملف إلى 6.201000 ث بأبعاد 960×1708 ومعدل البت الذي خططه التطبيق. تطابقت طوابع الإطارات الـ183 وحزم AAC الـ292 وطوابعها مع المصدر. سجلات القياس المحلية في `test-data/video-duration-study`، ونتائج محاكي iOS في `test-data/ios-video-editor/20261211-180805`.
 
 يحسب التطبيق نهاية المصدر من أكبر `timeRange.end` صالحة لمسار الصورة ومسارات الصوت. يعرض مركّب الصورة النطاق الزمني للمصدر، ويستخدم القارئ والكاتب نهاية القص المطلوبة ضمن ذلك النطاق. أرقام تهيئة AAC أعلاه تشرح القياس، ومصدر التوقيت في الكود هو نطاقات العرض التي تُقرأ لكل ملف. [حساب نهاية المصدر](../ios/Runner/AppDelegate.swift#L3098)
 
@@ -638,7 +638,7 @@ HAYN_VIDEO_UPSCALE_FIXTURE="$fixture/video-upscale-input.mov" \
   bash tool/test_ios_preservation.sh integration_test/video_upscale_test.dart --plain-name 'AAC tail'
 ```
 
-صدر التطبيق عينة المستخدم على محاكي iOS 27.2 بمدة 6.201000 ث في الرفع ×2 مع نسخ الصوت، والضغط المستقل مع نسخ الصوت، والرفع ×2 مع إعادة ترميز AAC. تطابقت طوابع الإطارات الـ183 في الملفات الثلاثة. تطابقت بايتات حزم AAC الـ292 وطوابعها في الملفين الأولين. قورنت الإشارة الصوتية بعد إعادة الترميز في ثلاث نوافذ تبدأ عند 0.2 و2.2 و4.2 ث، وكانت قمة الارتباط عند إزاحة صفر في النوافذ الثلاث بدقة 0.125 مللي ثانية. سجلات إعادة القياس في `build/video-duration-fix`.
+صدر التطبيق عينة المستخدم على محاكي iOS 27.2 بمدة 6.201000 ث في الرفع ×2 مع نسخ الصوت، والضغط المستقل مع نسخ الصوت، والرفع ×2 مع إعادة ترميز AAC. تطابقت طوابع الإطارات الـ183 في الملفات الثلاثة. تطابقت بايتات حزم AAC الـ292 وطوابعها في الملفين الأولين. قورنت الإشارة الصوتية بعد إعادة الترميز في ثلاث نوافذ تبدأ عند 0.2 و2.2 و4.2 ث، وكانت قمة الارتباط عند إزاحة صفر في النوافذ الثلاث بدقة 0.125 مللي ثانية. سجلات إعادة القياس في `test-data/video-duration-fix`.
 
 ## 25. قراءة ملفات MOV وMP4 المجزأة (2026-12-11)
 
@@ -651,7 +651,7 @@ HAYN_VIDEO_UPSCALE_FIXTURE="$fixture/video-upscale-input.mov" \
 
 أُعيد رفض الملفين عبر `cargo run --offline --manifest-path native/darkvid/Cargo.toml --example video_edit -- "$input"`. أُعيد ترتيب الحاوية في نسخ اختبار بواسطة `ffmpeg -i "$input" -map 0 -c copy -movflags +faststart "$flat"`. طابقت هويات SHA-256 لجميع حزم الصوت والصورة، و`PTS` و`DTS` ومدد الحزم. أعاد DarkVid للنسختين 19.063583 و19.000000 ث. قص DarkVid النطاق `3.200–8.700` ث من النسختين إلى 5.500000 ث، وطابق 165 إطارًا مفكوكًا على التوالي من الأصلين. طابقت حزم الخرج حزم المصدر، وانطبقت إزاحة بداية القص على `PTS` و`DTS` بفارق لا يتجاوز ميكروثانية.
 
-في تشغيل معزول على macOS لكود `VideoCompressorNative`، خرج MP4 الخام ونسخته العادية بـ19.000000 ث و570 إطارًا. خرج MOV الخام بـ19.015692 ث، واحتفظ بـ819 حزمة AAC بطوابعها الأصلية، وفقد الحزمتين الأخيرتين و64 عينة من الحزمة السابقة. يطبق AVFoundation تهيئة ضمنية مقدارها 2112 عينة في نطاق عرض المسار الخام، فيكون `timeRange.end` للصوت أقصر بـ47.891 مللي ثانية من نهاية العينات. تمرير 19.063583 ث مباشرةً للقارئ والكاتب في نسخة قياس أعطى الخرج الأقصر نفسه. بعد إعادة ترتيب الحاوية، أعاد `timeRange.end` مدة العينات كاملة، وخرج الضغط بكل حزم AAC الـ821 بطوابعها وبايتاتها وبمدة 19.063583 ث. كل نواتج ضغط MOV احتفظت بإطارات الصورة الـ570. سجلات التجربة في `build/video-fragments`.
+في تشغيل معزول على macOS لكود `VideoCompressorNative`، خرج MP4 الخام ونسخته العادية بـ19.000000 ث و570 إطارًا. خرج MOV الخام بـ19.015692 ث، واحتفظ بـ819 حزمة AAC بطوابعها الأصلية، وفقد الحزمتين الأخيرتين و64 عينة من الحزمة السابقة. يطبق AVFoundation تهيئة ضمنية مقدارها 2112 عينة في نطاق عرض المسار الخام، فيكون `timeRange.end` للصوت أقصر بـ47.891 مللي ثانية من نهاية العينات. تمرير 19.063583 ث مباشرةً للقارئ والكاتب في نسخة قياس أعطى الخرج الأقصر نفسه. بعد إعادة ترتيب الحاوية، أعاد `timeRange.end` مدة العينات كاملة، وخرج الضغط بكل حزم AAC الـ821 بطوابعها وبايتاتها وبمدة 19.063583 ث. كل نواتج ضغط MOV احتفظت بإطارات الصورة الـ570. سجلات التجربة في `test-data/video-fragments`.
 
 يُغذّي [قارئ الأجزاء](../native/darkvid/src/fragments.rs) نفس سجل العينات الذي يستعمله `inspect` و`edit`. يحلّ عنونة الأجزاء ويمر على حدود `mdat` ويتحقق من اتصال زمن فك الترميز، ويحافظ على طوابع العرض ومؤشرات الإطارات المفتاحية. تُشتق مدة الحاوية المجزأة من العرض الفعلي للمسارات بعد تطبيق `elst`. يكتب قص المدة حاوية عادية من العينات المنتقاة ويُنشئ فهارسها. للحالات التي لا يستطيع كاتب `stts` تمثيلها بالدقة نفسها، مثل فجوات `tfdt`، يعيد القارئ رفضًا مصنّفًا. تدعم الدفعة ملفات مكتفية ذاتيًا بجداول تهيئة فارغة وبيانات عينات غير مشفرة.
 

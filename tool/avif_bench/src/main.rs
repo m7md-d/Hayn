@@ -161,7 +161,7 @@ fn corpus(dir: &Path) -> Res<()> {
         Ok(codec::decode(&bytes, edge)?)
     };
     std::fs::create_dir_all(dir)?;
-    const PHOTO: &str = "build/perf-fixtures/photo-12mp.jpg";
+    const PHOTO: &str = "test-data/perf-fixtures/photo-12mp.jpg";
     std::fs::copy(root.join(PHOTO), dir.join("photo-12mp.jpg"))
         .map_err(|e| format!("{PHOTO}: {e} (tool/test_performance.sh downloads it)"))?;
     let photo = read(PHOTO, None)?;

@@ -15,7 +15,7 @@ times on each side (16128x12096, about 195 MP), the size of a 200 MP camera's
 output, for the RUN-01 memory test (integration_test/large_image_test.dart).
 
 Needs: pip install pillow pillow-heif
-Usage: python3 test_native/make_perf_fixtures.py build/perf-fixtures [--large | --alpha-heic]
+Usage: python3 test_native/make_perf_fixtures.py test-data/perf-fixtures [--large | --alpha-heic]
 """
 import sys
 from pathlib import Path

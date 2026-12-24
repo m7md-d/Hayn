@@ -24,6 +24,7 @@ if [ -z "$DEVICE" ]; then
 fi
 OUT="$ROOT/build/ios-device/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
+"$ROOT/tool/keep_last_runs.sh" "$ROOT/build/ios-device"
 
 installed() {
   xcrun devicectl device info apps --device "$DEVICE" --bundle-id "$BUNDLE_ID" \
@@ -45,7 +46,7 @@ copy_dir() {
 if [[ "$TARGET" == *avif_arsenal_test.dart ]]; then
   xcrun devicectl device copy to --device "$DEVICE" \
     --domain-type appDataContainer --domain-identifier "$BUNDLE_ID" \
-    --source build/avif-arsenal/bundle.json \
+    --source test-data/avif-arsenal/bundle.json \
     --destination Documents/avif-arsenal.json >/dev/null
 elif [[ "$TARGET" == *video_hdr_test.dart ]]; then
   xcrun devicectl device copy to --device "$DEVICE" \
@@ -60,29 +61,29 @@ mkdir -p "$STAGE"
 cp native/darklib/tests/fixtures/*.avif native/darklib/tests/fixtures/meta_*.{jpg,png} "$STAGE/"
 cp native/darklib/tests/fixtures/apple_gainmap_new.jpg native/darklib/tests/fixtures/apple_heic_hlg.heic "$STAGE/"
 # Fallin Soft's tile and ONNX Runtime's result (tool/upscale/convert_fallin.py).
-if [ -d build/upscale-fixtures ]; then
-  cp build/upscale-fixtures/tile_608_*.bin "$STAGE/"
+if [ -d test-data/upscale-fixtures ]; then
+  cp test-data/upscale-fixtures/tile_608_*.bin "$STAGE/"
 fi
 # The performance photo (tool/test_performance.sh fetches it), for the
 # replace-original case in ios_in_place_test.dart.
-if [ -f build/perf-fixtures/photo-12mp.jpg ]; then
-  cp build/perf-fixtures/photo-12mp.jpg "$STAGE/"
+if [ -f test-data/perf-fixtures/photo-12mp.jpg ]; then
+  cp test-data/perf-fixtures/photo-12mp.jpg "$STAGE/"
 fi
 copy_dir "$STAGE" preservation-fixtures
-if [ -d build/orientation-quadrants/orientation-fixtures ]; then
-  copy_dir build/orientation-quadrants/orientation-fixtures orientation-fixtures
+if [ -d test-data/orientation-quadrants/orientation-fixtures ]; then
+  copy_dir test-data/orientation-quadrants/orientation-fixtures orientation-fixtures
 fi
-if [ -d build/live-photo ]; then
-  copy_dir build/live-photo live-photo
+if [ -d test-data/live-photo ]; then
+  copy_dir test-data/live-photo live-photo
 fi
 # A real iPhone video the user provided for testing (docs/17 T-19), when
 # placed there; never committed.
-if [ -d build/video-real-ios ]; then
-  copy_dir build/video-real-ios video-real
+if [ -d test-data/video-real-ios ]; then
+  copy_dir test-data/video-real-ios video-real
 fi
 # The frame-numbered research videos, when made (docs/27).
-if [ -d build/video-research ]; then
-  copy_dir build/video-research video-research
+if [ -d test-data/video-research ]; then
+  copy_dir test-data/video-research video-research
 fi
 fi
 

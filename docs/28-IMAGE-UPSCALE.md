@@ -60,14 +60,14 @@
 | QuickSRNet مع XNNPACK، ‏FP32 / FP16 | 51 / 27 | 2.4 / 1.3 ث |
 
 - Fallin بتكميم كامل 8 بت لم يُقس زمنه على الهاتف: أداة القياس أرسلت أرقامًا عشرية والنموذج يطلب أعدادًا صحيحة. فزمن «أوزان 8 بت» ليس الحد الأدنى.
-- الجودة: على أربع صور صُغّرت للنصف ثم رُفعت، QuickSRNet أقرب إلى الأصل من Lanczos بـ0.1–4.7 dB. وعلى صور بحجمها الأصلي يزيد الحدة ولا ينظف الضوضاء كما يفعل Fallin. الصور والأدوات في `build/upscale-cpu-study/`.
+- الجودة: على أربع صور صُغّرت للنصف ثم رُفعت، QuickSRNet أقرب إلى الأصل من Lanczos بـ0.1–4.7 dB. وعلى صور بحجمها الأصلي يزيد الحدة ولا ينظف الضوضاء كما يفعل Fallin. الصور والأدوات في `test-data/upscale-cpu-study/`.
 - يقبل المفسّر قطعة 608 نفسها بتغيير مقاس المدخل، فلا يتغير تقطيع DarkLib ولا Dart. القطعة الأكبر تزيد الزمن نحو 1.4 مرة: نحو 7.5 ث لـ12 ميقابكسل على S25، تقديرًا.
 - XNNPACK يُسقط العملية على المحاكي ([VID-19](14-ISSUES.md))، ومسار الفيديو يتجنبه.
 - المتأثرون: المعروف أن LiteRT يحتاج OpenCL أو OpenGL ES 3.1 (لم نجد صفحة رسمية حالية تنص عليه)، و[إحصاء Google](https://developer.android.com/about/dashboards) (نوفمبر 2025) يعطي 1.35% من الأجهزة المحمولة تحت 3.1. لا يشمل ذلك من يفشل تعريفه، ولا يستبعد 32 بت التي لا يدعمها هين.
 
 ### وزن GPU
 
-جرد APK هين الأصلي المسحوب من الجالكسي (`build/android-upscale-backends/ui-aot/original.apk`، 75,293,635 بايت) وجد `libLiteRtClGlAccelerator.so` بحجم 3,253,024 بايت داخل الحزمة دون ضغط. هذه مكتبة LiteRT المشتركة لـOpenCL وOpenGL. يحمل LiteRT مكتبة OpenCL وقت التشغيل من الجهاز، ولا يوجد `libOpenCL.so` داخل APK. يشترك رفع الدقة وفصل الموسيقى في المكتبة الرسومية، بينما يشغل ملف Fallin Soft العام 5,773,944 بايت مستقلة عن المكتبة. هذه أرقام APK المباشر؛ حجم التنزيل من المتجر غير مقاس.
+جرد APK هين الأصلي المسحوب من الجالكسي (`test-data/android-upscale-backends/ui-aot/original.apk`، 75,293,635 بايت) وجد `libLiteRtClGlAccelerator.so` بحجم 3,253,024 بايت داخل الحزمة دون ضغط. هذه مكتبة LiteRT المشتركة لـOpenCL وOpenGL. يحمل LiteRT مكتبة OpenCL وقت التشغيل من الجهاز، ولا يوجد `libOpenCL.so` داخل APK. يشترك رفع الدقة وفصل الموسيقى في المكتبة الرسومية، بينما يشغل ملف Fallin Soft العام 5,773,944 بايت مستقلة عن المكتبة. هذه أرقام APK المباشر؛ حجم التنزيل من المتجر غير مقاس.
 
 ## النموذج وإعادة إنتاجه
 
@@ -77,7 +77,7 @@
 - [أداة التحويل](../tool/upscale/convert_fallin.py) تبني `ios/Runner/Models/fallin/fallin_x2_608.mlmodelc` (نحو 2.9 MB) و`android/app/src/main/assets/models/fallin/fallin_x2_608.tflite` (نحو 5.8 MB) من ONNX المنشور، بإصدارات [requirements.txt](../tool/upscale/requirements.txt):
   - تثبّت المدخل على 1×3×608×608 وتطوي حسابات الأبعاد (`onnxsim`)، وتستبدل خمس عمليات `Pad` سالبة بعمليات `Slice` مكافئة.
   - تستبدل عمليات لا يقبلها Core ML على iOS 15 أو معالج LiteRT الرسومي بمكافئات دقيقة: إعادة الترتيب في البداية التفاف ثابت بأوزان 0 و1، و`DepthToSpace` هو `pixel_shuffle`، والالتفاف العكسي التفاف عادي مع `pixel_shuffle`. الأوزان المتعلَّمة لا تتغير، وتُخزن في Core ML بدقة 16 بت.
-  - تقارن كل ناتج بـONNX Runtime على النموذج الأصلي لقطعة من صورة حقيقية، وتفشل تحت الحد (60 dB لمسارات 16 بت، 120 dB لمسارات 32 بت). وتكتب ملفي اختبار الهاتف في `build/upscale-fixtures`.
+  - تقارن كل ناتج بـONNX Runtime على النموذج الأصلي لقطعة من صورة حقيقية، وتفشل تحت الحد (60 dB لمسارات 16 بت، 120 dB لمسارات 32 بت). وتكتب ملفي اختبار الهاتف في `test-data/upscale-fixtures`.
 
 ```sh
 uv venv -p 3.12 .venv && VIRTUAL_ENV=.venv uv pip install -r tool/upscale/requirements.txt
@@ -99,4 +99,4 @@ HAYN_TEST_TARGET=integration_test/upscale_device_test.dart bash tool/test_androi
 bash tool/test_android_upscale_backend.sh <serial>
 ```
 
-اختبار الهاتف يحتاج `build/upscale-fixtures` من أداة التحويل؛ السكربتان ينقلانه مع بقية الملفات.
+اختبار الهاتف يحتاج `test-data/upscale-fixtures` من أداة التحويل؛ السكربتان ينقلانه مع بقية الملفات.

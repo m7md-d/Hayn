@@ -20,6 +20,7 @@ adb_target=(adb -s "$serial")
 package=app.naqaa.hayn
 mkdir -p build/android-release-startup
 out=$(mktemp -d build/android-release-startup/run.XXXXXX)
+tool/keep_last_runs.sh build/android-release-startup
 echo "Startup evidence: $out"
 "${adb_target[@]}" install -r "$apk"
 since=$("${adb_target[@]}" shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')

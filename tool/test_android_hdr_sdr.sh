@@ -15,6 +15,7 @@ PORT=18772
 TARGET=integration_test/android_hdr_sdr_test.dart
 OUT="build/android-hdr/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
+tool/keep_last_runs.sh build/android-hdr
 
 ORG_GRADLE_PROJECT_haynUpscaleQa=true \
   flutter build apk --profile --no-pub --target="$TARGET" \
