@@ -4,6 +4,7 @@ use crate::error::Error;
 use imgref::Img;
 use imgref::ImgVec;
 use rav1e::prelude::*;
+use rayon::prelude::*;
 use rgb::RGB8;
 use rgb::RGBA8;
 
@@ -185,48 +186,47 @@ impl Encoder {
     ///
     /// returns AVIF file with info about sizes about AV1 payload.
     pub fn encode_rgba(&self, in_buffer: Img<&[rgb::RGBA<u8>]>) -> Result<EncodedImage, Error> {
-        let new_alpha = self.convert_alpha(in_buffer);
+        // Hayn EXP-007: an opaque picture has no colors to clean, and the rows
+        // are converted on all threads.
+        let use_alpha = in_buffer.rows().any(|row| row.iter().any(|px| px.a != 255));
+        let new_alpha = if use_alpha { self.convert_alpha(in_buffer) } else { None };
         let buffer = new_alpha.as_ref().map(|b| b.as_ref()).unwrap_or(in_buffer);
-        let use_alpha = buffer.pixels().any(|px| px.a != 255);
-        if !use_alpha {
-            return self.encode_rgb_internal(buffer.width(), buffer.height(), buffer.pixels().map(|px| px.rgb()))
+        let ten_bits = self.depth == Some(10) || self.depth.is_none() && !use_alpha;
+        match (ten_bits, &self.color_space) {
+            (true, ColorSpace::YCbCr) => self.encode_rows(buffer, use_alpha, 10, |px| rgb_to_10_bit_ycbcr(px, BT601), to_ten),
+            (true, ColorSpace::RGB) => self.encode_rows(buffer, use_alpha, 10, rgb_to_10_bit_gbr, to_ten),
+            (false, ColorSpace::YCbCr) => self.encode_rows(buffer, use_alpha, 8, |px| rgb_to_8_bit_ycbcr(px, BT601), |a| a),
+            (false, ColorSpace::RGB) => self.encode_rows(buffer, use_alpha, 8, rgb_to_8_bit_gbr, |a| a),
         }
+    }
 
-        let width = buffer.width();
-        let height = buffer.height();
+    fn encode_rows<P: rav1e::Pixel + Default>(&self, buffer: Img<&[RGBA8]>, use_alpha: bool, bit_depth: u8, color: impl Fn(RGB8) -> (P, P, P) + Send + Sync, alpha: impl Fn(u8) -> P + Send + Sync) -> Result<EncodedImage, Error> {
         let matrix_coefficients = match self.color_space {
             ColorSpace::YCbCr => MatrixCoefficients::BT601,
             ColorSpace::RGB => MatrixCoefficients::Identity,
         };
-        if self.depth == Some(10) {
-            let planes = buffer.pixels().map(|px| {
-                let (y,u,v) = match self.color_space {
-                    ColorSpace::YCbCr => {
-                        rgb_to_10_bit_ycbcr(px.rgb(), BT601)
-                    },
-                    ColorSpace::RGB => {
-                        rgb_to_10_bit_gbr(px.rgb())
-                    },
-                };
-                [y, u, v]
+        let init_color = |frame: &mut Frame<P>| {
+            let [y, u, v] = &mut frame.planes;
+            let [y, u, v] = [y, u, v].map(|p| { let stride = p.cfg.stride; p.data_origin_mut().par_chunks_mut(stride) });
+            let rows = buffer.buf().par_chunks(buffer.stride()).take(buffer.height());
+            rows.zip(y).zip(u).zip(v).for_each(|(((row, y), u), v)| {
+                for (((px, y), u), v) in row[..buffer.width()].iter().zip(y).zip(u).zip(v) {
+                    (*y, *u, *v) = color(px.rgb());
+                }
             });
-            let alpha = buffer.pixels().map(|px| to_ten(px.a));
-            self.encode_raw_planes_10_bit(width, height, planes, Some(alpha), PixelRange::Full, matrix_coefficients)
-        } else {
-            let planes = buffer.pixels().map(|px| {
-                let (y,u,v) = match self.color_space {
-                    ColorSpace::YCbCr => {
-                        rgb_to_8_bit_ycbcr(px.rgb(), BT601)
-                    },
-                    ColorSpace::RGB => {
-                        rgb_to_8_bit_gbr(px.rgb())
-                    },
-                };
-                [y, u, v]
-            });
-            let alpha = buffer.pixels().map(|px| px.a);
-            self.encode_raw_planes_8_bit(width, height, planes, Some(alpha), PixelRange::Full, matrix_coefficients)
-        }
+            Ok(())
+        };
+        let init_alpha = |frame: &mut Frame<P>| {
+            let plane = &mut frame.planes[0];
+            let stride = plane.cfg.stride;
+            for (row, out) in buffer.rows().zip(plane.data_origin_mut().chunks_mut(stride)) {
+                for (px, a) in row.iter().zip(out) {
+                    *a = alpha(px.a);
+                }
+            }
+            Ok(())
+        };
+        self.encode_frames(buffer.width(), buffer.height(), init_color, use_alpha.then_some(init_alpha), PixelRange::Full, matrix_coefficients, bit_depth)
     }
 
     fn convert_alpha(&self, in_buffer: Img<&[RGBA8]>) -> Option<ImgVec<RGBA8>> {
@@ -333,6 +333,12 @@ pub fn encode_raw_planes_10_bit(&self, width: usize, height: usize, planes: impl
 
 #[inline(never)]
 fn encode_raw_planes<P: rav1e::Pixel + Default>(&self, width: usize, height: usize, planes: impl IntoIterator<Item=[P; 3]> + Send, alpha: Option<impl IntoIterator<Item=P> + Send>, color_pixel_range: PixelRange, matrix_coefficients: MatrixCoefficients, bit_depth: u8) -> Result<EncodedImage, Error> {
+    let init_alpha = alpha.map(|alpha| move |frame: &mut Frame<P>| init_frame_1(width, height, alpha, frame));
+    self.encode_frames(width, height, move |frame: &mut Frame<P>| init_frame_3(width, height, planes, frame), init_alpha, color_pixel_range, matrix_coefficients, bit_depth)
+}
+
+/// Encodes the pictures that `init_color` and `init_alpha` draw.
+fn encode_frames<P: rav1e::Pixel + Default>(&self, width: usize, height: usize, init_color: impl FnOnce(&mut Frame<P>) -> Result<(), Error> + Send, init_alpha: Option<impl FnOnce(&mut Frame<P>) -> Result<(), Error> + Send>, color_pixel_range: PixelRange, matrix_coefficients: MatrixCoefficients, bit_depth: u8) -> Result<EncodedImage, Error> {
     let color_description = Some(ColorDescription {
         transfer_characteristics: TransferCharacteristics::SRGB,
         color_primaries: ColorPrimaries::BT709, // sRGB-compatible
@@ -353,8 +359,8 @@ fn encode_raw_planes<P: rav1e::Pixel + Default>(&self, width: usize, height: usi
         pixel_range: color_pixel_range,
         chroma_sampling: ChromaSampling::Cs444,
         color_description,
-    }, move |frame| init_frame_3(width, height, planes, frame));
-    let encode_alpha = move || alpha.map(|alpha| encode_to_av1::<P>(&Av1EncodeConfig {
+    }, init_color);
+    let encode_alpha = move || init_alpha.map(|init_alpha| encode_to_av1::<P>(&Av1EncodeConfig {
         width,
         height,
         bit_depth: bit_depth.into(),
@@ -364,7 +370,7 @@ fn encode_raw_planes<P: rav1e::Pixel + Default>(&self, width: usize, height: usi
         pixel_range: PixelRange::Full,
         chroma_sampling: ChromaSampling::Cs400,
         color_description: None,
-    }, |frame| init_frame_1(width, height, alpha, frame)));
+    }, init_alpha));
     #[cfg(all(target_arch="wasm32", not(target_feature = "atomics")))]
     let (color, alpha) = (encode_color(), encode_alpha());
     #[cfg(not(all(target_arch="wasm32", not(target_feature = "atomics"))))]

@@ -42,43 +42,63 @@ const SLOPE_BITS: f64 = 5.0;
 /// smaller one the opposite: the net effect on a block's cost.
 const WEIGHT_32: f64 = 1.1;
 const WEIGHT_8: f64 = 0.85;
-/// The modes tried for a block's size, and for its luma: the first of
-/// `RAV1E_INTRA_MODES`, flat ones before directional. One direction is added
-/// to either by `main_direction`.
-const PLAN_MODES: usize = 4;
-const LUMA_MODES: usize = 7;
+/// The modes tried for a block's luma beside `Plan::direction`: DC, H, V and
+/// SMOOTH, the first of `RAV1E_INTRA_MODES`. More gained nothing.
+const LUMA_MODES: usize = 4;
 /// How far the gradients must agree, from 0 to 1, for a direction to count.
 const COHERENCE: f64 = 0.5;
 
-/// Which blocks of a superblock are split: one flag for each 32×32 and
-/// 16×16 block, by the block's place in the superblock.
+/// What is decided about a superblock from the source alone, before any of it
+/// is coded. Blocks are found by their place in it.
 #[derive(Default)]
-struct Splits {
-  of_32: [bool; 4],
-  of_16: [bool; 16],
+struct Plan {
+  /// Whether each 32×32 and 16×16 block is split.
+  split_32: [bool; 4],
+  split_16: [bool; 16],
+  /// The gradients of each 8×8 block.
+  tensors: Vec<Tensor>,
 }
 
-impl Splits {
-  fn of(&self, bsize: BlockSize, bo: TileBlockOffset) -> bool {
-    match bsize {
-      BlockSize::BLOCK_64X64 => true,
-      BlockSize::BLOCK_32X32 => self.of_32[Self::index(bo, 8)],
-      BlockSize::BLOCK_16X16 => self.of_16[Self::index(bo, 4)],
-      _ => false,
-    }
-  }
-
-  fn set(&mut self, bsize: BlockSize, bo: TileBlockOffset, split: bool) {
-    match bsize {
-      BlockSize::BLOCK_32X32 => self.of_32[Self::index(bo, 8)] = split,
-      _ => self.of_16[Self::index(bo, 4)] = split,
-    }
-  }
-
+impl Plan {
   /// The place among blocks of `side` 4-pixel units, row by row.
   fn index(bo: TileBlockOffset, side: usize) -> usize {
     let (x, y) = (bo.0.x % 16, bo.0.y % 16);
     y / side * (16 / side) + x / side
+  }
+
+  fn splits(&self, bsize: BlockSize, bo: TileBlockOffset) -> bool {
+    match bsize {
+      BlockSize::BLOCK_64X64 => true,
+      BlockSize::BLOCK_32X32 => self.split_32[Self::index(bo, 8)],
+      BlockSize::BLOCK_16X16 => self.split_16[Self::index(bo, 4)],
+      _ => false,
+    }
+  }
+
+  fn set_split(&mut self, bsize: BlockSize, bo: TileBlockOffset, on: bool) {
+    match bsize {
+      BlockSize::BLOCK_32X32 => self.split_32[Self::index(bo, 8)] = on,
+      _ => self.split_16[Self::index(bo, 4)] = on,
+    }
+  }
+
+  /// The directional mode nearest to the way the block's edges run, if they
+  /// run one way: found in one pass over the pixels, in place of predicting
+  /// along the 56 directions there are.
+  fn direction(
+    &self, bsize: BlockSize, bo: TileBlockOffset,
+  ) -> Option<(PredictionMode, i8)> {
+    let first = Self::index(bo, 2);
+    let side = bsize.width() / 8;
+    let mut sum = Tensor::default();
+    for row in 0..side {
+      for tensor in &self.tensors[first + row * 8..][..side] {
+        sum.xx += tensor.xx;
+        sum.yy += tensor.yy;
+        sum.xy += tensor.xy;
+      }
+    }
+    sum.direction()
   }
 }
 
@@ -102,14 +122,9 @@ pub fn encode_tile<'a, T: Pixel>(
       let sbo = TileSuperBlockOffset(SuperBlockOffset { x, y });
       let bo = sbo.block_offset(0, 0);
 
-      let mut splits = Splits::default();
-      let half = BlockSize::BLOCK_32X32.width_mi() as isize;
-      for (x, y) in [(0, 0), (half, 0), (0, half), (half, half)] {
-        let quarter = bo.with_offset(x, y);
-        plan(fi, ts, BlockSize::BLOCK_32X32, quarter, &mut splits);
-      }
+      let plan = plan_superblock(fi, ts, bo);
       let sb = BlockSize::BLOCK_64X64;
-      encode_partition(fi, ts, &mut cw, &mut w, sb, bo, &splits, &mut stats);
+      encode_partition(fi, ts, &mut cw, &mut w, sb, bo, &plan, &mut stats);
     }
   }
   (w.done(), stats)
@@ -123,13 +138,35 @@ fn fits<T: Pixel>(
   bo.0.x + half < ts.mi_width && bo.0.y + half < ts.mi_height
 }
 
-/// Decides from the source alone whether to split the block, and returns what
-/// the cheaper way costs. Predicting from the source's neighbours in place of
-/// the reconstruction's lets a whole superblock be planned before any of it
-/// is coded.
-fn plan<T: Pixel>(
+/// Predicting from the source's neighbours in place of the reconstruction's
+/// lets a whole superblock be planned before any of it is coded.
+fn plan_superblock<T: Pixel>(
+  fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>, bo: TileBlockOffset,
+) -> Plan {
+  let mut plan = Plan::default();
+  for i in 0..64 {
+    let bo = bo.with_offset(i % 8 * 2, i / 8 * 2);
+    plan.tensors.push(if bo.0.x < ts.mi_width && bo.0.y < ts.mi_height {
+      let area = Area::BlockStartingAt { bo: bo.0 };
+      let source = ts.input_tile.planes[0].subregion(area);
+      Tensor::of((0..8).map(|y| &source[y][..8]))
+    } else {
+      Tensor::default()
+    });
+  }
+  let half = BlockSize::BLOCK_32X32.width_mi() as isize;
+  for (x, y) in [(0, 0), (half, 0), (0, half), (half, half)] {
+    let bo = bo.with_offset(x, y);
+    plan_block(fi, ts, BlockSize::BLOCK_32X32, bo, &mut plan);
+  }
+  plan
+}
+
+/// Decides whether to split the block, and returns what the cheaper way
+/// costs.
+fn plan_block<T: Pixel>(
   fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>, bsize: BlockSize,
-  bo: TileBlockOffset, splits: &mut Splits,
+  bo: TileBlockOffset, plan: &mut Plan,
 ) -> f64 {
   if bo.0.x >= ts.mi_width || bo.0.y >= ts.mi_height {
     return 0.0;
@@ -142,7 +179,7 @@ fn plan<T: Pixel>(
       BlockSize::BLOCK_16X16 => 1.0,
       _ => WEIGHT_8,
     };
-    weight * f64::from(source_satd(fi, ts, bsize, bo)) + naming
+    weight * f64::from(source_satd(fi, ts, bsize, bo, plan)) + naming
   } else {
     f64::INFINITY
   };
@@ -154,17 +191,17 @@ fn plan<T: Pixel>(
   let half = bsize.width_mi() as isize / 2;
   let parts = [(0, 0), (half, 0), (0, half), (half, half)]
     .iter()
-    .map(|&(x, y)| plan(fi, ts, quarter, bo.with_offset(x, y), splits))
+    .map(|&(x, y)| plan_block(fi, ts, quarter, bo.with_offset(x, y), plan))
     .sum::<f64>();
-  splits.set(bsize, bo, parts < whole);
+  plan.set_split(bsize, bo, parts < whole);
   parts.min(whole)
 }
 
-/// What the best of a few modes leaves of the block's luma when it is
-/// predicted from the source.
+/// What DC prediction or the block's direction, whichever does better, leaves
+/// of its luma when it is predicted from the source.
 fn source_satd<T: Pixel>(
   fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>, bsize: BlockSize,
-  bo: TileBlockOffset,
+  bo: TileBlockOffset, plan: &Plan,
 ) -> u32 {
   let tx_size = max_txsize_rect_lookup[bsize as usize];
   let mut edges = Aligned::uninit_array();
@@ -182,10 +219,9 @@ fn source_satd<T: Pixel>(
     fi.sequence.enable_intra_edge_filter,
     IntraParam::None,
   );
-  RAV1E_INTRA_MODES[..PLAN_MODES]
-    .iter()
-    .map(|&mode| (mode, 0))
-    .chain(main_direction(ts, bo, tx_size))
+  [(PredictionMode::DC_PRED, 0)]
+    .into_iter()
+    .chain(plan.direction(bsize, bo))
     .map(|(mode, delta)| {
       let param = IntraParam::AngleDelta(delta);
       satd_of(fi, ts, 0, mode, bo, tx_size, &edges, &[], param)
@@ -198,22 +234,22 @@ fn source_satd<T: Pixel>(
 fn encode_partition<T: Pixel>(
   fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>,
   cw: &mut ContextWriter, w: &mut impl Writer, bsize: BlockSize,
-  bo: TileBlockOffset, splits: &Splits, stats: &mut EncoderStats,
+  bo: TileBlockOffset, plan: &Plan, stats: &mut EncoderStats,
 ) {
   if bo.0.x >= ts.mi_width || bo.0.y >= ts.mi_height {
     return;
   }
-  if splits.of(bsize, bo) {
+  if plan.splits(bsize, bo) {
     cw.write_partition(w, bo, PartitionType::PARTITION_SPLIT, bsize);
     let quarter = bsize.subsize(PartitionType::PARTITION_SPLIT).unwrap();
     let half = bsize.width_mi() as isize / 2;
     for (x, y) in [(0, 0), (half, 0), (0, half), (half, half)] {
       let bo = bo.with_offset(x, y);
-      encode_partition(fi, ts, cw, w, quarter, bo, splits, stats);
+      encode_partition(fi, ts, cw, w, quarter, bo, plan, stats);
     }
   } else {
     cw.write_partition(w, bo, PartitionType::PARTITION_NONE, bsize);
-    encode_block(fi, ts, cw, w, bsize, bo, stats);
+    encode_block(fi, ts, cw, w, bsize, bo, plan, stats);
     cw.bc.update_partition_context(bo, bsize, bsize);
   }
 }
@@ -221,12 +257,13 @@ fn encode_partition<T: Pixel>(
 fn encode_block<T: Pixel>(
   fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>,
   cw: &mut ContextWriter, w: &mut impl Writer, bsize: BlockSize,
-  bo: TileBlockOffset, stats: &mut EncoderStats,
+  bo: TileBlockOffset, plan: &Plan, stats: &mut EncoderStats,
 ) {
   let segment = *select_segment(fi, ts, bo, bsize, false).start();
   cw.bc.blocks.set_segmentation_idx(bo, bsize, segment);
   let tx_size = max_txsize_rect_lookup[bsize as usize];
-  let (luma, delta, left_y) = decide_luma(fi, ts, cw, bsize, bo, tx_size);
+  let (luma, delta, left_y) =
+    decide_luma(fi, ts, cw, bsize, bo, tx_size, plan);
   let (chroma, slopes, left_uv) =
     decide_chroma(fi, ts, cw, bsize, bo, (luma, delta));
   let angles =
@@ -330,30 +367,18 @@ impl Tensor {
   }
 }
 
-/// The direction of the block's edges in the source: one pass over its
-/// pixels in place of predicting along the 56 directions there are.
-fn main_direction<T: Pixel>(
-  ts: &TileStateMut<'_, T>, bo: TileBlockOffset, tx_size: TxSize,
-) -> Option<(PredictionMode, i8)> {
-  let area = Area::BlockStartingAt { bo: bo.0 };
-  let source = ts.input_tile.planes[0].subregion(area);
-  let rows = (0..tx_size.height()).map(|y| &source[y][..tx_size.width()]);
-  Tensor::of(rows).direction()
-}
-
 fn decide_luma<T: Pixel>(
   fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>, cw: &ContextWriter,
-  bsize: BlockSize, bo: TileBlockOffset, tx_size: TxSize,
+  bsize: BlockSize, bo: TileBlockOffset, tx_size: TxSize, plan: &Plan,
 ) -> (PredictionMode, i8, u32) {
   let lambda = fi.me_lambda;
   let odds = cdf_to_pdf(cw.get_cdf_intra_mode_kf(bo));
   let mut edges = Aligned::uninit_array();
   let edges = intra_edges(fi, ts, &mut edges, 0, bsize, bo, tx_size);
-  let direction = main_direction(ts, bo, tx_size);
   RAV1E_INTRA_MODES[..LUMA_MODES]
     .iter()
     .map(|&mode| (mode, 0))
-    .chain(direction)
+    .chain(plan.direction(bsize, bo))
     .map(|(mode, delta)| {
       let mut bits = price(odds[mode as usize], lambda);
       if mode.is_directional() {
