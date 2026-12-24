@@ -413,17 +413,18 @@ fn unorm(value: f32) -> u8 {
 ///
 /// Frames coded in order make no use of the ones ahead: the window that held
 /// ten of them changed no byte (EXP-018). Alpha is close to lossless, where
-/// CDEF has nothing to clean, and a new scene leaves it as it was.
+/// CDEF has nothing to clean.
 fn speed_settings(speed: u8, alpha: bool) -> SpeedSettings {
     let mut settings = SpeedSettings::from_preset(speed);
     settings.prediction.fast_inter = speed >= 8;
     settings.prediction.fast_still = speed >= 10;
     settings.rdo_lookahead_frames = 1;
+    // A cut costs no more as an ordinary frame, whose blocks may all be intra,
+    // than as a key frame, and the quick detector took panning for cuts: files
+    // nearly twice the size (EXP-026).
+    settings.scene_detection_mode = SceneDetectionSpeed::None;
     settings.transform.quant_matrices = speed >= 8 && !alpha;
-    if alpha {
-        settings.scene_detection_mode = SceneDetectionSpeed::None;
-        settings.cdef = false;
-    }
+    settings.cdef = !alpha;
     settings
 }
 
@@ -681,6 +682,54 @@ mod tests {
         }
     }
 
+    fn coded(settings: &Settings, frames: impl Iterator<Item = [Vec<u8>; 3]>) -> Vec<Packet<u8>> {
+        // The packets are taken before they are written.
+        let mut stream = Stream::new(settings, false, "/dev/null").unwrap();
+        for planes in frames {
+            stream.send(&planes).unwrap();
+        }
+        stream.context.flush();
+        let mut packets = Vec::new();
+        loop {
+            match stream.context.receive_packet() {
+                Ok(packet) => packets.push(packet),
+                Err(EncoderStatus::Encoded) => {}
+                Err(EncoderStatus::LimitReached) => return packets,
+                Err(e) => panic!("{e:?}"),
+            }
+        }
+    }
+
+    /// A jump of the camera was taken for a new scene, a whole picture again
+    /// (EXP-026). No detector looks before the twelfth frame.
+    #[test]
+    fn only_the_first_frame_is_a_whole_picture() {
+        let (w, h) = (320usize, 180usize);
+        let bars = |i: usize| -> Vec<u8> {
+            (0..w * h)
+                .map(|at| (at % w + 24 * i) / 24 % 2 * 200 + at / w % 40)
+                .map(|v| v as u8)
+                .collect()
+        };
+        for speed in [8, 9, 10] {
+            let settings = Settings {
+                width: w as u32,
+                height: h as u32,
+                speed,
+                threads: 4,
+                min_quantizer: 0,
+                max_quantizer: 30,
+            };
+            let packets = coded(&settings, (0..15).map(|i| [0; 3].map(|_| bars(i / 13))));
+            let types: Vec<_> = packets.iter().map(|p| p.frame_type).collect();
+            assert_eq!(types[0], FrameType::KEY);
+            assert!(
+                types[1..].iter().all(|&t| t == FrameType::INTER),
+                "{types:?}"
+            );
+        }
+    }
+
     /// Every frame is predicted from the one before it as the encoder kept it:
     /// if a decoder does not see the same, the error grows with the length and
     /// no decoder reports it. The size leaves part blocks at both edges, which
@@ -707,22 +756,8 @@ mod tests {
                     min_quantizer: 0,
                     max_quantizer,
                 };
-                let path = std::env::temp_dir().join(format!("kept-{speed}-{max_quantizer}.ivf"));
-                let mut stream = Stream::new(&settings, false, path.to_str().unwrap()).unwrap();
-                for i in 0..6 {
-                    stream.send(&[0, 1, 2].map(|p| frame(i, p))).unwrap();
-                }
-                stream.context.flush();
-                let mut packets = Vec::new();
-                loop {
-                    match stream.context.receive_packet() {
-                        Ok(packet) => packets.push(packet),
-                        Err(EncoderStatus::Encoded) => {}
-                        Err(EncoderStatus::LimitReached) => break,
-                        Err(e) => panic!("{e:?}"),
-                    }
-                }
-                std::fs::remove_file(path).unwrap();
+                let frames = (0..6).map(|i| [0, 1, 2].map(|p| frame(i, p)));
+                let packets = coded(&settings, frames);
                 assert_eq!(packets.len(), 6);
                 for (i, shown) in decoded(&packets, w, h).iter().enumerate() {
                     let kept = packets[i].rec.as_ref().unwrap();
