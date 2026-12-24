@@ -17,6 +17,8 @@
         android:requestLegacyExternalStorage="true"
         android:label="hayn"
         android:name="${applicationName}"
+        android:dataExtractionRules="@xml/backup_rules"
+        android:fullBackupContent="@xml/backup_rules_legacy"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

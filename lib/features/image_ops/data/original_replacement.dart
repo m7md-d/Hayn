@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../trash/data/trash_repository.dart';
+import 'current_asset_bytes.dart';
 import 'image_encoder.dart';
 import '../domain/image_scale.dart';
 import 'in_place_replacer.dart';
@@ -61,6 +62,7 @@ class OriginalReplacement {
     Future<bool> Function(List<String> ids)? requestWriteAccess,
     Future<Uint8List?> Function(Uint8List source, Uint8List target)? carryDate,
     Future<(int, int)?> Function(Uint8List bytes)? uprightSize,
+    Future<bool> Function(Uint8List bytes, int width, int height)? isReduced,
     CopyReplace? replaceWithCopy,
     Future<InPlaceStatus> Function(List<String> ids)? deleteAssets,
   }) : _android = android ?? Platform.isAndroid,
@@ -71,6 +73,7 @@ class OriginalReplacement {
            requestWriteAccess ?? NativeInPlaceEditor.requestWriteAccess,
        _carryDate = carryDate ?? _carry,
        _uprightSize = uprightSize ?? InPlaceReplacer.uprightSize,
+       _isReduced = isReduced ?? CurrentAssetBytes.isReduced,
        _replaceWithCopy =
            replaceWithCopy ?? NativeInPlaceEditor.replaceWithCopy,
        _deleteAssets = deleteAssets ?? NativeInPlaceEditor.deleteAssets;
@@ -82,6 +85,7 @@ class OriginalReplacement {
   final Future<bool> Function(List<String>) _requestWriteAccess;
   final Future<Uint8List?> Function(Uint8List, Uint8List) _carryDate;
   final Future<(int, int)?> Function(Uint8List) _uprightSize;
+  final Future<bool> Function(Uint8List, int, int) _isReduced;
   final CopyReplace _replaceWithCopy;
   final Future<InPlaceStatus> Function(List<String>) _deleteAssets;
 
@@ -134,6 +138,14 @@ class OriginalReplacement {
     if (requireSmaller && encoded.bytes.length >= source.length) {
       _record(MediaDiagnosticCode.notSmaller);
       return (ReplaceOutcome.notSmaller, null);
+    }
+    // iOS deletes the original after this, so a copy made from anything smaller
+    // must not stand in for it (AUD-11). Android's listed size can be wrong
+    // (EDIT-16), and its files are always whole.
+    if (!_android &&
+        await _isReduced(source, original.width, original.height)) {
+      _record(MediaDiagnosticCode.verificationFailed);
+      throw const InPlaceFailure(null, 'source is smaller than the original');
     }
     final expected =
         expectedSize ??

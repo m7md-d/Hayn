@@ -81,7 +81,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   /// The output replaces the original instead of creating a new copy.
   /// Defaults to true for Crop (Edit original) and false for Compress/Upscale.
   bool _replaceOriginal = false;
-  bool _upscaleLivePhoto = false;
+
+  /// The result would drop the original's motion, so it is saved as a copy: a
+  /// Live Photo's upscale, or the crop of an animation or a Motion Photo.
+  bool _copyOnly = false;
 
   CropCompressEdit? get _crop =>
       widget.edit is CropCompressEdit ? widget.edit as CropCompressEdit : null;
@@ -357,6 +360,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final caps = ref.read(formatCapabilitiesProvider);
     final facts = origin == null ? null : await SourceInspector.inspect(origin);
     final info = origin == null ? null : await NativeImageProbe.probe(origin);
+    final copyOnly =
+        origin != null &&
+        NativeImageEncoder.android &&
+        await ImageCropTask.losesMotion(origin);
     final cropGiant = ImageFormatPolicy.isGiant(
       width: crop.outWidth,
       height: crop.outHeight,
@@ -415,6 +422,8 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       return;
     }
     setState(() {
+      _copyOnly = copyOnly;
+      if (copyOnly) _replaceOriginal = false;
       _previewBytes = beforeCroppedPng ?? thumb;
       _originBytes = origin;
       _originId = id;
@@ -459,8 +468,8 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _upscaledBytes = null;
       unawaited(_upscaledFile?.delete());
       _upscaledFile = null;
-      _upscaleLivePhoto = entity.isLivePhoto;
-      if (_upscaleLivePhoto) _replaceOriginal = false;
+      _copyOnly = entity.isLivePhoto;
+      if (_copyOnly) _replaceOriginal = false;
       _upscalePlatformDecode = false;
       _upscaleFailure = origin == null ? ImageUpscaleFailure.read : null;
       _upscaleInsufficientMemory = false;
@@ -1167,7 +1176,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
         : _isUpscale
         ? l.toolUpscale
         : l.compressTitle;
-    final actionLabel = _upscaleLivePhoto
+    final actionLabel = _copyOnly
         ? l.compressSaveModeCopy
         : (crop != null || _isUpscale)
         ? l.commonSave
@@ -1398,7 +1407,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                 const SizedBox(height: AppSpacing.md),
 
                 // ── Save mode: a new copy, or in the original's place ─────────
-                if (!_upscaleLivePhoto)
+                if (!_copyOnly)
                   HaynSegmentedPill<bool>(
                     value: _replaceOriginal,
                     onChanged: (v) {

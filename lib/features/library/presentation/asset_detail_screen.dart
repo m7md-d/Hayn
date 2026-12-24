@@ -258,7 +258,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
         );
       }
     } else {
-      final bytes = await CurrentAssetBytes.read(entity);
+      final bytes = await CurrentAssetBytes.tryRead(entity);
       if (bytes != null) {
         saved = await GallerySaver.saveImage(
           bytes,
@@ -543,7 +543,9 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     // Peek at what's actually there — skip the whole flow if there's nothing
     // to remove (no pointless clean-copy).
     final entity = await AssetEntityCache.load(id);
-    final bytes = entity == null ? null : await CurrentAssetBytes.read(entity);
+    final bytes = entity == null
+        ? null
+        : await CurrentAssetBytes.tryRead(entity);
     if (!mounted) return;
     if (bytes != null) {
       // HEIC & co. have no lossless pure-Dart stripper — tell the user up front

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/data/index/index_providers.dart';
@@ -19,6 +20,7 @@ import 'package:hayn/features/trash/providers/trash_provider.dart';
 // The native writer is faked by what it answers: what happened to the
 // original. The trash is a real repository on an in-memory DB and a temp dir.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late MediaIndexDatabase db;
   late Directory root;
   late TrashRepository trash;
@@ -244,7 +246,37 @@ void main() {
   group('restore of an in-place entry (EDIT-12)', () {
     late ProviderContainer c;
     final restoreCalls = <String>[];
+    const photos = MethodChannel('com.fluttercandies/photo_manager');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    // The gallery's photo 42 now: the edit of a.jpg, saved as HEIC.
+    late String title;
+    late int createDt;
+    final saved = <String>[];
     setUp(() {
+      title = 'a.heic';
+      createDt = 1000;
+      saved.clear();
+      messenger.setMockMethodCallHandler(photos, (call) async {
+        final args = call.arguments as Map?;
+        Map<String, Object?> photo(String id) => {
+          'id': id,
+          'type': 1,
+          'width': 10,
+          'height': 10,
+          'title': title,
+          'createDt': createDt,
+        };
+        switch (call.method) {
+          case 'fetchEntityProperties':
+            return photo(args!['id'] as String);
+          case 'saveImage':
+            saved.add('${args!['title']}');
+            return photo('99');
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(photos, null));
       restoreCalls.clear();
       NativeImageEncoder.onAndroid = true;
       c = ProviderContainer(
@@ -275,6 +307,7 @@ void main() {
           originalAssetId: '42',
           filename: 'a.jpg',
           backupPath: path,
+          createdDateMs: 1000 * 1000,
         ),
       );
       await trash.markCommitted('t1', newAssetId: '42');
@@ -295,6 +328,42 @@ void main() {
           };
       expect(await c.read(trashProvider.notifier).restore('t1'), isTrue);
       expect(restoreCalls, ['42 jpeg']);
+      expect(await trash.byId('t1'), isNull);
+      expect(File(path).existsSync(), isFalse);
+    });
+
+    void writes(InPlaceStatus status) => TrashNotifier.writeBack =
+        ({
+          required assetId,
+          required bytes,
+          required format,
+          backupPath,
+        }) async {
+          restoreCalls.add('$assetId $format');
+          return InPlaceResult(status);
+        };
+
+    test('a renamed or re-dated edit is still the photo', () async {
+      writes(InPlaceStatus.ok);
+      await entry();
+      title = 'beach.heic';
+      expect(await c.read(trashProvider.notifier).restore('t1'), isTrue);
+      await entry();
+      title = 'a.heic';
+      createDt = 5;
+      expect(await c.read(trashProvider.notifier).restore('t1'), isTrue);
+      expect(restoreCalls, ['42 jpeg', '42 jpeg']);
+      expect(saved, isEmpty);
+    });
+
+    test('another photo under its id is left alone (AUD-36)', () async {
+      writes(InPlaceStatus.ok);
+      final path = await entry();
+      title = 'holiday.jpg';
+      createDt = 5;
+      expect(await c.read(trashProvider.notifier).restore('t1'), isTrue);
+      expect(restoreCalls, isEmpty, reason: 'the write would destroy it');
+      expect(saved, ['a.jpg'], reason: 'brought back as a photo of its own');
       expect(await trash.byId('t1'), isNull);
       expect(File(path).existsSync(), isFalse);
     });

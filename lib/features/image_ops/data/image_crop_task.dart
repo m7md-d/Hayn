@@ -15,6 +15,7 @@ import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
+import '../../animated/data/image_sequence.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../../trash/data/trash_repository.dart';
 import '../domain/image_format_policy.dart';
@@ -136,6 +137,14 @@ class ImageCropTask extends MediaTask {
     // encoded as JPEG (EDIT-07) instead of failing after the whole encode.
     var inPlace = replaceOriginal;
     var target = format;
+    if (inPlace && NativeImageEncoder.android && await losesMotion(src)) {
+      inPlace = false;
+      MediaDiagnostics.record(
+        MediaBackend.gallery,
+        MediaOperation.save,
+        MediaDiagnosticCode.inPlaceUnsupported,
+      );
+    }
     if (inPlace) {
       final support = await NativeInPlaceEditor.support(assetId);
       if (!support.ok) {
@@ -258,6 +267,13 @@ class ImageCropTask extends MediaTask {
     yield const TaskProgress(progress: 1, phase: '1/1');
     yield const TaskSucceeded();
   }
+
+  /// Whether a crop, which is a still, would drop what makes [src] move: an
+  /// animation's frames, or a Motion Photo's video. On Android, where the edit
+  /// overwrites the file, such a photo is cropped into a copy (AUD-09/10); on
+  /// iOS Photos keeps the original under an edit.
+  static Future<bool> losesMotion(Uint8List src) async =>
+      await isAnimatedImage(src) || await DarkLibCore.hasMotionVideo(src);
 
   /// [src] (the original's bytes) rotated, flipped, cropped and encoded with
   /// [format] / [quality] / [keepMetadata] / [keepOriginalTime] / [bitDepth].

@@ -224,6 +224,27 @@ abstract final class NativeInPlaceEditor {
   }
 }
 
+/// iOS: the photo's full-size bytes from PhotoKit's image manager, downloaded
+/// from iCloud when the phone holds only a small copy (AUD-11). Throws
+/// [StateError] when they cannot be had.
+Future<Uint8List> readFullAssetBytes(String assetId) async {
+  try {
+    final bytes = await NativeImageEncoder.channel.invokeMethod<Uint8List>(
+      'readFullAssetBytes',
+      {'id': assetId},
+    );
+    if (bytes != null && bytes.isNotEmpty) return bytes;
+  } on PlatformException catch (_) {
+    // Reported below.
+  }
+  MediaDiagnostics.record(
+    MediaBackend.gallery,
+    MediaOperation.read,
+    MediaDiagnosticCode.unavailable,
+  );
+  throw StateError('Full-size photo unavailable');
+}
+
 class InPlaceSupport {
   const InPlaceSupport({
     required this.ok,

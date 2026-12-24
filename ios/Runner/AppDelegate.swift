@@ -481,6 +481,17 @@ import VideoToolbox
               }
             }
           }
+        case "readFullAssetBytes":
+          guard let id = args?["id"] as? String else {
+            result(nil)
+            return
+          }
+          InPlaceEditorNative.readFullBytes(id: id) { data, failure in
+            DispatchQueue.main.async {
+              result(data.map { FlutterStandardTypedData(bytes: $0) }
+                ?? FlutterError(code: "unavailable", message: failure, details: nil))
+            }
+          }
         // Memory for the heavy-work gate (RUN-02): what the app can still
         // allocate before jetsam ends it. 0 off a device (the simulator has no
         // limit), which reads as unknown, never as none. iOS reports no
@@ -2854,6 +2865,29 @@ private enum InPlaceEditorNative {
       req.addAssets(ordered as NSArray)
       placeholder = req.placeholderForCreatedAssetCollection
     }) { ok, _ in completion(ok ? placeholder?.localIdentifier : nil) }
+  }
+
+  /// The photo at full size as Photos shows it, from iCloud when needed: the
+  /// asset's resource can be the small copy "Optimize iPhone Storage" leaves
+  /// (AUD-11). (nil, reason) when it cannot be had.
+  static func readFullBytes(id: String, completion: @escaping (Data?, String?) -> Void) {
+    guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
+      completion(nil, "asset not found")
+      return
+    }
+    let opts = PHImageRequestOptions()
+    opts.deliveryMode = .highQualityFormat
+    opts.isNetworkAccessAllowed = true
+    opts.version = .current
+    PHImageManager.default().requestImageDataAndOrientation(for: asset, options: opts) {
+      data, _, _, info in
+      if let data, !data.isEmpty, info?[PHImageResultIsDegradedKey] as? Bool != true {
+        completion(data, nil)
+      } else {
+        let error = info?[PHImageErrorKey] as? Error
+        completion(nil, error?.localizedDescription ?? "no full-size data")
+      }
+    }
   }
 
   /// Test only: what Photos holds for [id] (`{live, edited, resources}`).

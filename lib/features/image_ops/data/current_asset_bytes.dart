@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+import '../../../core/darklib/darklib.dart';
 import 'native_in_place_editor.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -24,17 +26,64 @@ abstract final class CurrentAssetBytes {
   /// The current photo's bytes; null when the gallery has none.
   static Future<Uint8List?> read(AssetEntity entity) async {
     if (entity.type != AssetType.image) return entity.originBytes;
-    return await NativeInPlaceEditor.readCurrentBytes(entity.id) ??
+    final bytes =
+        await NativeInPlaceEditor.readCurrentBytes(entity.id) ??
         await entity.originBytes;
+    return bytes == null ? null : _whole(entity, bytes);
+  }
+
+  /// As [read], with null too for a photo that cannot be had whole.
+  static Future<Uint8List?> tryRead(AssetEntity entity) async {
+    try {
+      return await read(entity);
+    } on StateError {
+      return null; // Recorded where it failed.
+    }
+  }
+
+  /// With "Optimize iPhone Storage", photo_manager can answer with the small
+  /// copy left on the phone (fixed in its 3.10.0): the photo is then read
+  /// again, from iCloud, rather than worked on at a fraction of its size
+  /// (AUD-11).
+  static Future<Uint8List> _whole(AssetEntity entity, Uint8List bytes) async =>
+      Platform.isIOS && await isReduced(bytes, entity.width, entity.height)
+      ? await readFullAssetBytes(entity.id)
+      : bytes;
+
+  /// Whether [bytes] are a smaller rendition of a photo the gallery lists as
+  /// [width]×[height]. Unknown sizes are not.
+  static Future<bool> isReduced(Uint8List bytes, int width, int height) async {
+    final facts = await DarkLibCore.inspect(bytes);
+    if (facts == null || facts.width <= 0 || facts.height <= 0) return false;
+    // The long side, whatever the orientation; a rounded size is not reduced.
+    return math.max(facts.width, facts.height) < math.max(width, height) * 0.9;
   }
 
   /// A file holding the current photo: [AssetEntity.originFile] for an
   /// unedited photo, else the edited rendition copied to the temp directory
   /// (keeping the original's name, extension per the rendition's format).
+  /// Null when it cannot be had whole.
   static Future<File?> file(AssetEntity entity) async {
+    try {
+      return await _file(entity);
+    } on StateError {
+      return null; // Recorded where it failed.
+    }
+  }
+
+  static Future<File?> _file(AssetEntity entity) async {
     if (entity.type != AssetType.image) return entity.originFile;
-    final edited = await NativeInPlaceEditor.readCurrentBytes(entity.id);
-    if (edited == null) return entity.originFile;
+    var edited = await NativeInPlaceEditor.readCurrentBytes(entity.id);
+    if (edited == null) {
+      final origin = await entity.originFile;
+      if (origin == null || !Platform.isIOS) return origin;
+      final bytes = await origin.readAsBytes();
+      final whole = await _whole(entity, bytes);
+      if (identical(whole, bytes)) return origin;
+      edited = whole;
+    } else {
+      edited = await _whole(entity, edited);
+    }
     final dir = Directory(
       p.join((await getTemporaryDirectory()).path, 'current'),
     );

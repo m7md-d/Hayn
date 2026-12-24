@@ -60,10 +60,7 @@ pub fn can_strip_lossless(bytes: Vec<u8>) -> bool {
 /// re-encode keeps only the still, so a replace in place would delete the
 /// video (Hayn EDIT-15). Scans the whole file, so off the Dart isolate.
 pub fn has_motion_video(bytes: Vec<u8>) -> bool {
-    em::xmp::mentions_motion_photo(&bytes)
-        || bytes.windows(16).any(|w| w == b"MotionPhoto_Data")
-        || (matches!(detect(&bytes), ImageFormat::Avif | ImageFormat::Heic)
-            && em::isobmff::has_top_level(&bytes, b"mpvd"))
+    em::has_motion_video(&bytes)
 }
 
 /// Whether `bytes` are a HEIF/AVIF with a little-endian EXIF: on some

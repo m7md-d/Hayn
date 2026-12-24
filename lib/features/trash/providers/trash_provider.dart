@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:photo_manager/photo_manager.dart' show AssetEntity;
 
 import '../../../data/index/media_index_database.dart';
 import '../../image_ops/data/gallery_saver.dart';
@@ -88,8 +90,8 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
           entry.newAssetId != null &&
           entry.newAssetId == entry.originalAssetId;
       var restored = false;
-      var gone = !inPlace;
-      if (inPlace) {
+      var gone = !inPlace || !await _holdsOriginal(entry);
+      if (!gone) {
         final result = await _writeBack(
           assetId: entry.originalAssetId,
           bytes: bytes,
@@ -125,6 +127,18 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
     }
     await _load();
     return ok;
+  }
+
+  /// Whether the photo [entry] names is still the one it replaced. On another
+  /// phone, or once the media store is rebuilt, the id can be another photo's,
+  /// which the write would destroy (AUD-36). The edit keeps the capture date
+  /// and the name but for its extension; either tells.
+  static Future<bool> _holdsOriginal(TrashEntry entry) async {
+    final asset = await AssetEntity.fromId(entry.originalAssetId);
+    if (asset == null) return false;
+    return p.basenameWithoutExtension(asset.title ?? '') ==
+            p.basenameWithoutExtension(entry.filename) ||
+        asset.createDateTime.millisecondsSinceEpoch == entry.createdDateMs;
   }
 
   /// The in-place writer; tests replace it.

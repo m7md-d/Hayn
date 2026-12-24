@@ -91,7 +91,7 @@ class _CropScreenState extends ConsumerState<CropScreen> {
         MediaOperation.display,
         MediaDiagnosticCode.unavailable,
       );
-      final origin = await CurrentAssetBytes.read(a);
+      final origin = await CurrentAssetBytes.tryRead(a);
       data = origin == null
           ? null
           : await OriginalRendition.png(origin, maxEdge: 2048);
