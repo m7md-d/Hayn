@@ -416,16 +416,24 @@ void main() {
           .setQuality(DefaultQuality.highest);
       await first.read(trashRetentionProvider.notifier).setRetention(30);
 
-      final second = ProviderContainer();
+      // As main.dart does before the first frame (AUD-35).
+      final format = await DefaultFormatNotifier.load();
+      final quality = await DefaultQualityNotifier.load();
+      final second = ProviderContainer(
+        overrides: [
+          defaultFormatProvider.overrideWith(
+            () => DefaultFormatNotifier(initial: format),
+          ),
+          defaultQualityProvider.overrideWith(
+            () => DefaultQualityNotifier(initial: quality),
+          ),
+        ],
+      );
       addTearDown(second.dispose);
 
-      // Kick off builds and await retention hydration.
-      second.read(defaultFormatProvider);
-      second.read(defaultQualityProvider);
       final retention = await second
           .read(trashRetentionProvider.notifier)
           .ensureLoaded();
-      await Future<void>.delayed(Duration.zero);
 
       expect(retention, 30);
       expect(second.read(trashRetentionProvider), 30);

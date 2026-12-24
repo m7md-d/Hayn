@@ -385,7 +385,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
       return;
     }
     _changeDebounce?.cancel();
-    await _loadAlbumsAndAssets();
+    await _loadAlbumsAndAssets(keepLoaded: true);
     await _ensureSync(refresh: true);
   }
 
@@ -669,7 +669,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     if (_dbMode) {
       await _loadIndexSpine();
     } else {
-      await _reload();
+      await _loadAlbumsAndAssets(keepLoaded: true);
     }
   }
 
@@ -854,7 +854,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
     );
   }
 
-  Future<void> _loadAlbumsAndAssets() async {
+  /// [keepLoaded] re-reads the list already open, all of its loaded pages, so
+  /// the grid and the viewer keep their place (AUD-08); otherwise the first
+  /// page of a newly chosen one.
+  Future<void> _loadAlbumsAndAssets({bool keepLoaded = false}) async {
     final gen = ++_loadGen;
     try {
       final type = _requestType(state.filter);
@@ -889,7 +892,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
       }
 
       final total = await currentPath.assetCountAsync;
-      final end = min(total, _pageSize);
+      // New items come first and push the loaded ones down.
+      final int loaded = keepLoaded
+          ? state.assets.length + max(0, total - state.totalCount)
+          : 0;
+      final end = min(total, max(_pageSize, loaded));
       final raw = end > 0
           ? await currentPath.getAssetListRange(start: 0, end: end)
           : <AssetEntity>[];
@@ -903,7 +910,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
         albums: paths,
         assets: raw,
         totalCount: total,
-        hasMore: total > _pageSize,
+        hasMore: end < total,
         isLoading: false,
       );
     } catch (_) {
@@ -921,7 +928,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
         asc: f.sort == LibrarySort.oldestFirst,
       ),
     ];
-    return FilterOptionGroup(orders: orders);
+    return FilterOptionGroup(
+      // The format filter reads the file name, which iOS leaves out (AUD-07).
+      imageOption: const FilterOption(needTitle: true),
+      videoOption: const FilterOption(needTitle: true),
+      orders: orders,
+    );
   }
 
   static LibraryPermissionStatus _mapPermission(PermissionState s) =>

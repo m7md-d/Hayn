@@ -194,8 +194,8 @@ class _CropCanvasState extends State<CropCanvas> {
   }
 
   /// Clamp the frame into the visible-image bounds. The SIZE is clamped first so
-  /// the position-clamp limits can never invert (lower > upper), which is what
-  /// `double.clamp` throws on. When an aspect ratio is locked, shrink both axes
+  /// the position-clamp limits invert (lower > upper), which `double.clamp`
+  /// throws on, only by rounding when the frame fills the image. When an aspect ratio is locked, shrink both axes
   /// proportionally so hitting an edge never breaks the ratio.
   Rect _clampFrame(Rect r) {
     final b = _frameBounds();
@@ -217,8 +217,8 @@ class _CropCanvasState extends State<CropCanvas> {
         w = h * ratio;
       }
     }
-    final left = r.left.clamp(b.left, b.right - w);
-    final top = r.top.clamp(b.top, b.bottom - h);
+    final left = r.left.clamp(b.left, math.max<double>(b.left, b.right - w));
+    final top = r.top.clamp(b.top, math.max<double>(b.top, b.bottom - h));
     return Rect.fromLTWH(left, top, w, h);
   }
 
@@ -309,7 +309,13 @@ class _CropCanvasState extends State<CropCanvas> {
     }
     // One finger on a handle → reshape the frame; inside it → move the frame.
     // All in plain screen coordinates (the frame never scales).
-    final p = d.localFocalPoint;
+    var p = d.localFocalPoint;
+    if (_active != _CropHandle.body) {
+      // The dragged edge stops at the image: past it, clamping the whole frame
+      // would push the opposite edge instead (AUD-34).
+      final b = _frameBounds();
+      p = Offset(p.dx.clamp(b.left, b.right), p.dy.clamp(b.top, b.bottom));
+    }
     var r = _cropRect;
     switch (_active) {
       case _CropHandle.topLeft:
@@ -407,13 +413,15 @@ class _CropCanvasState extends State<CropCanvas> {
         newH = w / ratio;
       }
     } else {
-      // Edge handles: keep the axis the user is dragging, derive the other.
+      // Edge handles: keep the axis the user is dragging, derive the other,
+      // and stop where the derived one fills the image.
+      final b = _frameBounds();
       if (handle == _CropHandle.leftMid || handle == _CropHandle.rightMid) {
-        newW = w;
-        newH = w / ratio;
+        newW = math.min(w, b.height * ratio);
+        newH = newW / ratio;
       } else {
-        newH = h;
-        newW = h * ratio;
+        newH = math.min(h, b.width / ratio);
+        newW = newH * ratio;
       }
     }
 

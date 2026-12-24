@@ -12,6 +12,7 @@ import 'core/capabilities/format_capabilities.dart';
 import 'features/image_ops/data/native_image_encoder.dart';
 import 'features/onboarding/providers/onboarding_provider.dart';
 import 'features/settings/providers/advanced_preferences.dart';
+import 'features/settings/providers/preferences_providers.dart';
 
 Future<void> main() async {
   HaynBinding.ensureInitialized();
@@ -44,6 +45,8 @@ Future<void> main() async {
   // Read before the first frame: the viewer's bar is built from it (SET-01).
   final advanced = await AdvancedSettings.load();
   HapticsGate.enabled = advanced.haptics;
+  final defaultFormat = await DefaultFormatNotifier.load();
+  final defaultQuality = await DefaultQualityNotifier.load();
   if (tenBit != null) FormatCapabilities.androidHeicTenBit = await tenBit;
 
   runApp(
@@ -54,6 +57,12 @@ Future<void> main() async {
         ),
         advancedSettingsProvider.overrideWith(
           () => AdvancedSettingsNotifier(initial: advanced),
+        ),
+        defaultFormatProvider.overrideWith(
+          () => DefaultFormatNotifier(initial: defaultFormat),
+        ),
+        defaultQualityProvider.overrideWith(
+          () => DefaultQualityNotifier(initial: defaultQuality),
         ),
         batchRestorersProvider.overrideWithValue(batchRestorers),
       ],

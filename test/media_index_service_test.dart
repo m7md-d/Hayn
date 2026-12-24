@@ -6,15 +6,21 @@ import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/data/index/media_index_service.dart';
 import 'package:photo_manager/photo_manager.dart';
 
-AssetEntity _a(String id, {int type = 1, int created = 0, int modified = 0}) =>
-    AssetEntity(
-      id: id,
-      typeInt: type,
-      width: 100,
-      height: 100,
-      createDateSecond: created,
-      modifiedDateSecond: modified,
-    );
+AssetEntity _a(
+  String id, {
+  int type = 1,
+  int created = 0,
+  int modified = 0,
+  String? title,
+}) => AssetEntity(
+  title: title,
+  id: id,
+  typeInt: type,
+  width: 100,
+  height: 100,
+  createDateSecond: created,
+  modifiedDateSecond: modified,
+);
 
 class _FakeSource implements AssetMetadataSource {
   _FakeSource(this.assets);
@@ -110,6 +116,26 @@ void main() {
     await svc.syncMetadata(); // metadata refresh must not wipe the size
     final row = (await db.page(limit: 1, offset: 0)).single;
     expect(row.sizeBytes, 4242);
+  });
+
+  test('a name the platform now gives fills the row (AUD-07)', () async {
+    // Indexed before iOS was asked for names: the format filter found nothing.
+    final source = _FakeSource([_a('a', modified: 1), _a('b', modified: 1)]);
+    final service = MediaIndexService(db: db, source: source);
+    await service.syncMetadata();
+    await db.setSizes({'a': 10, 'b': 20});
+    expect(await db.matchingIds(formatNeedles: ['heic']), isEmpty);
+
+    source.assets = [
+      _a('a', modified: 1, title: 'IMG_0001.HEIC'),
+      _a('b', modified: 1, title: 'IMG_0002.PNG'),
+    ];
+    final (:removed, :edited) = await service.syncMetadata();
+    expect(await db.matchingIds(formatNeedles: ['heic']), ['a']);
+    expect(await db.untitledIds(), isEmpty);
+    expect(edited, isEmpty, reason: 'the photo itself did not change');
+    expect(await db.sizesFor(['a', 'b']), {'a': 10, 'b': 20});
+    expect(removed, isEmpty);
   });
 
   test('an asset edited on the device is read again, with its size', () async {

@@ -54,33 +54,24 @@ enum DefaultFormat {
 }
 
 class DefaultFormatNotifier extends Notifier<DefaultFormat> {
-  bool _userModified = false;
-  bool _disposed = false;
+  DefaultFormatNotifier({this.initial = DefaultFormat.auto});
+
+  final DefaultFormat initial;
+
+  /// Read before the first frame (main.dart): the first compress screen starts
+  /// from it (AUD-35).
+  static Future<DefaultFormat> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return DefaultFormat.values.asNameMap()[prefs.getString(
+          _kDefaultFormatKey,
+        )] ??
+        DefaultFormat.auto;
+  }
 
   @override
-  DefaultFormat build() {
-    _userModified = false;
-    _disposed = false;
-    ref.onDispose(() => _disposed = true);
-    _loadFromPrefs();
-    return DefaultFormat.auto;
-  }
-
-  Future<void> _loadFromPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (_disposed || _userModified) return;
-    final raw = prefs.getString(_kDefaultFormatKey);
-    if (raw == null) return;
-    for (final v in DefaultFormat.values) {
-      if (v.name == raw) {
-        state = v;
-        return;
-      }
-    }
-  }
+  DefaultFormat build() => initial;
 
   Future<void> setFormat(DefaultFormat format) async {
-    _userModified = true;
     state = format;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kDefaultFormatKey, format.name);
@@ -96,33 +87,24 @@ final defaultFormatProvider =
 enum DefaultQuality { lightning, balanced, highest }
 
 class DefaultQualityNotifier extends Notifier<DefaultQuality> {
-  bool _userModified = false;
-  bool _disposed = false;
+  DefaultQualityNotifier({this.initial = DefaultQuality.balanced});
+
+  final DefaultQuality initial;
+
+  /// Read before the first frame (main.dart): the first compress screen starts
+  /// from it (AUD-35).
+  static Future<DefaultQuality> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return DefaultQuality.values.asNameMap()[prefs.getString(
+          _kDefaultQualityKey,
+        )] ??
+        DefaultQuality.balanced;
+  }
 
   @override
-  DefaultQuality build() {
-    _userModified = false;
-    _disposed = false;
-    ref.onDispose(() => _disposed = true);
-    _loadFromPrefs();
-    return DefaultQuality.balanced;
-  }
-
-  Future<void> _loadFromPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (_disposed || _userModified) return;
-    final raw = prefs.getString(_kDefaultQualityKey);
-    if (raw == null) return;
-    for (final v in DefaultQuality.values) {
-      if (v.name == raw) {
-        state = v;
-        return;
-      }
-    }
-  }
+  DefaultQuality build() => initial;
 
   Future<void> setQuality(DefaultQuality quality) async {
-    _userModified = true;
     state = quality;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kDefaultQualityKey, quality.name);

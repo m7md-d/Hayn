@@ -235,6 +235,14 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
     };
   }
 
+  /// Ids whose file name the platform did not report.
+  Future<Set<String>> untitledIds() async {
+    final q = selectOnly(mediaAssets)
+      ..addColumns([mediaAssets.id])
+      ..where(mediaAssets.title.isNull() | mediaAssets.title.equals(''));
+    return {for (final r in await q.get()) r.read(mediaAssets.id)!};
+  }
+
   /// All ids matching the filter (no paging). Powers "select all" across the
   /// whole library — ids only, so no AssetEntity or thumbnail is materialised.
   Future<List<String>> matchingIds({

@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Value;
@@ -44,6 +45,12 @@ class PhotoManagerAssetSource implements AssetMetadataSource {
       type: RequestType.common,
       hasAll: true,
       onlyAll: true,
+      // iOS leaves file names out unless asked, and the format filter reads
+      // them (AUD-07). An empty custom filter: FilterOptionGroup's defaults
+      // would drop photos dated in the future.
+      filterOption: Platform.isIOS
+          ? (CustomFilter.sql(where: '')..needTitle = true)
+          : null,
     );
     final path = paths.isNotEmpty ? paths.first : null;
     _all = path;
@@ -63,6 +70,8 @@ class PhotoManagerAssetSource implements AssetMetadataSource {
       hasAll: true,
       onlyAll: true,
       filterOption: FilterOptionGroup(
+        imageOption: const FilterOption(needTitle: true),
+        videoOption: const FilterOption(needTitle: true),
         orders: const [OrderOption(type: OrderOptionType.createDate)],
       ),
     );
@@ -143,6 +152,8 @@ class MediaIndexService {
   }) async {
     final total = await source.count();
     final known = await db.modifiedDates();
+    // Rows indexed before iOS was asked for file names (AUD-07).
+    final untitled = await db.untitledIds();
     final seen = <String>{};
     final editedIds = <String>{};
 
@@ -152,13 +163,17 @@ class MediaIndexService {
       if (assets.isEmpty) break;
       final changed = [
         for (final a in assets)
-          if (known[a.id] != (a.modifiedDateSecond ?? 0)) a,
+          if (known[a.id] != (a.modifiedDateSecond ?? 0) ||
+              ((a.title ?? '').isNotEmpty && untitled.contains(a.id)))
+            a,
       ];
       if (changed.isNotEmpty) {
         await db.upsertAll(changed.map(_toRow));
         final edited = [
           for (final a in changed)
-            if (known.containsKey(a.id)) a.id,
+            if (known.containsKey(a.id) &&
+                known[a.id] != (a.modifiedDateSecond ?? 0))
+              a.id,
         ];
         if (edited.isNotEmpty) await db.clearSizes(edited);
         editedIds.addAll(edited);

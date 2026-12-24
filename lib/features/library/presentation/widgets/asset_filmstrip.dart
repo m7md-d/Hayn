@@ -43,7 +43,12 @@ class AssetFilmstrip extends StatefulWidget {
 }
 
 class _AssetFilmstripState extends State<AssetFilmstrip> {
-  final _ctrl = ScrollController();
+  // Starts on the current tile: a strip opened at 0 and then moved builds
+  // every tile on the way (AUD-32).
+  late final _ctrl = ScrollController(
+    initialScrollOffset: widget.currentIndex * _stride,
+    keepScrollOffset: false,
+  );
 
   // The padding centres tile 0 at offset 0, so offset = index * stride lands
   // tile `index` exactly on the screen centre. No viewport math needed.
@@ -64,14 +69,6 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
   int _lastTickIndex = -1;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _centerOnCurrent(animate: false),
-    );
-  }
-
-  @override
   void didUpdateWidget(AssetFilmstrip old) {
     super.didUpdateWidget(old);
     // Re-centre only when the index changed from elsewhere (a main-image
@@ -81,21 +78,17 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
     }
   }
 
-  void _centerOnCurrent({bool animate = true}) {
+  void _centerOnCurrent() {
     if (!_ctrl.hasClients) return;
     final target = (widget.currentIndex * _stride).clamp(
       0.0,
       _ctrl.position.maxScrollExtent,
     );
-    if (animate) {
-      _ctrl.animateTo(
-        target,
-        duration: AppDuration.normal,
-        curve: AppCurves.standard,
-      );
-    } else {
-      _ctrl.jumpTo(target);
-    }
+    _ctrl.animateTo(
+      target,
+      duration: AppDuration.normal,
+      curve: AppCurves.standard,
+    );
   }
 
   int _centeredIndex() =>
@@ -146,6 +139,8 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
   @override
   Widget build(BuildContext context) {
     final hc = context.hc;
+    final side =
+        MediaQuery.sizeOf(context).width / 2 - AssetFilmstrip.tileSize / 2;
     return SizedBox(
       height: AssetFilmstrip.tileSize + 16,
       child: Stack(
@@ -153,25 +148,31 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
         children: [
           NotificationListener<ScrollNotification>(
             onNotification: _onNotification,
-            child: ListView.separated(
+            child: ListView.builder(
               controller: _ctrl,
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
-              padding: EdgeInsets.symmetric(
-                horizontal:
-                    MediaQuery.sizeOf(context).width / 2 -
-                    AssetFilmstrip.tileSize / 2,
-                vertical: 8,
+              padding: EdgeInsetsDirectional.fromSTEB(
+                side,
+                8,
+                side - AssetFilmstrip.tileGap, // the last tile has its gap
+                8,
               ),
               itemCount: widget.entries.length,
-              separatorBuilder: (_, __) =>
-                  const SizedBox(width: AssetFilmstrip.tileGap),
-              itemBuilder: (ctx, i) => _FilmTile(
-                entry: widget.entries[i],
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  widget.onSelect(i);
-                },
+              // A known extent finds any offset without laying out the tiles
+              // before it (AUD-32).
+              itemExtent: _stride,
+              itemBuilder: (ctx, i) => Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  end: AssetFilmstrip.tileGap,
+                ),
+                child: _FilmTile(
+                  entry: widget.entries[i],
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    widget.onSelect(i);
+                  },
+                ),
               ),
             ),
           ),

@@ -185,6 +185,77 @@ void main() {
     await pumpEventQueue(times: 100);
   });
 
+  test('a saved copy keeps an open album at its place (AUD-08)', () async {
+    sizes.complete(); // sizes are not the point here
+    const photos = MethodChannel('com.fluttercandies/photo_manager');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final album = [for (var i = 0; i < 450; i++) 'p$i'];
+    Map<Object?, Object?>? options;
+    Map<String, Object?> photo(String id) => {
+      'id': id,
+      'type': 1,
+      'width': 10,
+      'height': 10,
+    };
+    messenger.setMockMethodCallHandler(photos, (call) async {
+      final args = call.arguments is Map ? call.arguments as Map : const {};
+      switch (call.method) {
+        case 'getAssetPathList':
+          options = args['option'] as Map;
+          return {
+            'data': [
+              {'id': 'all', 'name': 'Recent', 'isAll': true, 'albumType': 1},
+              {'id': 'trip', 'name': 'Trip', 'isAll': false, 'albumType': 1},
+            ],
+          };
+        case 'getAssetCountFromPath':
+          return album.length;
+        case 'getAssetListRange':
+          return {
+            'data': [
+              for (final id in album.sublist(
+                args['start'] as int,
+                args['end'] as int,
+              ))
+                photo(id),
+            ],
+          };
+        case 'fetchEntityProperties':
+          return photo(args['id'] as String);
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(photos, null));
+
+    final library = container.read(libraryProvider.notifier);
+    await library.selectAlbum('trip');
+    await library.loadMore();
+    await library.loadMore();
+    expect(ids(), hasLength(300));
+
+    // The copy lands in this album, before everything already loaded.
+    album.insert(0, 'copy');
+    await library.ingestNewAssets(['copy']);
+    expect(ids(), hasLength(301));
+    expect(ids().first, 'copy');
+    expect(ids().last, 'p299');
+    expect(container.read(libraryProvider).hasMore, isTrue);
+
+    await library.loadMore();
+    expect(ids(), hasLength(401));
+    expect(ids().toSet(), hasLength(401), reason: 'no page read twice');
+
+    // Another album starts from its first page.
+    await library.selectAlbum('all');
+    expect(container.read(libraryProvider).selectedAlbumId, 'all');
+    expect(ids(), hasLength(100));
+
+    // The format filter reads names, which iOS gives only when asked (AUD-07).
+    final image = ((options!['child'] ?? options) as Map)['image'] as Map;
+    expect(image['title'], isTrue);
+  });
+
   test('refresh during a running pass waits and reads again', () async {
     sizes.complete(); // sizes are not the point here
     final library = container.read(libraryProvider.notifier);
