@@ -1,6 +1,6 @@
 // ANIM-11: animated AVIF from DarkLib (rav1e frame by frame, FFmpeg mux).
 // The coded samples are pinned: the same bytes on every device, since a frame
-// is split into the same four tiles on all (ANIM-20). Before the tiles they
+// is split into the same tiles on all (ANIM-20). Before the tiles they
 // were byte for byte what flutter_avif (libavif 0.11.1 + rav1e 0.6.6) wrote.
 // Last changed by EXP-011 (docs/avif-research), half the work a frame.
 // Also checks structure and progress, and prints time and peak memory.
@@ -39,8 +39,8 @@ const _cases = [
     frames: 30,
     alpha: false,
     samples:
-        'abc94d11468ff5a686b5ba4c5f2809b6 ae811f255b28a40ac1d3f822266c2421',
-    fast: '52c26b4597cf4d7568617f00bff66b93 2d333200b2de7c6608dfe3d4ff678c58',
+        '23a7519cb653cb97e7bc8da1a57cb8e0 97733ecd9984419783144f6450d31cec',
+    fast: 'de0beaedc862c24596e6cf3cbe0c3976 9e4f892e1386c79e5e00363d68e0873c',
   ),
   (
     name: 'sticker',
@@ -49,8 +49,8 @@ const _cases = [
     frames: 20,
     alpha: true,
     samples:
-        'a5543df26e2487c041032cb69d4e4eeb 0701e81eec0386f86005dff69f8605eb',
-    fast: 'e9bfc9ec13ab0d552c0e1fb6b191c66f 71ed1d008749cd3d2270918cc5201ade',
+        '9cd5c2099fb92d1133a8af3b8a2e398a d4c0a8c76a0156a362b9aa410b5b3828',
+    fast: '8e56db78e1b3dd222ae42069ccef4f03 36e7fd2a650b81644ff9d2bb55cd95c0',
   ),
   (
     name: 'hd',
@@ -59,8 +59,8 @@ const _cases = [
     frames: 20,
     alpha: false,
     samples:
-        '92d6ac9039ee8047fc95314b8b5ba8ea 9f405d88ce6b7ba45f3b891768e3ddb5',
-    fast: '1aaa775ac125613f3aef18ed0e1d447b fcc98f1ab0da6d8f607ba9d6d24281ef',
+        '69564bf2220a9621c3363a1c0c0b2534 5f772475eb3eb8c2af600c3a09603c8a',
+    fast: '78000557251ac6dc519a2daf165977fe f32448d0b84f435f09c27c757dff4c12',
   ),
 ];
 
@@ -153,7 +153,7 @@ void main() {
             height: height,
             delaysMs: [for (final _ in frames) 67],
             speed: 8,
-            threads: 4,
+            threads: 6,
             minQuantizer: 0,
             maxQuantizer: 16,
             colorIvf: '${dir.path}/c.ivf',
@@ -206,7 +206,7 @@ void main() {
             height: c.height,
             delaysMs: [for (var f = 0; f < c.frames; f++) 40 + f % 3 * 10],
             speed: 8,
-            threads: 4,
+            threads: 6,
             minQuantizer: 0,
             maxQuantizer: 16,
             colorIvf: '${dir.path}/c.ivf',

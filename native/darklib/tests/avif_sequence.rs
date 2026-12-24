@@ -14,7 +14,7 @@ fn settings() -> Settings {
         width: W,
         height: H,
         speed: 8,
-        threads: 4,
+        threads: 6,
         min_quantizer: 20,
         max_quantizer: 28,
     }

@@ -917,7 +917,7 @@ Stream<TaskProgress> trackEncode<T>(
 
 /// Threads for a frame's tiles, and so the number of tiles: the same on every
 /// phone, so the output is too (ANIM-20).
-const _avifThreads = 4;
+const _avifThreads = 6;
 
 /// Quantizers on libavif's 0..=63 scale, as flutter_avif took them (ANIM-11).
 (int, int) _avifQuantizers(PhotoAnimation plan, bool useQuality) =>

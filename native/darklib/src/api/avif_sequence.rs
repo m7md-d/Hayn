@@ -468,7 +468,8 @@ impl Stream {
             // the same setting (EXP-019). Finer still makes video larger.
             quantizer: max_q as usize * 255 / 63 * 31 / 32,
             // rav1e shares a frame's work between tiles only. Four cost 1 to
-            // 3% in size on real video and take under half the time (ANIM-20).
+            // 3% in size on real video and take under half the time (ANIM-20);
+            // the app's six, rounded up to eight, up to 2% more for a sixth less.
             tiles: s.threads as usize,
             speed_settings: speed_settings(s.speed, alpha),
             // Every frame predicted from the one before it, in order. rav1e's
@@ -716,7 +717,7 @@ mod tests {
                 width: w as u32,
                 height: h as u32,
                 speed,
-                threads: 4,
+                threads: 6,
                 min_quantizer: 0,
                 max_quantizer: 30,
             };
@@ -752,7 +753,7 @@ mod tests {
                     width: w as u32,
                     height: h as u32,
                     speed,
-                    threads: 4,
+                    threads: 6,
                     min_quantizer: 0,
                     max_quantizer,
                 };

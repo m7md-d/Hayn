@@ -452,7 +452,7 @@ void main() {
     // Untouched: the usual cost alone, nothing to compare it with.
     expect(
       find.text(
-        '${l.advancedSmallAvifHint(one('2.9'), one('323 KB'))} '
+        '${l.advancedSmallAvifHint(one('0.6'), one('337 KB'))} '
         '(${l.advancedAvifDefault} · ${l.advancedAvifFastest})',
       ),
       findsOne,
@@ -463,7 +463,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.text(
-        l.advancedSmallAvifHint(to('2.9', '5.3'), to('323 KB', '288 KB')),
+        l.advancedSmallAvifHint(to('0.6', '1.2'), to('337 KB', '327 KB')),
       ),
       findsOne,
     );
@@ -473,7 +473,7 @@ void main() {
     await tester.pumpAndSettle();
     // Arabic reads from the right: what it was stands right of the arrow and
     // what it becomes left of it, for the time and for the size.
-    const before = ('2.9', '323 KB'), after = ('8.7', '275 KB');
+    const before = ('0.6', '337 KB'), after = ('1.4', '298 KB');
     final text =
         '${l.advancedSmallAvifHint(to(before.$1, after.$1), to(before.$2, after.$2))} '
         '(${l.advancedAvifStrongest})';
@@ -530,13 +530,13 @@ void main() {
         find.textContaining(
           l.advancedSmallAvifHint(
             '${one(was)} ← ${one(becomes)}',
-            '${one('323 KB')} ← ${one('275 KB')}',
+            '${one('337 KB')} ← ${one('298 KB')}',
           ),
         );
     // Half the time.
-    expect(example(await open(0.5), '1.4', '4.3'), findsOne);
-    // Three times slower: whole seconds from ten on.
-    expect(example(await open(3), '8.7', '26'), findsOne);
+    expect(example(await open(0.5), '0.3', '0.7'), findsOne);
+    // Ten times slower: whole seconds from ten on.
+    expect(example(await open(10), '6.0', '14'), findsOne);
     // Not timed yet, or it cannot be: no other phone's number.
     expect(example(await open(null), '…', '…'), findsOne);
   });

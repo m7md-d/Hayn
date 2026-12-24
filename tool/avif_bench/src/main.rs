@@ -330,7 +330,7 @@ fn child(
                 width: 720,
                 height: 1280,
                 speed,
-                threads: 4, // as the app: also the tiles of a frame
+                threads: 6, // as the app: also the tiles of a frame
                 min_quantizer: max.saturating_sub(12),
                 max_quantizer: max,
             };

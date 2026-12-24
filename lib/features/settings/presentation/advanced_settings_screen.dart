@@ -77,7 +77,7 @@ class AdvancedSettingsScreen extends ConsumerWidget {
               _StrengthSlider(
                 label: l.advancedSmallAvif,
                 example: l.advancedSmallAvifHint,
-                costs: const [(2.9, 323), (5.3, 288), (8.7, 275)],
+                costs: const [(0.6, 337), (1.2, 327), (1.4, 298)],
                 pace: pace,
                 strength: settings.smallAvif,
                 onChanged: notifier.setSmallAvif,
