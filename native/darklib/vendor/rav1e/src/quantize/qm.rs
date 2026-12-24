@@ -7,26 +7,24 @@
 //! chroma plane, and every AV1 decoder has them. A weight is in 32nds of the
 //! plane's step.
 
-use super::{ac_q, dc_q, get_log_tx_scale};
+use super::{ac_q, get_log_tx_scale};
 use crate::transform::TxSize;
 use crate::util::*;
 use std::mem::MaybeUninit;
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 
 /// `qm_y`, `qm_u` and `qm_v` of the frame header, from 0, the steepest, to 14.
 /// Stronger ones gain more by SSIMULACRA2 and lose as much by SSIM.
 pub const LEVELS: [u8; 3] = [8, 6, 6];
 
-pub static MATRICES: LazyLock<QuantMatrices> =
-  LazyLock::new(|| QuantMatrices {
-    luma: std::array::from_fn(|size| matrix(&LUMA, 4 << size)),
-    chroma: std::array::from_fn(|size| matrix(&CHROMA, 4 << size)),
-  });
-
-/// The matrices of `LEVELS` for 4×4, 8×8, 16×16 and 32×32, by `TxSize`.
-pub struct QuantMatrices {
-  luma: [Vec<u8>; 4],
-  chroma: [Vec<u8>; 4],
+/// The steps of a block's coefficients.
+pub struct Steps {
+  /// DC's, whose step in the plane is another than theirs.
+  dc_weight: u8,
+  /// As decoders compute them.
+  steps: Vec<i32>,
+  /// The plane's step over each.
+  scales: Vec<f32>,
 }
 
 /// A coefficient's step as decoders compute it.
@@ -34,31 +32,46 @@ fn step(quant: i32, weight: u8) -> i32 {
   (quant * i32::from(weight) + 16) >> 5
 }
 
-impl QuantMatrices {
-  fn weights(&self, plane: usize, tx_size: TxSize) -> &[u8] {
-    debug_assert!(tx_size.width() == tx_size.height());
-    let sizes = if plane == 0 { &self.luma } else { &self.chroma };
-    &sizes[tx_size as usize]
+impl Steps {
+  /// The steps of plane `p` at `qindex`, worked out the first time they are
+  /// asked for: a division for each coefficient of each block took longer
+  /// than quantizing it (EXP-019).
+  pub fn of(
+    p: usize, qindex: u8, ac_delta_q: i8, tx_size: TxSize, bit_depth: usize,
+  ) -> &'static Self {
+    /// By bit depth, luma or chroma, size and quantizer index.
+    static ALL: [[[[OnceLock<Box<Steps>>; 256]; 4]; 2]; 3] = [const {
+      [const { [const { [const { OnceLock::new() }; 256] }; 4] }; 2]
+    }; 3];
+    assert!(tx_size.width() == tx_size.height());
+    // Of 64×64 only the 32×32 lowest frequencies are coded.
+    let size = (tx_size as usize).min(TxSize::TX_32X32 as usize);
+    let index = (i32::from(qindex) + i32::from(ac_delta_q)).clamp(0, 255);
+    ALL[(bit_depth - 8) / 2][usize::from(p > 0)][size][index as usize]
+      .get_or_init(|| {
+        let quant = ac_q(index as u8, 0, bit_depth).get().into();
+        let triangle = if p == 0 { &LUMA } else { &CHROMA };
+        let weights: Vec<_> = matrix(triangle, 4 << size).collect();
+        let steps: Vec<_> =
+          weights.iter().map(|&weight| step(quant, weight)).collect();
+        let scales =
+          steps.iter().map(|&step| quant as f32 / step as f32).collect();
+        Box::new(Steps { dc_weight: weights[0], steps, scales })
+      })
   }
 
   /// Scales the coefficients so that the plane's step does for all of them.
-  /// DC, whose weight is 1, is left as it is.
-  pub fn weigh<T: Coefficient>(
-    &self, plane: usize, qindex: u8, coeffs: &mut [T], tx_size: TxSize,
-    bit_depth: usize, ac_delta_q: i8,
-  ) {
-    let quant = ac_q(qindex, ac_delta_q, bit_depth).get().into();
-    for (c, &w) in coeffs.iter_mut().zip(self.weights(plane, tx_size)) {
-      let scale = quant as f32 / step(quant, w) as f32;
+  pub fn weigh<T: Coefficient>(&self, coeffs: &mut [T]) {
+    for (c, &scale) in coeffs.iter_mut().zip(&self.scales) {
       *c = T::cast_from((i32::cast_from(*c) as f32 * scale).round() as i32);
     }
   }
 
-  /// `dequantize` with a step for each coefficient.
+  /// `dequantize` with a step for each coefficient. `dc_quant` is the plane's
+  /// step for DC.
   pub fn dequantize<T: Coefficient>(
-    &self, plane: usize, qindex: u8, coeffs: &[T],
-    rcoeffs: &mut [MaybeUninit<T>], tx_size: TxSize, bit_depth: usize,
-    dc_delta_q: i8, ac_delta_q: i8,
+    &self, dc_quant: i32, coeffs: &[T], rcoeffs: &mut [MaybeUninit<T>],
+    tx_size: TxSize,
   ) {
     let log_tx_scale = get_log_tx_scale(tx_size) as i32;
     let offset = (1 << log_tx_scale) - 1;
@@ -66,27 +79,22 @@ impl QuantMatrices {
       let c = i32::cast_from(c);
       T::cast_from((c * step + ((c >> 31) & offset)) >> log_tx_scale)
     };
-    let quant = ac_q(qindex, ac_delta_q, bit_depth).get().into();
-    let weights = self.weights(plane, tx_size);
-    for ((r, &c), &w) in rcoeffs.iter_mut().zip(coeffs).zip(weights) {
-      r.write(dequantized(c, step(quant, w)));
+    for ((r, &c), &step) in rcoeffs.iter_mut().zip(coeffs).zip(&self.steps) {
+      r.write(dequantized(c, step));
     }
-    let quant = dc_q(qindex, dc_delta_q, bit_depth).get().into();
-    rcoeffs[0].write(dequantized(coeffs[0], step(quant, weights[0])));
+    rcoeffs[0].write(dequantized(coeffs[0], step(dc_quant, self.dc_weight)));
   }
 }
 
 /// The `side`×`side` matrix out of the 32×32 one, which is symmetric.
-fn matrix(triangle: &[u8; 528], side: usize) -> Vec<u8> {
+fn matrix(triangle: &[u8; 528], side: usize) -> impl Iterator<Item = u8> + '_ {
   let every = 32 / side;
-  let place = |i: usize| (every - 1) / 2 + i * every;
-  (0..side * side)
-    .map(|i| {
-      let (row, column) = (place(i / side), place(i % side));
-      let (low, high) = (row.min(column), row.max(column));
-      triangle[high * (high + 1) / 2 + low]
-    })
-    .collect()
+  let place = move |i: usize| (every - 1) / 2 + i * every;
+  (0..side * side).map(move |i| {
+    let (row, column) = (place(i / side), place(i % side));
+    let (low, high) = (row.min(column), row.max(column));
+    triangle[high * (high + 1) / 2 + low]
+  })
 }
 
 /// The lower triangles of two of the specification's 32×32 matrices
@@ -162,6 +170,7 @@ static CHROMA: [u8; 528] = [
 #[cfg(test)]
 mod test {
   use super::*;
+  use crate::quantize::dc_q;
 
   /// Coefficients come back within half of their own steps, however large
   /// they are.
@@ -179,20 +188,21 @@ mod test {
       let coeffs: Vec<i16> =
         (0..count).map(|i| (i as i32 * 37 % 4001 - 2000) as i16).collect();
       let mut levels = coeffs.clone();
-      MATRICES.weigh(plane, qindex, &mut levels, tx_size, 8, 0);
+      let steps = Steps::of(plane, qindex, 0, tx_size, 8);
+      steps.weigh(&mut levels);
       for c in &mut levels {
         let level = f64::from(i32::from(*c) << scale) / f64::from(quant);
         *c = level.round() as i16;
       }
       let mut back = vec![MaybeUninit::uninit(); count];
-      MATRICES.dequantize(plane, qindex, &levels, &mut back, tx_size, 8, 0, 0);
-      let weights = MATRICES.weights(plane, tx_size);
+      let dc_quant = dc_q(qindex, 0, 8).get().into();
+      steps.dequantize(dc_quant, &levels, &mut back, tx_size);
       // DC has a step of its own.
       for i in 1..count {
         // SAFETY: `dequantize` wrote every one.
         let back = i32::from(unsafe { back[i].assume_init() });
         let off = (back - i32::from(coeffs[i])).abs();
-        let half = step(quant, weights[i]) >> scale >> 1;
+        let half = steps.steps[i] >> scale >> 1;
         // `weigh` rounds too, by as much as the weight stretches it.
         assert!(off <= half + 3, "{tx_size:?} {i}: {off}, not {half}");
       }

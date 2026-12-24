@@ -85,7 +85,7 @@ const DQP_Q57: &[i64; FRAME_NSUBTYPES] = &[
 // steps of B frames and the same quantizer codes finer, larger files. This
 // much coarser P frames give back the size and the quality of the pyramid
 // (Hayn, EXP-016).
-const LOW_LATENCY_P_DQP_Q57: i64 = (0.3 * (1i64 << 57) as f64) as i64;
+const LOW_LATENCY_P_DQP_Q57: i64 = (0.4 * (1i64 << 57) as f64) as i64;
 
 // For 8-bit-depth inter frames, log_q_y is derived from log_target_q with a
 //  linear model:

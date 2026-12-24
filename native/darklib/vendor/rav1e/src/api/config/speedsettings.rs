@@ -225,8 +225,8 @@ pub struct TransformSpeedSettings {
   pub enable_inter_tx_split: bool,
 
   /// Give high frequencies wider steps (Hayn, `quantize/qm.rs`). For color
-  /// pictures under `fast_still` only: the square transforms it uses are all
-  /// there are matrices for.
+  /// at speeds with square blocks only (4 and up), which are all there are
+  /// matrices for; and the search must not measure errors in the transform.
   pub quant_matrices: bool,
 }
 

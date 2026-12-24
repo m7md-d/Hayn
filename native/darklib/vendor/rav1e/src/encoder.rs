@@ -1567,16 +1567,13 @@ pub fn encode_tx_block<T: Pixel, W: Writer>(
   // SAFETY: forward_transform initialized coeffs
   let coeffs = unsafe { slice_assume_init_mut(coeffs) };
 
-  if fi.using_qmatrix {
+  let steps = fi.using_qmatrix.then(|| {
     debug_assert!(!rdo_type.needs_tx_dist());
-    qm::MATRICES.weigh(
-      p,
-      qidx,
-      coeffs,
-      tx_size,
-      fi.sequence.bit_depth,
-      fi.ac_delta_q[p],
-    );
+    let bit_depth = fi.sequence.bit_depth;
+    qm::Steps::of(p, qidx, fi.ac_delta_q[p], tx_size, bit_depth)
+  });
+  if let Some(steps) = steps {
+    steps.weigh(coeffs);
   }
   let eob = ts.qc.quantize(coeffs, qcoeffs, tx_size, tx_type);
 
@@ -1611,17 +1608,9 @@ pub fn encode_tx_block<T: Pixel, W: Writer>(
   };
 
   // Reconstruct
-  if fi.using_qmatrix {
-    qm::MATRICES.dequantize(
-      p,
-      qidx,
-      qcoeffs,
-      rcoeffs,
-      tx_size,
-      fi.sequence.bit_depth,
-      fi.dc_delta_q[p],
-      fi.ac_delta_q[p],
-    );
+  if let Some(steps) = steps {
+    let dc_quant = dc_q(qidx, fi.dc_delta_q[p], fi.sequence.bit_depth);
+    steps.dequantize(dc_quant.get().into(), qcoeffs, rcoeffs, tx_size);
   } else {
     dequantize(
       qidx,
@@ -2974,8 +2963,15 @@ fn encode_partition_topdown<T: Pixel, W: Writer>(
   // TODO: Update for 128x128 superblocks
   debug_assert!(fi.partition_range.max <= BlockSize::BLOCK_64X64);
 
-  let must_split =
-    is_square && (bsize > fi.partition_range.max || !has_cols || !has_rows);
+  // A block over the edge cannot be compared with its quarters, some of which
+  // would have to be split in turn, and it codes worse than they do.
+  let over_edge = tile_bo.0.x + bsize.width_mi() > ts.mi_width
+    || tile_bo.0.y + bsize.height_mi() > ts.mi_height;
+  let must_split = is_square
+    && (bsize > fi.partition_range.max
+      || !has_cols
+      || !has_rows
+      || over_edge && fi.config.speed_settings.prediction.fast_inter);
 
   let can_split = // FIXME: sub-8x8 inter blocks not supported for non-4:2:0 sampling
     if fi.frame_type.has_inter() &&
@@ -3572,9 +3568,11 @@ fn encode_tile<'a, T: Pixel>(
         tile_bo.0.y + BlockSize::BLOCK_64X64.height_mi() > ts.mi_height;
 
       // Encode SuperBlock
-      if fi.config.speed_settings.partition.encode_bottomup
-        || is_straddle_sbx
-        || is_straddle_sby
+      // At the edges the usual choice tries halves of blocks too, many times
+      // slower, and matrices are for square blocks only (Hayn, EXP-019).
+      let speed = &fi.config.speed_settings;
+      if speed.partition.encode_bottomup
+        || !speed.prediction.fast_inter && (is_straddle_sbx || is_straddle_sby)
       {
         encode_partition_bottomup(
           fi,

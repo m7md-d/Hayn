@@ -419,6 +419,7 @@ fn speed_settings(speed: u8, alpha: bool) -> SpeedSettings {
     settings.prediction.fast_inter = speed >= 8;
     settings.prediction.fast_still = speed >= 10;
     settings.rdo_lookahead_frames = 1;
+    settings.transform.quant_matrices = speed >= 8 && !alpha;
     if alpha {
         settings.scene_detection_mode = SceneDetectionSpeed::None;
         settings.cdef = false;
@@ -462,7 +463,9 @@ impl Stream {
                 matrix_coefficients: MatrixCoefficients::Unspecified,
             }),
             min_quantizer: (min_q * 255 / 63) as u8,
-            quantizer: (max_q * 255 / 63) as usize,
+            // A little finer, for what the matrices take from the quality at
+            // the same setting (EXP-019). Finer still makes video larger.
+            quantizer: max_q as usize * 255 / 63 * 31 / 32,
             // rav1e shares a frame's work between tiles only. Four cost 1 to
             // 3% in size on real video and take under half the time (ANIM-20).
             tiles: s.threads as usize,
@@ -631,5 +634,120 @@ mod tests {
         let mut partial: &[u8] = &[1, 2, 3, 4, 5];
         assert_eq!(read_piped_frame(&mut partial, &mut frame), Ok(true));
         assert!(read_piped_frame(&mut partial, &mut frame).is_err());
+    }
+
+    /// The planes a decoder shows for each packet of a 4:4:4 stream.
+    fn decoded(packets: &[Packet<u8>], w: usize, h: usize) -> Vec<[Vec<u8>; 3]> {
+        use rav1d::include::dav1d::{data::Dav1dData, dav1d::Dav1dSettings, picture::Dav1dPicture};
+        use rav1d::src::lib::{
+            dav1d_close, dav1d_data_create, dav1d_default_settings, dav1d_get_picture, dav1d_open,
+            dav1d_picture_unref, dav1d_send_data,
+        };
+        use std::{mem::MaybeUninit, ptr::NonNull};
+        // SAFETY: rav1d's own types, each made by the call meant for it and
+        // freed here; a plane has `h` rows of `w` bytes at its stride.
+        unsafe {
+            let mut settings = MaybeUninit::<Dav1dSettings>::zeroed();
+            dav1d_default_settings(NonNull::new(settings.as_mut_ptr()).unwrap());
+            let mut settings = settings.assume_init();
+            settings.max_frame_delay = 1; // a frame out for each one in
+            let mut decoder = None;
+            let opened = dav1d_open(NonNull::new(&mut decoder), NonNull::new(&mut settings));
+            assert_eq!(opened.0, 0);
+            let shown = packets.iter().map(|packet| {
+                let mut data = MaybeUninit::<Dav1dData>::zeroed();
+                let bytes = dav1d_data_create(NonNull::new(data.as_mut_ptr()), packet.data.len());
+                std::ptr::copy_nonoverlapping(packet.data.as_ptr(), bytes, packet.data.len());
+                let mut data = data.assume_init();
+                assert_eq!(dav1d_send_data(decoder, NonNull::new(&mut data)).0, 0);
+                let mut picture = Dav1dPicture::default();
+                assert_eq!(dav1d_get_picture(decoder, NonNull::new(&mut picture)).0, 0);
+                let planes = [0, 1, 2].map(|p| {
+                    let first = picture.data[p].unwrap().as_ptr().cast::<u8>();
+                    let stride = picture.stride[p.min(1)];
+                    (0..h)
+                        .flat_map(|y| {
+                            std::slice::from_raw_parts(first.offset(y as isize * stride), w)
+                        })
+                        .copied()
+                        .collect()
+                });
+                dav1d_picture_unref(NonNull::new(&mut picture));
+                planes
+            });
+            let shown = shown.collect();
+            dav1d_close(NonNull::new(&mut decoder));
+            shown
+        }
+    }
+
+    /// Every frame is predicted from the one before it as the encoder kept it:
+    /// if a decoder does not see the same, the error grows with the length and
+    /// no decoder reports it. The size leaves part blocks at both edges, which
+    /// must come out as well as the rest.
+    #[test]
+    fn decoders_show_what_the_encoder_kept() {
+        let (w, h) = (200usize, 98usize);
+        let frame = |i: usize, p: usize| -> Vec<u8> {
+            (0..w * h)
+                .map(|at| {
+                    let (x, y) = (at % w + 3 * i, at / w + i);
+                    let texture = (x * x + 3 * y * y) / (9 + p) % 90;
+                    (60 + texture + x / 3 + (x / 16 + y / 16) % 2 * 40) as u8
+                })
+                .collect()
+        };
+        for speed in [8, 9, 10] {
+            for max_quantizer in [15, 40] {
+                let settings = Settings {
+                    width: w as u32,
+                    height: h as u32,
+                    speed,
+                    threads: 4,
+                    min_quantizer: 0,
+                    max_quantizer,
+                };
+                let path = std::env::temp_dir().join(format!("kept-{speed}-{max_quantizer}.ivf"));
+                let mut stream = Stream::new(&settings, false, path.to_str().unwrap()).unwrap();
+                for i in 0..6 {
+                    stream.send(&[0, 1, 2].map(|p| frame(i, p))).unwrap();
+                }
+                stream.context.flush();
+                let mut packets = Vec::new();
+                loop {
+                    match stream.context.receive_packet() {
+                        Ok(packet) => packets.push(packet),
+                        Err(EncoderStatus::Encoded) => {}
+                        Err(EncoderStatus::LimitReached) => break,
+                        Err(e) => panic!("{e:?}"),
+                    }
+                }
+                std::fs::remove_file(path).unwrap();
+                assert_eq!(packets.len(), 6);
+                for (i, shown) in decoded(&packets, w, h).iter().enumerate() {
+                    let kept = packets[i].rec.as_ref().unwrap();
+                    let error = |y: usize| {
+                        let source = &frame(i, 0)[y * w..][..w];
+                        let row = source.iter().zip(&shown[0][y * w..][..w]);
+                        row.map(|(&a, &b)| f64::from(a.abs_diff(b)).powi(2))
+                            .sum::<f64>()
+                    };
+                    let mean = |rows: std::ops::Range<usize>| {
+                        let count = (rows.len() * w) as f64;
+                        rows.map(error).sum::<f64>() / count
+                    };
+                    let (whole, edge) = (mean(0..64), mean(64..h));
+                    assert!(
+                        edge < 3.0 * whole,
+                        "speed {speed}, frame {i}: {edge}, not {whole}"
+                    );
+                    for (p, shown) in shown.iter().enumerate() {
+                        let mut plane = vec![0; w * h];
+                        kept.planes[p].copy_to_raw_u8(&mut plane, w, 1);
+                        assert!(plane == *shown, "speed {speed}, frame {i}, plane {p}");
+                    }
+                }
+            }
+        }
     }
 }

@@ -35,9 +35,11 @@ so `grep -rn Hayn src` lists them.
   smaller planes or motion statistics are made for it; `rdo_loop_decision`
   returns when there is one CDEF strength and no loop restoration.
 - `quantize/qm.rs` (new file, EXP-006): quantization matrices, written in
-  `header.rs` and applied in `encode_tx_block`. Off unless
-  `speed_settings.transform.quant_matrices` is set, which ravif does for color
-  at speeds 9 and 10.
+  `header.rs` and applied in `encode_tx_block`, with every step worked out once
+  (EXP-019). Off unless `speed_settings.transform.quant_matrices` is set, which
+  ravif does for color at speeds 9 and 10 and `avif_sequence.rs` for color.
+- `encoder.rs` (EXP-019): under `fast_inter`, blocks at a tile's edge are
+  decided like the others, and one that crosses the edge is always split.
 - `ec.rs`: the range encoder's window holds up to four whole bytes;
   `cdf_context.rs`: `CDFContextLog::stop`, for a writer that never rolls back,
   as `still.rs` (EXP-012).
