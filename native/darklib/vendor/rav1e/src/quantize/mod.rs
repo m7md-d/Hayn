@@ -291,12 +291,19 @@ impl QuantizationContext {
         .align_power_of_two_and_shift(self.log_tx_scale),
     );
     let eob = {
-      let eob_minus_one = iscan
-        .iter()
-        .zip(coeffs)
-        .map(|(&i, &c)| if c.abs() >= deadzone { i } else { 0 })
-        .max()
-        .unwrap_or(0);
+      // The places first and then their maximum, a run at a time: the
+      // compiler does each many coefficients at once, but not both in one
+      // step (Hayn, EXP-015).
+      const RUN: usize = 64;
+      let mut eob_minus_one = 0;
+      for (iscan, coeffs) in iscan.chunks(RUN).zip(coeffs.chunks(RUN)) {
+        let mut places = [0; RUN];
+        for ((place, &i), &c) in places.iter_mut().zip(iscan).zip(coeffs) {
+          *place = if c.abs() >= deadzone { i } else { 0 };
+        }
+        eob_minus_one =
+          places.iter().fold(eob_minus_one, |last, &place| last.max(place));
+      }
       // We skip the DC coefficient since it has its own quantizer index.
       if eob_minus_one > 0 {
         eob_minus_one + 1
