@@ -25,6 +25,9 @@ so `grep -rn Hayn src` lists them.
 - `rate.rs` (EXP-016): with `low_latency`, P frames take a coarser step, for
   the B frames that are not there to take it.
 - `quantize/mod.rs`: the last coefficient is found many at a time (EXP-015).
+- `asm/aarch64/transform/forward_narrow.rs` (new file, EXP-017): the forward
+  transforms of 8-bit pictures from 8×8 to 32×32 in 16-bit lanes; the call is
+  in `forward.rs` beside it.
 - Work whose result nothing read (EXP-003): the loop filters are not applied to
   a still picture's reconstruction, which `Packet::rec` then leaves out, and no
   smaller planes or motion statistics are made for it; `rdo_loop_decision`

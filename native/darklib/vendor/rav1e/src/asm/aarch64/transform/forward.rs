@@ -7,6 +7,7 @@
 // Media Patent License 1.0 was not distributed with this source code in the
 // PATENTS file, you can obtain it at www.aomedia.org/license/patent.
 
+use super::forward_narrow;
 use crate::asm::shared::transform::forward::*;
 use crate::cpu_features::CpuFeatureLevel;
 use crate::transform::forward::rust;
@@ -451,6 +452,18 @@ pub fn forward_transform<T: Coefficient>(
 ) {
   assert!(valid_av1_transform(tx_size, tx_type));
   if cpu >= CpuFeatureLevel::NEON {
+    if T::Pixel::type_enum() == PixelType::U8
+      && forward_narrow::fits(input, stride, tx_size, bd)
+    {
+      // SAFETY: Coefficients of 8-bit pixels are `i16`, and the block fits.
+      unsafe {
+        let output = &mut *(output as *mut [MaybeUninit<T>] as *mut _);
+        forward_narrow::forward_transform(
+          input, output, stride, tx_size, tx_type,
+        );
+      }
+      return;
+    }
     // SAFETY: Calls Assembly code.
     unsafe {
       forward_transform_neon(input, output, stride, tx_size, tx_type, bd);
