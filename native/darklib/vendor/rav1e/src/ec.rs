@@ -13,6 +13,8 @@
 cfg_if::cfg_if! {
   if #[cfg(nasm_x86_64)] {
     pub use crate::asm::x86::ec::*;
+  } else if #[cfg(asm_neon)] {
+    pub use crate::asm::aarch64::ec::*;
   } else {
     pub use self::rust::*;
   }

@@ -40,6 +40,10 @@ so `grep -rn Hayn src` lists them.
   ravif does for color at speeds 9 and 10 and `avif_sequence.rs` for color.
 - `me.rs` (EXP-021): the search before a frame is coded stops at the smallest
   block there is, and no search measures a vector twice.
+- `asm/aarch64/predict.rs` (EXP-023): 8-bit directional prediction uses the
+  assembly that 10-bit did, and the left edge of blocks that are not square has
+  its full length.
+- `asm/aarch64/ec.rs` (new file, EXP-024): four probabilities adapted at once.
 - `deblock.rs`, `asm/aarch64/deblock.rs` (new file) and `build.rs` (EXP-020):
   edges are filtered sixteen pixels at a time, with dav1d's assembly on arm64
   for 8-bit pictures, and the units inside a transform are stepped over. The

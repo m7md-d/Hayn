@@ -10,6 +10,7 @@
 pub mod cdef;
 pub mod deblock;
 pub mod dist;
+pub mod ec;
 pub mod mc;
 pub mod predict;
 pub mod transform;
