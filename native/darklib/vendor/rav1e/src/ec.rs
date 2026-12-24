@@ -147,7 +147,7 @@ pub struct WriterEncoder {
   /// A buffer for output bytes with their associated carry flags.
   precarry: Vec<u16>,
   /// The low end of the current range.
-  low: ec_window,
+  low: u64,
 }
 
 #[derive(Clone)]
@@ -157,7 +157,7 @@ pub struct WriterCheckpoint {
   /// that a Writer will only ever restore its own Checkpoint.
   stream_size: usize,
   /// To be defined by backend
-  backend_var: usize,
+  backend_var: u64,
   /// Saved number of values in the current range.
   rng: u16,
   /// Saved number of bits of data in the current value.
@@ -243,7 +243,7 @@ impl StorageBackend for WriterBase<WriterRecorder> {
   fn checkpoint(&mut self) -> WriterCheckpoint {
     WriterCheckpoint {
       stream_size: self.s.bits,
-      backend_var: self.s.storage.len(),
+      backend_var: self.s.storage.len() as u64,
       rng: self.rng,
       cnt: self.cnt,
     }
@@ -253,7 +253,7 @@ impl StorageBackend for WriterBase<WriterRecorder> {
     self.rng = checkpoint.rng;
     self.cnt = checkpoint.cnt;
     self.s.bits = checkpoint.stream_size;
-    self.s.storage.truncate(checkpoint.backend_var);
+    self.s.storage.truncate(checkpoint.backend_var as usize);
   }
 }
 
@@ -264,23 +264,20 @@ impl StorageBackend for WriterBase<WriterRecorder> {
 impl StorageBackend for WriterBase<WriterEncoder> {
   fn store(&mut self, fl: u16, fh: u16, nms: u16) {
     let (l, r) = self.lr_compute(fl, fh, nms);
-    let mut low = l + self.s.low;
-    let mut c = self.cnt;
+    let mut low = u64::from(l) + self.s.low;
     let d = r.leading_zeros() as usize;
-    let mut s = c + (d as i16);
+    let mut s = self.cnt + (d as i16);
 
-    if s >= 0 {
-      c += 16;
-      let mut m = (1 << c) - 1;
-      if s >= 8 {
+    // Hayn EXP-012: `low` keeps up to four whole bytes, so that most symbols
+    // stop here. The bytes that leave are the same.
+    if s >= 32 {
+      let mut c = self.cnt + 16;
+      while s >= 0 {
         self.s.precarry.push((low >> c) as u16);
-        low &= m;
+        low &= (1 << c) - 1;
         c -= 8;
-        m >>= 8;
+        s -= 8;
       }
-      self.s.precarry.push((low >> c) as u16);
-      s = c + (d as i16) - 24;
-      low &= m;
     }
     self.s.low = low << d;
     self.rng = r << d;
@@ -294,7 +291,7 @@ impl StorageBackend for WriterBase<WriterEncoder> {
   fn checkpoint(&mut self) -> WriterCheckpoint {
     WriterCheckpoint {
       stream_size: self.s.precarry.len(),
-      backend_var: self.s.low as usize,
+      backend_var: self.s.low,
       rng: self.rng,
       cnt: self.cnt,
     }
@@ -302,7 +299,7 @@ impl StorageBackend for WriterBase<WriterEncoder> {
   fn rollback(&mut self, checkpoint: &WriterCheckpoint) {
     self.rng = checkpoint.rng;
     self.cnt = checkpoint.cnt;
-    self.s.low = checkpoint.backend_var as ec_window;
+    self.s.low = checkpoint.backend_var;
     self.s.precarry.truncate(checkpoint.stream_size);
   }
 }

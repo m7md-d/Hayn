@@ -586,13 +586,15 @@ pub struct ContextWriterCheckpoint {
 
 struct CDFContextLogPartition<const CDF_LEN_MAX_PLUS_1: usize> {
   pub data: Vec<[u16; CDF_LEN_MAX_PLUS_1]>,
+  /// Whether entries are kept (`CDFContextLog::stop`).
+  kept: bool,
 }
 
 impl<const CDF_LEN_MAX_PLUS_1: usize>
   CDFContextLogPartition<CDF_LEN_MAX_PLUS_1>
 {
   fn new(capacity: usize) -> Self {
-    Self { data: Vec::with_capacity(capacity) }
+    Self { data: Vec::with_capacity(capacity), kept: true }
   }
   #[inline(always)]
   fn push<const CDF_LEN: usize>(
@@ -605,7 +607,7 @@ impl<const CDF_LEN_MAX_PLUS_1: usize>
     // this is faster than first testing capacity and possibly reallocating.
     unsafe {
       let len = self.data.len();
-      let new_len = len + 1;
+      let new_len = len + usize::from(self.kept);
       let capacity = self.data.capacity();
       debug_assert!(new_len <= capacity);
       let dst = self.data.as_mut_ptr().add(len) as *mut u16;
@@ -681,6 +683,13 @@ impl CDFContextLog {
   ) {
     self.small.rollback(fc, checkpoint.small);
     self.large.rollback(fc, checkpoint.large);
+  }
+  /// Keeps nothing from here on: for a writer that never rolls back, which
+  /// would fill the cache with it (Hayn, EXP-012).
+  pub fn stop(&mut self) {
+    self.small.kept = false;
+    self.large.kept = false;
+    self.clear();
   }
   pub fn clear(&mut self) {
     self.small.data.clear();

@@ -27,6 +27,9 @@ so `grep -rn Hayn src` lists them.
   `header.rs` and applied in `encode_tx_block`. Off unless
   `speed_settings.transform.quant_matrices` is set, which ravif does for color
   at speeds 9 and 10.
+- `ec.rs`: the range encoder's window holds up to four whole bytes;
+  `cdf_context.rs`: `CDFContextLog::stop`, for a writer that never rolls back,
+  as `still.rs` (EXP-012).
 - `deblock.rs`: `sse_plane` counts bands of rows on all threads (EXP-004).
 
 **Upstream's own tests** run in this directory with

@@ -121,11 +121,11 @@ pub fn encode_tile<'a, T: Pixel>(
   let mut stats = EncoderStats::default();
   let mut w = WriterEncoder::new();
   let mut cw = ContextWriter::new(fc, BlockContext::new(blocks));
+  // The log is for rolling back, which nothing here does.
+  cw.fc_log.stop();
   for y in 0..ts.sb_height {
     cw.bc.reset_left_contexts(ts.input.planes.len());
     for x in 0..ts.sb_width {
-      // The log is for rolling back, which nothing here does.
-      cw.fc_log.clear();
       cw.bc.code_deltas = fi.delta_q_present;
       let sbo = TileSuperBlockOffset(SuperBlockOffset { x, y });
       let bo = sbo.block_offset(0, 0);
