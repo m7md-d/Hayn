@@ -728,6 +728,8 @@ impl Planes {
         let (w, bpc, maxv, full, deep) = (self.w, self.bpc, self.maxv, self.full, self.deep);
         let tone_mapper = matches!(render, Render::Pq(..)).then(pq::ToneMapper::shared);
         let kg = 1.0 - self.kr - self.kb;
+        let common =
+            matches!(render, Render::Rgba8) && self.has_chroma && !self.identity && !self.ycgco;
         for (dy, row) in out.chunks_exact_mut(w * 4).enumerate() {
             let y = y0 + dy;
             // SAFETY: `y` is a row of the picture and `x < w`, so every read is
@@ -735,6 +737,16 @@ impl Planes {
             unsafe {
                 let yrow = self.y.offset(y as isize * self.ystride);
                 let crow = (y >> self.sub_y) as isize * self.cstride;
+                if common {
+                    let planes = [yrow, self.u.offset(crow), self.v.offset(crow)];
+                    match (deep, self.sub_x) {
+                        (false, 0) => self.ycbcr_row::<false, 0>(planes, row),
+                        (false, _) => self.ycbcr_row::<false, 1>(planes, row),
+                        (true, 0) => self.ycbcr_row::<true, 0>(planes, row),
+                        (true, _) => self.ycbcr_row::<true, 1>(planes, row),
+                    }
+                    continue;
+                }
                 for x in 0..w {
                     let yv = sample(yrow, x, deep);
                     let pixel = &mut row[x * 4..x * 4 + 4];
@@ -788,6 +800,41 @@ impl Planes {
                     pixel.copy_from_slice(&[r, g, b, 255]);
                 }
             }
+        }
+    }
+
+    /// `rows` for what nearly every photo is: YCbCr with no transfer to undo.
+    /// The arithmetic is the general loop's, in steps the compiler vectorizes.
+    ///
+    /// # Safety
+    /// `planes` point to rows of Y, U and V that hold the picture's width.
+    unsafe fn ycbcr_row<const DEEP: bool, const SUB_X: usize>(
+        &self,
+        [y, u, v]: [*const u8; 3],
+        out: &mut [u8],
+    ) {
+        const N: usize = 16;
+        let (maxv, full, bpc) = (self.maxv, self.full, self.bpc);
+        let kg = 1.0 - self.kr - self.kb;
+        for (step, out) in out.chunks_mut(N * 4).enumerate() {
+            let (first, count) = (step * N, out.len() / 4);
+            let (mut yn, mut cbn, mut crn) = ([0.0; N], [0.0; N], [0.0; N]);
+            for (i, yn) in yn[..count].iter_mut().enumerate() {
+                *yn = norm_luma(sample(y, first + i, DEEP), maxv, full, bpc);
+            }
+            for (i, (cbn, crn)) in cbn.iter_mut().zip(&mut crn).take(count).enumerate() {
+                let cx = (first + i) >> SUB_X;
+                *cbn = norm_chroma(sample(u, cx, DEEP), maxv, full, bpc);
+                *crn = norm_chroma(sample(v, cx, DEEP), maxv, full, bpc);
+            }
+            let mut rgba = [255; N * 4];
+            for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let r = yn[i] + 2.0 * (1.0 - self.kr) * crn[i];
+                let b = yn[i] + 2.0 * (1.0 - self.kb) * cbn[i];
+                let g = (yn[i] - self.kr * r - self.kb * b) / kg;
+                [pixel[0], pixel[1], pixel[2]] = [r, g, b].map(to_u8);
+            }
+            out.copy_from_slice(&rgba[..count * 4]);
         }
     }
 }

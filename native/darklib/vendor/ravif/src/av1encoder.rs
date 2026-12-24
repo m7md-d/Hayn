@@ -596,9 +596,9 @@ fn rav1e_config(p: &Av1EncodeConfig) -> Config {
     // Hayn EXP-006: alpha is a mask, not a thing to look at.
     if p.speed.fast_still && p.chroma_sampling != ChromaSampling::Cs400 {
         speed_settings.transform.quant_matrices = true;
-        // The matrices widen most steps. A sixteenth less keeps a quality's
-        // SSIMULACRA2 where it was.
-        quantizer -= quantizer / 16;
+        // The matrices widen most steps. This much finer, photos keep the
+        // SSIMULACRA2 a quality gave them, within half a point.
+        quantizer = quantizer.saturating_sub(8);
     }
     let cfg = Config::new()
         .with_encoder_config(EncoderConfig {
