@@ -12,6 +12,7 @@ use crate::rdo::DistortionScale;
 use crate::tiling::*;
 use crate::util::*;
 use itertools::izip;
+use rayon::iter::*;
 
 #[derive(Debug, Default, Clone)]
 pub struct ActivityMask {
@@ -35,22 +36,22 @@ impl ActivityMask {
     };
     let luma = PlaneRegion::new(luma_plane, aligned_luma);
 
-    let mut variances = Vec::with_capacity(w_in_imp_b * h_in_imp_b);
-
-    for y in 0..h_in_imp_b {
-      for x in 0..w_in_imp_b {
-        let block_rect = Area::Rect {
-          x: (x << 3) as isize,
-          y: (y << 3) as isize,
-          width: 8,
-          height: 8,
-        };
-
-        let block = luma.subregion(block_rect);
-        let variance = variance_8x8(&block);
-        variances.push(variance);
-      }
-    }
+    // On all threads, as nothing else runs meanwhile (Hayn, EXP-025).
+    let variances: Vec<u32> = (0..h_in_imp_b)
+      .into_par_iter()
+      .flat_map_iter(|y| {
+        let luma = &luma;
+        (0..w_in_imp_b).map(move |x| {
+          let block_rect = Area::Rect {
+            x: (x << 3) as isize,
+            y: (y << 3) as isize,
+            width: 8,
+            height: 8,
+          };
+          variance_8x8(&luma.subregion(block_rect))
+        })
+      })
+      .collect();
     ActivityMask { variances: variances.into_boxed_slice() }
   }
 

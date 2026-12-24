@@ -44,6 +44,9 @@ so `grep -rn Hayn src` lists them.
   assembly that 10-bit did, and the left edge of blocks that are not square has
   its full length.
 - `asm/aarch64/ec.rs` (new file, EXP-024): four probabilities adapted at once.
+- `cdef.rs`, `encoder.rs` and `activity.rs` (EXP-025): CDEF runs on all tiles
+  at once and passes over superblocks with nothing coded; the variances of a
+  picture are counted on all threads. Same pixels.
 - `deblock.rs`, `asm/aarch64/deblock.rs` (new file) and `build.rs` (EXP-020):
   edges are filtered sixteen pixels at a time, with dav1d's assembly on arm64
   for 8-bit pictures, and the units inside a transform are stepped over. The

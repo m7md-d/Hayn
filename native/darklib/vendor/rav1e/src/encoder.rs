@@ -3277,7 +3277,7 @@ fn get_initial_cdfcontext<T: Pixel>(fi: &FrameInvariants<T>) -> CDFContext {
 
 /// Applies the loop filters to the reconstruction, as the decoder will.
 fn filter_reference<T: Pixel>(
-  fi: &FrameInvariants<T>, fs: &mut FrameState<T>, blocks: &FrameBlocks,
+  fi: &FrameInvariants<T>, fs: &mut FrameState<T>, blocks: &mut FrameBlocks,
   planes: usize,
 ) {
   if fs.deblock.levels[0] != 0 || fs.deblock.levels[1] != 0 {
@@ -3295,33 +3295,30 @@ fn filter_reference<T: Pixel>(
     });
   }
 
-  if fi.sequence.enable_restoration {
-    // Until the loop filters are better pipelined, we'll need to keep
-    // around a copy of both the deblocked and cdeffed frame.
-    let deblocked_frame = (*fs.rec).clone();
-
-    /* TODO: Don't apply if lossless */
-    if fi.sequence.enable_cdef {
-      fs.apply_tile_state_mut(|ts| {
-        let rec = &mut ts.rec;
-        cdef_filter_tile(fi, &deblocked_frame, &blocks.as_tile_blocks(), rec);
+  // Until the loop filters are better pipelined, we'll need to keep
+  // around a copy of both the deblocked and cdeffed frame.
+  /* TODO: Don't apply if lossless */
+  if !fi.sequence.enable_cdef && !fi.sequence.enable_restoration {
+    return;
+  }
+  let deblocked_frame = (*fs.rec).clone();
+  if fi.sequence.enable_cdef {
+    fi.sequence
+      .tiling
+      .tile_iter_mut(fs, blocks)
+      .collect::<Vec<_>>()
+      .into_par_iter()
+      .for_each(|mut ctx| {
+        let blocks = ctx.tb.as_const();
+        cdef_filter_tile(fi, &deblocked_frame, &blocks, &mut ctx.ts.rec);
       });
-    }
-    /* TODO: Don't apply if lossless */
+  }
+  if fi.sequence.enable_restoration {
     fs.restoration.lrf_filter_frame(
       Arc::get_mut(&mut fs.rec).unwrap(),
       &deblocked_frame,
       fi,
     );
-  } else {
-    /* TODO: Don't apply if lossless */
-    if fi.sequence.enable_cdef {
-      let deblocked_frame = (*fs.rec).clone();
-      fs.apply_tile_state_mut(|ts| {
-        let rec = &mut ts.rec;
-        cdef_filter_tile(fi, &deblocked_frame, &blocks.as_tile_blocks(), rec);
-      });
-    }
   }
 }
 
@@ -3378,7 +3375,7 @@ fn encode_tile_group<T: Pixel>(
   // A still picture is no frame's reference, so what the filters would make of
   // it is the decoder's business alone (Hayn EXP-003).
   if !fi.sequence.still_picture {
-    filter_reference(fi, fs, &blocks, planes);
+    filter_reference(fi, fs, &mut blocks, planes);
   }
 
   let (idx_max, max_len) = raw_tiles

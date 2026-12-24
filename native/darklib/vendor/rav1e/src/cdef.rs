@@ -330,16 +330,18 @@ pub fn cdef_analyze_superblock_range<T: Pixel>(
   for sby in 0..sb_h {
     for sbx in 0..sb_w {
       let sbo = TileSuperBlockOffset(SuperBlockOffset { x: sbx, y: sby });
-      ret.push(cdef_analyze_superblock(fi, in_frame, blocks, sbo));
+      let origin = PlaneOffset::default();
+      ret.push(cdef_analyze_superblock(fi, in_frame, blocks, sbo, origin));
     }
   }
   ret
 }
 
+/// `origin` is where the tile of `blocks` begins in `in_frame`.
 #[profiling::function]
 pub fn cdef_analyze_superblock<T: Pixel>(
   fi: &FrameInvariants<T>, in_frame: &Frame<T>, blocks: &TileBlocks<'_>,
-  sbo: TileSuperBlockOffset,
+  sbo: TileSuperBlockOffset, origin: PlaneOffset,
 ) -> CdefDirections {
   let coeff_shift = fi.sequence.bit_depth - 8;
   let mut dir: CdefDirections =
@@ -357,8 +359,9 @@ pub fn cdef_analyze_superblock<T: Pixel>(
         if !skip {
           let mut var: u32 = 0;
           let in_plane = &in_frame.planes[0];
-          let in_po = sbo.plane_offset(&in_plane.cfg);
-          let in_slice = in_plane.slice(in_po);
+          let po = sbo.plane_offset(&in_plane.cfg);
+          let in_slice = in_plane
+            .slice(PlaneOffset { x: origin.x + po.x, y: origin.y + po.y });
           dir.dir[bx][by] = cdef_find_dir::<T>(
             &in_slice.reslice(8 * bx as isize, 8 * by as isize),
             &mut var,
@@ -591,7 +594,8 @@ pub fn cdef_filter_superblock<T: Pixel>(
 //   additional area of 2 pixels of padding is used for CDEF.  When
 //   these pixels are unavailable (beyond the visible frame or at a
 //   tile boundary), the filtering process ignores input pixels that
-//   don't exist.
+//   don't exist.  It must hold the input already: superblocks with
+//   nothing coded are left as they are (Hayn, EXP-025).
 
 #[profiling::function]
 pub fn cdef_filter_tile<T: Pixel>(
@@ -606,7 +610,7 @@ pub fn cdef_filter_tile<T: Pixel>(
   let fb_width = output.planes[0].rect().width.div_ceil(64);
   let fb_height = output.planes[0].rect().height.div_ceil(64);
 
-  // should parallelize this
+  // The encoder does all its tiles in parallel.
   for fby in 0..fb_height {
     for fbx in 0..fb_width {
       // tile_sbo is treated as an offset into the Tiles' plane
@@ -614,8 +618,16 @@ pub fn cdef_filter_tile<T: Pixel>(
       // Tile's own offset is added to this in order to address into
       // the input Frame.
       let tile_sbo = TileSuperBlockOffset(SuperBlockOffset { x: fbx, y: fby });
+      let bo = tile_sbo.block_offset(0, 0).0;
+      let (cols, rows) =
+        (bo.x..tb.cols().min(bo.x + 16), bo.y..tb.rows().min(bo.y + 16));
+      if rows.into_iter().all(|y| tb[y][cols.clone()].iter().all(|b| b.skip)) {
+        continue;
+      }
       let cdef_index = tb.get_cdef(tile_sbo);
-      let cdef_dirs = cdef_analyze_superblock(fi, input, tb, tile_sbo);
+      let rect = output.planes[0].rect();
+      let origin = PlaneOffset { x: rect.x, y: rect.y };
+      let cdef_dirs = cdef_analyze_superblock(fi, input, tb, tile_sbo, origin);
 
       cdef_filter_superblock(
         fi, input, output, tb, tile_sbo, cdef_index, &cdef_dirs,
