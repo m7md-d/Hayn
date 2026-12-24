@@ -38,6 +38,8 @@ so `grep -rn Hayn src` lists them.
   `header.rs` and applied in `encode_tx_block`, with every step worked out once
   (EXP-019). Off unless `speed_settings.transform.quant_matrices` is set, which
   ravif does for color at speeds 9 and 10 and `avif_sequence.rs` for color.
+- `me.rs` (EXP-021): the search before a frame is coded stops at the smallest
+  block there is, and no search measures a vector twice.
 - `deblock.rs`, `asm/aarch64/deblock.rs` (new file) and `build.rs` (EXP-020):
   edges are filtered sixteen pixels at a time, with dav1d's assembly on arm64
   for 8-bit pictures, and the units inside a transform are stepped over. The

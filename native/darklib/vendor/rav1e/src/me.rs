@@ -156,8 +156,11 @@ pub fn estimate_tile_motion<T: Pixel>(
 ) {
   let init_size = MIB_SIZE_LOG2;
 
+  // Down to 16×16, or to the smallest block there is (Hayn, EXP-021).
+  let end_size = fi.partition_range.min.width_mi_log2().max(2);
+
   let mut prev_ssdec: Option<u8> = None;
-  for mv_size_in_b_log2 in (2..=init_size).rev() {
+  for mv_size_in_b_log2 in (end_size..=init_size).rev() {
     let init = mv_size_in_b_log2 == init_size;
 
     // Choose subsampling. Pass one is quarter res and pass two is at half res.
@@ -892,7 +895,11 @@ fn get_best_predictor<T: Pixel>(
 ) -> MotionSearchResult {
   let mut best: MotionSearchResult = MotionSearchResult::empty();
 
-  for &init_mv in predictors.iter() {
+  for (i, &init_mv) in predictors.iter().enumerate() {
+    // Neighbors often moved together.
+    if predictors[..i].contains(&init_mv) {
+      continue;
+    }
     let rd = get_fullpel_mv_rd(
       fi, po, org_region, p_ref, bit_depth, pmv, lambda, false, mvx_min,
       mvx_max, mvy_min, mvy_max, w, h, init_mv,
@@ -963,12 +970,17 @@ fn fullpel_diamond_search<T: Pixel>(
 ) {
   // Define the initial and the final scale (log2) of the diamond.
   let (mut diamond_radius_log2, diamond_radius_end_log2) = (1u8, 0u8);
+  // Where the last step came from, which costs more than where it led.
+  let mut previous = current.mv;
 
   loop {
     // Find the best candidate from the diamond pattern.
     let mut best_cand: MotionSearchResult = MotionSearchResult::empty();
     for &offset in &DIAMOND_R1_PATTERN {
       let cand_mv = current.mv + (offset << diamond_radius_log2);
+      if cand_mv == previous {
+        continue;
+      }
       let rd = get_fullpel_mv_rd(
         fi, po, org_region, p_ref, bit_depth, pmv, lambda, false, mvx_min,
         mvx_max, mvy_min, mvy_max, w, h, cand_mv,
@@ -989,6 +1001,7 @@ fn fullpel_diamond_search<T: Pixel>(
         diamond_radius_log2 -= 1;
       }
     } else {
+      previous = current.mv;
       *current = best_cand;
     }
   }
@@ -1338,12 +1351,17 @@ fn subpel_diamond_search<T: Pixel>(
   // start at 1/2 pel and end at 1/4 or 1/8 pel
   let (mut diamond_radius_log2, diamond_radius_end_log2) =
     (2u8, u8::from(!fi.allow_high_precision_mv));
+  // As in `fullpel_diamond_search`
+  let mut previous = current.mv;
 
   loop {
     // Find the best candidate from the diamond pattern.
     let mut best_cand: MotionSearchResult = MotionSearchResult::empty();
     for &offset in &DIAMOND_R1_PATTERN_SUBPEL {
       let cand_mv = current.mv + (offset << diamond_radius_log2);
+      if cand_mv == previous {
+        continue;
+      }
 
       let rd = get_subpel_mv_rd(
         fi,
@@ -1378,6 +1396,7 @@ fn subpel_diamond_search<T: Pixel>(
         diamond_radius_log2 -= 1;
       }
     } else {
+      previous = current.mv;
       *current = best_cand;
     }
   }
