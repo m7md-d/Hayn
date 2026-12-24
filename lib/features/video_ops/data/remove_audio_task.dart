@@ -46,7 +46,6 @@ class RemoveAudioTask extends MediaTask {
   bool _cancelled = false;
   String? _outPath;
 
-
   @override
   bool get canRetry => true;
 
@@ -95,6 +94,7 @@ class RemoveAudioTask extends MediaTask {
       '-an',
       '-movflags',
       '+faststart',
+      ...FfmpegRunner.takenAt(entity.createDateTime),
       out,
     ]);
     if (_cancelled) {
@@ -122,11 +122,15 @@ class RemoveAudioTask extends MediaTask {
       return;
     }
     yield const TaskProgress(progress: 0.9, phase: 'save');
+    final at = await entity.latlngAsync();
+    if (_cancelled) return;
     final saved = await GallerySaver.saveVideo(
       file,
       filename:
           '${p.basenameWithoutExtension(await _sourceName(entity))}_muted.mp4',
-      creationDate: DateTime.now(),
+      creationDate: entity.createDateTime,
+      latitude: at?.latitude,
+      longitude: at?.longitude,
     );
     if (saved != null) outputAssetIds.add(saved.id);
     if (_cancelled) return;

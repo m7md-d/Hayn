@@ -67,6 +67,9 @@ class MusicRemovalResult {
     this.assetId,
     this.savedAssetId,
     this.timingsMs = const {},
+    this.takenAt,
+    this.latitude,
+    this.longitude,
   });
 
   final bool isVideo;
@@ -80,6 +83,11 @@ class MusicRemovalResult {
   final String? assetId;
   final String? savedAssetId;
   final Map<String, int> timingsMs;
+
+  /// The source video's date and place, for the copy (AUD-37).
+  final DateTime? takenAt;
+  final double? latitude;
+  final double? longitude;
 }
 
 class MusicRemovalTask extends MediaTask {
@@ -163,6 +171,8 @@ class MusicRemovalTask extends MediaTask {
 
     final String sourcePath;
     final String sourceName;
+    DateTime? takenAt;
+    LatLng? place;
     if (input.isVideo) {
       final entity = await AssetEntity.fromId(input.assetId!);
       final file = await entity?.file;
@@ -171,6 +181,8 @@ class MusicRemovalTask extends MediaTask {
         throw StateError('Video input unavailable');
       }
       sourcePath = file.path;
+      takenAt = entity.createDateTime;
+      place = await entity.latlngAsync();
       final title = await entity.titleAsync;
       sourceName = title.isNotEmpty ? title : p.basename(file.path);
     } else {
@@ -332,6 +344,7 @@ class MusicRemovalTask extends MediaTask {
             ? timeline?.audioStartUs ?? 0
             : 0,
         subtitles: !forCompression,
+        takenAt: takenAt,
       );
       for (final args in commands) {
         final ok = await _ffmpeg(args);
@@ -351,7 +364,9 @@ class MusicRemovalTask extends MediaTask {
             filename:
                 '${p.basenameWithoutExtension(sourceName)}_no_music'
                 '${p.extension(muxedPath)}',
-            creationDate: DateTime.now(),
+            creationDate: takenAt,
+            latitude: place?.latitude,
+            longitude: place?.longitude,
           );
           if (saved != null) {
             irreversibleDone = true;
@@ -382,6 +397,9 @@ class MusicRemovalTask extends MediaTask {
       assetId: input.assetId,
       savedAssetId: savedAssetId,
       timingsMs: nativeResult.timingsMs,
+      takenAt: takenAt,
+      latitude: place?.latitude,
+      longitude: place?.longitude,
     );
 
     yield const TaskProgress(progress: 1.0, phase: 'done');
@@ -414,6 +432,7 @@ class MusicRemovalTask extends MediaTask {
     int? movieDurationMs,
     int audioOffsetUs = 0,
     bool subtitles = true,
+    DateTime? takenAt,
   }) => [
     if (pcmPath != null)
       [
@@ -461,6 +480,7 @@ class MusicRemovalTask extends MediaTask {
         'copy',
         '-movflags',
         '+faststart',
+        ...FfmpegRunner.takenAt(takenAt),
         muxedPath,
       ],
   ];

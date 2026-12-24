@@ -507,6 +507,19 @@ import VideoToolbox
       }
     }
 
+    // The screen stays on while tasks run (AUD-33).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HaynScreen") {
+      FlutterMethodChannel(name: "hayn/screen", binaryMessenger: registrar.messenger())
+        .setMethodCallHandler { call, result in
+          guard call.method == "keepOn" else {
+            result(FlutterMethodNotImplemented)
+            return
+          }
+          UIApplication.shared.isIdleTimerDisabled = call.arguments as? Bool ?? false
+          result(nil)
+        }
+    }
+
     // OS share sheet (UIActivityViewController). A user-initiated handoff — the
     // app makes no network call; nothing leaves the device unless the user picks
     // a destination. Kept as a tiny native channel so we add no third-party

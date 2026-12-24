@@ -379,6 +379,24 @@ void main() {
   );
 
   test(
+    'iOS drops the read photos, not a running task\'s video (AUD-20)',
+    () async {
+      final tmp = Directory.systemTemp.createTempSync('hayn_pm_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final photo = File('${tmp.path}/.image/a.jpg')
+        ..createSync(recursive: true);
+      final video = File('${tmp.path}/.video/a.mp4')
+        ..createSync(recursive: true);
+      await IOOverrides.runZoned(
+        () => AppTempCleanup.clearPhotoManagerFiles(android: false),
+        getSystemTempDirectory: () => tmp,
+      );
+      expect(photo.existsSync(), isFalse);
+      expect(video.existsSync(), isTrue);
+    },
+  );
+
+  test(
     'Android keeps the thumbnails, drops the exported photos (AUD-04)',
     () async {
       final dir = Directory.systemTemp.createTempSync('hayn_pm_');

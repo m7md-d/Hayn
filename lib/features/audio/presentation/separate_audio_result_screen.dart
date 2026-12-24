@@ -309,7 +309,9 @@ class _SeparateAudioResultScreenState
           File(widget.result.outputPath),
           filename:
               '${baseName}_no_music${p.extension(widget.result.outputPath)}',
-          creationDate: DateTime.now(),
+          creationDate: widget.result.takenAt,
+          latitude: widget.result.latitude,
+          longitude: widget.result.longitude,
         );
         if (!mounted) return;
         if (saved == null) {

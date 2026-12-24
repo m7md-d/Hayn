@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/features/image_ops/presentation/widgets/crop_canvas.dart';
@@ -9,6 +10,79 @@ import 'package:image/image.dart' as img;
 // AUD-34: a handle dragged past the image stops at its edge; the edge across
 // from it stays where the user put it.
 void main() {
+  testWidgets('Android: a drag from a handle is not "back" (AUD-50)', (
+    tester,
+  ) async {
+    const channel = MethodChannel('hayn/screen');
+    final sent = <List<Object?>>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      expect(call.method, 'excludeBack');
+      sent.add(call.arguments as List<Object?>);
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        theme: AppTheme.light,
+        home: const SizedBox(),
+      ),
+    );
+    // Opened as the crop screen is, with the page's slide.
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => CropCanvas(
+          imageBytes: Uint8List.fromList(
+            img.encodePng(img.Image(width: 4, height: 4)),
+          ),
+          imageWidth: 400,
+          imageHeight: 400,
+          rotationQuarters: 0,
+          flipH: false,
+          flipV: false,
+          aspectRatio: null,
+          onChange: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Where the handles stand once the page has settled: a square image
+    // centred on the 800×600 screen.
+    final dpr = tester.view.devicePixelRatio;
+    expect(sent.last.take(4), [
+      (100 - 28) * dpr,
+      (0 - 28) * dpr,
+      (100 + 28) * dpr,
+      (0 + 28) * dpr,
+    ]);
+    // Left and right, three handles each; one side within the system's 200 dp.
+    expect(sent.last, hasLength(6 * 4));
+    final heights = [
+      for (var i = 0; i < 12; i += 4)
+        (sent.last[i + 3]! as double) - (sent.last[i + 1]! as double),
+    ];
+    expect(heights.reduce((a, b) => a + b) / dpr, lessThanOrEqualTo(200));
+    // Another page on top has its sides back; so does leaving.
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+    );
+    await tester.pumpAndSettle();
+    expect(sent.last, isEmpty);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(sent.last, hasLength(6 * 4));
+    await tester.pumpWidget(const SizedBox());
+    expect(sent.last, isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   // A [width]×[height] canvas with the image centred in it. Returns the
   // canvas origin and the latest crop, as fractions of the image.
   Future<(Offset, Rect Function())> pump(

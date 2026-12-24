@@ -15,6 +15,7 @@ import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
+import '../../../core/storage/app_temp_cleanup.dart';
 import '../../animated/data/image_sequence.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../../trash/data/trash_repository.dart';
@@ -125,7 +126,7 @@ class ImageCropTask extends MediaTask {
     // original (EDIT-09).
     final src = entity == null ? null : await CurrentAssetBytes.read(entity);
     if (Platform.isIOS) {
-      unawaited(PhotoManager.clearFileCache());
+      unawaited(AppTempCleanup.clearPhotoManagerFiles());
     }
     if (entity == null || src == null) {
       throw StateError('Crop source unavailable');

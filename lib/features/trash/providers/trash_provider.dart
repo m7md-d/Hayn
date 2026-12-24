@@ -60,13 +60,12 @@ enum TrashAssetType { image, video }
 class TrashNotifier extends Notifier<List<TrashItem>> {
   @override
   List<TrashItem> build() {
-    unawaited(_load());
+    final sub = ref
+        .read(trashRepositoryProvider)
+        .watchCommitted()
+        .listen((entries) => state = [for (final e in entries) _toItem(e)]);
+    ref.onDispose(sub.cancel);
     return const [];
-  }
-
-  Future<void> _load() async {
-    final entries = await ref.read(trashRepositoryProvider).listCommitted();
-    state = [for (final e in entries) _toItem(e)];
   }
 
   /// Bring the trashed original back from its byte-for-byte backup, then drop
@@ -78,10 +77,7 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
   Future<bool> restore(String id) async {
     final repo = ref.read(trashRepositoryProvider);
     final entry = await repo.byId(id);
-    if (entry == null) {
-      await _load();
-      return false;
-    }
+    if (entry == null) return false;
     final bytes = await repo.readBackup(entry.backupPath);
     var ok = false;
     if (bytes != null) {
@@ -125,7 +121,6 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
         ok = true;
       }
     }
-    await _load();
     return ok;
   }
 
@@ -159,15 +154,14 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
   /// Purge the entry + its backup file permanently.
   Future<void> deleteForever(String id) async {
     await ref.read(trashRepositoryProvider).drop(id);
-    await _load();
   }
 
   Future<void> emptyAll() async {
     final repo = ref.read(trashRepositoryProvider);
-    for (final e in await repo.listCommitted()) {
-      await repo.drop(e.id);
+    // What the screen showed, not what a batch added since (AUD-24).
+    for (final item in state) {
+      await repo.drop(item.id);
     }
-    await _load();
   }
 
   static TrashItem _toItem(TrashEntry e) => TrashItem(

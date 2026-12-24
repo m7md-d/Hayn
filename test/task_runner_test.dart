@@ -8,6 +8,7 @@ import 'package:hayn/core/isolates/batch_journal.dart';
 import 'package:hayn/core/isolates/media_task.dart';
 import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
+import 'package:hayn/core/screen/screen_channel.dart';
 import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/features/image_ops/data/image_compress_task.dart';
 import 'package:hayn/features/image_ops/data/image_crop_task.dart';
@@ -117,6 +118,32 @@ void main() {
 
     expect(s.status, TaskStatus.completed);
     expect(s.error, isNull);
+  });
+
+  test('the screen stays on until the last task ends (AUD-33)', () async {
+    const channel = MethodChannel('hayn/screen');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final on = <Object?>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      on.add(call.arguments);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c.listen(screenWhileTasksRunProvider, (_, _) {});
+    final runner = c.read(taskRunnerProvider.notifier);
+    final write = Completer<void>();
+    final long = _ReplaceTask('long', write);
+    await runner.enqueue(long);
+    await runner.enqueue(_FailTask('fail'));
+    await runner.enqueue(_OkTask('ok'));
+    await pumpEventQueue();
+    expect(on, [true], reason: 'one task still runs');
+    write.complete();
+    await pumpEventQueue();
+    expect(on, [true, false]);
   });
 
   test(

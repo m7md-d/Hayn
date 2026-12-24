@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/features/library/domain/entities/library_sort_filter.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/data/index/media_index_service.dart';
@@ -178,11 +179,80 @@ void main() {
     await container.read(libraryProvider.notifier).init();
     await pumpEventQueue(times: 100);
     expect(shown, isNotEmpty);
-    expect(shown, everyElement(contains('new')));
+    // The stored list may come first (AUD-13); once shown, 'new' stays.
+    expect(shown.skipWhile((ids) => !ids.contains('new')), isNotEmpty);
+    expect(
+      shown.skipWhile((ids) => !ids.contains('new')),
+      everyElement(contains('new')),
+    );
     // The same prompt covers the photos' places (AUD-01).
     expect((asked!['androidPermission'] as Map)['mediaLocation'], isTrue);
     release.complete();
     await pumpEventQueue(times: 100);
+  });
+
+  test('the stored list shows before the albums are read (AUD-13)', () async {
+    sizes.complete(); // sizes are not the point here
+    const photos = MethodChannel('com.fluttercandies/photo_manager');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final albums = Completer<void>();
+    messenger.setMockMethodCallHandler(photos, (call) async {
+      switch (call.method) {
+        case 'requestPermissionExtend':
+          return PermissionState.authorized.index;
+        case 'getAssetPathList':
+          await albums.future;
+          return {
+            'data': [
+              {'id': 'isAll', 'name': 'Recent', 'isAll': true, 'albumType': 1},
+            ],
+          };
+        case 'getAssetCountFromPath':
+          return 1;
+      }
+      return null;
+    });
+    addTearDown(() {
+      container.dispose(); // stops the change notices over the channel
+      messenger.setMockMethodCallHandler(photos, null);
+    });
+    // More than photo_manager's first page: the albums' read must not cut it.
+    await db.upsertAll([
+      for (var i = 0; i < 150; i++)
+        MediaAssetsCompanion.insert(id: 'p$i', type: 1),
+    ]);
+    source.assets = [_a('old'), for (var i = 0; i < 150; i++) _a('p$i')];
+    final launch = container.read(libraryProvider.notifier).init();
+    await pumpEventQueue(times: 100);
+    expect(ids(), hasLength(151));
+    expect(container.read(libraryProvider).isLoading, isFalse);
+    final lengths = <int>{};
+    container.listen(
+      libraryProvider,
+      (_, next) => lengths.add(next.entries.length),
+    );
+    albums.complete();
+    await launch;
+    await pumpEventQueue(times: 100);
+    expect(container.read(libraryProvider).albums, hasLength(1));
+    expect(lengths, {151});
+  });
+
+  test('an Android album is ordered by the capture date (AUD-17)', () {
+    for (final (sort, asc) in [
+      (LibrarySort.newestFirst, false),
+      (LibrarySort.oldestFirst, true),
+    ]) {
+      final order =
+          LibraryNotifier.filterOptionFor(
+                LibrarySortFilter(sort: sort),
+                byCaptureDate: true,
+              ).toMap()['child']['orderBy']
+              as List;
+      expect(order.single['column'], contains('datetaken'));
+      expect(order.single['isAsc'], asc);
+    }
   });
 
   test('a saved copy keeps an open album at its place (AUD-08)', () async {

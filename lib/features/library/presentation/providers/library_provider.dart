@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show MethodCall;
@@ -343,15 +344,16 @@ class LibraryNotifier extends Notifier<LibraryState> {
       _changeListening = true;
     }
 
-    // Load albums (for the strip) + an immediate first page so the grid is
-    // never blank. If the index is already built, switch the grid to it now;
-    // otherwise the background sync builds it and switches when ready.
-    await _loadAlbumsAndAssets();
+    // Before the index is built, a first page read with the albums keeps the
+    // grid from being blank until the background sync switches to it.
     if (_dbMode) {
-      // The stored list lacks what was added since the last run (AUD-03).
-      await _addNewest();
+      // The stored list first: reading the albums takes longer the larger the
+      // library, over a grey grid (AUD-13). Then what was added since the last
+      // run (AUD-03).
       await _loadIndexSpine();
+      if (await _addNewest()) await _loadIndexSpine();
     }
+    await _loadAlbumsAndAssets();
     unawaited(_ensureSync());
   }
 
@@ -858,10 +860,18 @@ class LibraryNotifier extends Notifier<LibraryState> {
   /// the grid and the viewer keep their place (AUD-08); otherwise the first
   /// page of a newly chosen one.
   Future<void> _loadAlbumsAndAssets({bool keepLoaded = false}) async {
-    final gen = ++_loadGen;
+    // The index's own load shows the photos: only the albums are read here.
+    final albumsOnly = _dbMode;
+    final gen = albumsOnly ? _loadGen : ++_loadGen;
     try {
       final type = _requestType(state.filter);
-      final filterOption = _filterOptionFor(state.sortFilter);
+      final filterOption = filterOptionFor(
+        state.sortFilter,
+        // Before Android 10 the plugin reads no capture date.
+        byCaptureDate:
+            Platform.isAndroid &&
+            (int.tryParse(await PhotoManager.systemVersion()) ?? 0) >= 29,
+      );
       final paths = await PhotoManager.getAssetPathList(
         type: type,
         hasAll: true,
@@ -869,6 +879,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
         filterOption: filterOption,
       );
 
+      if (albumsOnly) {
+        if (_dbMode) state = state.copyWith(albums: paths);
+        return;
+      }
       if (gen != _loadGen) return; // a newer query's load publishes
       if (paths.isEmpty) {
         state = state.copyWith(
@@ -918,10 +932,26 @@ class LibraryNotifier extends Notifier<LibraryState> {
     }
   }
 
-  /// Build photo_manager's FilterOptionGroup from our high-level sort/filter.
+  /// photo_manager's date on Android 10 and later, as
+  /// [AssetEntity.createDateTime] has it: the capture's, else the day added.
+  static const _captureDate =
+      'CASE WHEN datetaken > 0 THEN datetaken ELSE date_added * 1000 END';
+
+  /// Build photo_manager's filter from our high-level sort/filter.
   /// Date order is supported natively; size/format are handled client-side
-  /// once the assets are loaded.
-  static FilterOptionGroup _filterOptionFor(LibrarySortFilter f) {
+  /// once the assets are loaded. Android's own createDate order is the day
+  /// added; [byCaptureDate] lists an album as the whole library is (AUD-17).
+  @visibleForTesting
+  static PMFilter filterOptionFor(
+    LibrarySortFilter f, {
+    required bool byCaptureDate,
+  }) {
+    if (byCaptureDate) {
+      return CustomFilter.sql(
+        where: '',
+        orderBy: [OrderByItem(_captureDate, f.sort == LibrarySort.oldestFirst)],
+      )..needTitle = true;
+    }
     final orders = <OrderOption>[
       OrderOption(
         type: OrderOptionType.createDate,

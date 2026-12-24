@@ -65,7 +65,10 @@ abstract final class AppTempCleanup {
     } catch (_) {}
 
     try {
-      await (clearPhotoManagerCache ?? clearPhotoManagerFiles)();
+      await (clearPhotoManagerCache ??
+          (Platform.isIOS
+              ? PhotoManager.clearFileCache
+              : clearPhotoManagerFiles))();
     } catch (_) {}
   }
 
@@ -75,7 +78,13 @@ abstract final class AppTempCleanup {
   static Future<void> clearPhotoManagerFiles({
     @visibleForTesting bool? android,
   }) async {
-    if (!(android ?? Platform.isAndroid)) return PhotoManager.clearFileCache();
+    if (!(android ?? Platform.isAndroid)) {
+      // The photos' folder alone, not with its own call: that deletes the
+      // videos too, one a running task reads among them (AUD-20).
+      final images = Directory(p.join(Directory.systemTemp.path, '.image'));
+      if (await images.exists()) await images.delete(recursive: true);
+      return;
+    }
     final dir = await temporaryDirectory();
     await for (final entity in dir.list(followLinks: false)) {
       if (entity is File && p.basename(entity.path).startsWith('pm_')) {

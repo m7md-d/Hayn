@@ -1,7 +1,9 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../app/theme/app_theme_extension.dart';
+import '../../../../core/screen/screen_channel.dart';
 import 'aspect_ratio_chips.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -95,6 +97,68 @@ class _CropCanvasState extends State<CropCanvas> {
   Offset _pan = Offset.zero;
   double _gestureStartZoom = 1.0;
   Offset _gestureBaseFocal = Offset.zero;
+
+  // The handles' areas last kept from Android's side "back" gesture (AUD-50).
+  List<Rect> _keptFromBack = const [];
+
+  /// Six areas of a handle's reach: the system takes 200 dp a side at most,
+  /// and three fit in it. None while the page moves or another covers it.
+  void _keepHandlesFromBack({required bool shown, required double dpr}) {
+    if (!mounted || _active != _CropHandle.none) return;
+    final box = context.findRenderObject();
+    final areas = <Rect>[];
+    if (shown && box is RenderBox && box.hasSize) {
+      for (final x in [_cropRect.left, _cropRect.right]) {
+        for (final y in [
+          _cropRect.top,
+          _cropRect.center.dy,
+          _cropRect.bottom,
+        ]) {
+          final at = box.localToGlobal(Offset(x, y)) * dpr;
+          areas.add(
+            Rect.fromCircle(
+              center: at,
+              radius: CropCanvas._handleHitRadius * dpr,
+            ),
+          );
+        }
+      }
+    }
+    if (listEquals(areas, _keptFromBack)) return;
+    _keptFromBack = areas;
+    ScreenChannel.excludeBack(areas);
+  }
+
+  /// The page's own slide in, and its slide under a page opened over it: the
+  /// handles are where they are drawn only once both have ended.
+  List<Animation<double>> _slides = const [];
+
+  void _onSlide(AnimationStatus status) {
+    if (!status.isAnimating && mounted) setState(() {});
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final route = ModalRoute.of(context);
+    for (final slide in _slides) {
+      slide.removeStatusListener(_onSlide);
+    }
+    _slides = [?route?.animation, ?route?.secondaryAnimation];
+    for (final slide in _slides) {
+      slide.addStatusListener(_onSlide);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final slide in _slides) {
+      slide.removeStatusListener(_onSlide);
+    }
+    if (_keptFromBack.isNotEmpty) ScreenChannel.excludeBack(const []);
+    super.dispose();
+  }
 
   Offset _toBase(Offset screen) => (screen - _pan) / _zoom;
 
@@ -367,7 +431,7 @@ class _CropCanvasState extends State<CropCanvas> {
   }
 
   void _onScaleEnd(ScaleEndDetails d) {
-    _active = _CropHandle.none;
+    setState(() => _active = _CropHandle.none); // the handles moved
   }
 
   Rect _snapMinSize(Rect r) {
@@ -499,6 +563,15 @@ class _CropCanvasState extends State<CropCanvas> {
 
   @override
   Widget build(BuildContext context) {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final shown =
+          ModalRoute.of(context)?.isCurrent != false &&
+          !_slides.any((s) => s.isAnimating);
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _keepHandlesFromBack(shown: shown, dpr: dpr),
+      );
+    }
     return LayoutBuilder(
       builder: (ctx, c) {
         final viewport = Size(c.maxWidth, c.maxHeight);

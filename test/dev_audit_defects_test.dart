@@ -1458,17 +1458,28 @@ void main() {
         if (!saveRelease.isCompleted) saveRelease.complete();
       });
       var nextId = 800;
+      Map? saveArgs;
+      List<Object?>? muxArgs;
       final videoFile = File('${tempDir.path}/rev28.mp4')
         ..writeAsBytesSync([1, 2, 3, 4]);
       messenger.setMockMethodCallHandler(photos, (call) async {
         switch (call.method) {
           case 'fetchEntityProperties':
-            return {'id': 'v28', 'type': 2, 'width': 64, 'height': 64};
+            return {
+              'id': 'v28',
+              'type': 2,
+              'width': 64,
+              'height': 64,
+              'createDt': 1620208800,
+            };
+          case 'getLatLngAndroidQ' || 'getLatLng':
+            return {'lat': 24.5, 'lng': 46.5};
           case 'getTitleAsync':
             return 'rev28.mp4';
           case 'getFullFile':
             return videoFile.path;
           case 'saveVideo':
+            saveArgs = call.arguments as Map;
             saveStarted.complete();
             await saveRelease.future;
             return {'id': 'saved-v28', 'type': 2, 'width': 64, 'height': 64};
@@ -1500,6 +1511,7 @@ void main() {
                 (call.arguments as Map)['arguments'] as List<Object?>? ??
                 const [];
             final outPath = args.isNotEmpty ? '${args.last}' : '';
+            if (outPath.endsWith('.mp4')) muxArgs = args;
             scheduleMicrotask(() async {
               if (outPath.endsWith('.m4a') || outPath.endsWith('.mp4')) {
                 await File(outPath).writeAsBytes([1, 2, 3]);
@@ -1538,6 +1550,10 @@ void main() {
 
       expect(task.irreversibleDone, isTrue);
       expect(task.outputAssetIds, contains('saved-v28'));
+      // The copy keeps the source's date (AUD-37): Android reads it from the
+      // file, iOS from the save.
+      expect(muxArgs, contains('creation_time=2021-05-05T10:00:00.000Z'));
+      expect(saveArgs!['creationDate'], 1620208800000);
     },
   );
 }

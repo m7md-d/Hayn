@@ -183,11 +183,14 @@ class TrashRepository {
   )..where((t) => t.id.equals(id))).getSingleOrNull();
 
   /// Committed (restorable) items, newest deletion first — drives the screen.
-  Future<List<TrashEntry>> listCommitted() =>
-      (_db.select(_db.trashEntries)
-            ..where((t) => t.state.equals(TrashState.committed.index))
-            ..orderBy([(t) => OrderingTerm.desc(t.deletedAtMs)]))
-          .get();
+  Future<List<TrashEntry>> listCommitted() => _committed().get();
+
+  /// [listCommitted] now, and again after each change (AUD-24).
+  Stream<List<TrashEntry>> watchCommitted() => _committed().watch();
+
+  Selectable<TrashEntry> _committed() => _db.select(_db.trashEntries)
+    ..where((t) => t.state.equals(TrashState.committed.index))
+    ..orderBy([(t) => OrderingTerm.desc(t.deletedAtMs)]);
 
   /// Leftover `pending` rows = a replacement interrupted mid-transaction.
   Future<List<TrashEntry>> listPending() => (_db.select(

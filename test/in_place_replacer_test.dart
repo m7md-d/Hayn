@@ -368,6 +368,22 @@ void main() {
       expect(File(path).existsSync(), isFalse);
     });
 
+    test('the list follows the trash; Empty takes what it shows', () async {
+      expect(c.read(trashProvider), isEmpty);
+      await pumpEventQueue();
+      final path = await entry(); // a batch replaced a photo meanwhile
+      final notifier = c.read(trashProvider.notifier);
+      // Not on the screen yet: it is not emptied (AUD-24).
+      await notifier.emptyAll();
+      expect(File(path).existsSync(), isTrue);
+      await pumpEventQueue();
+      expect(c.read(trashProvider).single.id, 't1');
+      await notifier.emptyAll();
+      await pumpEventQueue();
+      expect(c.read(trashProvider), isEmpty);
+      expect(File(path).existsSync(), isFalse);
+    });
+
     test('a declined write keeps the entry', () async {
       await entry();
       TrashNotifier.writeBack =

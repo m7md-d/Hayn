@@ -11,6 +11,7 @@ import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../core/isolates/task_progress.dart';
+import '../../../core/screen/screen_channel.dart';
 import '../../../core/storage/app_temp_cleanup.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
@@ -149,6 +150,7 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
     // (N4): every other ending, a screen closed mid-way included, deletes
     // them once the engine and FFmpeg have closed them.
     var handedOver = false;
+    ScreenChannel.keepOn(task);
     try {
       await for (final event in task.run()) {
         if (!mounted) return;
@@ -196,6 +198,7 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
       final l = AppLocalizations.of(context);
       HaynSnack.error(context, l.audioFailed);
     } finally {
+      ScreenChannel.release(task);
       if (!handedOver) await task.cleanup();
       if (!mounted) await _cleanupPickedAudio();
     }

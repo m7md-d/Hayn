@@ -88,6 +88,13 @@ class FfmpegRun {
 }
 
 abstract final class FfmpegRunner {
+  /// Output options for a copy of a video taken at [at]: FFmpeg drops the
+  /// date, and Android's gallery reads it from the file alone (AUD-37). The
+  /// place goes along by itself.
+  static List<String> takenAt(DateTime? at) => at == null
+      ? const []
+      : ['-metadata', 'creation_time=${at.toUtc().toIso8601String()}'];
+
   /// Run FFmpeg with [args]. [onProgress] receives the processed media time in
   /// milliseconds (pair it with the clip duration for a 0–1 bar). The returned
   /// [FfmpegRun] exposes success + cancellation. Never throws — a failed launch

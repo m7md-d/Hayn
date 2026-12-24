@@ -4,9 +4,13 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.Intent
 import android.content.IntentSender
+import android.graphics.Rect
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.view.View
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -157,6 +161,30 @@ class MainActivity : FlutterActivity() {
                     "progress" -> result.success(VideoCompressor.progress(call.argument<String>("id") ?: ""))
                     "cancel" -> {
                         VideoCompressor.cancel(call.argument<String>("id") ?: "")
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hayn/screen")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    // The screen stays on while tasks run (AUD-33).
+                    "keepOn" -> {
+                        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                        if (call.arguments == true) window.addFlags(flag) else window.clearFlags(flag)
+                        result.success(null)
+                    }
+                    // The crop handles at the screen's sides are not "back" (AUD-50).
+                    "excludeBack" -> {
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            findViewById<View>(FLUTTER_VIEW_ID)?.systemGestureExclusionRects =
+                                (call.arguments as List<*>).chunked(4) { r ->
+                                    val (l, t, right, b) = r.map { (it as Number).toInt() }
+                                    Rect(l, t, right, b)
+                                }
+                        }
                         result.success(null)
                     }
                     else -> result.notImplemented()
