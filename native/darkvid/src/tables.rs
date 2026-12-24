@@ -51,6 +51,9 @@ pub struct Tables {
     /// Apple `csgm` boxes that did not decode and are not carried (each a
     /// playback hint, not needed to decode; see `parse_csgm`).
     pub dropped_groups: u32,
+    /// Uncompressed audio (AUD-43): the size of one sample. Each of `samples`
+    /// is then up to `PCM_ROW` of them stored together, a tick long each.
+    pub pcm: Option<u32>,
 }
 
 /// Rows one file may take: every track, grouping and fragment together (V2).
@@ -59,6 +62,35 @@ pub struct Tables {
 /// second: some 9.8 hours at 60 fps, 2.9 hours at 240 fps (user decision,
 /// 2026-12-19).
 pub(crate) const MAX_SAMPLES: u64 = 8_000_000;
+
+/// Samples of uncompressed audio in one row. It has one a tick, 48,000 a
+/// second: a row each filled `MAX_SAMPLES` in 166 seconds (AUD-43). About as
+/// long as an AAC packet, so a trim keeps as little extra.
+const PCM_ROW: u32 = 1024;
+
+/// The sample size of a table of uncompressed audio that says nothing of
+/// single samples: one of these formats, all of one size and a tick long.
+fn pcm_size(stbl: &Node) -> Option<u32> {
+    const FORMATS: [&[u8; 4]; 13] = [
+        b"sowt", b"twos", b"lpcm", b"ipcm", b"fpcm", b"in24", b"in32", b"fl32", b"fl64", b"raw ",
+        b"NONE", b"ulaw", b"alaw",
+    ];
+    const PER_SAMPLE: [&[u8; 4]; 6] = [b"ctts", b"stss", b"stps", b"sdtp", b"sbgp", b"csgm"];
+    let p = |t: &[u8; 4]| stbl.child(t).and_then(Node::payload);
+    let stsd = p(b"stsd")?;
+    if u32_at(stsd, 4)? != 1 || !FORMATS.iter().any(|f| stsd.get(12..16) == Some(&f[..])) {
+        return None;
+    }
+    if PER_SAMPLE.iter().any(|t| stbl.child(t).is_some()) {
+        return None;
+    }
+    let stts = p(b"stts")?;
+    let n = count(stts, 4, 8, "stts").ok()?;
+    if (0..n).any(|e| u32_at(stts, 12 + e * 8) != Some(1)) {
+        return None;
+    }
+    u32_at(p(b"stsz")?, 4).filter(|s| (1..=1 << 16).contains(s))
+}
 
 fn bad(why: &'static str) -> Error {
     Error::Malformed(why)
@@ -254,8 +286,17 @@ fn walk(
     // Durations (stts): counted before anything per sample.
     let stts = p(b"stts").ok_or(bad("stts"))?;
     let mut durs = Runs::new(stts, 8, count(stts, 4, 8, "stts")?);
-    let total = durs.total(MAX_SAMPLES, "stts")? as usize;
-    spend(budget, total as u64)?;
+    // Never for the frame index: it takes 8 bytes a sample.
+    let pcm = if times.is_none() {
+        pcm_size(stbl)
+    } else {
+        None
+    };
+    let most = pcm.map_or(MAX_SAMPLES, |_| u32::MAX as u64);
+    let total = durs.total(most, "stts")? as usize;
+    if pcm.is_none() {
+        spend(budget, total as u64)?;
+    }
     if let Some(t) = times.as_deref_mut() {
         t.reserve_exact(total);
     }
@@ -292,7 +333,7 @@ fn walk(
 
     // Sync samples (stss); absent means every sample is one.
     let had_stss = p(b"stss").is_some();
-    let mut sync = if build {
+    let mut sync = if build && pcm.is_none() {
         vec![!had_stss; total]
     } else {
         Vec::new()
@@ -360,9 +401,15 @@ fn walk(
         })
         .collect();
 
+    let mut rows = total;
+    if pcm.is_some() {
+        // Every chunk may end in a row that is not full.
+        rows = total / PCM_ROW as usize + offsets.len();
+        spend(budget, rows as u64)?;
+    }
     let mut samples = Vec::new();
     if build {
-        samples.reserve_exact(total);
+        samples.reserve_exact(rows);
     }
     let mut facts = Facts {
         unknown_boxes,
@@ -381,11 +428,18 @@ fn walk(
         for chunk in first..=last {
             let base = *offsets.get(chunk as usize - 1).ok_or(bad("stsc chunk"))?;
             let mut off = base;
-            for _ in 0..per {
+            let mut left = per;
+            while left > 0 {
                 if i == total {
                     break 'chunks;
                 }
-                let (size, dur) = (size(i), durs.next().ok_or(bad("stts"))?);
+                let (n, size, dur) = match pcm {
+                    Some(one) => {
+                        let n = left.min(PCM_ROW).min((total - i) as u32);
+                        (n, n * one, n)
+                    }
+                    None => (1, size(i), durs.next().ok_or(bad("stts"))?),
+                };
                 let cto = ctos.as_mut().and_then(Runs::next).unwrap_or(0) as i32 as i64;
                 facts.add(dts, dur, cto, size);
                 if let Some(t) = times.as_deref_mut() {
@@ -398,7 +452,7 @@ fn walk(
                         dts,
                         dur,
                         cto,
-                        sync: sync[i],
+                        sync: pcm.is_some() || sync[i],
                         chunk: chunk - 1,
                         sdi,
                     });
@@ -407,7 +461,8 @@ fn walk(
                     .checked_add(size as u64)
                     .ok_or(bad("stco/co64 offset"))?;
                 dts += dur as i64;
-                i += 1;
+                i += n as usize;
+                left -= n;
             }
         }
     }
@@ -476,6 +531,7 @@ fn walk(
             partial_sync,
             groupings,
             dropped_groups,
+            pcm,
         },
         facts,
     ))
@@ -578,8 +634,16 @@ pub fn write(stbl: &mut Node, t: &Tables, keep: &[usize], sizes: &[u32], chunks:
     let mut out = Vec::new();
     let sample = |i: usize| &t.samples[keep[i]];
 
+    // Uncompressed audio: how many samples its rows hold.
+    let pcm = t
+        .pcm
+        .map(|one| (one, sizes.iter().map(|s| s / one).sum::<u32>()));
+
     let mut stts = Vec::new();
-    let r = runs((0..keep.len()).map(|i| sample(i).dur));
+    let r = match pcm {
+        Some((_, n)) => vec![(n, 1)],
+        None => runs((0..keep.len()).map(|i| sample(i).dur)),
+    };
     stts.extend_from_slice(&(r.len() as u32).to_be_bytes());
     for (c, d) in &r {
         stts.extend_from_slice(&c.to_be_bytes());
@@ -611,11 +675,14 @@ pub fn write(stbl: &mut Node, t: &Tables, keep: &[usize], sizes: &[u32], chunks:
         fullbox(0, &b)
     });
 
-    let mut stsz = 0u32.to_be_bytes().to_vec();
-    stsz.extend_from_slice(&(keep.len() as u32).to_be_bytes());
-    sizes
-        .iter()
-        .for_each(|s| stsz.extend_from_slice(&s.to_be_bytes()));
+    let (one, n) = pcm.unwrap_or((0, keep.len() as u32));
+    let mut stsz = one.to_be_bytes().to_vec();
+    stsz.extend_from_slice(&n.to_be_bytes());
+    if one == 0 {
+        sizes
+            .iter()
+            .for_each(|s| stsz.extend_from_slice(&s.to_be_bytes()));
+    }
 
     let mut stsc_runs: Vec<(u32, u32, u32)> = Vec::new();
     for (i, c) in chunks.iter().enumerate() {
@@ -832,6 +899,67 @@ mod budget_tests {
             facts(&stbl(1, 1, vec![]), &mut budget).err(),
             Some(Error::TooLarge)
         );
+    }
+
+    #[test]
+    fn uncompressed_audio_takes_a_row_for_many_samples() {
+        // AUD-43: ten minutes at 48 kHz, stored 1601 samples a chunk, in one
+        // `stts` run and a fixed size. The last chunk is cut short.
+        let (per, chunks, total) = (1601u32, 18_000u32, 28_800_000u32);
+        let table = |total: u32, format: &[u8; 4], extra: Vec<Node>| {
+            let entry = [&be(&[1, 16])[..], format, &[0; 8]].concat();
+            let offsets: Vec<u32> = (0..chunks).map(|c| c * 10_000).collect();
+            let mut kids = vec![
+                Node::data(b"stsd", full(&entry)),
+                Node::data(b"stts", full(&be(&[1, total, 1]))),
+                Node::data(b"stsz", full(&be(&[4, total]))),
+                Node::data(b"stsc", full(&be(&[1, 1, per, 1]))),
+                Node::data(b"stco", full(&[be(&[chunks]), be(&offsets)].concat())),
+            ];
+            kids.extend(extra);
+            Node::container(b"stbl", kids)
+        };
+        let sound = table(total, b"sowt", vec![]);
+        let mut budget = MAX_SAMPLES;
+        let t = read(&sound, &mut budget).unwrap();
+        assert_eq!(t.pcm, Some(4));
+        assert!(MAX_SAMPLES - budget < 50_000);
+        let first: Vec<_> = t.samples[..3].iter().map(|s| (s.dts, s.dur)).collect();
+        assert_eq!(first, [(0, 1024), (1024, 577), (1601, 1024)]);
+        assert_eq!((t.samples[1].offset, t.samples[1].size), (4096, 577 * 4));
+        let f = facts(&sound, &mut { MAX_SAMPLES }).unwrap();
+        assert_eq!(f, Facts::of(&t.samples));
+        assert_eq!((f.end(), f.size_sum), (total as i64, total as u64 * 4));
+
+        // Written back: samples again, not rows.
+        let mut out = sound.clone();
+        let chunk = |offset, samples| OutChunk {
+            offset,
+            samples,
+            sdi: 1,
+        };
+        let sizes = [577 * 4, 1024 * 4];
+        write(
+            &mut out,
+            &t,
+            &[1, 2],
+            &sizes,
+            &[chunk(0, 577), chunk(2308, 1024)],
+        );
+        let p = |b: &[u8; 4]| out.child(b).unwrap().payload().unwrap()[4..].to_vec();
+        assert_eq!(p(b"stts"), be(&[1, 1601, 1]));
+        assert_eq!(p(b"stsz"), be(&[4, 1601]));
+
+        // Another format, or a table about single samples, keeps its rows.
+        for odd in [
+            table(total, b"mp4a", vec![]),
+            table(total, b"sowt", vec![Node::data(b"stss", full(&be(&[0])))]),
+        ] {
+            assert!(facts(&odd, &mut { MAX_SAMPLES }).is_err());
+        }
+        // Counts the chunks cannot hold are refused, not allocated.
+        let lying = table(u32::MAX, b"sowt", vec![]);
+        assert!(read(&lying, &mut { MAX_SAMPLES }).is_err());
     }
 
     #[test]

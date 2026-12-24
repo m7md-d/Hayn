@@ -70,6 +70,13 @@ Future<void> requireSdrSequence(Uint8List bytes) async {
   }
 }
 
+/// How long a frame is shown: one of no duration for 100 ms, as browsers do
+/// (AUD-46).
+Duration shownDuration(Duration frame) =>
+    frame < const Duration(milliseconds: 1)
+    ? const Duration(milliseconds: 100)
+    : frame;
+
 /// Reads composited display frames, including disposal, transparency and delay.
 Future<ui.Codec> openImageSequence(Uint8List bytes, {int? maxEdge}) async {
   if (ImageProbe.sniff(bytes) == SniffedFormat.avif) {

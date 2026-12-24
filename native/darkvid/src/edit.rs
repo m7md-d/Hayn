@@ -1795,9 +1795,14 @@ pub fn edit<R: Read + Seek, W: Write>(
                 continue;
             };
             let first = if t.is_video() {
-                (0..=dmin)
-                    .rev()
-                    .find(|&i| s[i].sync)
+                // Frames shown before a sync sample but stored after it (an
+                // open GOP's) are decoded from the one before: starting at
+                // theirs lost them (AUD-44).
+                let shown = needed.iter().map(|&i| s[i].pts()).min().unwrap();
+                let syncs = || (0..=dmin).rev().filter(|&i| s[i].sync);
+                syncs()
+                    .find(|&i| s[i].pts() <= shown)
+                    .or_else(|| syncs().next())
                     .ok_or(Error::Malformed("no sync sample"))?
             } else if &t.handler == b"soun" {
                 // One packet of pre-roll: AAC decodes a frame from the overlap
@@ -2052,11 +2057,13 @@ pub fn edit<R: Read + Seek, W: Write>(
         let mut chunks: Vec<Vec<OutChunk>> = vec![Vec::new(); kept.len()];
         let mut off = base;
         for r in &runs {
-            let s = &tracks[kept[r.kept].track].tables.samples;
+            let t = &tracks[kept[r.kept].track].tables;
             chunks[r.kept].push(OutChunk {
                 offset: off,
-                samples: r.count as u32,
-                sdi: s[kept[r.kept].samples[r.first]].sdi,
+                samples: t
+                    .pcm
+                    .map_or(r.count as u32, |one| (r.bytes / one as u64) as u32),
+                sdi: t.samples[kept[r.kept].samples[r.first]].sdi,
             });
             off += r.bytes;
         }
@@ -2250,6 +2257,7 @@ mod tail_tests {
                 partial_sync: None,
                 groupings: Vec::new(),
                 dropped_groups: 0,
+                pcm: None,
             },
             facts: tables::Facts::default(),
         };

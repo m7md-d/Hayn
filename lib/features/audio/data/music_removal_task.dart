@@ -142,6 +142,13 @@ class MusicRemovalTask extends MediaTask {
   // Bounded peak memory estimate (~80 MiB regardless of track duration).
   static const int _memoryEstimateBytes = 80 * 1024 * 1024;
 
+  /// The native engine runs one removal at a time. The others wait for it
+  /// here, not holding [HeavyWork]'s places from the photo work (AUD-41).
+  static final _engineTurn = HeavyWork(
+    memory: () async => null,
+    maxConcurrent: 1,
+  );
+
   final HeavyWorkTicket _ticket = HeavyWorkTicket();
   FfmpegRun? _ffmpegRun;
 
@@ -222,8 +229,9 @@ class MusicRemovalTask extends MediaTask {
     final controller = StreamController<TaskEvent>();
     late MusicRemovalNativeResult nativeResult;
 
-    final worker = _worker = HeavyWork.instance.run<MusicRemovalNativeResult>(
+    Future<MusicRemovalNativeResult> remove() => HeavyWork.instance.run(
       estimateBytes: _memoryEstimateBytes,
+      ticket: _ticket.child(),
       body: () async {
         final clock = Stopwatch()..start();
         ({double progress, Duration elapsed})? firstChunk;
@@ -284,7 +292,11 @@ class MusicRemovalTask extends MediaTask {
           poller.cancel();
         }
       },
+    );
+    final worker = _worker = _engineTurn.run(
+      estimateBytes: 0,
       ticket: _ticket,
+      body: remove,
     );
 
     // Bridge polled progress events onto the MediaTask stream while worker runs.

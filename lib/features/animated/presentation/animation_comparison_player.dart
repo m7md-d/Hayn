@@ -192,16 +192,10 @@ class AnimationComparisonPlayer extends ChangeNotifier {
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
   }
 
-  /// When each frame ends within one play. A zero duration still shows its
-  /// frame, for a millisecond.
+  /// When each frame ends within one play.
   static List<Duration> _cumulative(List<Duration> durations) {
     var at = Duration.zero;
-    return [
-      for (final d in durations)
-        at += d < const Duration(milliseconds: 1)
-            ? const Duration(milliseconds: 1)
-            : d,
-    ];
+    return [for (final d in durations) at += shownDuration(d)];
   }
 
   final ComparisonFrames frames;

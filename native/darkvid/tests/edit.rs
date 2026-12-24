@@ -292,6 +292,44 @@ fn trim_keeps_the_gop_and_hides_it_with_the_edit_list() {
 }
 
 #[test]
+fn trim_before_an_open_gop_keeps_the_frames_that_lead_it() {
+    // AUD-44: the frames shown just before a keyframe are stored after it and
+    // need the GOP before. AUD-43: the sound is PCM.
+    let src = fixture("video_x265_opengop_pcm.mov");
+    let m_in = moov(&src);
+    let t_in = samples(video(&m_in));
+    let key = (1..).find(|&i| t_in.samples[i].sync).unwrap();
+    let shown = |i: usize| t_in.samples[i].pts() - elst(video(&m_in))[0].1;
+    assert!(shown(key + 1) < shown(key), "a frame leads the keyframe");
+    let ts = mdhd_ts(video(&m_in)) as i64;
+    for (at, first) in [(shown(key + 1), 0), (shown(key), key)] {
+        let start = (at * 1_000_000 + ts - 1) / ts;
+        let (out, _) = run(
+            &src,
+            &EditPlan {
+                trim: Some((start, 2_500_000)),
+                crop: None,
+                cover: None,
+            },
+        );
+        let m = moov(&out);
+        let kept = samples(video(&m));
+        assert_eq!(
+            sample_bytes(&out, &kept.samples[0]),
+            sample_bytes(&src, &t_in.samples[first]),
+        );
+        let sound = traks(&m)
+            .into_iter()
+            .find(|t| &handler(t) == b"soun")
+            .unwrap();
+        let (rows, edit) = (samples(sound), elst(sound));
+        assert_eq!(rows.pcm, Some(2));
+        let kept: i64 = rows.samples.iter().map(|s| s.dur as i64).sum();
+        assert!(edit[0].1 < 2048 && kept - edit[0].1 >= (2_500_000 - start) * 8 / 1000);
+    }
+}
+
+#[test]
 fn trim_end_is_exact_and_durations_match() {
     let src = fixture("video_x264_bf.mp4");
     let (out, report) = run(

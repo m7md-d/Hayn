@@ -318,7 +318,10 @@ class PhotoAnimationTask extends MediaTask {
               width = frame.image.width;
               height = frame.image.height;
               timeline.add(
-                PhotoFrame(sourceAssetId, frame.duration.inMilliseconds),
+                PhotoFrame(
+                  sourceAssetId,
+                  shownDuration(frame.duration).inMilliseconds,
+                ),
               );
               final data = await frame.image.toByteData(
                 format: format == PhotoFormat.avif
@@ -498,11 +501,9 @@ class PhotoAnimationTask extends MediaTask {
   }
 
   void _setVideoPlan(int width, int height, int frames) {
-    final delayMs = (1000 / _video!.fps).round();
+    final delays = videoFrameDelays(_video!.fps, frames, format);
     _plan = PhotoAnimation(
-      frames: [
-        for (var i = 0; i < frames; i++) PhotoFrame(sourceAssetId, delayMs),
-      ],
+      frames: [for (final ms in delays) PhotoFrame(sourceAssetId, ms)],
       format: format,
       width: width,
       height: height,
@@ -580,14 +581,15 @@ class PhotoAnimationTask extends MediaTask {
       case PhotoFormat.gif when _video != null:
         // One FFmpeg command from the video, as the frames' PNGs gave before
         // (M1): the same conversion (the PNG encoder's formats), the same
-        // palette for each frame as it comes, each frame the plan's delay.
+        // palette for each frame as it comes, each frame at the plan's time
+        // (videoFrameDelays).
         final (input, filters) = _videoGraph();
-        final delayCs = timeline.delays.first ~/ 10;
+        final fps = _video.fps;
         await _ffmpeg([
           '-y',
           ...input.where((a) => a != '-map' && a != '0:V:0'),
           '-filter_complex',
-          '[0:V:0]$filters,format=$_pngFormats,settb=1/100,setpts=N*$delayCs,'
+          '[0:V:0]$filters,format=$_pngFormats,settb=1/100,setpts=round(N*100/$fps),'
               'split[a][b];[a]palettegen=stats_mode=single[p];'
               '[b][p]paletteuse=new=1',
           '-fps_mode',
@@ -597,7 +599,7 @@ class PhotoAnimationTask extends MediaTask {
           '-loop',
           '0',
           '-final_delay',
-          '$delayCs',
+          '${timeline.delays.first ~/ 10}',
           out.path,
         ]);
         final made = await _factsOf(out.path);
@@ -865,6 +867,20 @@ class PhotoAnimationTask extends MediaTask {
     if (dir != null && await dir.exists()) await dir.delete(recursive: true);
     await VideoSource.release(_video?.input);
   }
+}
+
+/// Milliseconds each of a video's [frames] is shown at [fps]. GIF counts in
+/// centiseconds, so 15 fps alternates 70 and 60 ms: 70 for all ran 5% slow
+/// (AUD-46). The last frame has the first's, known before the frames are
+/// counted. AVIF's encoder takes one delay for all.
+@visibleForTesting
+List<int> videoFrameDelays(int fps, int frames, PhotoFormat format) {
+  final step = format == PhotoFormat.gif ? 10 : 1;
+  int at(int i) => (i * 1000 / (fps * step)).round() * step;
+  return [
+    for (var i = 0; i < frames; i++)
+      format == PhotoFormat.avif || i == frames - 1 ? at(1) : at(i + 1) - at(i),
+  ];
 }
 
 String _frameExtension(PhotoFormat format) => switch (format) {

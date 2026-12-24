@@ -26,9 +26,7 @@ use crate::engine::error::{DarkError, Result};
 /// Strip EXIF + XMP items. `policy` is accepted for interface symmetry but ICC/
 /// orientation don't apply to item-level surgery (see module docs).
 pub fn strip(b: &[u8], _policy: StripPolicy) -> Result<Vec<u8>> {
-    if !items_only(b) {
-        return Err(DarkError::UnsupportedFormat);
-    }
+    let b = without_samsung_boxes(b).ok_or(DarkError::UnsupportedFormat)?;
     strip_inner(b).ok_or(DarkError::UnsupportedFormat)
 }
 
@@ -37,39 +35,41 @@ pub fn strip(b: &[u8], _policy: StripPolicy) -> Result<Vec<u8>> {
 /// offsets and its own `udta` metadata, and a top-level `uuid` can carry XMP
 /// (ExifTool writes GPS there): rebuilding `meta`/`mdat` would leave that
 /// metadata behind or the samples misplaced, so such files are not stripped
-/// (Hayn IMG-31). Malformed box sizes also answer false.
+/// (Hayn IMG-31). Malformed box sizes also answer false. What a Samsung phone
+/// adds after the image does not count: [`strip`] drops it.
 pub fn items_only(b: &[u8]) -> bool {
+    without_samsung_boxes(b).is_some()
+}
+
+/// `b` without the boxes a Samsung phone writes after the image (Hayn
+/// AUD-45): `mpvd`, a Motion Photo's video, and `sefd`, its own metadata.
+/// Both go with the rest, as the same data after a JPEG does (IMG-32). None
+/// when any other box is outside item surgery ([`items_only`]).
+fn without_samsung_boxes(b: &[u8]) -> Option<&[u8]> {
     let mut i = 0usize;
+    let mut image_end = None;
     while i < b.len() {
-        let Some(head) = b.get(i..i + 8) else {
-            return false;
-        };
+        let head = b.get(i..i + 8)?;
         let size32 = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         let size = match size32 {
             0 => b.len() - i,
-            1 => match b.get(i + 8..i + 16) {
-                Some(s) => {
-                    match usize::try_from(u64::from_be_bytes(s.try_into().unwrap_or([0; 8]))) {
-                        Ok(v) => v,
-                        Err(_) => return false,
-                    }
-                }
-                None => return false,
-            },
+            1 => {
+                let s = b.get(i + 8..i + 16)?;
+                usize::try_from(u64::from_be_bytes(s.try_into().ok()?)).ok()?
+            }
             n => n,
         };
         if size < 8 {
-            return false;
+            return None;
         }
-        if !matches!(&head[4..8], b"ftyp" | b"meta" | b"mdat" | b"free" | b"skip") {
-            return false;
+        match &head[4..8] {
+            b"mpvd" | b"sefd" => image_end = image_end.or(Some(i)),
+            b"ftyp" | b"meta" | b"mdat" | b"free" | b"skip" if image_end.is_none() => {}
+            _ => return None,
         }
-        match i.checked_add(size) {
-            Some(n) if n <= b.len() => i = n,
-            _ => return false,
-        }
+        i = i.checked_add(size).filter(|&n| n <= b.len())?;
     }
-    true
+    Some(&b[..image_end.unwrap_or(b.len())])
 }
 
 /// Raw EXIF (TIFF block) + XMP packet extracted from an ISOBMFF image.
@@ -3037,6 +3037,27 @@ mod tests {
         assert!(!contains(&out, b"GPS-secret"), "EXIF stripped");
         assert!(contains(&out, b"GAINMAP-PIXELS"), "gain-map payload kept");
         assert!(has_gainmap(&out), "gain-map item survives the strip");
+    }
+
+    #[test]
+    fn strips_a_samsung_photo_with_its_own_boxes_after_the_image() {
+        // AUD-45: refused for the boxes a Galaxy writes after the image.
+        let image = sample_heif(b"AV01", b"II*\0GPSLOCATION");
+        let boxes = [
+            wrap_box(b"mpvd", b"VIDEO WITH ITS PLACE"),
+            wrap_box(b"sefd", b"Image_UTC_Data"),
+        ]
+        .concat();
+        let samsung = [&image[..], &boxes].concat();
+        let clean = strip(&image, StripPolicy::default()).unwrap();
+        assert_eq!(strip(&samsung, StripPolicy::default()).unwrap(), clean);
+        assert!(items_only(&samsung));
+        // Image data after them, or a box of another kind, is still refused.
+        for after in [wrap_box(b"mdat", b"x"), wrap_box(b"uuid", &[0; 16])] {
+            let odd = [&samsung[..], &after].concat();
+            assert!(strip(&odd, StripPolicy::default()).is_err());
+            assert!(!items_only(&odd));
+        }
     }
 
     #[test]

@@ -97,6 +97,46 @@ void main() {
   );
 
   test(
+    'a second removal waits without a place from the photos (AUD-41)',
+    () async {
+      final src = File('${tmpDir.path}/song.m4a')..writeAsBytesSync([1]);
+      final running = <String>[];
+      final release = Completer<void>();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method != 'process') return 0.0;
+            running.add((call.arguments as Map)['id'] as String);
+            await release.future;
+            throw PlatformException(code: 'process');
+          });
+      MusicRemovalTask removal() => MusicRemovalTask(
+        input: MusicRemovalInput.audioFile(audioFilePath: src.path),
+        saveToGallery: false,
+      );
+      final tasks = [removal(), removal(), removal()];
+      final ends = [
+        for (final task in tasks)
+          task.run().drain<void>().then((_) => true, onError: (_) => false),
+      ];
+      while (running.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      var photo = false;
+      await HeavyWork.instance
+          .run(estimateBytes: 0, body: () async => photo = true)
+          .timeout(const Duration(seconds: 2), onTimeout: () => false);
+      expect(photo, isTrue, reason: 'one place is left for a photo');
+      expect(running, [tasks[0].id]);
+
+      // One cancelled while it waits never starts; the next takes its turn.
+      await tasks[1].cancel();
+      release.complete();
+      await Future.wait(ends);
+      expect(running, [tasks[0].id, tasks[2].id]);
+    },
+  );
+
+  test(
     'MusicRemovalTask succeeds for audio file and returns result metrics',
     () async {
       final src = File('${tmpDir.path}/sample.m4a');

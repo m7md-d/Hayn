@@ -6,6 +6,8 @@
 #   video_x264_bf.mp4      x264 with B-frames (composition offsets), MP4.
 #   video_vt_hevc_rot90.mov  VideoToolbox HEVC in a MOV turned 90° (as an
 #                            iPhone writes portrait video). macOS only.
+#   video_x265_opengop_pcm.mov  x265 with open GOPs (frames shown before a
+#                            keyframe but stored after it) and PCM audio.
 # Usage: make_fixtures.sh <out-dir>
 set -euo pipefail
 OUT="${1:?out dir}"; mkdir -p "$OUT"
@@ -15,6 +17,11 @@ AUD="sine=frequency=440:sample_rate=48000:duration=3"
 ffmpeg -hide_banner -loglevel error -y -f lavfi -i "$SRC" -f lavfi -i "$AUD" \
   -c:v libx264 -g 30 -keyint_min 30 -sc_threshold 0 -bf 3 -crf 30 -tag:v avc1 \
   -c:a aac -b:a 32k -map_metadata -1 -fflags +bitexact "$OUT/video_x264_bf.mp4"
+ffmpeg -hide_banner -loglevel error -y -f lavfi -i "$SRC" \
+  -f lavfi -i "sine=frequency=440:sample_rate=8000:duration=3" \
+  -c:v libx265 -crf 34 -tag:v hvc1 -c:a pcm_s16le \
+  -x265-params "log-level=error:open-gop=1:keyint=30:min-keyint=30:bframes=4:scenecut=0" \
+  -map_metadata -1 -fflags +bitexact "$OUT/video_x265_opengop_pcm.mov"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 ffmpeg -hide_banner -loglevel error -y -f lavfi -i "$SRC" -f lavfi -i "$AUD" \
   -c:v hevc_videotoolbox -g 30 -q:v 40 -tag:v hvc1 -c:a aac -b:a 32k \
