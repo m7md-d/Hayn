@@ -519,14 +519,6 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get advancedStillAvif => 'قوة ضغط صور AVIF الثابتة';
-
-  @override
-  String advancedStillAvifHint(String time, String size) {
-    return 'مثال، صورة 11 ميقابكسل: $time ث، $size';
-  }
-
-  @override
   String get advancedAvifDefault => 'الافتراضي';
 
   @override

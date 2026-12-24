@@ -968,18 +968,6 @@ abstract class AppLocalizations {
   /// **'Example, 20 frames at 720p: {time} s, {size}'**
   String advancedSmallAvifHint(String time, String size);
 
-  /// No description provided for @advancedStillAvif.
-  ///
-  /// In en, this message translates to:
-  /// **'Still AVIF compression strength'**
-  String get advancedStillAvif;
-
-  /// No description provided for @advancedStillAvifHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Example, an 11-megapixel photo: {time} s, {size}'**
-  String advancedStillAvifHint(String time, String size);
-
   /// No description provided for @advancedAvifDefault.
   ///
   /// In en, this message translates to:

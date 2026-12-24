@@ -505,14 +505,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get advancedStillAvif => 'Still AVIF compression strength';
-
-  @override
-  String advancedStillAvifHint(String time, String size) {
-    return 'Example, an 11-megapixel photo: $time s, $size';
-  }
-
-  @override
   String get advancedAvifDefault => 'default';
 
   @override

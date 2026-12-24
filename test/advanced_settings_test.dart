@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/haptics_gate.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
-import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/features/settings/presentation/advanced_settings_screen.dart';
 import 'package:hayn/features/settings/presentation/toolbar_settings_screen.dart';
 import 'package:hayn/features/settings/providers/advanced_preferences.dart';
@@ -84,7 +83,6 @@ void main() {
         largeUpscale: true,
         photoModelVideo: true,
         smallAvif: 2,
-        stillAvif: 2,
         haptics: false,
       );
       final read = AdvancedSettings.decode(settings.encode());
@@ -99,14 +97,14 @@ void main() {
       expect(read.largeUpscale, isTrue);
       expect(read.photoModelVideo, isTrue);
       expect(read.smallAvif, 2);
-      expect(read.stillAvif, 2);
       expect(read.haptics, isFalse);
 
       for (final raw in [
         null,
         'not json',
         '[]',
-        '{"barSlots": 9, "smallAvif": true, "stillAvif": 3}',
+        '{"barSlots": 9, "smallAvif": true}',
+        '{"smallAvif": 3}',
       ]) {
         final fallback = AdvancedSettings.decode(raw);
         expect(fallback.barSlots, 4, reason: raw);
@@ -115,7 +113,6 @@ void main() {
         expect(fallback.smallDimensions, isFalse, reason: raw);
         expect(fallback.haptics, isTrue, reason: raw);
         expect(fallback.smallAvif, 0, reason: raw);
-        expect(fallback.stillAvif, 1, reason: raw);
       }
     });
   });
@@ -140,14 +137,9 @@ void main() {
     WidgetTester tester,
     Widget child, {
     double? pace = 1,
-    double? strongestPace = 1,
   }) async {
     final state = ProviderContainer(
-      overrides: [
-        avifPaceProvider.overrideWith(
-          (ref, of) async => of.strongest ? strongestPace : pace,
-        ),
-      ],
+      overrides: [avifPaceProvider.overrideWith((ref) async => pace)],
     );
     addTearDown(state.dispose);
     await tester.pumpWidget(
@@ -445,18 +437,18 @@ void main() {
     expect((await AdvancedSettings.load()).haptics, isFalse);
   });
 
-  testWidgets('the AVIF sliders save each level and say what it costs', (
+  testWidgets('the AVIF slider saves each level and says what it costs', (
     tester,
   ) async {
-    addTearDown(() => DarkLibCore.stillAvif = 1);
     final state = await pump(tester, const AdvancedSettingsScreen());
     final l = AppLocalizations.of(
       tester.element(find.byType(AdvancedSettingsScreen)),
     );
     String one(String value) => '\u2066$value\u2069';
     String to(String from, String after) => '${one(from)} ← ${one(after)}';
-    final sliders = find.byType(Slider);
-    expect(sliders, findsNWidgets(2));
+    // Still AVIF has none: its levels came out the same (IMG-74).
+    final slider = find.byType(Slider);
+    expect(slider, findsOne);
     // Untouched: the usual cost alone, nothing to compare it with.
     expect(
       find.text(
@@ -465,16 +457,9 @@ void main() {
       ),
       findsOne,
     );
-    expect(
-      find.text(
-        '${l.advancedStillAvifHint(one('0.9'), one('235 KB'))} '
-        '(${l.advancedAvifDefault})',
-      ),
-      findsOne,
-    );
 
     // A tap in the middle is the middle strength.
-    await tester.tap(sliders.first);
+    await tester.tap(slider);
     await tester.pumpAndSettle();
     expect(
       find.text(
@@ -485,74 +470,55 @@ void main() {
 
     final notifier = state.read(advancedSettingsProvider.notifier);
     await notifier.setSmallAvif(2);
-    await notifier.setStillAvif(0);
-    await tester.pumpAndSettle();
-    expect(
-      find.text(
-        '${l.advancedStillAvifHint(to('0.9', '0.7'), to('235 KB', '275 KB'))} '
-        '(${l.advancedAvifFastest})',
-      ),
-      findsOne,
-    );
-    expect(DarkLibCore.stillAvif, 0);
-    await notifier.setStillAvif(2);
     await tester.pumpAndSettle();
     // Arabic reads from the right: what it was stands right of the arrow and
     // what it becomes left of it, for the time and for the size.
-    for (final (hint, before, after) in [
-      (l.advancedSmallAvifHint, ('2.9', '323 KB'), ('8.7', '275 KB')),
-      (l.advancedStillAvifHint, ('0.9', '235 KB'), ('7.6', '218 KB')),
-    ]) {
-      final text =
-          '${hint(to(before.$1, after.$1), to(before.$2, after.$2))} '
-          '(${l.advancedAvifStrongest})';
-      final paragraph = tester.renderObject<RenderParagraph>(find.text(text));
-      ({double left, double right, double top}) at(String value) {
-        final start = text.indexOf(one(value)) + 1;
-        final box = paragraph
-            .getBoxesForSelection(
-              TextSelection(
-                baseOffset: start,
-                extentOffset: start + value.length,
-              ),
-            )
-            .first
-            .toRect();
-        return (left: box.left, right: box.right, top: box.top);
-      }
-
-      for (final (was, becomes) in [
-        (before.$1, after.$1),
-        (before.$2, after.$2),
-      ]) {
-        final (a, b) = (at(was), at(becomes));
-        expect(
-          b.top > a.top || a.left > b.right,
-          isTrue,
-          reason: '$was then $becomes in "$text"',
-        );
-      }
+    const before = ('2.9', '323 KB'), after = ('8.7', '275 KB');
+    final text =
+        '${l.advancedSmallAvifHint(to(before.$1, after.$1), to(before.$2, after.$2))} '
+        '(${l.advancedAvifStrongest})';
+    final paragraph = tester.renderObject<RenderParagraph>(find.text(text));
+    ({double left, double right, double top}) at(String value) {
+      final start = text.indexOf(one(value)) + 1;
+      final box = paragraph
+          .getBoxesForSelection(
+            TextSelection(
+              baseOffset: start,
+              extentOffset: start + value.length,
+            ),
+          )
+          .first
+          .toRect();
+      return (left: box.left, right: box.right, top: box.top);
     }
-    // Resetting the toolbar is not resetting these.
+
+    for (final (was, becomes) in [
+      (before.$1, after.$1),
+      (before.$2, after.$2),
+    ]) {
+      final (a, b) = (at(was), at(becomes));
+      expect(
+        b.top > a.top || a.left > b.right,
+        isTrue,
+        reason: '$was then $becomes in "$text"',
+      );
+    }
+    // Resetting the toolbar is not resetting this.
     await notifier.resetTools();
-    final saved = await AdvancedSettings.load();
-    expect((saved.smallAvif, saved.stillAvif), (2, 2));
-    expect(DarkLibCore.stillAvif, 2);
+    expect((await AdvancedSettings.load()).smallAvif, 2);
   });
 
-  testWidgets("the AVIF examples show this phone's time (IMG-74)", (
+  testWidgets("the AVIF example shows this phone's time (IMG-74)", (
     tester,
   ) async {
-    addTearDown(() => DarkLibCore.stillAvif = 1);
-    Future<AppLocalizations> open(double? pace, double? strongest) async {
+    Future<AppLocalizations> open(double? pace) async {
       await tester.pumpWidget(const SizedBox.shrink());
       final state = await pump(
         tester,
         const AdvancedSettingsScreen(),
         pace: pace,
-        strongestPace: strongest,
       );
-      await state.read(advancedSettingsProvider.notifier).setStillAvif(2);
+      await state.read(advancedSettingsProvider.notifier).setSmallAvif(2);
       await tester.pumpAndSettle();
       return AppLocalizations.of(
         tester.element(find.byType(AdvancedSettingsScreen)),
@@ -560,19 +526,19 @@ void main() {
     }
 
     String one(String value) => '\u2066$value\u2069';
-    Finder still(AppLocalizations l, String was, String becomes) =>
+    Finder example(AppLocalizations l, String was, String becomes) =>
         find.textContaining(
-          l.advancedStillAvifHint(
+          l.advancedSmallAvifHint(
             '${one(was)} ← ${one(becomes)}',
-            '${one('235 KB')} ← ${one('218 KB')}',
+            '${one('323 KB')} ← ${one('275 KB')}',
           ),
         );
-    // Half the time at the usual setting, a third at the strongest.
-    expect(still(await open(0.5, 1 / 3), '0.5', '2.5'), findsOne);
+    // Half the time.
+    expect(example(await open(0.5), '1.4', '4.3'), findsOne);
     // Three times slower: whole seconds from ten on.
-    expect(still(await open(3, 3), '2.7', '23'), findsOne);
+    expect(example(await open(3), '8.7', '26'), findsOne);
     // Not timed yet, or it cannot be: no other phone's number.
-    expect(still(await open(null, null), '…', '…'), findsOne);
+    expect(example(await open(null), '…', '…'), findsOne);
   });
 }
 

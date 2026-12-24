@@ -152,14 +152,4 @@ Future<Uint8List> heifAssembleSdr({
 );
 
 /// Target encode format for [`transcode`].
-enum CodecFormat {
-  jpeg,
-  png,
-  webp,
-  webpLossless,
-  avif,
-
-  /// AVIF in less time and a larger file, or the other way (Hayn IMG-74).
-  avifFastest,
-  avifStrongest,
-}
+enum CodecFormat { jpeg, png, webp, webpLossless, avif }

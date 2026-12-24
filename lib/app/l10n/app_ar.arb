@@ -174,8 +174,6 @@
   "advancedLargeUpscaleHint": "الصور فوق 24 ميقابكسل تستغرق وقتًا أطول.",
   "advancedSmallAvif": "قوة ضغط صور AVIF المتحركة",
   "advancedSmallAvifHint": "مثال، 20 إطارًا بدقة 720p: {time} ث، {size}",
-  "advancedStillAvif": "قوة ضغط صور AVIF الثابتة",
-  "advancedStillAvifHint": "مثال، صورة 11 ميقابكسل: {time} ث، {size}",
   "advancedAvifDefault": "الافتراضي",
   "advancedAvifFastest": "أسرع ضغط",
   "advancedAvifStrongest": "أقوى ضغط",

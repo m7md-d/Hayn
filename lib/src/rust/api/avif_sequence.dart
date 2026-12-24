@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `check`, `close`, `drain`, `encode_frames`, `left_unheard`, `new`, `read_frame`, `read_piped_frame`, `run`, `send`, `step`, `unorm`, `write_ivf_header`
+// These functions are ignored because they are not marked as `pub`: `check`, `close`, `drain`, `encode_frames`, `left_unheard`, `new`, `read_frame`, `read_piped_frame`, `run`, `send`, `speed_settings`, `step`, `unorm`, `write_ivf_header`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Settings`, `Step`, `Stream`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `encode_pipe`, `encode`, `rgb_to_yuv444`
 

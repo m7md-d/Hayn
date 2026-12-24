@@ -8,43 +8,31 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/darklib/darklib.dart';
 
 /// How long this phone takes to encode AVIF next to the iPhone 13 Pro the
-/// examples in the advanced settings were timed on: 2 is twice as long
-/// (IMG-74). Timed on a generated picture each time the screen opens; null when
-/// it cannot be. The strongest setting has its own pace: phones differ more
-/// there, and it takes the longest, so only a screen that shows it asks.
-final AutoDisposeFutureProviderFamily<double?, ({bool strongest})>
-avifPaceProvider = FutureProvider.autoDispose
-    .family<double?, ({bool strongest})>((ref, of) async {
-      // One at a time: two encodes at once would slow each other.
-      if (of.strongest) {
-        await ref.watch(avifPaceProvider((strongest: false)).future);
-      }
-      final sample = await _samplePng();
-      // The first runs only wake the processor up; the quickest counts, over
-      // every opening, so the examples settle instead of moving about.
-      var best = _quickestMs[of.strongest] ?? double.infinity;
-      for (var run = 0; run < (of.strongest ? 1 : 10); run++) {
-        final clock = Stopwatch()..start();
-        final out = await DarkLibCore.transcode(
-          sample,
-          format: of.strongest
-              ? DarkLibFormat.avifStrongest
-              : DarkLibFormat.avifFastest,
-          quality: 80,
-        );
-        if (out == null) return null;
-        best = math.min(best, clock.elapsedMilliseconds.toDouble());
-      }
-      _quickestMs[of.strongest] = best;
-      return best / (of.strongest ? _iPhoneStrongestMs : _iPhoneFastestMs);
-    });
+/// example in the advanced settings was timed on: 2 is twice as long (IMG-74).
+/// Timed on a generated picture each time the screen opens; null when it cannot
+/// be.
+final avifPaceProvider = FutureProvider.autoDispose<double?>((ref) async {
+  final sample = await _samplePng();
+  // The first runs only wake the processor up; the quickest counts, over every
+  // opening, so the example settles instead of moving about.
+  for (var run = 0; run < 10; run++) {
+    final clock = Stopwatch()..start();
+    final out = await DarkLibCore.transcode(
+      sample,
+      format: DarkLibFormat.avif,
+      quality: 80,
+    );
+    if (out == null) return null;
+    _quickestMs = math.min(_quickestMs, clock.elapsedMilliseconds.toDouble());
+  }
+  return _quickestMs / _iPhoneMs;
+});
 
-final _quickestMs = <bool, double>{};
+var _quickestMs = double.infinity;
 
-/// The same runs on an iPhone 13 Pro (profile, 2026-12-23). The fastest was 108
-/// there; the encoder now takes 0.35 of that time, measured on a Mac (IMG-80).
-const _iPhoneFastestMs = 38;
-const _iPhoneStrongestMs = 1580;
+/// The same runs on an iPhone 13 Pro (profile, 2026-12-23). It was 108 there;
+/// the encoder now takes 0.35 of that time, measured on a Mac (IMG-80).
+const _iPhoneMs = 38;
 
 const _edge = 1024;
 

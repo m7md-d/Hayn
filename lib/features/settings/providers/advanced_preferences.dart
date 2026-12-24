@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/haptics_gate.dart';
 import '../../../app/l10n/app_localizations.dart';
-import '../../../core/darklib/darklib.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Advanced settings (SET-01): the viewer's tools for each kind of asset (which
@@ -165,7 +164,6 @@ class AdvancedSettings {
     this.largeUpscale = false,
     this.photoModelVideo = false,
     this.smallAvif = 0,
-    this.stillAvif = 1,
     this.haptics = true,
   });
 
@@ -189,9 +187,6 @@ class AdvancedSettings {
 
   /// Animated AVIF: 0 to 2, each step slower into a smaller file (ANIM-20).
   final int smallAvif;
-
-  /// Still AVIF: 0 to 2, each step slower into a smaller file (IMG-74).
-  final int stillAvif;
   final bool haptics;
 
   static const slotChoices = [4, 5];
@@ -207,7 +202,6 @@ class AdvancedSettings {
     bool? largeUpscale,
     bool? photoModelVideo,
     int? smallAvif,
-    int? stillAvif,
     bool? haptics,
   }) => AdvancedSettings(
     barSlots: barSlots ?? this.barSlots,
@@ -217,7 +211,6 @@ class AdvancedSettings {
     largeUpscale: largeUpscale ?? this.largeUpscale,
     photoModelVideo: photoModelVideo ?? this.photoModelVideo,
     smallAvif: smallAvif ?? this.smallAvif,
-    stillAvif: stillAvif ?? this.stillAvif,
     haptics: haptics ?? this.haptics,
   );
 
@@ -234,12 +227,8 @@ class AdvancedSettings {
     'largeUpscale': largeUpscale,
     'photoModelVideo': photoModelVideo,
     'smallAvif': smallAvif,
-    'stillAvif': stillAvif,
     'haptics': haptics,
   });
-
-  static int _level(Object? saved, int usual) =>
-      saved is int && saved >= 0 && saved <= 2 ? saved : usual;
 
   /// A broken or missing value reads as the defaults.
   static AdvancedSettings decode(String? raw) {
@@ -268,8 +257,10 @@ class AdvancedSettings {
       smallDimensions: json['smallDimensions'] == true,
       largeUpscale: json['largeUpscale'] == true,
       photoModelVideo: json['photoModelVideo'] == true,
-      smallAvif: _level(json['smallAvif'], 0),
-      stillAvif: _level(json['stillAvif'], 1),
+      smallAvif: switch (json['smallAvif']) {
+        final int level when level >= 0 && level <= 2 => level,
+        _ => 0,
+      },
       haptics: json['haptics'] != false,
     );
   }
@@ -286,14 +277,12 @@ class AdvancedSettingsNotifier extends Notifier<AdvancedSettings> {
   @override
   AdvancedSettings build() {
     HapticsGate.enabled = initial.haptics;
-    DarkLibCore.stillAvif = initial.stillAvif;
     return initial;
   }
 
   Future<void> _save(AdvancedSettings next) async {
     state = next;
     HapticsGate.enabled = next.haptics;
-    DarkLibCore.stillAvif = next.stillAvif;
     await (await SharedPreferences.getInstance()).setString(
       AdvancedSettings._key,
       next.encode(),
@@ -313,7 +302,6 @@ class AdvancedSettingsNotifier extends Notifier<AdvancedSettings> {
       largeUpscale: state.largeUpscale,
       photoModelVideo: state.photoModelVideo,
       smallAvif: state.smallAvif,
-      stillAvif: state.stillAvif,
       haptics: state.haptics,
     ),
   );
@@ -331,9 +319,6 @@ class AdvancedSettingsNotifier extends Notifier<AdvancedSettings> {
 
   Future<void> setSmallAvif(int level) =>
       _save(state.copyWith(smallAvif: level));
-
-  Future<void> setStillAvif(int level) =>
-      _save(state.copyWith(stillAvif: level));
 
   Future<void> setHaptics(bool on) => _save(state.copyWith(haptics: on));
 }

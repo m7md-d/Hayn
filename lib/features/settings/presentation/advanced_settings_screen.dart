@@ -13,9 +13,9 @@ import '../providers/preferences_providers.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // AdvancedSettingsScreen (SET-01) — opened from a row in Settings: the
 // viewer's toolbar, compressing photos down to quality 1, upscaling large
-// photos, the time and size of AVIF, upscaling large videos, the model that
-// upscales videos, and haptics. The AVIF examples show
-// this phone's own time (avif_pace.dart, IMG-74).
+// photos, the time and size of animated AVIF, upscaling large videos, the model
+// that upscales videos, and haptics. The AVIF example shows this phone's own
+// time (avif_pace.dart, IMG-74).
 // ─────────────────────────────────────────────────────────────────────────────
 
 class AdvancedSettingsScreen extends ConsumerWidget {
@@ -26,10 +26,7 @@ class AdvancedSettingsScreen extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final settings = ref.watch(advancedSettingsProvider);
     final notifier = ref.read(advancedSettingsProvider.notifier);
-    final pace = ref.watch(avifPaceProvider((strongest: false))).valueOrNull;
-    final strongestPace = settings.stillAvif == 2
-        ? ref.watch(avifPaceProvider((strongest: true))).valueOrNull
-        : null;
+    final pace = ref.watch(avifPaceProvider).valueOrNull;
     final largeVideoUpscale = ref.watch(largeVideoUpscaleProvider).valueOrNull;
 
     return Scaffold(
@@ -81,19 +78,9 @@ class AdvancedSettingsScreen extends ConsumerWidget {
                 label: l.advancedSmallAvif,
                 example: l.advancedSmallAvifHint,
                 costs: const [(2.9, 323), (5.3, 288), (8.7, 275)],
-                paces: [pace, pace, pace],
-                usual: 0,
+                pace: pace,
                 strength: settings.smallAvif,
                 onChanged: notifier.setSmallAvif,
-              ),
-              _StrengthSlider(
-                label: l.advancedStillAvif,
-                example: l.advancedStillAvifHint,
-                costs: const [(0.7, 275), (0.9, 235), (7.6, 218)],
-                paces: [pace, pace, strongestPace],
-                usual: 1,
-                strength: settings.stillAvif,
-                onChanged: notifier.setStillAvif,
               ),
             ],
           ),
@@ -149,8 +136,7 @@ class _StrengthSlider extends StatelessWidget {
     required this.label,
     required this.example,
     required this.costs,
-    required this.paces,
-    required this.usual,
+    required this.pace,
     required this.strength,
     required this.onChanged,
   });
@@ -161,11 +147,10 @@ class _StrengthSlider extends StatelessWidget {
   /// Seconds on an iPhone 13 Pro and KB at each strength.
   final List<(double, int)> costs;
 
-  /// This phone's time next to that at each strength; null until it is timed.
-  final List<double?> paces;
+  /// This phone's time next to that; null until it is timed.
+  final double? pace;
 
-  /// The strength used until the user picks one.
-  final int usual;
+  /// 0, the usual, is the fastest.
   final int strength;
   final ValueChanged<int> onChanged;
 
@@ -176,19 +161,18 @@ class _StrengthSlider extends StatelessWidget {
     // Isolated: "720p" or "KB" before a number turns the numbers and the arrow
     // around in Arabic, and the change reads backwards (IMG-74).
     String isolated(String value) => '\u2066$value\u2069';
-    String seconds(int at) => switch (paces[at]) {
+    String seconds(int at) => switch (pace) {
       null => '…',
       final pace => (costs[at].$1 * pace).toStringAsFixed(
         costs[at].$1 * pace < 10 ? 1 : 0,
       ),
     };
     final shown = [
-      for (final at in {usual, strength})
+      for (final at in {0, strength})
         (isolated(seconds(at)), isolated('${costs[at].$2} KB')),
     ];
     final notes = [
-      if (strength == usual) l.advancedAvifDefault,
-      if (strength == 0) l.advancedAvifFastest,
+      if (strength == 0) ...[l.advancedAvifDefault, l.advancedAvifFastest],
       if (strength == costs.length - 1) l.advancedAvifStrongest,
     ];
     return Padding(
