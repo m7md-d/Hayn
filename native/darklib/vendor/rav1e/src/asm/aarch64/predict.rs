@@ -348,7 +348,7 @@ unsafe fn ipred_z1<T: Pixel>(
   } else {
     let strength =
       select_ief_strength(w as _, h as _, smooth_filter, 90 - angle) as c_int;
-    if strength != 0 {
+    if edge_filter && strength != 0 {
       ipred_z1_filter_edge(out, w + h, src, w + w.min(h), strength);
       w + h - 1
     } else {
@@ -458,13 +458,13 @@ unsafe fn ipred_z3<T: Pixel>(
   } else {
     let strength =
       select_ief_strength(w as _, h as _, smooth_filter, angle - 180) as c_int;
-    if strength != 0 {
+    if edge_filter && strength != 0 {
       tmp.write(src.read());
       ipred_reverse(tmp.add(1), src, h + w.max(h));
       ipred_z1_filter_edge(out, w + h, tmp, h + w.min(h), strength);
       w + h - 1
     } else {
-      let n = w + w.min(h);
+      let n = h + w.min(h);
       ipred_reverse(out, src, n);
       n - 1
     }
@@ -509,6 +509,50 @@ pub fn dispatch_predict_intra<T: Pixel>(
     let h = tx_size.height() as libc::c_int;
     let angle = angle as libc::c_int;
     let bd_max = (1 << bit_depth) - 1;
+    // Both depths (Hayn, EXP-023): 8-bit pictures took the scalar code here.
+    let straight = (mode == PredictionMode::V_PRED && angle == 90)
+      || (mode == PredictionMode::H_PRED && angle == 180);
+    if mode.is_directional()
+      && !straight
+      && (T::type_enum() == PixelType::U8 || bit_depth > 8)
+    {
+      let edge_filter = ief_params.is_some();
+      let smooth_filter = ief_params
+        .map(IntraEdgeFilterParameters::use_smooth_filter)
+        .unwrap_or_default();
+      if (90..=180).contains(&angle) {
+        // From the block to the frame's edge, past which nothing is filtered
+        let (dx, dy) = (
+          (dst.plane_cfg.width as isize - dst.rect().x) as libc::c_int,
+          (dst.plane_cfg.height as isize - dst.rect().y) as libc::c_int,
+        );
+        return ipred_z2(
+          dst.data_ptr_mut(),
+          stride,
+          edge_buf.top_left_ptr(),
+          angle as isize,
+          w,
+          h,
+          dx,
+          dy,
+          bd_max,
+          edge_filter,
+          smooth_filter,
+        );
+      }
+      (if angle < 90 { ipred_z1 } else { ipred_z3 })(
+        dst.data_ptr_mut(),
+        stride,
+        edge_buf.top_left_ptr(),
+        angle as isize,
+        w,
+        h,
+        bd_max,
+        edge_filter,
+        smooth_filter,
+      );
+      return;
+    }
     match T::type_enum() {
       PixelType::U8 => match mode {
         PredictionMode::DC_PRED => {
@@ -569,55 +613,6 @@ pub fn dispatch_predict_intra<T: Pixel>(
         PredictionMode::H_PRED if angle == 180 => {
           rav1e_ipred_h_16bpc_neon(
             dst_u16, stride, edge_u16, w, h, angle, 0, 0, bd_max,
-          );
-        }
-        PredictionMode::H_PRED
-        | PredictionMode::V_PRED
-        | PredictionMode::D45_PRED
-        | PredictionMode::D135_PRED
-        | PredictionMode::D113_PRED
-        | PredictionMode::D157_PRED
-        | PredictionMode::D203_PRED
-        | PredictionMode::D67_PRED => {
-          let edge_filter = ief_params.is_some();
-          let smooth_filter = ief_params
-            .map(IntraEdgeFilterParameters::use_smooth_filter)
-            .unwrap_or_default();
-          if (90..=180).contains(&angle) {
-            // From dav1d, bw and bh are the frame width and height rounded to 8px units
-            let (bw, bh) = (
-              ((dst.plane_cfg.width + 7) >> 3) << 3,
-              ((dst.plane_cfg.height + 7) >> 3) << 3,
-            );
-            // From dav1d, dx and dy are the distance from the predicted block to the frame edge
-            let (dx, dy) = (
-              (bw as isize - dst.rect().x) as libc::c_int,
-              (bh as isize - dst.rect().y) as libc::c_int,
-            );
-            return ipred_z2(
-              dst.data_ptr_mut(),
-              stride,
-              edge_buf.top_left_ptr(),
-              angle as isize,
-              w,
-              h,
-              dx,
-              dy,
-              bd_max,
-              edge_filter,
-              smooth_filter,
-            );
-          }
-          (if angle < 90 { ipred_z1 } else { ipred_z3 })(
-            dst.data_ptr_mut(),
-            stride,
-            edge_buf.top_left_ptr(),
-            angle as isize,
-            w,
-            h,
-            bd_max,
-            edge_filter,
-            smooth_filter,
           );
         }
         PredictionMode::SMOOTH_PRED => {
@@ -697,5 +692,116 @@ pub(crate) fn pred_cfl_ac<T: Pixel, const XDEC: usize, const YDEC: usize>(
         })(ac_ptr, luma_ptr, stride, w_pad, h_pad, w, h)
       }
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::frame::{AsRegion, Plane};
+  use crate::partition::RefType;
+  use crate::tiling::Area;
+  use crate::util::Aligned;
+  use rand::{Rng, SeedableRng};
+  use rand_chacha::ChaChaRng;
+  use TxSize::*;
+
+  /// Every directional angle and transform, with each filtering of the edges,
+  /// up to the frame's end.
+  fn directions_match<T: Pixel>(bit_depth: usize) {
+    let mut rng = ChaChaRng::from_seed([23; 32]);
+    let sizes = [
+      TX_4X4, TX_8X8, TX_16X16, TX_32X32, TX_64X64, TX_4X8, TX_8X4, TX_8X16,
+      TX_16X8, TX_16X32, TX_32X16, TX_32X64, TX_64X32, TX_4X16, TX_16X4,
+      TX_8X32, TX_32X8, TX_16X64, TX_64X16,
+    ];
+    for round in 0..12 {
+      for tx_size in sizes {
+        for angle in (36..=212).step_by(1) {
+          let (mode, base) = match angle {
+            36..=54 => (PredictionMode::D45_PRED, 45),
+            58..=76 => (PredictionMode::D67_PRED, 67),
+            81..=99 => (PredictionMode::V_PRED, 90),
+            104..=122 => (PredictionMode::D113_PRED, 113),
+            126..=144 => (PredictionMode::D135_PRED, 135),
+            148..=166 => (PredictionMode::D157_PRED, 157),
+            171..=189 => (PredictionMode::H_PRED, 180),
+            194..=212 => (PredictionMode::D203_PRED, 203),
+            _ => continue,
+          };
+          if (angle - base) % 3 != 0 {
+            continue;
+          }
+          let range = [2, 256][round % 2] << (bit_depth - 8);
+          let mut edges: Aligned<[T; 4 * MAX_TX_SIZE + 1]> =
+            Aligned::from_fn(|_| T::cast_from(rng.gen_range(0..range)));
+          // As a tile's last block may, a transform can reach out of the frame.
+          let out = [0, 8 * (tx_size.width() / 16)][round / 6];
+          // No more pixels are known past the corners than the block has, nor
+          // any out of the frame, as `get_intra_edges` leaves them.
+          let (w, h) = (tx_size.width(), tx_size.height());
+          let (left, above) = edges.data.split_at_mut(2 * MAX_TX_SIZE);
+          let end = if out > 0 { w - out } else { w + w.min(h) };
+          let last = above[end];
+          above[end..].fill(last);
+          let end = 2 * MAX_TX_SIZE - h - w.min(h);
+          let last = left[end];
+          left[..end].fill(last);
+          let edges = IntraEdge::mock(&edges);
+          let ief = |above_mode| IntraEdgeFilterParameters {
+            above_mode,
+            above_ref_frame_types: Some([RefType::INTRA_FRAME; 2]),
+            ..Default::default()
+          };
+          let filter = match round % 3 {
+            0 => None,
+            1 => Some(ief(None)),
+            _ => Some(ief(Some(PredictionMode::SMOOTH_PRED))),
+          };
+          let area = Area::StartingAt { x: 64 + out as isize, y: 64 };
+          let predict = |scalar: bool| {
+            let mut plane =
+              Plane::<T>::new(64 + tx_size.width(), 128, 0, 0, 64, 0);
+            let cpu = CpuFeatureLevel::default();
+            let (mut whole, none) =
+              (plane.as_region_mut(), PredictionVariant::BOTH);
+            let mut dst = whole.subregion_mut(area);
+            let predict = if scalar {
+              rust::dispatch_predict_intra
+            } else {
+              dispatch_predict_intra
+            };
+            predict(
+              mode,
+              none,
+              &mut dst,
+              tx_size,
+              bit_depth,
+              &[],
+              angle,
+              filter,
+              &edges,
+              cpu,
+            );
+            plane
+          };
+          let (expected, got) = (predict(true), predict(false));
+          assert!(
+            expected.data[..] == got.data[..],
+            "{tx_size:?} at {angle} degrees, round {round}"
+          );
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn directions_match_the_code_u8() {
+    directions_match::<u8>(8);
+  }
+
+  #[test]
+  fn directions_match_the_code_u16() {
+    directions_match::<u16>(10);
   }
 }
