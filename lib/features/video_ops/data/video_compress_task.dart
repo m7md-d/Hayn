@@ -72,8 +72,12 @@ class NormalizedSource {
     final dir = _dir;
     _made = null;
     _dir = null;
+    if (dir != null) await _delete(dir);
+  }
+
+  static Future<void> _delete(Directory dir) async {
     try {
-      if (dir != null && await dir.exists()) await dir.delete(recursive: true);
+      if (await dir.exists()) await dir.delete(recursive: true);
     } on FileSystemException {
       MediaDiagnostics.record(
         MediaBackend.ffmpeg,
@@ -85,17 +89,33 @@ class NormalizedSource {
 
   /// The re-wrapped file, which [make] writes into the directory it is given
   /// and checks, the first time.
-  Future<String> path(Future<String> Function(Directory dir) make) {
-    final made = _made ??= () async {
-      final dir = _dir ??= await (await getTemporaryDirectory()).createTemp(
-        'hayn-video-normalize-',
-      );
-      return make(dir);
-    }();
-    return made.catchError((Object e) {
-      if (identical(_made, made)) _made = null;
-      throw e;
-    });
+  Future<String> path(Future<String> Function(Directory dir) make) async {
+    while (true) {
+      final joined = _made != null;
+      final made = _made ??= _make(make);
+      try {
+        return await made;
+      } catch (_) {
+        if (identical(_made, made)) _made = null;
+        // Another encode's attempt may have ended by its own cancel.
+        if (!joined) rethrow;
+      }
+    }
+  }
+
+  /// In a directory of its own: FFmpeg does not write over what an attempt
+  /// before it left (VID-60).
+  Future<String> _make(Future<String> Function(Directory dir) make) async {
+    final dir = _dir = await (await getTemporaryDirectory()).createTemp(
+      'hayn-video-normalize-',
+    );
+    try {
+      return await make(dir);
+    } catch (_) {
+      _dir = null;
+      await _delete(dir);
+      rethrow;
+    }
   }
 }
 

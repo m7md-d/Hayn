@@ -1,7 +1,7 @@
 # CI — the gates every change passes locally (.claude/rules/workflow.md):
-# DarkLib's fmt/clippy/tests on the locked dependencies and its MSRV, the
-# Flutter analyze + unit tests on the locked packages, and the real Rust
-# bridge loaded by Dart (the unit suite runs without it). Pull requests and
+# DarkLib's and DarkVid's fmt/clippy/tests on the locked dependencies, DarkLib's
+# MSRV, the Flutter analyze + unit tests on the locked packages, and the real
+# Rust bridge loaded by Dart (the unit suite runs without it). Pull requests and
 # manual runs also build both platforms, since a host check alone does not
 # prove the packaging. No signing, no publishing, nothing leaves the runner.
 name: CI
@@ -42,6 +42,24 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: sudo apt-get update && sudo apt-get install -y libavif-bin
       - run: python3 ../../tool/hdr_fixtures.py rust cargo test --locked
+
+  darkvid:
+    name: DarkVid (Rust)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native/darkvid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/darkvid
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
 
   msrv:
     name: DarkLib MSRV (Rust 1.88)

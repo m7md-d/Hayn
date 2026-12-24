@@ -13,7 +13,7 @@ use std::ops::Range;
 use image::ImageEncoder;
 
 use super::{
-    codec::{self, jpeg_stream::JpegRows, Decoded, Target},
+    codec::{self, jpeg_stream::JpegRows, png_rows::PngRows, Decoded, Target},
     format::{detect, ImageFormat},
     inspect::{inspect, Presence},
     metadata::{self, Canonical},
@@ -141,7 +141,8 @@ pub fn plan(source: &[u8], allow_large: bool) -> Result<Plan> {
         let rows = !platform_decode
             && match format {
                 ImageFormat::Jpeg => JpegRows::takes(source),
-                ImageFormat::Png => true,
+                // As the strips open it: an interlaced one decodes whole.
+                ImageFormat::Png => PngRows::open(Cursor::new(source)).is_ok(),
                 _ => false,
             };
         let strip = u64::from(width * 3) * u64::from(SIDE + TILE * SCALE * SCALE);

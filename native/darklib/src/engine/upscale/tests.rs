@@ -283,6 +283,10 @@ fn refuses_animated_and_oversized_sources_and_reads_hdr_through_the_platform() {
 
 /// A PNG signature and IHDR (8-bit RGB) with empty image data.
 fn png_header(width: u32, height: u32) -> Vec<u8> {
+    png_header_laced(width, height, false)
+}
+
+fn png_header_laced(width: u32, height: u32, interlaced: bool) -> Vec<u8> {
     fn crc(bytes: &[u8]) -> u32 {
         let mut c = !0u32;
         for &b in bytes {
@@ -300,7 +304,7 @@ fn png_header(width: u32, height: u32) -> Vec<u8> {
     let mut chunk = b"IHDR".to_vec();
     chunk.extend_from_slice(&width.to_be_bytes());
     chunk.extend_from_slice(&height.to_be_bytes());
-    chunk.extend_from_slice(&[8, 2, 0, 0, 0]);
+    chunk.extend_from_slice(&[8, 2, 0, 0, u8::from(interlaced)]);
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     png.extend_from_slice(&13u32.to_be_bytes());
     png.extend_from_slice(&chunk);
@@ -471,6 +475,12 @@ fn the_limit_is_lifted_only_when_asked_and_keeps_its_memory_small() {
     let lifted = plan(&photo, true).unwrap();
     assert!(lifted.large);
     assert!(lifted.working_bytes < 420 << 20, "{}", lifted.working_bytes);
+    // Interlaced, the strips decode it whole: that is asked for (IMG-85).
+    let laced = plan(&png_header_laced(16128, 12096, true), true).unwrap();
+    assert_eq!(
+        laced.working_bytes - lifted.working_bytes,
+        16128 * 12096 * 8
+    );
     // Under the limit the plan is the same either way.
     let (a, b) = (
         plan(&png_header(5000, 5000), false).unwrap(),

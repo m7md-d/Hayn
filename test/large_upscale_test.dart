@@ -11,9 +11,11 @@ import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/core/isolates/heavy_work.dart';
+import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/core/storage/app_temp_cleanup.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
+import 'package:hayn/features/image_ops/data/image_upscale_task.dart';
 import 'package:hayn/features/image_ops/data/large_upscale.dart';
 import 'package:hayn/features/image_ops/domain/compress_edit_spec.dart';
 import 'package:hayn/features/image_ops/presentation/compress_screen.dart';
@@ -110,6 +112,7 @@ void main() {
   final messenger =
       TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
   const upscaler = MethodChannel('hayn/upscale');
+  const photos = MethodChannel('com.fluttercandies/photo_manager');
   final darklib = _DarkLib();
   late Directory temp;
   setUpAll(() async {
@@ -223,6 +226,54 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     _Job.next.complete();
     await pumpUntil(tester, () => temp.listSync().isEmpty);
+  });
+
+  // IMG-86: tried again from the tasks, the task enlarges by itself. The
+  // runner's order: cancel, end the stream, clean up.
+  test('a cancelled task takes its file with it', () async {
+    final library = Directory.systemTemp.createTempSync('large-upscale-lib-');
+    addTearDown(() => library.deleteSync(recursive: true));
+    final photo = File('${library.path}/photo.png')..writeAsBytesSync(_png);
+    messenger.setMockMethodCallHandler(photos, (call) async {
+      return switch (call.method) {
+        'fetchEntityProperties' => {
+          'id': 'photo',
+          'type': 1,
+          'width': 8064,
+          'height': 6048,
+        },
+        'getFullFile' => photo.path,
+        _ => null,
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(photos, null));
+    darklib.output = null;
+    _Job.next = Completer<void>();
+    final task = ImageUpscaleTask(sourceAssetId: 'photo', allowLarge: true);
+    final tiled = Completer<void>();
+    final running = task.run().listen((event) {
+      if (event case TaskProgress(
+        phase: 'process',
+        :final progress,
+      ) when progress > .2 && !tiled.isCompleted) {
+        tiled.complete();
+      }
+    });
+    while (darklib.output == null) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    _Job.next.complete();
+    await tiled.future.timeout(const Duration(seconds: 5));
+    expect(File(darklib.output!).existsSync(), isTrue);
+    await task.cancel();
+    final ended = running.cancel();
+    final cleaned = task.cleanup();
+    // The tile it was in ends, and is written, after the cancel.
+    _Job.next.complete();
+    await ended;
+    await cleaned;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(temp.listSync(), isEmpty);
   });
 
   testWidgets('with the limit on the photo is refused as before', (

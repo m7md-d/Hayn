@@ -114,10 +114,10 @@ pub fn encode_avif_sequence_pipe(
     )
 }
 
-/// Lets go of a reader still waiting to open [path] for a writer that will
-/// never come (FFmpeg failed or was cancelled before opening its output):
-/// it opens and closes the pipe once for writing, without waiting, and does
-/// nothing when no reader is there.
+/// Lets go of whoever is waiting to open [path] for another end that may
+/// never come: a reader when FFmpeg ended before opening its output, FFmpeg
+/// when the reader never started. It opens and closes both ends once, without
+/// waiting. One that starts to wait after that needs another call (ANIM-21).
 pub fn release_pipe(path: String) {
     #[cfg(unix)]
     {
@@ -126,8 +126,9 @@ pub fn release_pipe(path: String) {
         const O_NONBLOCK: i32 = 0x0004;
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         const O_NONBLOCK: i32 = 0o4000;
-        // No reader (ENXIO) or no pipe (ENOENT): nobody to let go.
+        // No pipe (ENOENT): nobody to let go.
         let _ = std::fs::OpenOptions::new()
+            .read(true)
             .write(true)
             .custom_flags(O_NONBLOCK)
             .open(path);
@@ -137,12 +138,15 @@ pub fn release_pipe(path: String) {
 }
 
 const CANCELLED: &str = "cancelled: progress listener closed";
+const NO_FRAMES: &str = "no frames";
 
-/// The encode stopped because its listener went away: not a failure anyone
-/// can receive, so the bridge gets none (its future is not awaited).
+/// Not a failure the bridge should raise, since its future is not awaited:
+/// the encode stopped because its listener went away, or its pipe ended with
+/// nothing in it, as a cancel leaves it (ANIM-21). The listener hears no
+/// last event then, which the app takes as a failure unless it cancelled.
 fn left_unheard(result: Result<(), String>) -> Result<(), String> {
     match result {
-        Err(e) if e == CANCELLED => Ok(()),
+        Err(e) if e == CANCELLED || e == NO_FRAMES => Ok(()),
         other => other,
     }
 }
@@ -330,7 +334,7 @@ fn encode_frames(
         Ok::<(), String>(())
     })?;
     if read == 0 {
-        return Err("no frames".into());
+        return Err(NO_FRAMES.into());
     }
     color.close()?;
     alpha.close()?;
@@ -620,6 +624,7 @@ mod tests {
     #[test]
     fn a_gone_listener_is_not_an_error_but_failures_stay() {
         assert_eq!(left_unheard(Err(CANCELLED.into())), Ok(()));
+        assert_eq!(left_unheard(Err(NO_FRAMES.into())), Ok(()));
         assert_eq!(left_unheard(Ok(())), Ok(()));
         let bad = Err("frame 2: wrong size".to_string());
         assert_eq!(left_unheard(bad.clone()), bad);

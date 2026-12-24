@@ -75,10 +75,10 @@ Stream<AvifSequenceProgress> encodeAvifSequencePipe({
   alphaIvf: alphaIvf,
 );
 
-/// Lets go of a reader still waiting to open [path] for a writer that will
-/// never come (FFmpeg failed or was cancelled before opening its output):
-/// it opens and closes the pipe once for writing, without waiting, and does
-/// nothing when no reader is there.
+/// Lets go of whoever is waiting to open [path] for another end that may
+/// never come: a reader when FFmpeg ended before opening its output, FFmpeg
+/// when the reader never started. It opens and closes both ends once, without
+/// waiting. One that starts to wait after that needs another call (ANIM-21).
 Future<void> releasePipe({required String path}) =>
     DarkLib.instance.api.crateApiAvifSequenceReleasePipe(path: path);
 

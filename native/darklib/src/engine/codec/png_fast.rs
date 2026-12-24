@@ -37,12 +37,11 @@ pub fn decode(bytes: &[u8]) -> Option<Decoded> {
     let (width, height) = (info.width as usize, info.height as usize);
     // A filter's name, then the row.
     let line = 1 + width * channels;
-    let data = image_data(bytes)?;
 
     let mut rgba = vec![0; width * height * 4];
     let done = std::thread::scope(|scope| {
         let (send, batches) = sync_channel::<Vec<u8>>(4);
-        let inflated = scope.spawn(move || inflate(&data, line, line * height, &send));
+        let inflated = scope.spawn(move || inflate(bytes, line, line * height, &send));
         let mut above = &vec![0; width * 4][..];
         let mut rows = rgba.chunks_exact_mut(width * 4);
         for batch in batches {
@@ -66,46 +65,40 @@ pub fn decode(bytes: &[u8]) -> Option<Decoded> {
     })
 }
 
-/// The contents of the IDAT chunks, each with its checksum.
-fn image_data(bytes: &[u8]) -> Option<Vec<(&[u8], u32)>> {
+/// The chunk at `at`: its name and data, which its checksum covers, that
+/// checksum, and where the next one starts. One at a time: a file may hold
+/// millions of empty ones (IMG-84).
+fn chunk(bytes: &[u8], at: usize) -> Option<(&[u8], u32, usize)> {
     let word = |at: usize| {
         let word = bytes.get(at..at + 4)?;
         Some(u32::from_be_bytes(word.try_into().ok()?))
     };
-    let mut data = Vec::new();
-    let mut at = 8usize;
-    loop {
-        let end = at.checked_add(8)?.checked_add(word(at)? as usize)?;
-        let name = bytes.get(at + 4..at + 8)?;
-        if name == b"IDAT" {
-            // The checksum covers the name too.
-            data.push((bytes.get(at + 4..end)?, word(end)?));
-        } else if !data.is_empty() {
-            return Some(data);
-        }
-        at = end + 4;
-    }
+    let end = at.checked_add(8)?.checked_add(word(at)? as usize)?;
+    Some((bytes.get(at + 4..end)?, word(end)?, end + 4))
 }
 
-/// Inflates into whole lines, `total` bytes of them, or fails.
-fn inflate(
-    data: &[(&[u8], u32)],
-    line: usize,
-    total: usize,
-    send: &SyncSender<Vec<u8>>,
-) -> Option<()> {
+/// Inflates the IDAT chunks of `png` into whole lines, `total` bytes of them,
+/// or fails.
+fn inflate(png: &[u8], line: usize, total: usize, send: &SyncSender<Vec<u8>>) -> Option<()> {
     let mut stream = Decompressor::new();
     // As the `png` crate does: the chunks have checksums of their own.
     stream.ignore_adler32();
     let mut buffer = vec![0; WINDOW + 2 * BATCH.max(line)];
     // Where the next byte goes, and the first not yet handed over.
     let (mut at, mut sent, mut left) = (0, 0, total);
-    for (i, &(chunk, checksum)) in data.iter().enumerate() {
-        if crc32fast::hash(chunk) != checksum {
+    let is_data = |named: &[u8]| named.starts_with(b"IDAT");
+    let mut next = chunk(png, 8)?;
+    while !is_data(next.0) {
+        next = chunk(png, next.2)?;
+    }
+    while is_data(next.0) {
+        let (named, checksum, after) = next;
+        if crc32fast::hash(named) != checksum {
             return None;
         }
-        let last = i + 1 == data.len();
-        let mut input = &chunk[4..];
+        next = chunk(png, after)?;
+        let last = !is_data(next.0);
+        let mut input = &named[4..];
         while !input.is_empty() || last && !stream.is_done() {
             let (read, written) = stream.read(input, &mut buffer, at, last).ok()?;
             input = &input[read..];
@@ -250,5 +243,25 @@ mod tests {
             bad[at] ^= 0x10;
             assert!(decode(&bad).is_none(), "changed at {at}");
         }
+    }
+
+    #[test]
+    fn empty_chunks_between_the_data_change_nothing() {
+        let png = file(300, 200, ColorType::Rgb, Filter::Paeth);
+        let at = png.windows(4).position(|w| w == b"IDAT").unwrap() - 4;
+        let mut empty = vec![0, 0, 0, 0];
+        empty.extend(b"IDAT");
+        empty.extend(crc32fast::hash(b"IDAT").to_be_bytes());
+        let after = chunk(&png, at).unwrap().2;
+        // Before the first data, and after the last.
+        let many = [
+            &png[..at],
+            &empty.repeat(1000),
+            &png[at..after],
+            &empty.repeat(1000),
+            &png[after..],
+        ]
+        .concat();
+        assert!(decode(&many).unwrap().rgba == decode(&png).unwrap().rgba);
     }
 }

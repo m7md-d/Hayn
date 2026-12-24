@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -94,6 +95,11 @@ class ImageUpscaleTask extends MediaTask {
 
   /// The same for a photo above the limit; deleted when the task ends.
   LargeUpscale? _upscaledFile;
+
+  /// The file the enlarging writes and the work that writes it, this task's
+  /// from the start: a cancel ends [run] before it takes the result (IMG-86).
+  File? _output;
+  Future<void>? _enlarging;
 
   /// Whether the preview's encode or upscaled pixels are still held (L1).
   @visibleForTesting
@@ -322,7 +328,9 @@ class ImageUpscaleTask extends MediaTask {
         yield const TaskProgress(progress: .2, phase: 'process');
         // Tiles done move the bar from .2 to .7.
         final progress = StreamController<TaskProgress>();
-        final output = plan.large ? await LargeUpscale.newFile() : null;
+        final output = _output = plan.large
+            ? await LargeUpscale.newFile()
+            : null;
         final pace = output == null ? null : TilePace();
         Object? failure;
         StackTrace? failureStack;
@@ -372,14 +380,11 @@ class ImageUpscaleTask extends MediaTask {
               },
             )
             .whenComplete(progress.close);
+        _enlarging = done;
         yield* progress.stream;
         upscaledPng = await done;
-        if (output != null) {
-          if (failure != null || upscaledPng == null) {
-            await AppTempCleanup.deleteFileIfExists(output.path);
-          } else {
-            _upscaledFile = await LargeUpscale.read(output);
-          }
+        if (output != null && upscaledPng != null) {
+          _upscaledFile = await LargeUpscale.read(output);
         }
         if (failure case final Object error) {
           Error.throwWithStackTrace(error, failureStack!);
@@ -389,30 +394,37 @@ class ImageUpscaleTask extends MediaTask {
 
       final large = _upscaledFile;
       yield TaskProgress(progress: large == null ? .7 : .9, phase: 'encode');
-      encoded = large != null
-          ? await encodeLarge(
-              upscaled: large,
-              originalSource: source,
-              platformDecode: usedPlatformDecode,
-              format: format,
-              quality: quality,
-              keepMetadata: keepMetadata,
-              keepOriginalTime: keepTime,
-              bitDepth: bitDepth,
-              caps: _caps,
-            )
-          : await encodeUpscaled(
-              upscaledPng: upscaledPng!,
-              originalSource: source,
-              platformDecode: usedPlatformDecode,
-              format: format,
-              quality: quality,
-              keepMetadata: keepMetadata,
-              keepOriginalTime: keepTime,
-              bitDepth: bitDepth,
-              caps: _caps,
-              allowFormatFallback: format == DefaultFormat.auto,
-            );
+      final ticket = _ticket.child();
+      try {
+        encoded = large != null
+            ? await encodeLarge(
+                upscaled: large,
+                originalSource: source,
+                platformDecode: usedPlatformDecode,
+                format: format,
+                quality: quality,
+                keepMetadata: keepMetadata,
+                keepOriginalTime: keepTime,
+                bitDepth: bitDepth,
+                caps: _caps,
+                ticket: ticket,
+              )
+            : await encodeUpscaled(
+                upscaledPng: upscaledPng!,
+                originalSource: source,
+                platformDecode: usedPlatformDecode,
+                format: format,
+                quality: quality,
+                keepMetadata: keepMetadata,
+                keepOriginalTime: keepTime,
+                bitDepth: bitDepth,
+                caps: _caps,
+                ticket: ticket,
+                allowFormatFallback: format == DefaultFormat.auto,
+              );
+      } on HeavyWorkWithdrawn {
+        return; // cancelled while it waited its turn
+      }
       upscaledPng = null;
       if (_cancelled) return;
     }
@@ -513,5 +525,10 @@ class ImageUpscaleTask extends MediaTask {
     final file = _upscaledFile;
     _upscaledFile = null;
     await file?.delete();
+    if (_output case final output?) {
+      // A cancelled one stops after its tile; until then it writes the file.
+      await _enlarging;
+      await AppTempCleanup.deleteFileIfExists(output.path);
+    }
   }
 }

@@ -22,18 +22,25 @@ unsafe fn direct<'a>(env: *mut JNIEnv, buffer: jobject) -> Option<&'a mut [u8]> 
         .then(|| slice::from_raw_parts_mut(data.cast::<u8>(), length as usize))
 }
 
+/// # Safety
+/// `array` is an alive array.
+unsafe fn length(env: *mut JNIEnv, array: jarray) -> Option<usize> {
+    usize::try_from((**env).GetArrayLength?(env, array)).ok()
+}
+
 /// Runs `f` on a primitive array's elements in place. The collector may wait
-/// while it runs, so `f` neither blocks nor calls back into Java.
+/// while it runs, so `f` neither blocks nor calls back into Java, but to
+/// hold another array: even `length` is asked before.
 ///
 /// # Safety
-/// `array` is an alive array whose elements are `T`.
+/// `array` is an alive array of `length` elements, which are `T`.
 unsafe fn elements<T, R>(
     env: *mut JNIEnv,
     array: jarray,
+    length: usize,
     changed: bool,
     f: impl FnOnce(&mut [T]) -> R,
 ) -> Option<R> {
-    let length = (**env).GetArrayLength?(env, array) as usize;
     let get = (**env).GetPrimitiveArrayCritical?;
     let release = (**env).ReleasePrimitiveArrayCritical?;
     let data = get(env, array, std::ptr::null_mut());
@@ -52,7 +59,7 @@ unsafe fn elements<T, R>(
 
 /// `[side, tileX, tileY, x, y, columns, rows]`, none of them negative.
 unsafe fn tile(env: *mut JNIEnv, numbers: jarray) -> Option<Tile> {
-    elements::<jint, _>(env, numbers, false, |n| {
+    elements::<jint, _>(env, numbers, length(env, numbers)?, false, |n| {
         let at = |i: usize| usize::try_from(n[i]).ok();
         (n.len() == 7).then_some(())?;
         Some(Tile {
@@ -87,7 +94,9 @@ unsafe fn read(
             frame(width, height)?,
             tile(env, numbers)?,
         );
-        elements::<f32, _>(env, values, true, |v| read(rgba, frame, tile, v))
+        elements::<f32, _>(env, values, length(env, values)?, true, |v| {
+            read(rgba, frame, tile, v)
+        })
     };
     done().unwrap_or(false).into()
 }
@@ -105,7 +114,9 @@ unsafe fn write(
             frame(width, height)?,
             tile(env, numbers)?,
         );
-        elements::<f32, _>(env, values, false, |v| write(v, frame, tile, rgba))
+        elements::<f32, _>(env, values, length(env, values)?, false, |v| {
+            write(v, frame, tile, rgba)
+        })
     };
     done().unwrap_or(false).into()
 }
@@ -179,12 +190,15 @@ pub unsafe extern "system" fn Java_app_naqaa_hayn_UpscalePixels_toPlanes(
     rgb: jarray,
     planes: jarray,
 ) -> jboolean {
-    elements::<u8, _>(env, rgb, false, |rgb| {
-        elements::<f32, _>(env, planes, true, |planes| upscale::to_planes(rgb, planes))
-    })
-    .flatten()
-    .unwrap_or(false)
-    .into()
+    let done = || {
+        let (pixels, values) = (length(env, rgb)?, length(env, planes)?);
+        elements::<u8, _>(env, rgb, pixels, false, |rgb| {
+            elements::<f32, _>(env, planes, values, true, |planes| {
+                upscale::to_planes(rgb, planes)
+            })
+        })?
+    };
+    done().unwrap_or(false).into()
 }
 
 /// # Safety
@@ -196,12 +210,15 @@ pub unsafe extern "system" fn Java_app_naqaa_hayn_UpscalePixels_fromPlanes(
     planes: jarray,
     rgb: jarray,
 ) -> jboolean {
-    elements::<f32, _>(env, planes, false, |planes| {
-        elements::<u8, _>(env, rgb, true, |rgb| upscale::from_planes(planes, rgb))
-    })
-    .flatten()
-    .unwrap_or(false)
-    .into()
+    let done = || {
+        let (values, pixels) = (length(env, planes)?, length(env, rgb)?);
+        elements::<f32, _>(env, planes, values, false, |planes| {
+            elements::<u8, _>(env, rgb, pixels, true, |rgb| {
+                upscale::from_planes(planes, rgb)
+            })
+        })?
+    };
+    done().unwrap_or(false).into()
 }
 
 /// 0 when the file does not open as a PNG read row by row.

@@ -242,6 +242,54 @@ void main() {
       });
     }
 
+    // ANIM-21: cancelled as the pipe is made, before both sides opened it.
+    // The Android emulator hung at 0 ms.
+    for (final format in [PhotoFormat.avif, PhotoFormat.webp]) {
+      testWidgets('${format.name} cancelled as its pipe is made', (_) async {
+        final cache = await getApplicationCacheDirectory();
+        final temp = await getTemporaryDirectory();
+        Set<String> pipes() => {
+          for (final root in {cache.path, temp.path})
+            if (Directory('$root/pipes') case final dir when dir.existsSync())
+              for (final pipe in dir.listSync()) pipe.path,
+        };
+        for (final ms in [0, 0, 0, 0, 1, 2, 5, 15, 40]) {
+          final before = pipes();
+          final task = PhotoAnimationTask.fromVideo(
+            sourceAssetId: assets[10]!.id,
+            stagedInput: await VideoSource.current(assets[10]!),
+            selection: const VideoSelection(),
+            fps: 10,
+            format: format,
+            maxEdge: null,
+            quality: 70,
+          );
+          final ended = task
+              .run()
+              .listen((_) {}, onError: (Object _) {})
+              .asFuture<void>()
+              .catchError((_) {});
+          final watch = Stopwatch()..start();
+          while (pipes().difference(before).isEmpty) {
+            expect(watch.elapsedMilliseconds, lessThan(10000));
+            await Future<void>.delayed(const Duration(milliseconds: 1));
+          }
+          await Future<void>.delayed(Duration(milliseconds: ms));
+          watch.reset();
+          await Future.wait([
+            task.cancel(),
+            ended,
+          ]).timeout(const Duration(seconds: 10));
+          await task.cleanup();
+          debugPrint(
+            'ANIM21 ${format.name} +$ms ms: ${watch.elapsedMilliseconds} ms',
+          );
+          expect(task.outputAssetIds, isEmpty);
+          expect(pipes().difference(before), isEmpty);
+        }
+      });
+    }
+
     for (final format in PhotoFormat.values) {
       testWidgets(format.name, (_) async {
         final temp = await getTemporaryDirectory();

@@ -522,23 +522,34 @@ class PhotoAnimationTask extends MediaTask {
     if (_cancelled) throw HeavyWorkWithdrawn();
     final pipe = await FFmpegKitConfig.registerNewFFmpegPipe();
     if (pipe == null) throw const PhotoExportFailure(PhotoExportStage.encode);
+    // Opening the pipe waits for its other end, which never comes once FFmpeg
+    // or the reader has ended or the task was cancelled. Asked again and
+    // again, since the side to let go may only start to wait later (ANIM-21).
+    var over = false;
+    final release = Timer.periodic(const Duration(milliseconds: 50), (_) {
+      if (over || _cancelled) unawaited(releasePipe(path: pipe));
+    });
     try {
       final run = _run = await FfmpegRunner.run(args(pipe));
-      if (_cancelled) await run.cancel();
-      // A reader still waiting to open the pipe when FFmpeg ends (it failed
-      // or was cancelled before opening its output) would wait for ever.
-      final produced = run.success.whenComplete(() => releasePipe(path: pipe));
+      if (_cancelled) {
+        await run.cancel();
+        throw HeavyWorkWithdrawn();
+      }
+      unawaited(run.success.whenComplete(() => over = true));
       try {
         await consume(pipe);
       } catch (_) {
+        over = true;
         await run.cancel();
-        await produced.then((_) {}, onError: (_) {});
         rethrow;
       }
-      final succeeded = await produced;
+      final succeeded = await run.success;
       if (_cancelled) throw HeavyWorkWithdrawn();
       if (!succeeded) throw const PhotoExportFailure(PhotoExportStage.encode);
     } finally {
+      release.cancel();
+      // An encoder left behind may still wait to open it.
+      await releasePipe(path: pipe);
       await FFmpegKitConfig.closeFFmpegPipe(pipe);
     }
   }

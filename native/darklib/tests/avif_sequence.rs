@@ -320,10 +320,31 @@ fn a_reader_waiting_for_a_writer_that_never_comes_is_let_go() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert_eq!(reader.join().unwrap(), Err("no frames".into()));
-    // No reader: returns at once, no file made.
+    // Nobody there: returns at once, no file made.
     release_pipe(pipe.clone());
     release_pipe(d.join("none").to_string_lossy().into_owned());
     assert!(!d.join("none").exists());
+}
+
+// ANIM-21: a cancel before the reader started left FFmpeg waiting to open its
+// output, and the task waiting for FFmpeg.
+#[test]
+fn a_writer_waiting_for_a_reader_that_never_comes_is_let_go() {
+    let d = dir("pipe-release-writer");
+    let pipe = fifo(&d);
+    let writer = {
+        let pipe = pipe.clone();
+        std::thread::spawn(move || std::fs::OpenOptions::new().write(true).open(pipe).is_ok())
+    };
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!writer.is_finished(), "waits for a reader");
+    let start = std::time::Instant::now();
+    while !writer.is_finished() {
+        release_pipe(pipe.clone());
+        assert!(start.elapsed().as_secs() < 5, "still waiting");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(writer.join().unwrap());
 }
 
 /// Still AVIF bytes as rav1e 0.6.6 wrote them under the same ravif (ANIM-20):

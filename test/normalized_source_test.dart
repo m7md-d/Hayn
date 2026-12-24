@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -55,6 +56,52 @@ void main() {
     await copy.release();
     expect(File(again).existsSync(), isFalse);
   });
+
+  // VID-60: FFmpeg refuses to write over a file, so what a cancelled attempt
+  // left failed every later one until the editor closed.
+  test('an attempt after one that left a file starts clean', () async {
+    made = 0;
+    final copy = NormalizedSource()..retain();
+    await expectLater(
+      copy.path((into) async {
+        File('${into.path}/source.mp4').writeAsStringSync('part');
+        throw const FileSystemException('cut');
+      }),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(temp.listSync(), isEmpty, reason: 'the part is gone at once');
+    final again = await copy.path((into) async {
+      expect(into.listSync(), isEmpty);
+      return make(into);
+    });
+    expect(File(again).readAsStringSync(), 'movie');
+    await copy.release();
+    await copy.release();
+    expect(temp.listSync(), isEmpty);
+  });
+
+  test(
+    'an encode waiting on another one that was cancelled makes it',
+    () async {
+      made = 0;
+      final copy = NormalizedSource();
+      final cut = Completer<String>();
+      final making = Completer<void>();
+      final first = copy.path((_) {
+        making.complete();
+        return cut.future;
+      });
+      final second = copy.path(make);
+      final failed = expectLater(first, throwsA(isA<StateError>()));
+      await making.future;
+      cut.completeError(StateError('cancelled'));
+      await failed;
+      expect(await second, endsWith('source.mp4'));
+      expect(made, 1);
+      await copy.release();
+      expect(temp.listSync(), isEmpty);
+    },
+  );
 
   test('a failed or cancelled attempt is not kept', () async {
     made = 0;
