@@ -14,6 +14,7 @@ import 'package:photo_manager/photo_manager.dart';
 import '../../../../core/isolates/task_runner.dart';
 import '../../../../data/index/index_providers.dart';
 import '../../../../data/index/media_index_database.dart';
+import '../../data/library_access.dart';
 import '../../domain/entities/library_sort_filter.dart';
 import '../../domain/entities/media_filter.dart';
 import 'asset_entity_cache.dart';
@@ -323,7 +324,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     }
     state = state.copyWith(isLoading: true);
 
-    final pmsState = await PhotoManager.requestPermissionExtend();
+    final pmsState = await requestLibraryAccess();
     final status = _mapPermission(pmsState);
     state = state.copyWith(permissionStatus: status);
 
@@ -350,7 +351,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // never blank. If the index is already built, switch the grid to it now;
     // otherwise the background sync builds it and switches when ready.
     await _loadAlbumsAndAssets();
-    if (_dbMode) await _loadIndexSpine();
+    if (_dbMode) {
+      // The stored list lacks what was added since the last run (AUD-03).
+      await _addNewest();
+      await _loadIndexSpine();
+    }
     unawaited(_ensureSync());
   }
 
@@ -707,6 +712,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
   /// device-library change (or app resume) to first drop the source's cached
   /// handle so a stale count can't mask the change.
   Future<void> _ensureSync({bool refresh = false}) async {
+    // New photos first: reading the whole library takes seconds (AUD-02).
+    if (refresh && await _addNewest() && _dbMode) await _loadIndexSpine();
     // A pass that started before this request may have missed the change:
     // wait for it, then read again.
     while (_listing != null) {
@@ -721,6 +728,16 @@ class LibraryNotifier extends Notifier<LibraryState> {
       if (identical(_listing, listing)) _listing = null;
     }
     unawaited(_fillSizes());
+  }
+
+  /// Puts the newest photos in a built index. Whether there were any.
+  Future<bool> _addNewest() async {
+    if (!_indexReady) return false;
+    try {
+      return await ref.read(mediaIndexServiceProvider).syncNewest();
+    } catch (_) {
+      return false; // The full pass that follows finds them.
+    }
   }
 
   Future<void> _list({required bool refresh}) async {

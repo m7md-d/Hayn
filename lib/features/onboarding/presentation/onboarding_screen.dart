@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:photo_manager/photo_manager.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../shared/widgets/widgets.dart';
+import '../../library/data/library_access.dart';
 import '../providers/onboarding_provider.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -44,7 +44,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       // Last page: the one button leads straight to the system prompt, with
       // no way around it (App Review guideline 5.1.1(iv)).
       HapticFeedback.lightImpact();
-      await PhotoManager.requestPermissionExtend();
+      await requestLibraryAccess();
       await _complete();
     }
   }

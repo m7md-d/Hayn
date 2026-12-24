@@ -25,6 +25,9 @@ abstract interface class AssetMetadataSource {
   Future<int> count();
   Future<List<AssetEntity>> range(int start, int end);
 
+  /// The [count] items added last, newest first.
+  Future<List<AssetEntity>> newest(int count);
+
   /// Drop any cached handle so the next [count]/[range] re-reads the live
   /// library. Called after the device library changes (or the app resumes) so
   /// a stale handle can't report an out-of-date count.
@@ -49,6 +52,23 @@ class PhotoManagerAssetSource implements AssetMetadataSource {
 
   @override
   void invalidate() => _all = null;
+
+  @override
+  Future<List<AssetEntity>> newest(int count) async {
+    // Its own handle: a full pass may be reading through [_all]. Android's
+    // createDate order is the date added, so a photo saved today with an old
+    // capture date is found too.
+    final paths = await PhotoManager.getAssetPathList(
+      type: RequestType.common,
+      hasAll: true,
+      onlyAll: true,
+      filterOption: FilterOptionGroup(
+        orders: const [OrderOption(type: OrderOptionType.createDate)],
+      ),
+    );
+    if (paths.isEmpty) return const [];
+    return paths.first.getAssetListRange(start: 0, end: count);
+  }
 
   @override
   Future<int> count() async {
@@ -96,6 +116,21 @@ class MediaIndexService {
     final rows = assets.map(_toRow).toList();
     if (rows.isEmpty) return;
     await db.upsertAll(rows);
+  }
+
+  /// Index the last [count] items added, if it lacks any, so a new photo shows
+  /// before the whole library is read (AUD-02). Whether it added any. Known
+  /// rows are left to [syncMetadata], which must see their old date to notice
+  /// an edit.
+  Future<bool> syncNewest({int count = 100}) async {
+    final assets = await source.newest(count);
+    final known = await db.knownIds([for (final a in assets) a.id]);
+    final fresh = [
+      for (final a in assets)
+        if (!known.contains(a.id)) a,
+    ];
+    await indexAssets(fresh);
+    return fresh.isNotEmpty;
   }
 
   /// Enumerate the whole library, write new and edited assets, prune vanished

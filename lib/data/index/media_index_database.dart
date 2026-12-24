@@ -261,6 +261,14 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
     return (await q.getSingle()).read(c) ?? 0;
   }
 
+  /// Which of [ids] the index holds.
+  Future<Set<String>> knownIds(List<String> ids) async {
+    final q = selectOnly(mediaAssets)
+      ..addColumns([mediaAssets.id])
+      ..where(mediaAssets.id.isIn(ids));
+    return {for (final r in await q.get()) r.read(mediaAssets.id)!};
+  }
+
   /// Resolved byte sizes for the given ids (skips unknown/missing). Lets any
   /// view — including the album path that still enumerates via photo_manager —
   /// seed its size badges from the index instead of touching files.

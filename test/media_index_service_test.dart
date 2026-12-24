@@ -29,6 +29,10 @@ class _FakeSource implements AssetMetadataSource {
       assets.sublist(start, math.min(end, assets.length));
 
   @override
+  Future<List<AssetEntity>> newest(int count) async =>
+      assets.take(count).toList();
+
+  @override
   void invalidate() => invalidateCalls++;
 }
 
@@ -36,6 +40,22 @@ void main() {
   late MediaIndexDatabase db;
   setUp(() => db = MediaIndexDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
+
+  test('syncNewest adds only what the index lacks (AUD-02)', () async {
+    final source = _FakeSource([_a('old', modified: 1)]);
+    final index = MediaIndexService(
+      db: db,
+      source: source,
+      sizeLookup: (_) async => const {},
+    );
+    await index.syncMetadata();
+    source.assets = [_a('new', modified: 5), _a('old', modified: 9)];
+    expect(await index.syncNewest(), isTrue);
+    expect(await index.syncNewest(), isFalse);
+    expect(await db.totalCount(), 2);
+    // The edit of a known photo is still the full pass's to find.
+    expect((await index.syncMetadata()).edited, {'old'});
+  });
 
   test('syncMetadata indexes every asset from the source', () async {
     final source = _FakeSource([_a('a'), _a('b'), _a('c')]);

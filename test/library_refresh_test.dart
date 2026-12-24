@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/data/index/index_providers.dart';
@@ -38,6 +39,10 @@ class _Source implements AssetMetadataSource {
       assets.sublist(start, math.min(end, assets.length));
 
   @override
+  Future<List<AssetEntity>> newest(int count) async =>
+      assets.take(count).toList();
+
+  @override
   void invalidate() {}
 }
 
@@ -57,10 +62,11 @@ void main() {
     final index = MediaIndexService(
       db: db,
       source: source,
-      // The first screens' lookup answers at once (with nothing); the
-      // background size pass then waits.
+      // The first screens' lookups answer at once (with nothing), one for
+      // the new photos and one for the full list; the background size pass
+      // then waits.
       sizeLookup: (ids) async {
-        if (++lookups > 1) await sizes.future;
+        if (++lookups > 2) await sizes.future;
         return {};
       },
     );
@@ -93,7 +99,90 @@ void main() {
         .timeout(const Duration(seconds: 2));
     expect(ids(), containsAll(['new', 'old']));
     await pumpEventQueue();
-    expect(lookups, greaterThan(1), reason: 'the size pass is still running');
+    expect(lookups, greaterThan(2), reason: 'the size pass is still running');
+  });
+
+  test('a new photo shows before the library is read (AUD-02)', () async {
+    sizes.complete(); // sizes are not the point here
+    final release = Completer<void>();
+    source.gate = release;
+    source.assets = [_a('new'), _a('old')];
+    final sync = container
+        .read(libraryProvider.notifier)
+        .syncAfterLibraryChange();
+    await pumpEventQueue(times: 100);
+    expect(ids(), containsAll(['new', 'old']));
+    release.complete();
+    await sync;
+    expect(ids(), hasLength(2));
+  });
+
+  test('a new photo shows while an older pass still runs (AUD-02)', () async {
+    sizes.complete(); // sizes are not the point here
+    final library = container.read(libraryProvider.notifier);
+    final release = Completer<void>();
+    source.gate = release;
+    final first = library.syncAfterLibraryChange();
+    await pumpEventQueue();
+    source.assets = [_a('new'), _a('old')];
+    final second = library.syncAfterLibraryChange();
+    await pumpEventQueue(times: 100);
+    expect(ids(), containsAll(['new', 'old']));
+    release.complete();
+    await first;
+    await second;
+    expect(ids(), hasLength(2));
+  });
+
+  test('a launch never hides the new photo again (AUD-03)', () async {
+    sizes.complete(); // sizes are not the point here
+    const photos = MethodChannel('com.fluttercandies/photo_manager');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    Map<String, Object?>? asked;
+    messenger.setMockMethodCallHandler(photos, (call) async {
+      switch (call.method) {
+        case 'requestPermissionExtend':
+          asked = (call.arguments as Map).cast<String, Object?>();
+          return PermissionState.authorized.index;
+        case 'getAssetPathList':
+          return {
+            'data': [
+              {'id': 'isAll', 'name': 'Recent', 'isAll': true, 'albumType': 1},
+            ],
+          };
+        case 'getAssetCountFromPath':
+          return 2;
+        case 'getAssetListRange':
+          return {
+            'data': [
+              for (final id in ['new', 'old'])
+                {'id': id, 'type': 1, 'width': 10, 'height': 10},
+            ],
+          };
+      }
+      return null;
+    });
+    addTearDown(() {
+      container.dispose(); // stops the change notices over the channel
+      messenger.setMockMethodCallHandler(photos, null);
+    });
+    source.assets = [_a('new'), _a('old')];
+    final release = Completer<void>();
+    source.gate = release; // the whole-library pass does not end
+    final shown = <List<String>>[];
+    container.listen(libraryProvider, (_, next) {
+      if (next.entries.isNotEmpty)
+        shown.add([for (final e in next.entries) e.id]);
+    });
+    await container.read(libraryProvider.notifier).init();
+    await pumpEventQueue(times: 100);
+    expect(shown, isNotEmpty);
+    expect(shown, everyElement(contains('new')));
+    // The same prompt covers the photos' places (AUD-01).
+    expect((asked!['androidPermission'] as Map)['mediaLocation'], isTrue);
+    release.complete();
+    await pumpEventQueue(times: 100);
   });
 
   test('refresh during a running pass waits and reads again', () async {

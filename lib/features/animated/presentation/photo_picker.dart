@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:photo_manager/photo_manager.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../shared/widgets/widgets.dart';
+import '../../library/data/library_access.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
 
@@ -63,7 +64,7 @@ class _PhotoPickerState extends State<_PhotoPicker> {
     });
     try {
       if (album == null) {
-        final permission = await PhotoManager.requestPermissionExtend();
+        final permission = await requestLibraryAccess();
         if (!mounted) return;
         denied = !permission.hasAccess;
         if (denied) return;
