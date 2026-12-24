@@ -592,7 +592,12 @@ fn rav1e_config(p: &Av1EncodeConfig) -> Config {
     // except when it'd create inefficiently tiny tiles
     let tiles = {
         let threads = p.threads.unwrap_or_else(rayon::current_num_threads);
-        threads.min((p.width * p.height) / (p.speed.min_tile_size as usize).pow(2))
+        let area = p.width * p.height;
+        // Hayn EXP-022: with a tile a thread, all wait for the slowest core,
+        // and six threads wait for the last two of eight tiles. Three each
+        // even that out; of 512² or more, they add under 1% to the file.
+        let spread = (threads * 3).min(area / (512 * 512));
+        threads.max(spread).min(area / (p.speed.min_tile_size as usize).pow(2))
     };
     let mut speed_settings = p.speed.speed_settings();
     let mut quantizer = p.quantizer;

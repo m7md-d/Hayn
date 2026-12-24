@@ -19,3 +19,5 @@ The crate as published, with these changes:
   (`still_avif_bytes_are_pinned` in `tests/avif_sequence.rs`).
 - **Remove when** a published ravif on rav1e 0.8 keeps 0.11's quality mapping,
   or Hayn accepts new still-image output.
+- `av1encoder.rs` (EXP-022): three tiles a thread instead of one, while they
+  stay 512×512 or larger, so that no thread waits for the slowest core.
