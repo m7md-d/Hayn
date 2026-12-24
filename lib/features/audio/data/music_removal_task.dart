@@ -90,6 +90,12 @@ class MusicRemovalResult {
   final double? longitude;
 }
 
+/// The video has no sound, so there is no music to remove (AUD-39): a video
+/// batch goes on without this step.
+class NoSoundToEdit implements Exception {
+  const NoSoundToEdit();
+}
+
 class MusicRemovalTask extends MediaTask {
   MusicRemovalTask({
     required this.input,
@@ -210,6 +216,7 @@ class MusicRemovalTask extends MediaTask {
         ? await FfmpegRunner.audioTimeline(sourcePath)
         : null;
     if (_cancelled) return;
+    if (timeline?.hasAudio == false) throw const NoSoundToEdit();
 
     // Run native streaming NPU/GPU/CPU inference inside the HeavyWork gate.
     final controller = StreamController<TaskEvent>();
@@ -408,7 +415,6 @@ class MusicRemovalTask extends MediaTask {
 
   /// An MKV stays an MKV (user decision 2026-12-23): MP4 takes none of the
   /// subtitles an MKV may hold (SRT, ASS, PGS). Anything else is an MP4.
-  @visibleForTesting
   static String muxedExtension(
     String sourcePath, {
     bool forCompression = false,

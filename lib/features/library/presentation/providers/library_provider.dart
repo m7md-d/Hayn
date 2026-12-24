@@ -361,7 +361,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     _changeDebounce?.cancel();
     _changeDebounce = Timer(
       const Duration(seconds: 2),
-      () => unawaited(_ensureSync(refresh: true)),
+      () => unawaited(syncAfterLibraryChange()),
     );
   }
 
@@ -375,7 +375,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // stale count can't hide the change. Cancel any pending change-debounce so
     // we don't run twice back-to-back.
     _changeDebounce?.cancel();
-    unawaited(_ensureSync(refresh: true));
+    unawaited(syncAfterLibraryChange());
   }
 
   /// Pull to refresh: re-reads the albums and the library now, as on a
@@ -387,8 +387,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
       return;
     }
     _changeDebounce?.cancel();
-    await _loadAlbumsAndAssets(keepLoaded: true);
-    await _ensureSync(refresh: true);
+    await syncAfterLibraryChange();
   }
 
   Future<void> requestPermissionAndRetry() async {
@@ -681,9 +680,14 @@ class LibraryNotifier extends Notifier<LibraryState> {
   @visibleForTesting
   void markIndexReady() => _indexReady = true;
 
-  /// The sync a device-library change runs, without its debounce.
+  /// Re-reads the library, and the albums with the open one's photos, which
+  /// do not come from the index (AUD-15). Side by side: the whole library can
+  /// take seconds.
   @visibleForTesting
-  Future<void> syncAfterLibraryChange() => _ensureSync(refresh: true);
+  Future<void> syncAfterLibraryChange() => Future.wait([
+    _ensureSync(refresh: true),
+    _loadAlbumsAndAssets(keepLoaded: true),
+  ]);
 
   /// Routes a fresh load to the index (whole-library, no asset.file) or, inside
   /// an album / before the index is built, the legacy photo_manager path.

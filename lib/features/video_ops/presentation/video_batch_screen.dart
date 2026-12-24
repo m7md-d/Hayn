@@ -127,17 +127,18 @@ class _VideoBatchScreenState extends ConsumerState<VideoBatchScreen> {
       if (_hasWork(id)) id,
   ];
 
-  /// Whether every video with work has been read, so totals are whole.
-  bool get _estimated => _working.every(
-    (id) => _estimates.containsKey(id) && _estimates[id] != null,
-  );
+  /// Whether every video with work has been read, so totals are whole. One
+  /// that could not be read is left out of them (AUD-40).
+  bool get _estimated => _working.every(_estimates.containsKey);
+
+  Iterable<String> get _read => _working.where((id) => _estimates[id] != null);
 
   /// Whether DarkVid planned every video being compressed. Without a
   /// hardware encoder (the simulator) it plans none, and no size is shown
   /// rather than the source's passed off as an estimate.
   bool get _sized =>
       _estimated &&
-      _working.every((id) => !_compresses(id) || _outcome(id) != null);
+      _read.every((id) => !_compresses(id) || _outcome(id) != null);
 
   int _totalAfter(rust.VideoQuality quality) =>
       _working.fold(0, (sum, id) => sum + (_bytesAfter(id, quality) ?? 0));
@@ -348,7 +349,7 @@ class _VideoBatchScreenState extends ConsumerState<VideoBatchScreen> {
                               rust.VideoQuality.medium => l.videoQualityMedium,
                               rust.VideoQuality.high => l.videoQualityHigh,
                             },
-                            estimate: _sized && _working.any(_compresses)
+                            estimate: _sized && _read.any(_compresses)
                                 ? '≈ ${libraryBytesLabel(_totalAfter(quality))}'
                                 : null,
                             selected: quality == _quality,
@@ -366,13 +367,13 @@ class _VideoBatchScreenState extends ConsumerState<VideoBatchScreen> {
             ),
           ),
           _Footer(
-            summary: !anyWork
+            summary: !anyWork || (_estimated && _read.isEmpty)
                 ? null
                 : !_estimated
                 ? const _Pending()
                 : _Summary(
                     // Sizes change only when something is compressed.
-                    sized: _sized && _working.any(_compresses),
+                    sized: _sized && _read.any(_compresses),
                     before: libraryBytesLabel(
                       _working.fold(
                         0,

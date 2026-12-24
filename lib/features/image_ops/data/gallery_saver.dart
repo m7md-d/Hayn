@@ -1,6 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/diagnostics/media_diagnostics.dart';
@@ -8,7 +8,8 @@ import 'heif_exif_form.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GallerySaver — writes a processed image as a NEW asset in the device gallery
-// (photo_manager's editor). The original is never touched; these ops are
+// (photo_manager's editor; GalleryWriter.kt on Android 10 and later, where a
+// save cut short leaves nothing in the gallery, AUD-23). The original is never touched; these ops are
 // non-destructive; replacement of the original is outside this service.
 //
 // The save can carry the source's capture date + GPS so the new copy keeps its
@@ -17,6 +18,31 @@ import 'heif_exif_form.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class GallerySaver {
+  static const _gallery = MethodChannel('hayn/gallery');
+
+  /// Whether Hayn's own Android writer saves here: a pending row needs
+  /// Android 10, and older Android keeps the plugin's save.
+  static Future<bool> _pending() async =>
+      Platform.isAndroid &&
+      (int.tryParse(await PhotoManager.systemVersion()) ?? 0) >= 29;
+
+  static Future<AssetEntity> _write({
+    required String title,
+    DateTime? creationDate,
+    Uint8List? bytes,
+    String? path,
+    bool video = false,
+  }) async {
+    final id = await _gallery.invokeMethod<String>('save', {
+      'title': title,
+      'takenMs': creationDate?.millisecondsSinceEpoch,
+      'bytes': bytes,
+      'path': path,
+      'video': video,
+    });
+    return (await AssetEntity.fromId(id!))!;
+  }
+
   /// The source's location to stamp, or null when it has none. photo_manager
   /// reports none as (0, 0) on iOS (`PHAsset.location` nil) and null on
   /// Android 10+, and stamps a location only from both values. A zero on one
@@ -44,14 +70,20 @@ abstract final class GallerySaver {
     // A HEIF's EXIF in the form this device reads right (EDIT-16).
     bytes = await HeifExifForm.instance.prepare(bytes);
     try {
-      final asset = await PhotoManager.editor.saveImage(
-        bytes,
-        filename: filename,
-        title: filename,
-        creationDate: creationDate,
-        latitude: at?.latitude,
-        longitude: at?.longitude,
-      );
+      final asset = await _pending()
+          ? await _write(
+              title: filename,
+              creationDate: creationDate,
+              bytes: bytes,
+            )
+          : await PhotoManager.editor.saveImage(
+              bytes,
+              filename: filename,
+              title: filename,
+              creationDate: creationDate,
+              latitude: at?.latitude,
+              longitude: at?.longitude,
+            );
       await HeifExifForm.instance.afterSave(asset.id, bytes);
       return asset;
     } catch (_) {
@@ -71,6 +103,13 @@ abstract final class GallerySaver {
     DateTime? creationDate,
   }) async {
     try {
+      if (await _pending()) {
+        return await _write(
+          title: filename,
+          creationDate: creationDate,
+          path: file.path,
+        );
+      }
       return await PhotoManager.editor.saveImageWithPath(
         file.path,
         title: filename,
@@ -97,6 +136,14 @@ abstract final class GallerySaver {
   }) async {
     final at = location(latitude, longitude);
     try {
+      if (await _pending()) {
+        return await _write(
+          title: filename,
+          creationDate: creationDate,
+          path: file.path,
+          video: true,
+        );
+      }
       return await PhotoManager.editor.saveVideo(
         file,
         title: filename,

@@ -85,6 +85,7 @@ class _Estimator implements VideoBatchEstimator {
 
   @override
   Future<VideoBatchEstimate?> estimate(String assetId) async {
+    if (assetId == 'broken') return null;
     final (w, h) = _sizes[assetId] ?? (100, 100);
     return (
       width: w,
@@ -1198,6 +1199,34 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('a video that cannot be read does not hold the totals (AUD-40)', (
+    tester,
+  ) async {
+    for (final (ids, sized) in [
+      (['a', 'broken'], true),
+      (['broken'], false),
+    ]) {
+      final state = container(
+        _Library(const LibraryState()),
+        _Tasks([]),
+        estimator: _Estimator(),
+      );
+      await prepare(
+        tester,
+        state,
+        home: VideoBatchScreen(
+          assetIds: ids,
+          initialTool: VideoBatchTool.compress,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.textContaining('≈'), sized ? findsWidgets : findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
+    }
+  });
 
   test('batch choices become one batch of per-video tasks (VID-33)', () {
     final request = videoBatchRequest(

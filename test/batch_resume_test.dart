@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -13,6 +14,7 @@ import 'package:hayn/core/isolates/batch_journal.dart';
 import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/data/index/media_index_database.dart';
+import 'package:hayn/features/audio/data/music_removal_task.dart';
 import 'package:hayn/features/image_ops/data/image_compress_task.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
 import 'package:hayn/features/image_ops/data/in_place_replacer.dart';
@@ -454,6 +456,38 @@ void main() {
       expect(retry!.sourceAssetId, 'c');
     });
 
+    test('a silent video has no music to remove: nothing failed', () async {
+      final c = container();
+      onVideo = (id) => id == 'b' ? throw const NoSoundToEdit() : null;
+      final task = VideoBatchTask(choices: choices(), taskFor: fake);
+      await c.read(taskRunnerProvider.notifier).enqueue(task);
+      expect((await settle(c)).status, TaskStatus.completed);
+      expect(task.outputAssetIds, ['out-a', 'out-c']);
+    });
+
+    test('a cancel during a save counts that copy (AUD-40)', () async {
+      final c = container();
+      final runner = c.read(taskRunnerProvider.notifier);
+      final saving = Completer<void>();
+      final saved = Completer<void>();
+      final task = VideoBatchTask(
+        choices: choices(),
+        taskFor: (v) => _FakeVideo(v.assetId, () => true, () {
+          saving.complete();
+          return saved.future;
+        }),
+      );
+      await runner.enqueue(task);
+      await saving.future;
+      final cancelled = runner.cancel(task.id);
+      saved.complete();
+      await cancelled;
+      final state = c.read(taskRunnerProvider).single;
+      expect(state.status, TaskStatus.cancelled);
+      expect(state.savedAssetIds, ['out-a']);
+      expect((task.retryTask()! as VideoBatchTask).batchIds, ['b', 'c']);
+    });
+
     test('a full device pauses before the next video', () async {
       final c = container();
       free = 0;
@@ -569,9 +603,11 @@ void main() {
 
 /// A video's task: runs [body] whole, succeeds when it says so.
 class _FakeVideo extends MediaTask {
-  _FakeVideo(this.assetId, this.body);
+  _FakeVideo(this.assetId, this.body, [this.save]);
   final String assetId;
   final bool Function() body;
+  final Future<void> Function()? save;
+  bool _cancelled = false;
 
   @override
   String get id => 'fake-$assetId';
@@ -584,12 +620,14 @@ class _FakeVideo extends MediaTask {
   Stream<TaskEvent> run() async* {
     yield const TaskProgress(progress: 0.5, phase: '');
     if (!body()) throw StateError('encode failed');
+    await save?.call();
     outputAssetIds.add('out-$assetId');
+    if (_cancelled) return; // as the real tasks end
     yield const TaskSucceeded();
   }
 
   @override
-  Future<void> cancel() async {}
+  Future<void> cancel() async => _cancelled = true;
   @override
   Future<void> cleanup() async {}
 }

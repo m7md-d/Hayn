@@ -35,6 +35,8 @@ class MainActivity : FlutterActivity() {
     private val sizeExecutor = Executors.newSingleThreadExecutor()
     private val avifExecutor = Executors.newSingleThreadExecutor()
     private val decodeExecutor = Executors.newSingleThreadExecutor()
+    // A long video takes a while to copy: nothing else waits behind it.
+    private val saveExecutor = Executors.newSingleThreadExecutor()
     // Display-sized decodes (a maxEdge) for the viewer and previews: their own
     // thread, so they do not wait behind a 200 MP crop or an in-place write on
     // decodeExecutor (Hayn RUN-10). Bounded by maxEdge, so two at once fit.
@@ -63,6 +65,7 @@ class MainActivity : FlutterActivity() {
         sizeExecutor.shutdown()
         avifExecutor.shutdown()
         decodeExecutor.shutdown()
+        saveExecutor.shutdown()
         previewExecutor.shutdown()
         regionExecutor.shutdown()
         upscale?.dispose()
@@ -260,6 +263,33 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hayn/gallery")
+            .setMethodCallHandler { call, result ->
+                val title = call.argument<String>("title")
+                val bytes = call.argument<ByteArray>("bytes")
+                val path = call.argument<String>("path")
+                if (call.method != "save" || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    result.notImplemented()
+                } else if (title == null || (bytes == null && path == null)) {
+                    result.error("args", "missing arguments", null)
+                } else {
+                    val video = call.argument<Boolean>("video") == true
+                    val takenMs = call.argument<Number>("takenMs")?.toLong()
+                    saveExecutor.execute {
+                        val saved = runCatching {
+                            GalleryWriter.save(contentResolver, video, title, takenMs) {
+                                bytes?.inputStream() ?: java.io.File(path!!).inputStream()
+                            }
+                        }
+                        mainHandler.post {
+                            saved
+                                .onSuccess { result.success(it.toString()) }
+                                .onFailure { result.error("save", it.message, null) }
+                        }
+                    }
                 }
             }
 

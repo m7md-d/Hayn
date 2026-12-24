@@ -127,11 +127,12 @@ class _AppShellState extends ConsumerState<AppShell> {
     List<String> ids,
     AppLocalizations l,
   ) async {
-    var deleted = const <String>[];
+    final List<String> deleted;
     try {
       deleted = await deleteFromGallery(ids);
     } catch (_) {
-      // fall through
+      if (context.mounted) HaynSnack.info(context, l.actionFailed);
+      return;
     }
     if (!context.mounted) return;
     if (deleted.isEmpty) return; // user cancelled iOS's dialog

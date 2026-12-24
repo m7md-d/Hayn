@@ -375,9 +375,9 @@ abstract final class FfmpegRunner {
 
   /// The first audio stream's position relative to the movie's presentation
   /// origin. Some decoders return PCM starting at that stream's first sample.
-  static Future<({int? durationMs, int audioStartUs})> audioTimeline(
-    String path,
-  ) async {
+  /// A file that cannot be read counts as having audio.
+  static Future<({int? durationMs, int audioStartUs, bool hasAudio})>
+  audioTimeline(String path) async {
     try {
       final session = await FFprobeKit.getMediaInformation(path);
       final info = session.getMediaInformation();
@@ -398,6 +398,7 @@ abstract final class FfmpegRunner {
         audioStartUs: start == null || start <= origin
             ? 0
             : ((start - origin) * Duration.microsecondsPerSecond).round(),
+        hasAudio: info == null || audio != null,
       );
     } catch (_) {
       MediaDiagnostics.record(
@@ -405,7 +406,7 @@ abstract final class FfmpegRunner {
         MediaOperation.probe,
         MediaDiagnosticCode.exception,
       );
-      return (durationMs: null, audioStartUs: 0);
+      return (durationMs: null, audioStartUs: 0, hasAudio: true);
     }
   }
 }

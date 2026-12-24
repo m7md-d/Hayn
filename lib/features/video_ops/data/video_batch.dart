@@ -173,6 +173,8 @@ class VideoBatchTask extends MediaTask with BatchCursor {
               break;
           }
         }
+      } on NoSoundToEdit {
+        succeeded = true; // no music in it: nothing to do
       } catch (_) {
         MediaDiagnostics.record(
           MediaBackend.taskRunner,
@@ -182,12 +184,16 @@ class VideoBatchTask extends MediaTask with BatchCursor {
       } finally {
         _current = null;
         await task.cleanup();
+        // Here, as a cancel ends the run in this block: a video it caught
+        // being saved is done, and Retry must not save it again (AUD-40).
+        if (succeeded || task.outputAssetIds.isNotEmpty) {
+          succeeded = true;
+          batchSaved++;
+          outputAssetIds.addAll(task.outputAssetIds);
+          advance();
+        }
       }
-      if (succeeded) {
-        batchSaved++;
-        outputAssetIds.addAll(task.outputAssetIds);
-        advance();
-      } else {
+      if (!succeeded) {
         // A video that stopped because the batch was cancelled is not failed.
         if (_cancelled) return;
         await skipUnread(choice.assetId);
@@ -304,17 +310,22 @@ class VideoJobTask extends VideoTask {
       );
     }
     var succeeded = false;
-    await for (final event in _step(soundTask, 0, _soundShare)) {
-      if (event is TaskSucceeded) {
-        succeeded = true;
-      } else {
-        yield event;
-        if (event is TaskFailed || event is TaskCancelled) return;
+    var silent = false;
+    try {
+      await for (final event in _step(soundTask, 0, _soundShare)) {
+        if (event is TaskSucceeded) {
+          succeeded = true;
+        } else {
+          yield event;
+          if (event is TaskFailed || event is TaskCancelled) return;
+        }
       }
+    } on NoSoundToEdit {
+      silent = true; // the video is compressed as it is
     }
-    if (_cancelled || !succeeded) return;
-    final staged = _mute?.outputFile ?? _musicOutput();
-    if (staged == null || !await staged.exists()) {
+    if (_cancelled || (!succeeded && !silent)) return;
+    final staged = silent ? null : _mute?.outputFile ?? _musicOutput();
+    if (!silent && (staged == null || !await staged.exists())) {
       throw StateError('Sound edit produced no video');
     }
     final compressTask = _compress = VideoCompressTask(
@@ -322,16 +333,21 @@ class VideoJobTask extends VideoTask {
       request: compress,
       stagedInput: staged,
     );
-    await for (final event in _step(compressTask, _soundShare, 1)) {
-      // The compression's facts are this task's: the details screen shows them.
-      sourceMedia = compressTask.sourceMedia;
-      targetMedia = compressTask.targetMedia;
-      outputMedia = compressTask.outputMedia;
-      yield event;
-      if (event is TaskFailed || event is TaskCancelled) return;
+    try {
+      await for (final event in _step(compressTask, _soundShare, 1)) {
+        // The compression's facts are this task's: the details screen shows
+        // them.
+        sourceMedia = compressTask.sourceMedia;
+        targetMedia = compressTask.targetMedia;
+        outputMedia = compressTask.outputMedia;
+        yield event;
+        if (event is TaskFailed || event is TaskCancelled) return;
+      }
+    } finally {
+      // Also when a cancel came during the save, which had gone through.
+      outputAssetIds.addAll(compressTask.outputAssetIds);
+      irreversibleDone = compressTask.irreversibleDone;
     }
-    outputAssetIds.addAll(compressTask.outputAssetIds);
-    irreversibleDone = compressTask.irreversibleDone;
   }
 
   File? _musicOutput() {

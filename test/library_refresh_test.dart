@@ -316,6 +316,12 @@ void main() {
     expect(ids(), hasLength(401));
     expect(ids().toSet(), hasLength(401), reason: 'no page read twice');
 
+    // A photo added outside Hayn shows on the return to it (AUD-15).
+    album.insert(0, 'camera');
+    await library.syncAfterLibraryChange();
+    expect(ids().first, 'camera');
+    expect(ids(), hasLength(402));
+
     // Another album starts from its first page.
     await library.selectAlbum('all');
     expect(container.read(libraryProvider).selectedAlbumId, 'all');

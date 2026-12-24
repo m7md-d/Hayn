@@ -21,6 +21,21 @@ void main() {
     expect((await PhotoManager.requestPermissionExtend()).hasAccess, isTrue);
   });
 
+  testWidgets('AUD-23: a save cut short leaves nothing in the gallery', (
+    _,
+  ) async {
+    final name = 'hayn-test-aud23-${DateTime.now().millisecondsSinceEpoch}.mp4';
+    // The row is made first, then the copy fails: the source is not there.
+    final saved = await GallerySaver.saveVideo(
+      File('${(await getTemporaryDirectory()).path}/missing.mp4'),
+      filename: name,
+    );
+    expect(saved, isNull);
+    final albums = await PhotoManager.getAssetPathList(onlyAll: true);
+    final newest = await albums.first.getAssetListRange(start: 0, end: 50);
+    expect([for (final a in newest) await a.titleAsync], isNot(contains(name)));
+  });
+
   testWidgets(
     'REV-17c: InPlaceWriter.restore refuses a 0-byte backup as damaged',
     (_) async {
@@ -53,7 +68,9 @@ void main() {
         format: 'jpeg',
         backupPath: emptyBackup.path,
       );
-      final afterBytes = await (await AssetEntity.fromId(asset.id))?.originBytes;
+      final afterBytes = await (await AssetEntity.fromId(
+        asset.id,
+      ))?.originBytes;
 
       expect(
         res.status,
