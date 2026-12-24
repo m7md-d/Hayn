@@ -20,6 +20,14 @@ use crate::DeblockState;
 use rayon::iter::*;
 use std::cmp;
 
+cfg_if::cfg_if! {
+  if #[cfg(asm_neon)] {
+    use crate::asm::aarch64::deblock::filter_group;
+  } else {
+    use self::rust::filter_group;
+  }
+}
+
 fn deblock_adjusted_level(
   deblock: &DeblockState, block: &Block, pli: usize, vertical: bool,
 ) -> usize {
@@ -1096,48 +1104,95 @@ fn sse_size14<T: Pixel>(
   }
 }
 
-fn filter_v_edge<T: Pixel>(
+/// Units of four pixels along an edge that are filtered together.
+pub(crate) const GROUP: usize = 4;
+
+/// How to filter four pixels of an edge.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Edge {
+  /// Pixels the filter covers across the edge: 4, 8 or 14 of luma, 4 or 6 of
+  /// chroma.
+  pub size: usize,
+  /// 0 to leave them as they are.
+  pub level: usize,
+}
+
+/// The filter for the edge on the left (`vertical`) or the top of `bo`, which
+/// is not at the frame's, and how many units to the right the next one is that
+/// may have another. Most units are inside a transform and are stepped over.
+fn edge<T: Pixel>(
   deblock: &DeblockState, blocks: &TileBlocks, bo: TileBlockOffset,
-  p: &mut PlaneRegionMut<T>, pli: usize, bd: usize, xdec: usize, ydec: usize,
-) {
+  p: &PlaneRegion<T>, pli: usize, vertical: bool,
+) -> (Edge, usize) {
+  let (xdec, ydec) = (p.plane_cfg.xdec, p.plane_cfg.ydec);
   let block = &blocks[bo];
   let txsize = if pli == 0 {
     block.txsize
   } else {
     block.bsize.largest_chroma_tx_size(xdec, ydec)
   };
-  let tx_edge = (bo.0.x >> xdec) & (txsize.width_mi() - 1) == 0;
-  if tx_edge {
-    let prev_block = deblock_left(blocks, bo, &p.as_const());
+  let (tx_w, tx_h) = (txsize.width_mi(), txsize.height_mi());
+  // Units into the transform
+  let (x, y) = ((bo.0.x >> xdec) & (tx_w - 1), (bo.0.y >> ydec) & (tx_h - 1));
+  if (vertical && x != 0) || (!vertical && y != 0) {
+    return (Edge::default(), tx_w - x);
+  }
+  let (prev_block, block_edge) = if vertical {
     let block_edge = bo.0.x & (block.n4_w as usize - 1) == 0;
-    let filter_size =
-      deblock_size(block, prev_block, &p.as_const(), pli, true, block_edge);
-    if filter_size > 0 {
-      let level = deblock_level(deblock, block, prev_block, pli, true);
-      if level > 0 {
-        let po = bo.plane_offset(p.plane_cfg);
-        let mut plane_region = p.subregion_mut(Area::Rect {
-          x: po.x - (filter_size >> 1) as isize,
-          y: po.y,
-          width: filter_size,
-          height: 4,
-        });
-        match filter_size {
-          4 => {
-            deblock_v_size4(&mut plane_region, level, bd);
-          }
-          6 => {
-            deblock_v_size6(&mut plane_region, level, bd);
-          }
-          8 => {
-            deblock_v_size8(&mut plane_region, level, bd);
-          }
-          14 => {
-            deblock_v_size14(&mut plane_region, level, bd);
-          }
-          _ => unreachable!(),
-        }
+    (deblock_left(blocks, bo, p), block_edge)
+  } else {
+    let block_edge = bo.0.y & (block.n4_h as usize - 1) == 0;
+    (deblock_up(blocks, bo, p), block_edge)
+  };
+  let size = deblock_size(block, prev_block, p, pli, vertical, block_edge);
+  let level = if size > 0 {
+    deblock_level(deblock, block, prev_block, pli, vertical)
+  } else {
+    0
+  };
+  (Edge { size, level }, if vertical { tx_w } else { 1 })
+}
+
+pub(crate) mod rust {
+  use super::*;
+
+  /// Filter the units along an edge that starts at `x`, `y` of the plane.
+  pub(crate) fn filter_group<T: Pixel>(
+    p: &mut PlaneRegionMut<T>, x: usize, y: usize, edges: &[Edge; GROUP],
+    _chroma: bool, vertical: bool, bd: usize,
+  ) {
+    for (i, &Edge { size, level }) in edges.iter().enumerate() {
+      if level == 0 {
+        continue;
       }
+      let half = size / 2;
+      let area = if vertical {
+        Area::Rect {
+          x: (x - half) as isize,
+          y: (y + 4 * i) as isize,
+          width: size,
+          height: 4,
+        }
+      } else {
+        Area::Rect {
+          x: (x + 4 * i) as isize,
+          y: (y - half) as isize,
+          width: 4,
+          height: size,
+        }
+      };
+      let filter = match (size, vertical) {
+        (4, true) => deblock_v_size4,
+        (6, true) => deblock_v_size6,
+        (8, true) => deblock_v_size8,
+        (14, true) => deblock_v_size14,
+        (4, false) => deblock_h_size4,
+        (6, false) => deblock_h_size6,
+        (8, false) => deblock_h_size8,
+        (14, false) => deblock_h_size14,
+        _ => unreachable!(),
+      };
+      filter(&mut p.subregion_mut(area), level, bd);
     }
   }
 }
@@ -1187,52 +1242,6 @@ fn sse_v_edge<T: Pixel>(
           sse_size14(&rec_region, &src_region, tally, false, bd);
         }
         _ => unreachable!(),
-      }
-    }
-  }
-}
-
-fn filter_h_edge<T: Pixel>(
-  deblock: &DeblockState, blocks: &TileBlocks, bo: TileBlockOffset,
-  p: &mut PlaneRegionMut<T>, pli: usize, bd: usize, xdec: usize, ydec: usize,
-) {
-  let block = &blocks[bo];
-  let txsize = if pli == 0 {
-    block.txsize
-  } else {
-    block.bsize.largest_chroma_tx_size(xdec, ydec)
-  };
-  let tx_edge = (bo.0.y >> ydec) & (txsize.height_mi() - 1) == 0;
-  if tx_edge {
-    let prev_block = deblock_up(blocks, bo, &p.as_const());
-    let block_edge = bo.0.y & (block.n4_h as usize - 1) == 0;
-    let filter_size =
-      deblock_size(block, prev_block, &p.as_const(), pli, false, block_edge);
-    if filter_size > 0 {
-      let level = deblock_level(deblock, block, prev_block, pli, false);
-      if level > 0 {
-        let po = bo.plane_offset(p.plane_cfg);
-        let mut plane_region = p.subregion_mut(Area::Rect {
-          x: po.x,
-          y: po.y - (filter_size >> 1) as isize,
-          width: 4,
-          height: filter_size,
-        });
-        match filter_size {
-          4 => {
-            deblock_h_size4(&mut plane_region, level, bd);
-          }
-          6 => {
-            deblock_h_size6(&mut plane_region, level, bd);
-          }
-          8 => {
-            deblock_h_size8(&mut plane_region, level, bd);
-          }
-          14 => {
-            deblock_h_size14(&mut plane_region, level, bd);
-          }
-          _ => unreachable!(),
-        }
       }
     }
   }
@@ -1332,128 +1341,52 @@ pub fn deblock_plane<T: Pixel>(
     >> ydec
     << ydec; // Clippy can go suck an egg
 
-  // vertical edge filtering leads horizontal by one full MI-sized
-  // row (and horizontal filtering doesn't happen along the upper
-  // edge).  Unroll to avoid corner-cases.
-  if rows > 0 {
-    for x in (1 << xdec..cols).step_by(1 << xdec) {
-      filter_v_edge(
-        deblock,
-        blocks,
-        TileBlockOffset(BlockOffset { x, y: 0 }),
-        p,
-        pli,
-        bd,
-        xdec,
-        ydec,
-      );
-    }
-    if rows > 1 << ydec {
-      for x in (1 << xdec..cols).step_by(1 << xdec) {
-        filter_v_edge(
-          deblock,
-          blocks,
-          TileBlockOffset(BlockOffset { x, y: 1 << ydec }),
-          p,
-          pli,
-          bd,
-          xdec,
-          ydec,
-        );
+  // In units of four pixels of this plane.
+  let (cols, rows) = (cols >> xdec, rows >> ydec);
+  let edge = |x: usize, y: usize, p: &PlaneRegion<T>, vertical| {
+    let bo = TileBlockOffset(BlockOffset { x: x << xdec, y: y << ydec });
+    edge(deblock, blocks, bo, p, pli, vertical)
+  };
+  let mut groups = vec![[Edge::default(); GROUP]; cols];
+
+  // Vertical edges come first wherever the two cross. A horizontal edge
+  // changes and reads up to seven pixels below it, so of each band of rows
+  // the last one waits for the next band (Hayn, EXP-020).
+  let mut next = 1;
+  for y in (0..rows).step_by(GROUP) {
+    // A group is the edge at one `x` along the band.
+    groups.fill(Default::default());
+    for i in 0..GROUP.min(rows - y) {
+      let mut x = 1; // nothing along the left of the frame
+      while x < cols {
+        let (e, step) = edge(x, y + i, &p.as_const(), true);
+        groups[x][i] = e;
+        x += step;
       }
     }
-  }
+    for (x, group) in groups.iter().enumerate() {
+      if group.iter().any(|e| e.level > 0) {
+        filter_group(p, 4 * x, 4 * y, group, pli > 0, true, bd);
+      }
+    }
 
-  // filter rows where vertical and horizontal edge filtering both
-  // happen (horizontal edge filtering lags vertical by one row).
-  for y in ((2 << ydec)..rows).step_by(1 << ydec) {
-    // Check for vertical edge at first MI block boundary on this row
-    if cols > 1 << xdec {
-      filter_v_edge(
-        deblock,
-        blocks,
-        TileBlockOffset(BlockOffset { x: 1 << xdec, y }),
-        p,
-        pli,
-        bd,
-        xdec,
-        ydec,
-      );
+    let ready = if y + GROUP < rows { y + GROUP - 1 } else { rows };
+    for y in next..ready {
+      // A group is part of the edge at `y`.
+      groups.fill(Default::default());
+      let mut x = 0;
+      while x < cols {
+        let (e, step) = edge(x, y, &p.as_const(), false);
+        groups[x / GROUP][x % GROUP] = e;
+        x += step;
+      }
+      for (i, group) in groups.iter().enumerate() {
+        if group.iter().any(|e| e.level > 0) {
+          filter_group(p, 4 * GROUP * i, 4 * y, group, pli > 0, false, bd);
+        }
+      }
     }
-    // run the rest of the row with both vertical and horizontal edge filtering.
-    // Horizontal lags vertical edge by one row and two columns.
-    for x in (2 << xdec..cols).step_by(1 << xdec) {
-      filter_v_edge(
-        deblock,
-        blocks,
-        TileBlockOffset(BlockOffset { x, y }),
-        p,
-        pli,
-        bd,
-        xdec,
-        ydec,
-      );
-      filter_h_edge(
-        deblock,
-        blocks,
-        TileBlockOffset(BlockOffset {
-          x: x - (2 << xdec),
-          y: y - (1 << ydec),
-        }),
-        p,
-        pli,
-        bd,
-        xdec,
-        ydec,
-      );
-    }
-    // ..and the last two horizontal edges for the row
-    if cols >= 2 << xdec {
-      filter_h_edge(
-        deblock,
-        blocks,
-        TileBlockOffset(BlockOffset {
-          x: cols - (2 << xdec),
-          y: y - (1 << ydec),
-        }),
-        p,
-        pli,
-        bd,
-        xdec,
-        ydec,
-      );
-    }
-    if cols >= 1 << xdec {
-      filter_h_edge(
-        deblock,
-        blocks,
-        TileBlockOffset(BlockOffset {
-          x: cols - (1 << xdec),
-          y: y - (1 << ydec),
-        }),
-        p,
-        pli,
-        bd,
-        xdec,
-        ydec,
-      );
-    }
-  }
-
-  // Last horizontal row, vertical is already complete
-  if rows > 1 << ydec {
-    for x in (0..cols).step_by(1 << xdec) {
-      filter_h_edge(
-        deblock,
-        blocks,
-        TileBlockOffset(BlockOffset { x, y: rows - (1 << ydec) }),
-        p,
-        pli,
-        bd,
-        xdec,
-        ydec,
-      );
-    }
+    next = ready;
   }
 }
 
