@@ -1439,8 +1439,14 @@ impl<T: Pixel> ContextInner<T> {
       planes,
     );
 
+    // A still picture's reconstruction is left unfiltered, so it is not what a
+    // decoder shows and is kept back (Hayn EXP-003).
+    let still = frame_data.fi.sequence.still_picture;
     let (rec, source) = if frame_data.fi.show_frame {
-      (Some(frame_data.fs.rec.clone()), Some(frame_data.fs.input.clone()))
+      (
+        (!still).then(|| frame_data.fs.rec.clone()),
+        Some(frame_data.fs.input.clone()),
+      )
     } else {
       (None, None)
     };

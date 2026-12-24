@@ -9,6 +9,7 @@
 //! (SATD) plus the price of naming it. The block is then coded once.
 //!
 //! Invariants:
+//! - The frame has one CDEF strength and no loop restoration.
 //! - Decisions read reconstructed neighbours, so blocks are decided and coded
 //!   in bitstream order. Nothing is rolled back.
 //! - Predictions are written into the block's own place in the
@@ -19,6 +20,7 @@ use crate::dist::get_satd;
 use crate::ec::*;
 use crate::encoder::*;
 use crate::frame::*;
+use crate::mc::MotionVector;
 use crate::partition::*;
 use crate::predict::*;
 use crate::rdo::*;
@@ -57,38 +59,60 @@ struct Splits {
 }
 
 impl Splits {
-  fn flag(&mut self, bsize: BlockSize, bo: TileBlockOffset) -> &mut bool {
-    let (x, y) = (bo.0.x % 16, bo.0.y % 16);
-    if bsize == BlockSize::BLOCK_32X32 {
-      &mut self.of_32[y / 8 * 2 + x / 8]
-    } else {
-      &mut self.of_16[y / 4 * 4 + x / 4]
+  fn of(&self, bsize: BlockSize, bo: TileBlockOffset) -> bool {
+    match bsize {
+      BlockSize::BLOCK_64X64 => true,
+      BlockSize::BLOCK_32X32 => self.of_32[Self::index(bo, 8)],
+      BlockSize::BLOCK_16X16 => self.of_16[Self::index(bo, 4)],
+      _ => false,
     }
+  }
+
+  fn set(&mut self, bsize: BlockSize, bo: TileBlockOffset, split: bool) {
+    match bsize {
+      BlockSize::BLOCK_32X32 => self.of_32[Self::index(bo, 8)] = split,
+      _ => self.of_16[Self::index(bo, 4)] = split,
+    }
+  }
+
+  /// The place among blocks of `side` 4-pixel units, row by row.
+  fn index(bo: TileBlockOffset, side: usize) -> usize {
+    let (x, y) = (bo.0.x % 16, bo.0.y % 16);
+    y / side * (16 / side) + x / side
   }
 }
 
-/// Codes the superblock at `bo`.
-pub fn encode_superblock<T: Pixel, W: Writer>(
-  fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>,
-  cw: &mut ContextWriter, w_pre_cdef: &mut W, w_post_cdef: &mut W,
-  bo: TileBlockOffset, enc_stats: &mut EncoderStats,
-) {
-  let mut splits = Splits::default();
-  let half = BlockSize::BLOCK_32X32.width_mi() as isize;
-  for (x, y) in [(0, 0), (half, 0), (0, half), (half, half)] {
-    plan(fi, ts, BlockSize::BLOCK_32X32, bo.with_offset(x, y), &mut splits);
+/// Codes a tile. One CDEF strength for the frame and no loop restoration
+/// leave nothing to be chosen after a superblock is coded, so its symbols go
+/// straight to the range coder.
+pub fn encode_tile<'a, T: Pixel>(
+  fi: &FrameInvariants<T>, ts: &'a mut TileStateMut<'_, T>,
+  fc: &'a mut CDFContext, blocks: &'a mut TileBlocksMut<'a>,
+) -> (Vec<u8>, EncoderStats) {
+  assert!(fi.cdef_bits == 0 && !fi.sequence.enable_restoration);
+  let mut stats = EncoderStats::default();
+  let mut w = WriterEncoder::new();
+  let mut cw = ContextWriter::new(fc, BlockContext::new(blocks));
+  for y in 0..ts.sb_height {
+    cw.bc.reset_left_contexts(ts.input.planes.len());
+    for x in 0..ts.sb_width {
+      // The log is for rolling back, which nothing here does.
+      cw.fc_log.clear();
+      cw.bc.code_deltas = fi.delta_q_present;
+      let sbo = TileSuperBlockOffset(SuperBlockOffset { x, y });
+      let bo = sbo.block_offset(0, 0);
+
+      let mut splits = Splits::default();
+      let half = BlockSize::BLOCK_32X32.width_mi() as isize;
+      for (x, y) in [(0, 0), (half, 0), (0, half), (half, half)] {
+        let quarter = bo.with_offset(x, y);
+        plan(fi, ts, BlockSize::BLOCK_32X32, quarter, &mut splits);
+      }
+      let sb = BlockSize::BLOCK_64X64;
+      encode_partition(fi, ts, &mut cw, &mut w, sb, bo, &splits, &mut stats);
+    }
   }
-  encode_partition(
-    fi,
-    ts,
-    cw,
-    w_pre_cdef,
-    w_post_cdef,
-    BlockSize::BLOCK_64X64,
-    bo,
-    &mut splits,
-    enc_stats,
-  );
+  (w.done(), stats)
 }
 
 /// A block may stick out of the tile by less than half of itself only.
@@ -132,7 +156,7 @@ fn plan<T: Pixel>(
     .iter()
     .map(|&(x, y)| plan(fi, ts, quarter, bo.with_offset(x, y), splits))
     .sum::<f64>();
-  *splits.flag(bsize, bo) = parts < whole;
+  splits.set(bsize, bo, parts < whole);
   parts.min(whole)
 }
 
@@ -171,94 +195,71 @@ fn source_satd<T: Pixel>(
 }
 
 /// Codes the part of the block at `bo` that lies inside the tile.
-fn encode_partition<T: Pixel, W: Writer>(
+fn encode_partition<T: Pixel>(
   fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>,
-  cw: &mut ContextWriter, w_pre_cdef: &mut W, w_post_cdef: &mut W,
-  bsize: BlockSize, bo: TileBlockOffset, splits: &mut Splits,
-  enc_stats: &mut EncoderStats,
+  cw: &mut ContextWriter, w: &mut impl Writer, bsize: BlockSize,
+  bo: TileBlockOffset, splits: &Splits, stats: &mut EncoderStats,
 ) {
   if bo.0.x >= ts.mi_width || bo.0.y >= ts.mi_height {
     return;
   }
-  let split = match bsize {
-    BlockSize::BLOCK_64X64 => true,
-    BlockSize::BLOCK_8X8 => false,
-    _ => *splits.flag(bsize, bo),
-  };
-  let partition = if split {
-    PartitionType::PARTITION_SPLIT
-  } else {
-    PartitionType::PARTITION_NONE
-  };
-  let w: &mut W = if cw.bc.cdef_coded { w_post_cdef } else { w_pre_cdef };
-  cw.write_partition(w, bo, partition, bsize);
-
-  if split {
-    let quarter = bsize.subsize(partition).unwrap();
+  if splits.of(bsize, bo) {
+    cw.write_partition(w, bo, PartitionType::PARTITION_SPLIT, bsize);
+    let quarter = bsize.subsize(PartitionType::PARTITION_SPLIT).unwrap();
     let half = bsize.width_mi() as isize / 2;
     for (x, y) in [(0, 0), (half, 0), (0, half), (half, half)] {
-      encode_partition(
-        fi,
-        ts,
-        cw,
-        w_pre_cdef,
-        w_post_cdef,
-        quarter,
-        bo.with_offset(x, y),
-        splits,
-        enc_stats,
-      );
+      let bo = bo.with_offset(x, y);
+      encode_partition(fi, ts, cw, w, quarter, bo, splits, stats);
     }
-    return;
+  } else {
+    cw.write_partition(w, bo, PartitionType::PARTITION_NONE, bsize);
+    encode_block(fi, ts, cw, w, bsize, bo, stats);
+    cw.bc.update_partition_context(bo, bsize, bsize);
   }
-  let decision = decide_modes(fi, ts, cw, bsize, bo);
-  encode_block_with_modes(
+}
+
+fn encode_block<T: Pixel>(
+  fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>,
+  cw: &mut ContextWriter, w: &mut impl Writer, bsize: BlockSize,
+  bo: TileBlockOffset, stats: &mut EncoderStats,
+) {
+  let segment = *select_segment(fi, ts, bo, bsize, false).start();
+  cw.bc.blocks.set_segmentation_idx(bo, bsize, segment);
+  let tx_size = max_txsize_rect_lookup[bsize as usize];
+  let (luma, delta) = decide_luma(fi, ts, cw, bsize, bo, tx_size);
+  let (chroma, slopes) = decide_chroma(fi, ts, cw, bsize, bo, (luma, delta));
+  let angles =
+    AngleDelta { y: delta, uv: if chroma == luma { delta } else { 0 } };
+  let skip = false;
+  encode_block_pre_cdef(&fi.sequence, ts, cw, w, bsize, bo, skip);
+  encode_block_post_cdef(
     fi,
     ts,
     cw,
-    w_pre_cdef,
-    w_post_cdef,
+    w,
+    luma,
+    chroma,
+    angles,
+    [RefType::INTRA_FRAME, RefType::NONE_FRAME],
+    [MotionVector::default(); 2],
     bsize,
     bo,
-    &decision,
+    skip,
+    slopes,
+    tx_size,
+    // Choosing ADST by the mode, as is done for chroma, cost 2 to 4%.
+    TxType::DCT_DCT,
+    0,
+    &[],
     RDOType::PixelDistRealRate,
-    Some(enc_stats),
+    true,
+    Some(stats),
   );
-  cw.bc.update_partition_context(bo, bsize, bsize);
 }
 
 /// The price in SATD units of a symbol with probability `p` of 512.
 fn price(p: u16, lambda: f64) -> u32 {
   (lambda * -(f64::from(p.max(1)) / 512.0).log2()) as u32
-}
-
-fn decide_modes<T: Pixel>(
-  fi: &FrameInvariants<T>, ts: &mut TileStateMut<'_, T>,
-  cw: &mut ContextWriter, bsize: BlockSize, bo: TileBlockOffset,
-) -> PartitionParameters {
-  let sidx = *select_segment(fi, ts, bo, bsize, false).start();
-  let tx_size = max_txsize_rect_lookup[bsize as usize];
-  let luma = decide_luma(fi, ts, cw, bsize, bo, tx_size);
-  let (chroma, cfl) = decide_chroma(fi, ts, cw, bsize, bo, luma);
-  let (luma, delta) = luma;
-  PartitionParameters {
-    rd_cost: 0.0,
-    bo,
-    bsize,
-    pred_mode_luma: luma,
-    pred_mode_chroma: chroma,
-    pred_cfl_params: cfl,
-    angle_delta: AngleDelta {
-      y: delta,
-      uv: if chroma == luma { delta } else { 0 },
-    },
-    has_coeff: true,
-    tx_size,
-    // Choosing ADST by the mode, as is done for chroma, cost 2 to 4%.
-    tx_type: TxType::DCT_DCT,
-    sidx,
-    ..Default::default()
-  }
 }
 
 /// The structure tensor of a block: the sums of its gradients' products,

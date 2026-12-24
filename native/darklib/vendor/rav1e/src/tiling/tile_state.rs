@@ -175,6 +175,8 @@ impl<'a, T: Pixel> TileStateMut<'a, T> {
       ),
       me_stats: frame_me_stats
         .iter_mut()
+        // Empty for a still picture (Hayn EXP-003).
+        .filter(|stats| stats.rows > 0)
         .map(|fmvs| {
           TileMEStatsMut::new(
             fmvs,

@@ -2112,6 +2112,11 @@ pub fn rdo_loop_decision<T: Pixel, W: Writer>(
     MAX_PLANES
   };
   assert!(fi.sequence.enable_cdef || fi.sequence.enable_restoration);
+  // `PickFromQ` gives the frame one CDEF strength, which leaves nothing to
+  // decide here without loop restoration (Hayn EXP-003).
+  if fi.cdef_bits == 0 && !fi.sequence.enable_restoration {
+    return;
+  }
   // Determine area of optimization: Which plane has the largest LRUs?
   // How many LRUs for each?
   let mut sb_w = 1; // how many superblocks wide the largest LRU

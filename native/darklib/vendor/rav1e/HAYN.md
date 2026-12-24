@@ -15,7 +15,12 @@ so `grep -rn Hayn src` lists them.
 - `still.rs` (new file, EXP-002): the modes and block sizes of a key frame
   chosen by prediction error, each block coded once. Off unless
   `speed_settings.prediction.fast_still` is set, which ravif does at speeds 9
-  and 10; the call is in `encode_tile`.
+  and 10; the call is in `encode_tile_group`.
+- Work whose result nothing read (EXP-003): the loop filters are not applied to
+  a still picture's reconstruction, which `Packet::rec` then leaves out, and no
+  smaller planes or motion statistics are made for it; `rdo_loop_decision`
+  returns when there is one CDEF strength and no loop restoration.
+- `deblock.rs`: `sse_plane` counts bands of rows on all threads (EXP-004).
 
 **Upstream's own tests** run in this directory with
 `cargo test --release --no-default-features --features asm,threading`.

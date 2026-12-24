@@ -473,8 +473,18 @@ impl<T: Pixel> FrameState<T> {
     let luma_width = frame.planes[0].cfg.width;
     let luma_height = frame.planes[0].cfg.height;
 
-    let hres = frame.planes[0].downsampled(fi.width, fi.height);
-    let qres = hres.downsampled(fi.width, fi.height);
+    // Only motion search reads the smaller planes and the statistics, and a
+    // still picture has none (Hayn EXP-003).
+    let still = fi.sequence.still_picture;
+    let (hres, qres) = if still {
+      (Plane::new(0, 0, 0, 0, 0, 0), Plane::new(0, 0, 0, 0, 0, 0))
+    } else {
+      let hres = frame.planes[0].downsampled(fi.width, fi.height);
+      let qres = hres.downsampled(fi.width, fi.height);
+      (hres, qres)
+    };
+    let (stat_cols, stat_rows) =
+      if still { (0, 0) } else { (fi.w_in_b, fi.h_in_b) };
 
     Self {
       sb_size_log2: fi.sb_size_log2(),
@@ -492,7 +502,7 @@ impl<T: Pixel> FrameState<T> {
       deblock: Default::default(),
       segmentation: Default::default(),
       restoration: rs,
-      frame_me_stats: FrameMEStats::new_arc_array(fi.w_in_b, fi.h_in_b),
+      frame_me_stats: FrameMEStats::new_arc_array(stat_cols, stat_rows),
       enc_stats: Default::default(),
     }
   }
@@ -3236,50 +3246,11 @@ fn get_initial_cdfcontext<T: Pixel>(fi: &FrameInvariants<T>) -> CDFContext {
   cdf.unwrap_or_else(|| CDFContext::new(fi.base_q_idx))
 }
 
-#[profiling::function]
-fn encode_tile_group<T: Pixel>(
-  fi: &FrameInvariants<T>, fs: &mut FrameState<T>, inter_cfg: &InterConfig,
-) -> Vec<u8> {
-  let planes =
-    if fi.sequence.chroma_sampling == ChromaSampling::Cs400 { 1 } else { 3 };
-  let mut blocks = FrameBlocks::new(fi.w_in_b, fi.h_in_b);
-  let ti = &fi.sequence.tiling;
-
-  let initial_cdf = get_initial_cdfcontext(fi);
-  // dynamic allocation: once per frame
-  let mut cdfs = vec![initial_cdf; ti.tile_count()];
-
-  let (raw_tiles, stats): (Vec<_>, Vec<_>) = ti
-    .tile_iter_mut(fs, &mut blocks)
-    .zip(cdfs.iter_mut())
-    .collect::<Vec<_>>()
-    .into_par_iter()
-    .map(|(mut ctx, cdf)| {
-      encode_tile(fi, &mut ctx.ts, cdf, &mut ctx.tb, inter_cfg)
-    })
-    .unzip();
-
-  for tile_stats in stats {
-    fs.enc_stats += &tile_stats;
-  }
-
-  /* Frame deblocking operates over a single large tile wrapping the
-   * frame rather than the frame itself so that deblocking is
-   * available inside RDO when needed */
-  /* TODO: Don't apply if lossless */
-  let levels = fs.apply_tile_state_mut(|ts| {
-    let rec = &mut ts.rec;
-    deblock_filter_optimize(
-      fi,
-      &rec.as_const(),
-      &ts.input.as_tile(),
-      &blocks.as_tile_blocks(),
-      fi.width,
-      fi.height,
-    )
-  });
-  fs.deblock.levels = levels;
-
+/// Applies the loop filters to the reconstruction, as the decoder will.
+fn filter_reference<T: Pixel>(
+  fi: &FrameInvariants<T>, fs: &mut FrameState<T>, blocks: &FrameBlocks,
+  planes: usize,
+) {
   if fs.deblock.levels[0] != 0 || fs.deblock.levels[1] != 0 {
     fs.apply_tile_state_mut(|ts| {
       let rec = &mut ts.rec;
@@ -3322,6 +3293,63 @@ fn encode_tile_group<T: Pixel>(
         cdef_filter_tile(fi, &deblocked_frame, &blocks.as_tile_blocks(), rec);
       });
     }
+  }
+}
+
+#[profiling::function]
+fn encode_tile_group<T: Pixel>(
+  fi: &FrameInvariants<T>, fs: &mut FrameState<T>, inter_cfg: &InterConfig,
+) -> Vec<u8> {
+  let planes =
+    if fi.sequence.chroma_sampling == ChromaSampling::Cs400 { 1 } else { 3 };
+  let mut blocks = FrameBlocks::new(fi.w_in_b, fi.h_in_b);
+  let ti = &fi.sequence.tiling;
+
+  let initial_cdf = get_initial_cdfcontext(fi);
+  // dynamic allocation: once per frame
+  let mut cdfs = vec![initial_cdf; ti.tile_count()];
+
+  let (raw_tiles, stats): (Vec<_>, Vec<_>) = ti
+    .tile_iter_mut(fs, &mut blocks)
+    .zip(cdfs.iter_mut())
+    .collect::<Vec<_>>()
+    .into_par_iter()
+    .map(|(mut ctx, cdf)| {
+      if fi.config.speed_settings.prediction.fast_still
+        && fi.frame_type == FrameType::KEY
+      {
+        crate::still::encode_tile(fi, &mut ctx.ts, cdf, &mut ctx.tb)
+      } else {
+        encode_tile(fi, &mut ctx.ts, cdf, &mut ctx.tb, inter_cfg)
+      }
+    })
+    .unzip();
+
+  for tile_stats in stats {
+    fs.enc_stats += &tile_stats;
+  }
+
+  /* Frame deblocking operates over a single large tile wrapping the
+   * frame rather than the frame itself so that deblocking is
+   * available inside RDO when needed */
+  /* TODO: Don't apply if lossless */
+  let levels = fs.apply_tile_state_mut(|ts| {
+    let rec = &mut ts.rec;
+    deblock_filter_optimize(
+      fi,
+      &rec.as_const(),
+      &ts.input.as_tile(),
+      &blocks.as_tile_blocks(),
+      fi.width,
+      fi.height,
+    )
+  });
+  fs.deblock.levels = levels;
+
+  // A still picture is no frame's reference, so what the filters would make of
+  // it is the decoder's business alone (Hayn EXP-003).
+  if !fi.sequence.still_picture {
+    filter_reference(fi, fs, &blocks, planes);
   }
 
   let (idx_max, max_len) = raw_tiles
@@ -3511,19 +3539,7 @@ fn encode_tile<'a, T: Pixel>(
         tile_bo.0.y + BlockSize::BLOCK_64X64.height_mi() > ts.mi_height;
 
       // Encode SuperBlock
-      if fi.config.speed_settings.prediction.fast_still
-        && fi.frame_type == FrameType::KEY
-      {
-        crate::still::encode_superblock(
-          fi,
-          ts,
-          &mut cw,
-          &mut sbs_qe.w_pre_cdef,
-          &mut sbs_qe.w_post_cdef,
-          tile_bo,
-          &mut enc_stats,
-        );
-      } else if fi.config.speed_settings.partition.encode_bottomup
+      if fi.config.speed_settings.partition.encode_bottomup
         || is_straddle_sbx
         || is_straddle_sby
       {

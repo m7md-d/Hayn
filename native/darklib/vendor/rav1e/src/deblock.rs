@@ -1457,13 +1457,14 @@ pub fn deblock_plane<T: Pixel>(
   }
 }
 
-// sse count of all edges in a single plane, accumulates into vertical and horizontal counts
+/// The error at each filter level, as differences between levels.
+type Tally = [i64; MAX_LOOP_FILTER + 2];
+
+// sse count of all edges in a single plane, as vertical and horizontal counts
 fn sse_plane<T: Pixel>(
-  rec: &PlaneRegion<T>, src: &PlaneRegion<T>,
-  v_sse: &mut [i64; MAX_LOOP_FILTER + 2],
-  h_sse: &mut [i64; MAX_LOOP_FILTER + 2], pli: usize, blocks: &TileBlocks,
+  rec: &PlaneRegion<T>, src: &PlaneRegion<T>, pli: usize, blocks: &TileBlocks,
   crop_w: usize, crop_h: usize, bd: usize,
-) {
+) -> [Tally; 2] {
   let xdec = rec.plane_cfg.xdec;
   let ydec = rec.plane_cfg.ydec;
   assert!(xdec <= 1 && ydec <= 1);
@@ -1481,62 +1482,40 @@ fn sse_plane<T: Pixel>(
     >> ydec
     << ydec; // Clippy can go suck an egg
 
-  // No horizontal edge filtering along top of frame
-  for x in (1 << xdec..cols).step_by(1 << xdec) {
-    sse_v_edge(
-      blocks,
-      TileBlockOffset(BlockOffset { x, y: 0 }),
-      rec,
-      src,
-      v_sse,
-      pli,
-      bd,
-      xdec,
-      ydec,
-    );
-  }
-
   // Unlike actual filtering, we're counting horizontal and vertical
   // as separable cases.  No need to lag the horizontal processing
   // behind vertical.
-  for y in (1 << ydec..rows).step_by(1 << ydec) {
-    // No vertical filtering along left edge of frame
-    sse_h_edge(
-      blocks,
-      TileBlockOffset(BlockOffset { x: 0, y }),
-      rec,
-      src,
-      h_sse,
-      pli,
-      bd,
-      xdec,
-      ydec,
-    );
-    for x in (1 << xdec..cols).step_by(1 << xdec) {
-      sse_v_edge(
-        blocks,
-        TileBlockOffset(BlockOffset { x, y }),
-        rec,
-        src,
-        v_sse,
-        pli,
-        bd,
-        xdec,
-        ydec,
-      );
-      sse_h_edge(
-        blocks,
-        TileBlockOffset(BlockOffset { x, y }),
-        rec,
-        src,
-        h_sse,
-        pli,
-        bd,
-        xdec,
-        ydec,
-      );
+  let count_row = |[mut v_sse, mut h_sse]: [Tally; 2], y: usize| {
+    for x in (0..cols).step_by(1 << xdec) {
+      let bo = TileBlockOffset(BlockOffset { x, y });
+      // No vertical edge along the left of the frame, no horizontal along
+      // its top
+      if x > 0 {
+        sse_v_edge(blocks, bo, rec, src, &mut v_sse, pli, bd, xdec, ydec);
+      }
+      if y > 0 {
+        sse_h_edge(blocks, bo, rec, src, &mut h_sse, pli, bd, xdec, ydec);
+      }
     }
-  }
+    [v_sse, h_sse]
+  };
+  let zero = || [[0; MAX_LOOP_FILTER + 2]; 2];
+
+  // Every edge only adds to the tallies, so the rows can be counted in any
+  // order, a superblock's height at a time (Hayn EXP-004).
+  const BAND: usize = 16;
+  (0..rows.div_ceil(BAND))
+    .into_par_iter()
+    .map(|band| {
+      let end = rows.min((band + 1) * BAND);
+      (band * BAND..end).step_by(1 << ydec).fold(zero(), count_row)
+    })
+    .reduce(zero, |mut sum, band| {
+      for (sum, band) in sum.iter_mut().flatten().zip(band.iter().flatten()) {
+        *sum += band;
+      }
+      sum
+    })
 }
 
 // Deblocks all edges in all planes of a frame
@@ -1564,14 +1543,9 @@ fn sse_optimize<T: Pixel>(
   let planes = if monochrome { 1 } else { MAX_PLANES };
 
   for pli in 0..planes {
-    let mut v_tally: [i64; MAX_LOOP_FILTER + 2] = [0; MAX_LOOP_FILTER + 2];
-    let mut h_tally: [i64; MAX_LOOP_FILTER + 2] = [0; MAX_LOOP_FILTER + 2];
-
-    sse_plane(
+    let [mut v_tally, mut h_tally] = sse_plane(
       &rec.planes[pli],
       &input.planes[pli],
-      &mut v_tally,
-      &mut h_tally,
       pli,
       blocks,
       crop_w,
