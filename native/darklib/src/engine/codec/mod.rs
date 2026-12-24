@@ -23,6 +23,7 @@ pub mod heif_alpha;
 pub mod heif_hlg;
 mod huffman;
 pub(crate) mod jpeg_stream;
+mod png_fast;
 pub mod png_rows;
 pub mod region;
 pub mod shrink;
@@ -344,6 +345,13 @@ pub fn decode(bytes: &[u8], max_edge: Option<u32>) -> Result<Decoded> {
             return Err(DarkError::Malformed(
                 "heic decode is hardware-only (HEVC patents)",
             ));
+        }
+        crate::engine::format::ImageFormat::Png => {
+            if let Some(png) = png_fast::decode(bytes) {
+                let buf = image::RgbaImage::from_raw(png.width, png.height, png.rgba)
+                    .ok_or(DarkError::Malformed("png rgba size mismatch"))?;
+                return finish(DynamicImage::ImageRgba8(buf), orientation, max_edge);
+            }
         }
         _ => {}
     }

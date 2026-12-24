@@ -382,7 +382,9 @@ dependencies = [
 name = "darklib"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "darkvid",
+ "fdeflate",
  "flutter_rust_bridge",
  "image",
  "jni-sys 0.3.1",
