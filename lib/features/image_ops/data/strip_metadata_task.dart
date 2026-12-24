@@ -8,6 +8,7 @@ import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/batch_cursor.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
+import '../../../core/storage/app_temp_cleanup.dart';
 import 'gallery_saver.dart';
 import 'image_probe.dart';
 import 'metadata.dart';
@@ -101,7 +102,7 @@ class StripMetadataTask extends MediaTask with BatchCursor {
         src = null; // iOS throws for a photo deleted since it was listed
       }
       if (batchNext % 12 == 11) {
-        await PhotoManager.clearFileCache();
+        await AppTempCleanup.clearPhotoManagerFiles();
       }
       if (_cancelled) return;
       if (entity == null) {

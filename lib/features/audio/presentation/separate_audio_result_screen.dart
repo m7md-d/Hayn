@@ -332,7 +332,7 @@ class _SeparateAudioResultScreenState
             HaynSnack.error(context, l.audioFailed);
           }
         } else {
-          await NativeShare.shareFiles([widget.result.outputPath]);
+          await _share();
         }
       }
     } finally {
@@ -342,7 +342,9 @@ class _SeparateAudioResultScreenState
 
   Future<void> _share() async {
     HapticFeedback.lightImpact();
-    await NativeShare.shareFiles([widget.result.outputPath]);
+    if (!await NativeShare.shareFiles([widget.result.outputPath]) && mounted) {
+      HaynSnack.info(context, AppLocalizations.of(context).actionFailed);
+    }
   }
 
   String _fmt(Duration d) {

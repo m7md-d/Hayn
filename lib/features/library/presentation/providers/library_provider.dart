@@ -333,10 +333,6 @@ class LibraryNotifier extends Notifier<LibraryState> {
       return;
     }
 
-    // Reclaim any file-cache bloat left by earlier asset.file usage (on iOS
-    // that exported full-size copies of originals just to read their lengths).
-    unawaited(PhotoManager.clearFileCache());
-
     _indexReady = (await ref.read(mediaIndexDatabaseProvider).totalCount()) > 0;
 
     // Keep the index live: when the device library changes (a photo taken,

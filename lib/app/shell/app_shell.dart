@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:photo_manager/photo_manager.dart' show AssetType, PhotoManager;
+import 'package:photo_manager/photo_manager.dart' show AssetType;
 import '../../core/isolates/task_runner.dart';
 import '../../features/image_ops/data/strip_metadata_task.dart';
+import '../../features/library/data/gallery_delete.dart';
 import '../../features/library/data/native_share.dart';
 import '../../features/library/presentation/providers/asset_entity_cache.dart';
 import '../l10n/app_localizations.dart';
@@ -128,7 +129,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   ) async {
     var deleted = const <String>[];
     try {
-      deleted = await PhotoManager.editor.deleteWithIds(ids);
+      deleted = await deleteFromGallery(ids);
     } catch (_) {
       // fall through
     }
@@ -175,7 +176,9 @@ class _AppShellState extends ConsumerState<AppShell> {
       if (context.mounted) HaynSnack.info(context, l.actionFailed);
       return;
     }
-    await NativeShare.shareFiles(paths);
+    if (!await NativeShare.shareFiles(paths) && context.mounted) {
+      HaynSnack.info(context, l.actionFailed);
+    }
   }
 
   @override

@@ -65,8 +65,23 @@ abstract final class AppTempCleanup {
     } catch (_) {}
 
     try {
-      await (clearPhotoManagerCache ?? PhotoManager.clearFileCache)();
+      await (clearPhotoManagerCache ?? clearPhotoManagerFiles)();
     } catch (_) {}
+  }
+
+  /// Deletes the originals photo_manager exported to read them. On Android not
+  /// with its own call, which also empties the thumbnails' disk cache: every
+  /// launch then decoded them from the photos again (AUD-04).
+  static Future<void> clearPhotoManagerFiles({
+    @visibleForTesting bool? android,
+  }) async {
+    if (!(android ?? Platform.isAndroid)) return PhotoManager.clearFileCache();
+    final dir = await temporaryDirectory();
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is File && p.basename(entity.path).startsWith('pm_')) {
+        await deleteFileIfExists(entity.path);
+      }
+    }
   }
 
   /// Deletes Hayn-owned files and directories directly inside [dir]. One

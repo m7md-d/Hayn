@@ -235,6 +235,19 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        // The system's share sheet (AUD-05), as UIActivityViewController on iOS.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hayn/share")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "shareFiles" -> runCatching {
+                        startActivity(shareIntent(call.argument<List<String>>("paths").orEmpty()))
+                    }
+                        .onSuccess { result.success(null) }
+                        .onFailure { result.error("share", it.message, null) }
+                    else -> result.notImplemented()
+                }
+            }
+
         // The launcher icon as this device draws it: the adaptive layers
         // under the system's own mask shape (About screen).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_ICON_CHANNEL)

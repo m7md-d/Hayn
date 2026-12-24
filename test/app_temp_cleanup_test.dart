@@ -377,4 +377,22 @@ void main() {
       }
     },
   );
+
+  test(
+    'Android keeps the thumbnails, drops the exported photos (AUD-04)',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('hayn_pm_');
+      addTearDown(() {
+        AppTempCleanup.setTempDirProviderForTest(null);
+        dir.deleteSync(recursive: true);
+      });
+      AppTempCleanup.setTempDirProviderForTest(() async => dir);
+      final exported = File('${dir.path}/pm_12_o_IMG.jpg')..createSync();
+      final thumb = File('${dir.path}/image_manager_disk_cache/a.0')
+        ..createSync(recursive: true);
+      await AppTempCleanup.clearPhotoManagerFiles(android: true);
+      expect(exported.existsSync(), isFalse);
+      expect(thumb.existsSync(), isTrue);
+    },
+  );
 }

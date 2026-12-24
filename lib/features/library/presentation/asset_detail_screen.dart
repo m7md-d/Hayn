@@ -29,6 +29,7 @@ import '../../image_ops/data/platform_pixels.dart';
 import '../../image_ops/data/region_image.dart';
 import '../../image_ops/data/strip_metadata_task.dart';
 import '../../image_ops/presentation/widgets/region_tiles.dart';
+import '../data/gallery_delete.dart';
 import '../data/native_share.dart';
 import 'providers/asset_entity_cache.dart';
 import 'providers/library_provider.dart';
@@ -230,7 +231,9 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       HaynSnack.info(context, l.actionFailed);
       return;
     }
-    await NativeShare.shareFiles([file.path]);
+    if (!await NativeShare.shareFiles([file.path]) && mounted) {
+      HaynSnack.info(context, l.actionFailed);
+    }
   }
 
   /// Save a pixel-exact copy as a new gallery asset (no re-encode).
@@ -299,7 +302,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     setState(() => _deletePending = true);
     final List<String> deleted;
     try {
-      deleted = await PhotoManager.editor.deleteWithIds([id]);
+      deleted = await deleteFromGallery([id]);
     } catch (_) {
       if (mounted) {
         setState(() => _deletePending = false);

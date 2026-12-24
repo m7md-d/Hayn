@@ -11,6 +11,7 @@ import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/batch_cursor.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
+import '../../../core/storage/app_temp_cleanup.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../../trash/data/trash_repository.dart';
 import '../domain/image_format_policy.dart';
@@ -446,7 +447,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
       );
     }
 
-    await PhotoManager.clearFileCache();
+    await AppTempCleanup.clearPhotoManagerFiles();
     if (_cancelled) return;
     // Files gone before their turn are not counted against the batch.
     final expected = expectedSaves;
@@ -486,7 +487,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
     // Processing is already strictly one-at-a-time, so peak memory stays
     // ~a single image.
     if (batchNext % _cacheClearEvery == 0) {
-      await PhotoManager.clearFileCache();
+      await AppTempCleanup.clearPhotoManagerFiles();
     }
   }
 
