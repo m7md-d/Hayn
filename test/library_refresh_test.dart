@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/features/library/domain/entities/library_sort_filter.dart';
+import 'package:hayn/features/library/domain/entities/media_filter.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/data/index/media_index_service.dart';
@@ -191,6 +192,53 @@ void main() {
     expect((asked!['androidPermission'] as Map)['mediaLocation'], isTrue);
     release.complete();
     await pumpEventQueue(times: 100);
+  });
+
+  test('the album strip follows the filter (AUD-66)', () async {
+    sizes.complete(); // sizes are not the point here
+    const photos = MethodChannel('com.fluttercandies/photo_manager');
+    final messenger =
+        TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    // The device's albums of each type: only photos have Screenshots.
+    messenger.setMockMethodCallHandler(photos, (call) async {
+      final type = (call.arguments as Map?)?['type'];
+      return switch (call.method) {
+        'getAssetPathList' => {
+          'data': [
+            {'id': 'isAll', 'name': 'Recent', 'isAll': true, 'albumType': 1},
+            if (type != RequestType.video.value)
+              {'id': 'shots', 'name': 'Shots', 'isAll': false, 'albumType': 1},
+          ],
+        },
+        'getAssetCountFromPath' => 1,
+        'getAssetListRange' => {
+          'data': [
+            {'id': 'old', 'type': 1, 'width': 10, 'height': 10},
+          ],
+        },
+        _ => null,
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(photos, null));
+    LibraryState state() => container.read(libraryProvider);
+    List<String> albums() => [for (final a in state().albums) a.id];
+    final library = container.read(libraryProvider.notifier);
+    await library.syncAfterLibraryChange();
+    expect(albums(), ['isAll', 'shots']);
+
+    await library.setFilter(MediaFilter.videos);
+    expect(albums(), ['isAll']);
+
+    // Tapped before the strip followed: the strip says what the grid shows.
+    await library.selectAlbum('shots');
+    expect(state().selectedAlbumId, isNull);
+    expect(state().isLoading, isFalse);
+
+    await library.setFilter(MediaFilter.photos);
+    expect(albums(), ['isAll', 'shots']);
+    await library.selectAlbum('shots');
+    expect(state().selectedAlbumId, 'shots');
+    expect(ids(), ['old']);
   });
 
   test('a deleted photo leaves the list before the index (UI-72)', () async {

@@ -1001,6 +1001,23 @@ fn the_gap_before_a_late_picture_is_part_of_the_duration() {
     let late = with_moov(&src, &m);
     let facts = inspect(&mut Cursor::new(&late)).unwrap();
     assert_eq!(facts.duration_us, 1_500_000);
+
+    // And a cut to that end keeps the picture to its last frame (AUD-65).
+    let cut = |trim| {
+        let (out, report) = run(
+            &late,
+            &EditPlan {
+                trim: Some(trim),
+                ..Default::default()
+            },
+        );
+        let frames = samples(video(&moov(&out))).samples.len();
+        (report.start_us, report.end_us, frames)
+    };
+    let frames = samples(video(&moov(&src))).samples.len();
+    assert_eq!(cut((0, 1_500_000)), (0, 1_500_000, frames));
+    assert_eq!(cut((200_000, 1_500_000)), (200_000, 1_500_000, frames));
+    assert_eq!(cut((200_000, 1_200_000)).1, 1_200_000);
 }
 
 /// `b` with its `moov` (the last box in these fixtures) replaced by `m`.

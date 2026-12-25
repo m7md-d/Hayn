@@ -1373,6 +1373,18 @@ fn movie(layout: &Layout) -> Result<(Node, u32, u64)> {
     Ok((moov, ts, dur))
 }
 
+/// Where a picture that starts late ends, or 0 without one: Media3 leaves the
+/// gap before it out of the movie header (AUD-62, AUD-65).
+fn late_video_end(tracks: &[Track], movie_ts: u32) -> u64 {
+    tracks
+        .iter()
+        .filter(|t| t.edit.empty > 0 && t.is_video())
+        .map(|t| t.shown(movie_ts))
+        .max()
+        .unwrap_or(0)
+        .max(0) as u64
+}
+
 /// What the editor needs to know before offering a trim or crop. Fails for a
 /// file it cannot edit, with the reason.
 pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
@@ -1434,16 +1446,7 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
         .max()
         .unwrap_or(0)
         .max(0) as u64;
-    // Media3 leaves the gap before a picture that starts late out of the
-    // movie header (AUD-62).
-    let late_end = tracks
-        .iter()
-        .filter(|t| t.edit.empty > 0 && t.is_video())
-        .map(|t| t.shown(ts))
-        .max()
-        .unwrap_or(0)
-        .max(0) as u64;
-    let shown = dur.max(late_end).min(playable_end);
+    let shown = dur.max(late_video_end(&tracks, ts)).min(playable_end);
     Ok(VideoInfo {
         duration_us: if fragmented {
             tracks
@@ -1787,6 +1790,8 @@ pub fn edit<R: Read + Seek, W: Write>(
             .max()
             .unwrap_or(0)
             .max(0) as u64;
+    } else {
+        movie_dur = movie_dur.max(late_video_end(&tracks, movie_ts));
     }
     let videos: Vec<usize> = (0..tracks.len())
         .filter(|&i| tracks[i].is_video() && (!fragmented || !tracks[i].tables.samples.is_empty()))

@@ -457,7 +457,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
       isLoading: true,
       selectedAlbumId: null,
     );
-    await _reload();
+    await Future.wait([
+      _reload(),
+      // The strip's albums are of the filter's type too (AUD-66).
+      if (_dbMode) _loadAlbumsAndAssets(),
+    ]);
   }
 
   Future<void> selectAlbum(String? albumId) async {
@@ -982,8 +986,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // The index's own load shows the photos: only the albums are read here.
     final albumsOnly = _dbMode;
     final gen = albumsOnly ? _loadGen : ++_loadGen;
+    final filter = state.filter;
     try {
-      final type = _requestType(state.filter);
+      final type = _requestType(filter);
       final filterOption = filterOptionFor(
         state.sortFilter,
         // Before Android 10 the plugin reads no capture date.
@@ -999,7 +1004,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
       );
 
       if (albumsOnly) {
-        if (_dbMode) state = state.copyWith(albums: paths);
+        if (_dbMode && state.filter == filter) {
+          state = state.copyWith(albums: paths);
+        }
         return;
       }
       if (gen != _loadGen) return; // a newer query's load publishes
@@ -1014,14 +1021,16 @@ class LibraryNotifier extends Notifier<LibraryState> {
         return;
       }
 
-      AssetPathEntity currentPath;
-      if (state.selectedAlbumId != null) {
-        currentPath = paths.firstWhere(
-          (p) => p.id == state.selectedAlbumId,
-          orElse: () => paths.first,
-        );
-      } else {
-        currentPath = paths.first;
+      var currentPath = paths.first;
+      if (state.selectedAlbumId case final id?) {
+        final open = paths.where((p) => p.id == id).firstOrNull;
+        if (open == null) {
+          // Gone, or with nothing of this type: the whole library, and the
+          // strip says so.
+          state = state.copyWith(albums: paths, selectedAlbumId: null);
+          if (_dbMode) return await _loadIndexSpine();
+        }
+        currentPath = open ?? currentPath;
       }
 
       final total = await currentPath.assetCountAsync;
@@ -1047,7 +1056,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
         isLoading: false,
       );
     } catch (_) {
-      if (gen == _loadGen) state = state.copyWith(isLoading: false);
+      if (!albumsOnly && gen == _loadGen) {
+        state = state.copyWith(isLoading: false);
+      }
     }
   }
 

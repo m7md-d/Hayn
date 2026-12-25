@@ -115,6 +115,8 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   /// original's place: the same picture, so the change does not show.
   ({String id, Uint8List bytes})? _sharp;
 
+  StreamSubscription<String>? _evictions;
+
   @override
   void initState() {
     super.initState();
@@ -145,6 +147,10 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       ref.read(detailFocusIndexProvider.notifier).state = _currentIndex;
     });
     _preloadNeighbors(_currentIndex);
+    // Its size decides the tools offered (AUD-64).
+    _evictions = ThumbnailCache.evicted.listen((id) {
+      if (_shown?.id == id) unawaited(_loadFacts(id));
+    });
   }
 
   /// Warms the immediate neighbours' SMALL (360-px) thumbnail through the
@@ -166,6 +172,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
 
   @override
   void dispose() {
+    _evictions?.cancel();
     _ctrl?.dispose();
     _infoToggle.dispose();
     _videoControls.dispose();
@@ -939,6 +946,8 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
   // 10-bit AVIF), the original's own 1080-px rendition, from its tiles.
   ui.Image? _baseImage;
   bool _unshowable = false; // nothing could render it: say so, never spin
+  int _edits = 0; // in place, while open: a read from before one is void
+  StreamSubscription<String>? _evictions;
 
   /// Width / height of the photo as displayed. The page sizes one frame from
   /// it and every rendition (360 px, 1080 px, original) fills that frame, so
@@ -990,6 +999,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
     _infoAnim = AnimationController(vsync: this, duration: AppDuration.normal);
     _txCtrl.addListener(_syncZoomLock);
     widget.infoToggle.addListener(_onInfoToggle);
+    _evictions = ThumbnailCache.evicted.listen(_onEvicted);
 
     // Show the cached small thumb instantly (Hero landing), then materialise
     // the entity lazily and swap in the crisp 1080-px version.
@@ -1051,6 +1061,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
       : AspectRatio(aspectRatio: _aspect!, child: renditions);
 
   Future<void> _load() async {
+    final edits = _edits;
     AssetEntity? entity;
     try {
       entity = await AssetEntityCache.load(
@@ -1060,7 +1071,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
     } catch (_) {
       entity = null;
     }
-    if (!mounted) return;
+    if (!mounted || _edits != edits) return;
     if (entity == null) {
       // The library no longer gives it: say so, never spin (UI-64).
       if (!widget.entry.isVideo) setState(() => _unshowable = true);
@@ -1076,9 +1087,12 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
   Future<void> _loadAnimation(AssetEntity entity) async {
     if (_checkedAnimation || widget.entry.isVideo) return;
     _checkedAnimation = true;
+    final edits = _edits;
     try {
       final animation = await loadAnimatedAsset(entity);
-      if (mounted && animation != null) setState(() => _animation = animation);
+      if (mounted && _edits == edits && animation != null) {
+        setState(() => _animation = animation);
+      }
     } catch (_) {
       MediaDiagnostics.record(
         MediaBackend.gallery,
@@ -1096,13 +1110,13 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
     if (_entity == null || !widget.isActive) return;
     unawaited(_loadAnimation(_entity!));
     if (_hiResBytes != null) return;
-    final id = widget.entry.id;
+    final edits = _edits;
     Future.delayed(const Duration(milliseconds: 130), () async {
       if (!mounted ||
           !widget.isActive ||
           _hiResBytes != null ||
           _entity == null ||
-          widget.entry.id != id) {
+          _edits != edits) {
         return;
       }
       Uint8List? data;
@@ -1113,7 +1127,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
       } catch (_) {
         data = null;
       }
-      if (!mounted || widget.entry.id != id) return;
+      if (!mounted || _edits != edits) return;
       if (data == null || data.isEmpty) {
         if (widget.entry.isVideo) return; // the player shows a video
         MediaDiagnostics.record(
@@ -1121,10 +1135,14 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
           MediaOperation.display,
           MediaDiagnosticCode.unavailable,
         );
+        setState(() => _takeEdited(null));
         await _renditionFromOriginal();
         return;
       }
-      setState(() => _hiResBytes = data);
+      setState(() {
+        _hiResBytes = data;
+        _takeEdited(data);
+      });
       widget.onSharp?.call(data);
       if (_aspect == null) _aspectFrom(data);
     });
@@ -1135,9 +1153,9 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
   /// everywhere, the rest on Android), else the original decoded within
   /// 4096 ([_loadFullRes]). With neither, a failure state.
   Future<void> _renditionFromOriginal() async {
-    final id = widget.entry.id;
+    final edits = _edits;
     await _loadFullRes();
-    if (!mounted || widget.entry.id != id) return;
+    if (!mounted || _edits != edits) return;
     final region = _region;
     if (region != null) {
       final sample = OriginalRendition.sampleFor(
@@ -1161,7 +1179,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
           MediaDiagnosticCode.exception,
         );
       }
-      if (!mounted || widget.entry.id != id) {
+      if (!mounted || _edits != edits) {
         image?.dispose();
         return;
       }
@@ -1180,7 +1198,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
         context,
         onError: (_, __) => failed = true,
       );
-      if (!mounted || widget.entry.id != id) return;
+      if (!mounted || _edits != edits) return;
     }
     if (failed) {
       setState(() {
@@ -1188,6 +1206,33 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
         _unshowable = true;
       });
     }
+  }
+
+  /// The photo was edited in place (AUD-64): what was read of it is void. Its
+  /// old picture stays until the new one is there ([_takeEdited]).
+  void _onEvicted(String id) {
+    if (id != widget.entry.id || widget.entry.isVideo) return;
+    _edits++;
+    _region?.close();
+    _baseImage?.dispose();
+    setState(() {
+      _lowResBytes = _hiResBytes ?? _lowResBytes;
+      _hiResBytes = _fullResBytes = null;
+      _region = null;
+      _baseImage = null;
+      _animation = null;
+      _checkedAnimation = false;
+      _unshowable = false;
+    });
+    _txCtrl.value = Matrix4.identity();
+    _load();
+  }
+
+  /// With an edited photo's new picture, its new shape too.
+  void _takeEdited(Uint8List? picture) {
+    if (_edits == 0) return;
+    _lowResBytes = picture;
+    _aspect = _aspectOf(_entity);
   }
 
   @override
@@ -1199,6 +1244,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _evictions?.cancel();
     widget.infoToggle.removeListener(_onInfoToggle);
     _zoomAnim.dispose();
     _dismissAnim.dispose();
@@ -1251,13 +1297,13 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
       return;
     }
     _loadingFull = true;
-    final id = widget.entry.id;
+    final edits = _edits;
     try {
       final origin = await CurrentAssetBytes.read(_entity!);
       if (origin == null || origin.isEmpty) return;
       final region = await RegionImage.open(origin);
       if (region != null) {
-        if (!mounted || widget.entry.id != id) {
+        if (!mounted || _edits != edits) {
           await region.close();
           return;
         }
@@ -1273,7 +1319,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
       // Same bound as the compare preview; only the Android AVIF/HEIC bridge
       // (IMG-13) uses it, other images stay at full resolution.
       final data = await PlatformPixels.forDisplay(origin, maxEdge: 4096);
-      if (mounted && widget.entry.id == id) {
+      if (mounted && _edits == edits) {
         setState(() => _fullResBytes = data);
       }
     } catch (_) {
@@ -1838,7 +1884,10 @@ class _InlineInfoSheet extends StatelessWidget {
                           }
                           return false;
                         },
-                        child: AssetMetadataSheet(asset: asset),
+                        child: AssetMetadataSheet(
+                          key: ObjectKey(asset), // an edit reads it again
+                          asset: asset,
+                        ),
                       ),
                     ),
                   ],
