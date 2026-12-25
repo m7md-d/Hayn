@@ -25,7 +25,7 @@ class HaynStatusBadge extends StatelessWidget {
     final theme = Theme.of(context);
     final (color, bg) = switch (kind) {
       HaynStatusKind.pending => (hc.text3, hc.surfaceSunken),
-      HaynStatusKind.running => (hc.accent, hc.accentSoft),
+      HaynStatusKind.running => (hc.onAccentSoft, hc.accentSoft),
       HaynStatusKind.completed => (hc.successColor, hc.successSoft),
       HaynStatusKind.cancelled => (hc.warningColor, hc.warningSoft),
       HaynStatusKind.failed => (hc.dangerColor, hc.dangerSoft),

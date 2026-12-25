@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/app/theme/app_theme_extension.dart';
+import 'package:hayn/shared/widgets/badges.dart';
 import 'package:hayn/shared/widgets/controls.dart';
 
 // AUD-71: small text reads at 4.5:1 or more (WCAG AA), measured on the colours
@@ -19,7 +20,9 @@ void main() {
     ('light', AppTheme.light, HaynColors.light),
     ('dark', AppTheme.dark, HaynColors.dark),
   ]) {
-    testWidgets('segments and slider values read, $name', (tester) async {
+    testWidgets('segments, slider values and the running badge read, $name', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: theme,
@@ -42,6 +45,10 @@ void main() {
                   max: 100,
                   onChanged: (_) {},
                 ),
+                const HaynStatusBadge(
+                  kind: HaynStatusKind.running,
+                  label: 'Running',
+                ),
               ],
             ),
           ),
@@ -56,13 +63,14 @@ void main() {
         contrast(drawn('Photos'), colors.surfaceSunken),
         greaterThanOrEqualTo(4.5),
       );
-      expect(
-        contrast(
-          drawn('80'),
-          Color.alphaBlend(colors.accentSoft, colors.surface),
-        ),
-        greaterThanOrEqualTo(4.5),
-      );
+      final tint = Color.alphaBlend(colors.accentSoft, colors.surface);
+      for (final text in ['80', 'Running']) {
+        expect(
+          contrast(drawn(text), tint),
+          greaterThanOrEqualTo(4.5),
+          reason: text,
+        );
+      }
     });
   }
 }
