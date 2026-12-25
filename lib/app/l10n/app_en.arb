@@ -399,6 +399,10 @@
   "cropFlipH": "Flip horizontal",
   "cropFlipV": "Flip vertical",
   "cropReset": "Reset",
+  "cropHandleRight": "Right crop handle",
+  "cropHandleLeft": "Left crop handle",
+  "cropHandleTop": "Top crop handle",
+  "cropHandleBottom": "Bottom crop handle",
   "cropRatioFree": "Free",
   "cropRatioOriginal": "Original",
 

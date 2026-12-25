@@ -1164,6 +1164,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cropReset => 'Reset';
 
   @override
+  String get cropHandleRight => 'Right crop handle';
+
+  @override
+  String get cropHandleLeft => 'Left crop handle';
+
+  @override
+  String get cropHandleTop => 'Top crop handle';
+
+  @override
+  String get cropHandleBottom => 'Bottom crop handle';
+
+  @override
   String get cropRatioFree => 'Free';
 
   @override

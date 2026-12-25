@@ -2144,6 +2144,30 @@ abstract class AppLocalizations {
   /// **'Reset'**
   String get cropReset;
 
+  /// No description provided for @cropHandleRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Right crop handle'**
+  String get cropHandleRight;
+
+  /// No description provided for @cropHandleLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Left crop handle'**
+  String get cropHandleLeft;
+
+  /// No description provided for @cropHandleTop.
+  ///
+  /// In en, this message translates to:
+  /// **'Top crop handle'**
+  String get cropHandleTop;
+
+  /// No description provided for @cropHandleBottom.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom crop handle'**
+  String get cropHandleBottom;
+
   /// No description provided for @cropRatioFree.
   ///
   /// In en, this message translates to:

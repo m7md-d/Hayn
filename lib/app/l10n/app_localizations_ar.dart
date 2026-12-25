@@ -1190,6 +1190,18 @@ class AppLocalizationsAr extends AppLocalizations {
   String get cropReset => 'إعادة تعيين';
 
   @override
+  String get cropHandleRight => 'معالج القص الأيمن';
+
+  @override
+  String get cropHandleLeft => 'معالج القص الأيسر';
+
+  @override
+  String get cropHandleTop => 'معالج القص العلوي';
+
+  @override
+  String get cropHandleBottom => 'معالج القص السفلي';
+
+  @override
   String get cropRatioFree => 'حر';
 
   @override

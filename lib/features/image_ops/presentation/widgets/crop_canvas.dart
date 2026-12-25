@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../core/screen/screen_channel.dart';
 import 'aspect_ratio_chips.dart';
@@ -377,15 +378,20 @@ class _CropCanvasState extends State<CropCanvas> {
     }
     // One finger on a handle → reshape the frame; inside it → move the frame.
     // All in plain screen coordinates (the frame never scales).
-    var p = d.localFocalPoint;
-    if (_active != _CropHandle.body) {
+    setState(() => _cropRect = _reshaped(_active, d.localFocalPoint));
+    _notify();
+  }
+
+  /// The frame with [handle] taken to [p].
+  Rect _reshaped(_CropHandle handle, Offset p) {
+    if (handle != _CropHandle.body) {
       // The dragged edge stops at the image: past it, clamping the whole frame
       // would push the opposite edge instead (AUD-34).
       final b = _frameBounds();
       p = Offset(p.dx.clamp(b.left, b.right), p.dy.clamp(b.top, b.bottom));
     }
     var r = _cropRect;
-    switch (_active) {
+    switch (handle) {
       case _CropHandle.topLeft:
         r = Rect.fromLTRB(p.dx, p.dy, r.right, r.bottom);
         break;
@@ -415,44 +421,103 @@ class _CropCanvasState extends State<CropCanvas> {
         r = Rect.fromLTWH(tl.dx, tl.dy, r.width, r.height);
         break;
       case _CropHandle.none:
-        return;
+        break;
     }
 
     // Resize handles snap to min size + aspect ratio (locked corner edges scale
     // along the diagonal so the user "feels" the constraint immediately); a
     // body move just slides the frame, keeping its size.
-    if (_active != _CropHandle.body) {
-      r = _snapMinSize(r);
+    if (handle != _CropHandle.body) {
+      r = _snapMinSize(r, handle);
       final ratio = widget.aspectRatio;
       if (ratio != null) {
-        r = _snapToRatio(r, ratio, _active);
+        r = _snapToRatio(r, ratio, handle);
       }
     }
-    r = _clampFrame(r);
+    return _clampFrame(r);
+  }
 
-    setState(() => _cropRect = r);
-    _notify();
+  // ── Screen reader: each side is a slider of how much it cuts (AUD-70) ────
+
+  static const _readerStep = 0.05;
+
+  /// The share of the image cut from [side] when the frame is [frame].
+  double _cut(_CropHandle side, Rect frame) {
+    final f = _toImageFraction(_screenToBaseRect(frame));
+    return switch (side) {
+      _CropHandle.leftMid => f.left,
+      _CropHandle.topMid => f.top,
+      _CropHandle.rightMid => 1 - f.right,
+      _ => 1 - f.bottom,
+    };
+  }
+
+  Widget _readerHandle(_CropHandle side, String label) {
+    final at = switch (side) {
+      _CropHandle.leftMid => _cropRect.centerLeft,
+      _CropHandle.topMid => _cropRect.topCenter,
+      _CropHandle.rightMid => _cropRect.centerRight,
+      _ => _cropRect.bottomCenter,
+    };
+    final image = _displayImgRect();
+    final inward = switch (side) {
+      _CropHandle.leftMid => Offset(image.width, 0),
+      _CropHandle.topMid => Offset(0, image.height),
+      _CropHandle.rightMid => Offset(-image.width, 0),
+      _ => Offset(0, -image.height),
+    };
+    String text(double cut) => '${(cut * 100).round()}%';
+    final cut = _cut(side, _cropRect);
+    // What a step gives, or null where the side goes no further.
+    (String, VoidCallback)? step(double by) {
+      final frame = _reshaped(side, at + inward * by);
+      final next = _cut(side, frame);
+      if ((next - cut).abs() < 0.001) return null;
+      return (
+        text(next),
+        () {
+          setState(() => _cropRect = frame);
+          _notify();
+        },
+      );
+    }
+
+    final more = step(_readerStep);
+    final less = step(-_readerStep);
+    return Positioned.fromRect(
+      rect: Rect.fromCircle(center: at, radius: CropCanvas._handleHitRadius),
+      child: Semantics(
+        label: label,
+        slider: true,
+        value: text(cut),
+        increasedValue: more?.$1,
+        decreasedValue: less?.$1,
+        onIncrease: more?.$2,
+        onDecrease: less?.$2,
+        child: const SizedBox.expand(),
+      ),
+    );
   }
 
   void _onScaleEnd(ScaleEndDetails d) {
     setState(() => _active = _CropHandle.none); // the handles moved
   }
 
-  Rect _snapMinSize(Rect r) {
+  Rect _snapMinSize(Rect r, _CropHandle handle) {
     var left = r.left, top = r.top, right = r.right, bottom = r.bottom;
     if (right - left < CropCanvas._minRectSide) {
-      if (_active == _CropHandle.topLeft ||
-          _active == _CropHandle.bottomLeft ||
-          _active == _CropHandle.leftMid) {
+      if (handle == _CropHandle.topLeft ||
+          handle == _CropHandle.bottomLeft ||
+          handle == _CropHandle.leftMid) {
         left = right - CropCanvas._minRectSide;
       } else {
         right = left + CropCanvas._minRectSide;
       }
     }
     if (bottom - top < CropCanvas._minRectSide) {
-      if (_active == _CropHandle.topLeft ||
-          _active == _CropHandle.topRight ||
-          _active == _CropHandle.topMid) {
+      if (handle == _CropHandle.topLeft ||
+          handle == _CropHandle.topRight ||
+          handle == _CropHandle.topMid) {
         top = bottom - CropCanvas._minRectSide;
       } else {
         bottom = top + CropCanvas._minRectSide;
@@ -576,6 +641,7 @@ class _CropCanvasState extends State<CropCanvas> {
         (_) => _keepHandlesFromBack(shown: shown, dpr: dpr),
       );
     }
+    final l = AppLocalizations.of(context);
     return LayoutBuilder(
       builder: (ctx, c) {
         final viewport = Size(c.maxWidth, c.maxHeight);
@@ -677,6 +743,10 @@ class _CropCanvasState extends State<CropCanvas> {
                     ),
                   ),
                 ),
+                _readerHandle(_CropHandle.topMid, l.cropHandleTop),
+                _readerHandle(_CropHandle.rightMid, l.cropHandleRight),
+                _readerHandle(_CropHandle.leftMid, l.cropHandleLeft),
+                _readerHandle(_CropHandle.bottomMid, l.cropHandleBottom),
               ],
             ),
           ),

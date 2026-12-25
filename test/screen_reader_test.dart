@@ -1,4 +1,4 @@
-import 'dart:ui' show Tristate;
+import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +13,7 @@ import 'package:hayn/features/library/presentation/widgets/asset_video_player.da
 import 'package:hayn/features/library/presentation/widgets/media_thumbnail.dart';
 import 'package:hayn/features/library/presentation/widgets/video_playback.dart';
 import 'package:hayn/features/image_ops/presentation/widgets/aspect_ratio_chips.dart';
+import 'package:hayn/features/image_ops/presentation/widgets/crop_canvas.dart';
 import 'package:hayn/features/library/domain/entities/library_sort_filter.dart';
 import 'package:hayn/features/library/presentation/widgets/album_strip.dart';
 import 'package:hayn/features/library/presentation/widgets/sort_filter_sheet.dart';
@@ -375,6 +376,83 @@ void main() {
     for (final node in switches.evaluate()) {
       expect(node.getSemanticsData().label, isNotEmpty);
     }
+    semantics.dispose();
+  });
+
+  // AUD-70: each side of the crop frame says how much it cuts, and moves.
+  testWidgets('a screen reader reads and moves the crop frame', (tester) async {
+    final semantics = tester.ensureSemantics();
+    var crop = Rect.zero;
+    Future<void> show({double? ratio}) => tester.pumpWidget(
+      app(
+        Center(
+          child: SizedBox(
+            width: 300,
+            height: 400,
+            child: CropCanvas(
+              key: ValueKey(ratio),
+              image: const ColoredBox(color: Colors.green),
+              imageWidth: 400,
+              imageHeight: 400,
+              rotationQuarters: 0,
+              flipH: false,
+              flipV: false,
+              aspectRatio: ratio,
+              onChange: (r) => crop = r,
+            ),
+          ),
+        ),
+      ),
+    );
+    void says(String side, String value, {bool less = true}) => expect(
+      tester.getSemantics(find.bySemanticsLabel('معالج القص $side')),
+      isSemantics(
+        isSlider: true,
+        value: value,
+        hasIncreaseAction: true,
+        hasDecreaseAction: less,
+      ),
+      reason: side,
+    );
+    Future<void> move(String side, {bool more = true}) async {
+      final node = find.semantics.byLabel('معالج القص $side');
+      more ? tester.semantics.increase(node) : tester.semantics.decrease(node);
+      await tester.pump();
+    }
+
+    await show();
+    await tester.pump();
+    for (final side in ['الأيمن', 'الأيسر', 'العلوي', 'السفلي']) {
+      says(side, '0%', less: false);
+      await move(side);
+      says(side, '5%');
+    }
+    expect(crop.left, closeTo(.05, 1e-6));
+    expect(crop.top, closeTo(.05, 1e-6));
+    expect(crop.right, closeTo(.95, 1e-6));
+    expect(crop.bottom, closeTo(.95, 1e-6));
+
+    await move('الأيمن', more: false);
+    expect(crop.right, closeTo(1, 1e-6), reason: 'the right side is on screen');
+    expect(crop.left, closeTo(.05, 1e-6));
+
+    // A locked shape stays: the frame shrinks on both axes.
+    await show(ratio: 1);
+    await tester.pump();
+    await move('الأيسر');
+    expect(crop.width, closeTo(.95, 1e-6));
+    expect(crop.height, closeTo(.95, 1e-6));
+
+    // Down to the smallest frame, then no further.
+    for (var i = 0; i < 30; i++) {
+      final node = find.semantics
+          .byLabel('معالج القص الأيسر')
+          .evaluate()
+          .single;
+      if (!node.getSemanticsData().hasAction(SemanticsAction.increase)) break;
+      await move('الأيسر');
+    }
+    expect(crop.width, closeTo(60 / 300, 1e-6));
     semantics.dispose();
   });
 }

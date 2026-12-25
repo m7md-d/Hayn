@@ -392,6 +392,10 @@
   "cropFlipH": "قلب أفقي",
   "cropFlipV": "قلب رأسي",
   "cropReset": "إعادة تعيين",
+  "cropHandleRight": "معالج القص الأيمن",
+  "cropHandleLeft": "معالج القص الأيسر",
+  "cropHandleTop": "معالج القص العلوي",
+  "cropHandleBottom": "معالج القص السفلي",
   "cropRatioFree": "حر",
   "cropRatioOriginal": "الأصل",
 
