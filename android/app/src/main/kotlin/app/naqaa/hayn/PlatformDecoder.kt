@@ -21,17 +21,16 @@ import java.nio.ByteBuffer
 // (RGBA_1010102 / RGBA_F16) as if it were 8-bit, so 10-bit images come back
 // with scrambled colours. Here the platform decodes them itself into an 8-bit
 // ARGB_8888 bitmap, orientation applied, written as a PNG file Flutter reads
-// correctly. Three colour modes:
-//   keep — sRGB and Display P3 stay as they are (named by cICP), since the
-//          source's own profile is carried onto the result afterwards and
-//          must describe these pixels (IMG-18). Other spaces go to sRGB.
+// correctly. Two colour modes:
 //   srgb — converted to sRGB, for what Flutter shows. Android's HEIF decoder
 //          returns a HEIC's stored values labelled sRGB whatever its profile
 //          (IMG-21), even when it reports the profile; the profile's space
 //          from DarkLib ([space]) then names them, and they are converted as
 //          any other image is. Android 10+; before, the decoder converts.
 //   raw  — the values as the decoder reads them, written without a colour
-//          tag: the crop works on them and carries the source's profile on.
+//          tag: the caller carries the source's profile on, which must
+//          describe these pixels (IMG-18). Converted to sRGB instead, an
+//          Adobe RGB photo was mislabelled by it (AUD-47).
 //
 // HDR policy (IMG-14): HLG HEIC gets an explicit sRGB decode in the stored
 // orientation. Direct PQ and other HDR formats remain unsupported. A gain map
@@ -57,7 +56,7 @@ object PlatformDecoder {
     /// Decodes [src] upright into a PNG file in [dir]; its path, or null.
     /// The file goes through [PngFile] (PERF-02): banded, fast deflate, never
     /// whole on the Java heap. The caller reads and deletes it. [colours] is
-    /// "keep", "srgb" or "raw" (above); [space] the source profile's D50
+    /// "srgb" or "raw" (above); [space] the source profile's D50
     /// matrix (9, column-major) and transfer (7), or null. [jpegQuality] in
     /// 1..100 writes a JPEG instead. Skia tags it with the bitmap's space; with
     /// "raw" colours the caller carries the source's profile, which names the
@@ -134,18 +133,10 @@ object PlatformDecoder {
             // Stop at the header: the pixels would be thrown away.
             if (toSdr && isHdrTransfer(info.colorSpace)) throw HdrWithoutToneMap()
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            when (colours) {
-                "raw" -> {}
-                // Converted after the decode (below), where the result's own
-                // label can be checked; before Android 10 by the decoder.
-                "srgb" -> if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                    decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
-                }
-                // sRGB and Display P3 are kept as they are (PngFile names
-                // them); anything else goes to sRGB.
-                else -> if (PngFile.cicpOf(info.colorSpace) == null) {
-                    decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
-                }
+            // Converted after the decode (below), where the result's own label
+            // can be checked; before Android 10 by the decoder.
+            if (colours == "srgb" && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             }
             if (maxEdge > 0) {
                 val longEdge = maxOf(info.size.width, info.size.height)
@@ -199,13 +190,6 @@ object PlatformDecoder {
                     return null
                 }
                 bitmap = eightBit(bitmap) ?: return null
-            }
-            // As decodeUpright: sRGB and Display P3 are kept, anything else
-            // goes to sRGB.
-            if (colours == "keep" && PngFile.cicpOf(bitmap.colorSpace) == null &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-            ) {
-                bitmap = toSrgb(bitmap, null)
             }
             return RegionCrop.applyOrientation(bitmap, orientation)
         } finally {

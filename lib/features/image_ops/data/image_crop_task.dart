@@ -788,7 +788,8 @@ class ImageCropTask extends MediaTask {
   }
 
   /// Decode [src] to raw RGBA + dimensions via the platform engine (handles
-  /// HEIC on iOS, with EXIF orientation already applied). Null on failure.
+  /// HEIC on iOS, with EXIF orientation already applied), not premultiplied:
+  /// they become a PNG (AUD-47). Null on failure.
   static Future<({Uint8List rgba, int width, int height})?> _decodeRgba(
     Uint8List src,
   ) async {
@@ -798,7 +799,9 @@ class ImageCropTask extends MediaTask {
       codec = await ui.instantiateImageCodec(src);
       final frame = await codec.getNextFrame();
       image = frame.image;
-      final bd = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final bd = await image.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      );
       final w = image.width;
       final h = image.height;
       if (bd == null) return null;

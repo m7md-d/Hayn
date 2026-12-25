@@ -148,7 +148,9 @@ void main() {
 
   // The bridge itself carries no metadata: DarkLib carries the source's onto
   // its PNG, its colour profile always (IMG-18). When that fails the request
-  // gets nothing rather than an image silently stripped or mislabelled.
+  // gets nothing rather than an image silently stripped or mislabelled. The
+  // values are asked for as decoded: converted to sRGB, the profile would
+  // mislabel them (AUD-47).
   test('Android bridge needs DarkLib to carry the source', () async {
     NativeImageEncoder.onAndroid = true;
     api.carries = false;
@@ -160,7 +162,7 @@ void main() {
       ),
     );
     expect(out, isNull);
-    expect(calls.single['colours'], 'keep');
+    expect(calls.single['colours'], 'raw');
     expect(calls.single.containsKey('space'), isFalse);
     expect(events, contains('androidDecoder.transplant.unavailable'));
   });

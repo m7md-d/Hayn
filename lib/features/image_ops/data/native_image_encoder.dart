@@ -384,7 +384,7 @@ abstract final class NativeImageEncoder {
   ///
   /// Android specifics: a transparent HEIC gets its alpha back through
   /// [HeifAlpha] (IMG-15), and [colours] decides what the values mean:
-  /// [BakeColours.keep] keeps the source's colour space, and DarkLib carries
+  /// [BakeColours.keep] keeps the source's values, and DarkLib carries
   /// the source's profile onto the PNG, with [keepMetadata] the rest of its
   /// metadata, the EXIF orientation set upright since the pixels already are
   /// (null when that fails). [BakeColours.srgb] converts to sRGB for display,
@@ -451,7 +451,10 @@ abstract final class NativeImageEncoder {
         'keepOriginalTime': keepOriginalTime,
         'toSdr': toSdr,
         'maxEdge': maxEdge,
-        'colours': colours.name,
+        // Kept values are the decoder's own: converted to sRGB, the source's
+        // profile carried below would mislabel them (AUD-47).
+        'colours':
+            (colours == BakeColours.keep ? BakeColours.raw : colours).name,
         if (space != null)
           'space': Float32List.fromList([...space.toXyzD50, ...space.transfer]),
         if (android) 'orientation': _storedOrientation(inspected),
