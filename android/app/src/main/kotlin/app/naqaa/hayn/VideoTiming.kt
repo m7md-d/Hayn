@@ -91,7 +91,9 @@ internal class VideoTiming private constructor(
                     if (pts <= startUs && pts >= active) {
                         active = pts
                         activeReadEnd = prefixMax
-                    } else if (pts > startUs && pts < endUs) {
+                    } else if (pts > startUs && pts < endUs - 1) {
+                        // Media3 rounds a frame's time down and [endUs] may be
+                        // the same time rounded up: that frame is past the cut.
                         visible.add(pts)
                         readEnd = maxOf(readEnd, prefixMax + 1)
                     }

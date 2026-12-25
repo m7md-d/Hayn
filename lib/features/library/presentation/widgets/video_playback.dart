@@ -124,7 +124,13 @@ class _PluginPlayback extends VideoPlayback {
   @override
   Future<void> seekTo(Duration position) async {
     if (_closed) return;
-    await holdWhile(position, () => controller.seekTo(position));
+    // The plugin seeks in whole milliseconds, rounded down. AVPlayer shows
+    // the frame at that time, the one before when a frame starts within the
+    // millisecond; ExoPlayer shows the first frame from it on.
+    final at = Platform.isIOS
+        ? Duration(milliseconds: (position.inMicroseconds + 999) ~/ 1000)
+        : position;
+    await holdWhile(position, () => controller.seekTo(at));
   }
 
   @override
@@ -270,7 +276,10 @@ class _AperturePlayback extends VideoPlayback {
     if (_closed) return;
     await holdWhile(
       position,
-      () => _send('seek', {'us': position.inMicroseconds}),
+      // A frame's time rounded to a microsecond can come before the frame.
+      () => _send('seek', {
+        'us': position == Duration.zero ? 0 : position.inMicroseconds + 1,
+      }),
     );
     await _readState();
   }

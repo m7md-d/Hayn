@@ -1782,9 +1782,28 @@ pub fn edit<R: Read + Seek, W: Write>(
                 }
                 continue;
             }
-            let ma = t.edit.media_time + rescale(a - t0, movie_ts, t.timescale, Round::Floor);
-            let mb = t.edit.media_time + rescale(b - t0, movie_ts, t.timescale, Round::Ceil);
+            let mut ma = t.edit.media_time + rescale(a - t0, movie_ts, t.timescale, Round::Floor);
+            let mut mb = t.edit.media_time + rescale(b - t0, movie_ts, t.timescale, Round::Ceil);
+            let mut seg = b - a;
             let s = &t.tables.samples;
+            if t.is_video() {
+                // A frame rarely starts on a movie tick (30 fps in 1/1000 s),
+                // so a cut at a frame came up to a tick before it, showing the
+                // frame before first, or after it, where FFmpeg drops it; and
+                // could end on an extra one. The media time is exact, so the
+                // cut starts at the frame; the length is rounded down.
+                let tick = rescale(1, movie_ts, t.timescale, Round::Ceil);
+                let near = |at: i64, least: i64| {
+                    let pts = s.iter().map(|s| s.pts());
+                    pts.filter(|&p| p >= least && (p - at).abs() <= tick)
+                        .min_by_key(|&p| (p - at).abs())
+                        .unwrap_or(at)
+                };
+                ma = near(ma, 0);
+                mb = near(mb, ma + 1);
+                let whole = rescale(mb - ma, t.timescale, movie_ts, Round::Floor);
+                seg = seg.min(whole).max(1);
+            }
             let needed: Vec<usize> = (0..s.len())
                 .filter(|&i| s[i].pts() < mb && s[i].pts() + s[i].dur as i64 > ma)
                 .collect();
@@ -1815,7 +1834,7 @@ pub fn edit<R: Read + Seek, W: Write>(
             if media_time < 0 {
                 return Err(Error::Unsupported("negative composition offset at the cut"));
             }
-            new_edits[ti] = Some((a - start_mv, media_time, b - a));
+            new_edits[ti] = Some((a - start_mv, media_time, seg));
             kept.push(Kept {
                 track: ti,
                 samples: (first..=dmax).collect(),

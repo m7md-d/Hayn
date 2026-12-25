@@ -103,29 +103,6 @@ import VideoToolbox
           result(VideoCompressorNative.encoders())
         case "currentFile", "canSaveEdit", "revision", "saveEdit":
           VideoLibraryEditing.handle(call.method, args: args, result: result)
-        case "editorFrame":
-          guard let path = args?["path"] as? String else {
-            result(FlutterError(code: "video-unavailable", message: nil, details: nil))
-            return
-          }
-          DispatchQueue.global(qos: .userInitiated).async {
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
-            generator.appliesPreferredTrackTransform = true
-            generator.apertureMode = .cleanAperture
-            generator.maximumSize = CGSize(width: 1080, height: 1080)
-            do {
-              let image = try generator.copyCGImage(at: .zero, actualTime: nil)
-              guard let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.9) else {
-                DispatchQueue.main.async { result(FlutterError(code: "video-preview-failed", message: nil, details: nil)) }
-                return
-              }
-              DispatchQueue.main.async { result(FlutterStandardTypedData(bytes: data)) }
-            } catch {
-              DispatchQueue.main.async {
-                result(VideoLibraryEditing.failure("video-preview-failed", error: error as NSError))
-              }
-            }
-          }
         case "compress":
           guard let id = args?["id"] as? String, let input = args?["input"] as? String,
                 let output = args?["output"] as? String else {
@@ -3616,8 +3593,11 @@ enum VideoCompressorNative {
     let reader = try AVAssetReader(asset: asset)
     let timeRange: CMTimeRange
     if let startUs, let endUs, startUs >= 0, endUs > startUs {
-      let start = CMTime(value: startUs, timescale: 1_000_000)
-      let end = CMTimeMinimum(CMTime(value: endUs, timescale: 1_000_000), sourceEnd)
+      // A frame's time rounded to a microsecond can come before the frame, or
+      // after the one that ends the cut: the reader then gave the frame before
+      // first and an extra one last.
+      let start = CMTime(value: startUs > 0 ? startUs + 1 : 0, timescale: 1_000_000)
+      let end = CMTimeMinimum(CMTime(value: endUs - 1, timescale: 1_000_000), sourceEnd)
       guard end > start else { throw Failure(why: "trim interval") }
       timeRange = CMTimeRange(start: start, end: end)
       reader.timeRange = timeRange

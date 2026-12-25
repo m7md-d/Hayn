@@ -207,7 +207,7 @@ class _AnimateFromVideoScreenState
                   duration: durationSec,
                   start: _start,
                   end: _end,
-                  onChanged: (s, e) => setState(() {
+                  onChanged: (s, e, _) => setState(() {
                     _start = s;
                     _end = e;
                   }),

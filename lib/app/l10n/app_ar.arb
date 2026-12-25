@@ -556,7 +556,6 @@
   "videoSourceChanged": "تغيّر الفيديو في المكتبة. افتحه من جديد للتعديل على النسخة الحالية.",
   "videoSourceUnsupported": "تعذّرت قراءة بنية هذا الفيديو لتعديله.",
   "videoEditorEngineUnavailable": "تعذّر تجهيز محرر الفيديو.",
-  "videoPreviewFailed": "تعذّر قراءة إطار لمعاينة القص.",
   "videoReviewAction": "مقارنة الفيديو",
   "videoReviewPreparing": "جارٍ تجهيز معاينة الفيديو",
   "videoReviewElapsed": "الوقت المنقضي",

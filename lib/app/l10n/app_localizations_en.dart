@@ -1553,10 +1553,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The video editor could not start.';
 
   @override
-  String get videoPreviewFailed =>
-      'A frame could not be read for the crop preview.';
-
-  @override
   String get videoReviewAction => 'Compare video';
 
   @override

@@ -6,7 +6,8 @@ import '../../../../app/theme/design_tokens.dart';
 import 'video_timeline.dart';
 
 /// The trim timeline with the start, length and end under it, in seconds.
-/// [onChanged] gives the new range and the edge that moved, for the preview.
+/// [onChanged] gives the new range and the frame of the edge that moved, for
+/// the preview.
 class VideoTrimControls extends StatelessWidget {
   const VideoTrimControls({
     required this.path,
@@ -26,7 +27,7 @@ class VideoTrimControls extends StatelessWidget {
   final double minimumLength;
   final double start;
   final double end;
-  final void Function(double start, double end, double moved) onChanged;
+  final void Function(double start, double end, double shown) onChanged;
   final ValueChanged<double>? onTapPosition;
   final double lower;
   final double? upper;
@@ -45,7 +46,7 @@ class VideoTrimControls extends StatelessWidget {
           minimumLength: minimumLength,
           start: start,
           end: end,
-          onChanged: (s, e) => onChanged(s, e, s != start ? s : e),
+          onChanged: onChanged,
           onTapPosition: onTapPosition,
           lower: lower,
           upper: upper,

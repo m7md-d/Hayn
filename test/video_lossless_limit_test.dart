@@ -15,6 +15,9 @@ import 'package:hayn/features/settings/providers/advanced_preferences.dart';
 import 'package:hayn/features/video_ops/data/video_compress_task.dart';
 import 'package:hayn/features/video_ops/presentation/video_editor_screen.dart';
 import 'package:hayn/features/video_ops/presentation/widgets/video_trim_controls.dart';
+import 'package:hayn/features/image_ops/presentation/widgets/crop_canvas.dart';
+import 'package:hayn/features/library/presentation/widgets/video_playback.dart';
+import 'package:video_player/video_player.dart';
 import 'package:hayn/src/rust/api/video.dart';
 import 'package:hayn/shared/widgets/widgets.dart';
 import 'package:hayn/src/rust/frb_generated.dart';
@@ -55,6 +58,36 @@ class _Api extends Fake implements DarkLibApi {
   @override
   Future<Int64List?> crateApiVideoVideoFrameTimes({required String path}) =>
       Future.value(Int64List.fromList([0, 4167]));
+}
+
+class _Playback extends VideoPlayback {
+  _Playback()
+    : super(
+        const VideoPlayerValue(
+          duration: Duration(minutes: 5),
+          size: Size(1920, 1080),
+          isInitialized: true,
+        ),
+      );
+  static const surfaceKey = Key('surface');
+  final seeks = <Duration>[];
+
+  @override
+  Widget surface() => const ColoredBox(key: surfaceKey, color: Colors.blue);
+  @override
+  Future<void> play() async => value = value.copyWith(isPlaying: true);
+  @override
+  Future<void> pause() async => value = value.copyWith(isPlaying: false);
+  @override
+  Future<void> seekTo(Duration position) async {
+    seeks.add(position);
+    value = value.copyWith(position: position);
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {}
+  @override
+  Future<void> close() async => dispose();
 }
 
 class _Runner extends TaskRunner {
@@ -137,6 +170,63 @@ void main() {
     await tester.pump();
     return runner;
   }
+
+  testWidgets('the crop canvas plays the video and follows the trim', (
+    tester,
+  ) async {
+    final playback = _Playback();
+    VideoPlayback.debugOpen = (_) async => playback;
+    addTearDown(() => VideoPlayback.debugOpen = null);
+    await openAndTrim(tester, lossless: true);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.tap(find.byIcon(Icons.crop_rounded));
+    await tester.pump();
+    final canvas = find.byType(CropCanvas);
+    // The player itself is what is cropped, not a still of the first frame.
+    expect(
+      find.descendant(of: canvas, matching: find.byKey(_Playback.surfaceKey)),
+      findsOneWidget,
+    );
+    expect(playback.seeks.last, const Duration(seconds: 60));
+    final trim = tester.widget<VideoTrimControls>(
+      find.byType(VideoTrimControls),
+    );
+    trim.onChanged(65, 120, 65);
+    await tester.pump();
+    await tester.pump();
+    expect(playback.seeks.last, const Duration(seconds: 65));
+
+    final play = find.widgetWithIcon(IconButton, Icons.play_arrow_rounded);
+    expect(
+      tester.getRect(play).top,
+      greaterThanOrEqualTo(tester.getRect(canvas).bottom),
+      reason: 'under the canvas, clear of its handles',
+    );
+    await tester.tap(play);
+    await tester.pump();
+    expect(playback.value.isPlaying, isTrue);
+
+    // Two fingers bring the video closer under the crop frame.
+    Size size() => tester.getSize(find.byKey(_Playback.surfaceKey));
+    Rect drawn() => tester.getRect(find.byKey(_Playback.surfaceKey));
+    final before = drawn().width;
+    final center = tester.getCenter(canvas);
+    final a = await tester.startGesture(center - const Offset(30, 0));
+    final b = await tester.startGesture(center + const Offset(30, 0));
+    for (var i = 0; i < 6; i++) {
+      await a.moveBy(const Offset(-10, 0));
+      await b.moveBy(const Offset(10, 0));
+      await tester.pump();
+    }
+    await a.up();
+    await b.up();
+    expect(drawn().width, greaterThan(before * 1.5));
+    expect(size().width, closeTo(before, 1), reason: 'zoomed, not laid out');
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('past the limit, the trim says so and queues nothing', (
     tester,

@@ -429,7 +429,7 @@ void main() {
                 duration: 60,
                 start: 0,
                 end: 60,
-                onChanged: (_, _) {},
+                onChanged: (_, _, _) {},
               ),
             ),
           ),

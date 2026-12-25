@@ -1591,9 +1591,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoEditorEngineUnavailable => 'تعذّر تجهيز محرر الفيديو.';
 
   @override
-  String get videoPreviewFailed => 'تعذّر قراءة إطار لمعاينة القص.';
-
-  @override
   String get videoReviewAction => 'مقارنة الفيديو';
 
   @override

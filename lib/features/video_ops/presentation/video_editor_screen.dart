@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,8 +79,6 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
   Rect? _crop;
   bool _cropping = false;
   CropAspectRatio _ratio = CropAspectRatio.free;
-  Uint8List? _frame;
-  bool _frameFailed = false;
 
   bool _compressing = false;
   bool _upscale = false;
@@ -158,7 +155,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
       staged = null;
       switch (widget.initialTool) {
         case VideoEditorTool.crop:
-          _setCropping(true);
+          setState(() => _cropping = true);
         case VideoEditorTool.compress:
           setState(() => _compressing = !widget.animation);
         case VideoEditorTool.upscale:
@@ -194,31 +191,6 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     unawaited(VideoSource.release(_file));
     unawaited(_normalized?.release());
     super.dispose();
-  }
-
-  /// Shows the crop canvas in place of the player; the frame it crops is
-  /// read once.
-  Future<void> _setCropping(bool on) async {
-    setState(() => _cropping = on);
-    if (!on || _frame != null) return;
-    final facts = _facts!;
-    setState(() => _frameFailed = false);
-    try {
-      final data = await VideoSource.previewFrame(
-        _asset!,
-        path: _path!,
-        width: facts.width,
-        height: facts.height,
-      );
-      if (data == null || data.isEmpty) throw VideoFailure.preview;
-      if (mounted) setState(() => _frame = data);
-    } catch (error) {
-      VideoFailure.from(
-        error,
-        VideoFailure.preview,
-      ).record(MediaOperation.thumbnail);
-      if (mounted) setState(() => _frameFailed = true);
-    }
   }
 
   bool get _canShowUpscale {
@@ -479,24 +451,25 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
                     AppSpacing.md,
                     0,
                   ),
-                  child: AspectRatio(
-                    aspectRatio: 4 / 3,
+                  child: _preview(
+                    facts,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(AppRadius.lg),
                       child: ColoredBox(
                         color: Colors.black,
-                        child: _cropping
-                            ? _cropCanvas(facts)
-                            : AssetVideoPlayer(
-                                asset: asset,
-                                path: _path,
-                                crop: _crop,
-                                start: _trim?.start ?? Duration.zero,
-                                end:
-                                    _trim?.end ??
-                                    Duration(microseconds: facts.durationUs),
-                                previewPosition: _previewPosition,
-                              ),
+                        child: AssetVideoPlayer(
+                          asset: asset,
+                          path: _path,
+                          crop: _crop,
+                          start: _trim?.start ?? Duration.zero,
+                          end:
+                              _trim?.end ??
+                              Duration(microseconds: facts.durationUs),
+                          previewPosition: _previewPosition,
+                          canvas: _cropping
+                              ? (video) => _cropCanvas(facts, video)
+                              : null,
+                        ),
                       ),
                     ),
                   ),
@@ -660,22 +633,33 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     );
   }
 
-  Widget _cropCanvas(rust.VideoFacts facts) {
-    final l = AppLocalizations.of(context);
-    final frame = _frame;
-    if (_frameFailed) {
-      return HaynErrorState(
-        title: l.toolCropVideo,
-        message: l.videoPreviewFailed,
-        retryLabel: l.commonRetry,
-        onRetry: () => _setCropping(true),
-      );
-    }
-    if (frame == null) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2.4));
-    }
+  /// 4:3; the crop canvas is as tall as the video needs, to under half the
+  /// screen, over the player's row.
+  Widget _preview(rust.VideoFacts facts, {required Widget child}) {
+    final screen = MediaQuery.sizeOf(context).height;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final usual = box.maxWidth * 3 / 4;
+        return SizedBox(
+          height: _cropping
+              ? math.max(
+                      usual,
+                      math.min(
+                        box.maxWidth * facts.height / facts.width,
+                        screen * .45,
+                      ),
+                    ) +
+                    kMinInteractiveDimension
+              : usual,
+          child: child,
+        );
+      },
+    );
+  }
+
+  Widget _cropCanvas(rust.VideoFacts facts, Widget video) {
     return CropCanvas(
-      imageBytes: frame,
+      image: video,
       imageWidth: facts.width,
       imageHeight: facts.height,
       rotationQuarters: 0,
@@ -710,7 +694,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
             leadingIcon: Icons.crop_rounded,
             label: l.toolCropVideo,
             value: '${pixels.width.toInt()} × ${pixels.height.toInt()}',
-            onTap: () => _setCropping(!_cropping),
+            onTap: () => setState(() => _cropping = !_cropping),
             trailing: crop != null
                 ? IconButton(
                     tooltip: l.videoEditClear(l.toolCropVideo),

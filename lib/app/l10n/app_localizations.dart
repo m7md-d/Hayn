@@ -2756,12 +2756,6 @@ abstract class AppLocalizations {
   /// **'The video editor could not start.'**
   String get videoEditorEngineUnavailable;
 
-  /// No description provided for @videoPreviewFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'A frame could not be read for the crop preview.'**
-  String get videoPreviewFailed;
-
   /// No description provided for @videoReviewAction.
   ///
   /// In en, this message translates to:

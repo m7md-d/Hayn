@@ -15,7 +15,6 @@ enum VideoFailure implements Exception {
   changed,
   unsupportedFile,
   engineUnavailable,
-  preview,
   noEncoder,
   compressionSettings,
   upscaleLimit,
@@ -37,7 +36,6 @@ enum VideoFailure implements Exception {
         'video-composition' => composition,
         'video-copy-failed' => fileRead,
         'video-changed' => changed,
-        'video-preview-failed' => preview,
         'video-save-failed' ||
         'video-save-unsupported' ||
         'video-save-in-progress' ||

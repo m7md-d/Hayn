@@ -93,7 +93,12 @@ void main() {
     messenger.setMockMethodCallHandler(paths, null);
   });
 
-  Future<void> pumpStrip(WidgetTester tester) => tester.pumpWidget(
+  Future<void> pumpStrip(
+    WidgetTester tester, {
+    double start = 2,
+    double end = 5,
+    void Function(double, double, double)? onChanged,
+  }) => tester.pumpWidget(
     MaterialApp(
       theme: AppTheme.light,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -105,9 +110,9 @@ void main() {
             child: VideoTimeline(
               path: '/v.mp4',
               duration: 10,
-              start: 2,
-              end: 5,
-              onChanged: (_, _) {},
+              start: start,
+              end: end,
+              onChanged: onChanged ?? (_, _, _) {},
             ),
           ),
         ),
@@ -171,16 +176,94 @@ void main() {
       tester.getCenter(find.byKey(const ValueKey('trim-start'))),
     );
     await tester.pump(const Duration(milliseconds: 450));
-    await settle(tester, rounds: 20);
-    final zoom = stillArgs.skip(strip).toList();
+    // All the way in: 10 s halves about five times to ten frames.
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await settle(tester, rounds: 40);
+    final zoom = stillArgs
+        .skip(strip)
+        .where((a) => !a.contains('-skip_frame'))
+        .toList();
     expect(zoom, isNotEmpty, reason: 'the hold did not zoom');
-    expect(zoom, everyElement(isNot(contains('-skip_frame'))));
     // Ten distinct frames around the handle, not one keyframe ten times.
     expect(
       zoom.map((a) => a[a.indexOf('-ss') + 1]).toSet().length,
       zoom.length,
     );
     await hold.up();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a held handle zooms step by step, and moving stops it', (
+    tester,
+  ) async {
+    var start = 2.0;
+    var end = 5.0;
+    var shown = 0.0;
+    void changed(double s, double e, double at) {
+      start = s;
+      end = e;
+      shown = at;
+    }
+
+    Future<void> show() =>
+        pumpStrip(tester, start: start, end: end, onChanged: changed);
+    await show();
+    api.times.complete(
+      Int64List.fromList([for (var i = 0; i < 300; i++) i * 33333]),
+    );
+    await settle(tester, rounds: 4);
+
+    /// Seconds a 36 px move covers now: a tenth of the strip.
+    Future<double> step(TestGesture finger) async {
+      final before = start;
+      await finger.moveBy(const Offset(36, 0));
+      await show();
+      return start - before;
+    }
+
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('trim-start'))),
+    );
+    expect(await step(finger), closeTo(1, .04), reason: 'not zoomed yet');
+    await tester.pump(const Duration(milliseconds: 410));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // Two halvings in a second: a quarter of the video, not ten frames.
+    expect(await step(finger), closeTo(.25, .08));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(await step(finger), closeTo(.25, .08), reason: 'moving held it');
+    await tester.pump(const Duration(milliseconds: 410));
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final frames = await step(finger);
+    expect(frames, closeTo(.0333, .034), reason: 'down to single frames');
+
+    // Pushed to the strip's end, the video moves on under the finger.
+    final before = start;
+    await finger.moveBy(const Offset(400, 0));
+    for (var i = 0; i < 20; i++) {
+      await show();
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(start, greaterThan(before + .4));
+    expect(start, lessThan(end));
+    expect(shown, start);
+    await finger.up();
+    await settle(tester, rounds: 4);
+
+    // The end shows the last frame kept, not the first one cut.
+    final right = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('trim-end'))),
+    );
+    await right.moveBy(const Offset(36, 0));
+    await show();
+    expect(end, closeTo(6, .04));
+    expect(end - shown, closeTo(.0333, .001));
+    await right.up();
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

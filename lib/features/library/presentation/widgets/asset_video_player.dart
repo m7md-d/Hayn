@@ -41,6 +41,7 @@ class AssetVideoPlayer extends StatefulWidget {
     this.controls,
     this.inlineTimeline = true,
     this.poster,
+    this.canvas,
     super.key,
   });
   final AssetEntity asset;
@@ -75,6 +76,10 @@ class AssetVideoPlayer extends StatefulWidget {
   /// surface until its first frame covers it, so the viewer never flashes
   /// black or a spinner where the library tile just landed.
   final Widget? poster;
+
+  /// Draws the video itself, given its surface: the crop canvas. The player
+  /// then keeps its play button and timeline in a row underneath.
+  final Widget Function(Widget surface)? canvas;
 
   @override
   State<AssetVideoPlayer> createState() => _AssetVideoPlayerState();
@@ -364,6 +369,39 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
         message: _fileReadFailed
             ? l.videoPlaybackReadFailed
             : l.videoPlaybackDecodeFailed,
+      );
+    }
+
+    if (widget.canvas case final canvas?) {
+      final l = AppLocalizations.of(context);
+      final playing = c.value.isPlaying;
+      return Column(
+        children: [
+          Expanded(
+            child: canvas(IgnorePointer(key: _surfaceKey, child: c.surface())),
+          ),
+          Row(
+            textDirection: TextDirection.ltr,
+            children: [
+              IconButton(
+                tooltip: playing ? l.playbackPause : l.playbackPlay,
+                onPressed: _togglePlay,
+                color: Colors.white,
+                icon: Icon(
+                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                ),
+              ),
+              Expanded(
+                child: VideoPlaybackBar(
+                  playback: c,
+                  start: widget.start,
+                  end: _end(c),
+                  onSeek: _seekFraction,
+                ),
+              ),
+            ],
+          ),
+        ],
       );
     }
 

@@ -563,7 +563,6 @@
   "videoSourceChanged": "This video changed in the library. Reopen it to edit the current version.",
   "videoSourceUnsupported": "Hayn cannot read this video’s structure for editing.",
   "videoEditorEngineUnavailable": "The video editor could not start.",
-  "videoPreviewFailed": "A frame could not be read for the crop preview.",
   "videoReviewAction": "Compare video",
   "videoReviewPreparing": "Preparing video preview",
   "videoReviewElapsed": "Elapsed",

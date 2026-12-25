@@ -353,6 +353,46 @@ fn trim_end_is_exact_and_durations_match() {
     assert!((45..60).contains(&n), "{n}");
 }
 
+/// The app cuts at frame times rounded to a microsecond, and an MP4 of
+/// FFmpeg's counts its edits in milliseconds: whichever way both round, the
+/// cut shows from the frame asked for to the one before the end.
+#[test]
+fn a_cut_at_a_frame_shows_neither_the_one_before_nor_an_extra_one() {
+    let src = fixture("video_x264_ms.mp4");
+    let source = moov(&src);
+    let mvhd = source.child(b"mvhd").and_then(Node::payload).unwrap();
+    assert_eq!(timescale(mvhd), 1000);
+    let track = video(&source);
+    let (_, origin) = elst(track)[0];
+    let mut pts: Vec<i64> = samples(track).samples.iter().map(|s| s.pts()).collect();
+    pts.sort_unstable();
+    let ts = i64::from(mdhd_ts(track));
+    let us = |i: usize| ((pts[i] - origin) * 2_000_000 + ts).div_euclid(ts * 2);
+    for i in 1..pts.len() - 8 {
+        let plan = EditPlan {
+            trim: Some((us(i), us(i + 7))),
+            ..Default::default()
+        };
+        let (out, _) = run(&src, &plan);
+        let m = moov(&out);
+        let t = video(&m);
+        let (length, from) = *elst(t).last().unwrap();
+        let to = from + length * ts / 1000;
+        let s = samples(t).samples;
+        assert!(s.iter().any(|s| s.pts() == from), "starts on a frame");
+        let shown = s
+            .iter()
+            .filter(|s| s.pts() < to && s.pts() + s.dur as i64 > from);
+        let mut shown: Vec<&[u8]> = shown.map(|s| sample_bytes(&out, s)).collect();
+        shown.sort_unstable();
+        let all = samples(track).samples;
+        let wanted = all.iter().filter(|s| pts[i..i + 7].contains(&s.pts()));
+        let mut wanted: Vec<&[u8]> = wanted.map(|s| sample_bytes(&src, s)).collect();
+        wanted.sort_unstable();
+        assert!(shown == wanted, "frame {i}: {} shown", shown.len());
+    }
+}
+
 #[test]
 fn trim_past_the_end_is_clamped_and_outside_is_refused() {
     let src = fixture("video_x264_bf.mp4");

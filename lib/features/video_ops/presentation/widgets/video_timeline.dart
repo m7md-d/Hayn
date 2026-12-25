@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../app/l10n/app_localizations.dart';
@@ -30,7 +31,10 @@ class VideoTimeline extends StatefulWidget {
   final double start;
   final double end;
   final double minimumLength;
-  final void Function(double start, double end) onChanged;
+
+  /// The new range, and the time of the frame to show for the edge that
+  /// moved: the first one kept, or the last.
+  final void Function(double start, double end, double shown) onChanged;
   final ValueChanged<double>? onTapPosition;
 
   /// The part of the video the range may occupy; the whole video by default.
@@ -41,12 +45,22 @@ class VideoTimeline extends StatefulWidget {
   State<VideoTimeline> createState() => _VideoTimelineState();
 }
 
-class _VideoTimelineState extends State<VideoTimeline> {
+class _VideoTimelineState extends State<VideoTimeline>
+    with SingleTickerProviderStateMixin {
   static const _handleWidth = 24.0;
   static const _stripHeight = 54.0;
   static const _holdDuration = Duration(milliseconds: 400);
   static const _stationaryRadius = 6.0;
   static const _sampleCount = 8;
+
+  /// How long a held handle takes to halve the time the strip covers.
+  static const _halving = Duration(milliseconds: 500);
+
+  /// Pushed into this share of the strip's end, a zoomed strip moves on.
+  static const _edge = .08;
+
+  /// The most frames drawn one by one, each at its own length.
+  static const _singleFrames = 16;
 
   late List<double> _boundaries = [0, widget.duration];
   bool _indexed = false;
@@ -55,6 +69,9 @@ class _VideoTimelineState extends State<VideoTimeline> {
   /// The strip's keyframes by asked time, apart from the zoom's exact
   /// frames: one frame key must not hold the keyframe before it (T2).
   final _keyframes = <int, Future<Uint8List?>>{};
+
+  /// Pictures read so far by time: the nearest stands in for one still read.
+  final _read = <int, Uint8List>{};
   // FFmpeg and FFprobe sessions here run one after another (UI follow-up,
   // 2026-12-08); the index from the tables is not one of them (T2).
   Future<void> _decoding = Future.value();
@@ -65,10 +82,16 @@ class _VideoTimelineState extends State<VideoTimeline> {
   bool? _opening;
   double _pointerX = 0;
   double _stationaryX = 0;
-  double _anchorTime = 0;
   double _secondsPerPixel = 0;
-  double _anchorFraction = 0;
+
+  // The stretch a zoomed strip covers; the whole video while [_zoomSpan] is
+  // null. It shrinks for as long as the finger rests on the handle.
   double? _zoomSpan;
+  double _zoomLeft = 0;
+  bool _zooming = false;
+  int _push = 0;
+  late final Ticker _ticker = createTicker(_tick);
+  Duration _ticked = Duration.zero;
   double? _dragPosition;
   Timer? _hold;
 
@@ -167,7 +190,6 @@ class _VideoTimelineState extends State<VideoTimeline> {
     _pointer = event.pointer;
     _opening = open;
     _pointerX = event.position.dx;
-    _anchorTime = open ? widget.start : widget.end;
     _secondsPerPixel = widget.duration / width;
     _waitForHold();
   }
@@ -175,22 +197,84 @@ class _VideoTimelineState extends State<VideoTimeline> {
   void _waitForHold() {
     _hold?.cancel();
     _stationaryX = _pointerX;
-    if (!_indexed || _zoomSpan != null) return;
+    _zooming = false;
+    if (!_indexed) return;
     _hold = Timer(_holdDuration, () {
       final open = _opening;
-      if (open == null) return;
-      _anchorTime = open ? widget.start : widget.end;
-      _anchorFraction = (_anchorTime / widget.duration).clamp(0.0, 1.0);
-      _dragPosition = _anchorTime;
-      final frame = _nearestIndex(_anchorTime);
-      final lastBoundary = _boundaries.length - 1;
-      final first = (frame - 5)
-          .clamp(0, math.max(0, lastBoundary - 10))
-          .toInt();
-      final last = math.min(lastBoundary, first + 10);
-      final span = _boundaries[last] - _boundaries[first];
-      if (span <= 0 || span >= widget.duration) return;
-      setState(() => _zoomSpan = span);
+      if (open == null || _pushing) return;
+      _dragPosition ??= open ? widget.start : widget.end;
+      if ((_zoomSpan ?? widget.duration) <= _closest(_dragPosition!)) return;
+      if (_zoomSpan == null) _push = 0;
+      _zooming = true;
+      unawaited(HapticFeedback.lightImpact());
+      _run();
+    });
+  }
+
+  void _run() {
+    if (_ticker.isActive) return;
+    _ticked = Duration.zero;
+    unawaited(_ticker.start());
+  }
+
+  /// The least time the strip zooms to: ten frames around [time].
+  double _closest(double time) {
+    final last = _boundaries.length - 1;
+    final first = math.max(0, math.min(_nearestIndex(time) - 5, last - 10));
+    return _boundaries[math.min(last, first + 10)] - _boundaries[first];
+  }
+
+  /// Where the handle is on the strip, 0 to 1.
+  double get _fraction =>
+      ((_dragPosition! - _zoomLeft) / (_zoomSpan ?? widget.duration)).clamp(
+        0.0,
+        1.0,
+      );
+
+  /// The finger pushed the handle into the end of a zoomed strip.
+  bool get _pushing =>
+      _zoomSpan != null &&
+      _dragPosition != null &&
+      (_push < 0 && _fraction < _edge || _push > 0 && _fraction > 1 - _edge);
+
+  void _tick(Duration elapsed) {
+    final seconds =
+        (elapsed - _ticked).inMicroseconds / Duration.microsecondsPerSecond;
+    _ticked = elapsed;
+    final time = _dragPosition;
+    if (time == null || (!_zooming && !_pushing)) {
+      _ticker.stop();
+      return;
+    }
+    final fraction = _fraction;
+    if (_pushing) {
+      // The handle stays under the finger and the video passes beneath it.
+      final open = _opening!;
+      final span = _zoomSpan!;
+      final next = (time + _push * span * .7 * seconds).clamp(
+        open ? _lower : widget.start,
+        open ? widget.end : _upper,
+      );
+      final moved = (next - fraction * span).clamp(0.0, widget.duration - span);
+      if (seconds > 0 && moved == _zoomLeft) {
+        _ticker.stop();
+        return;
+      }
+      setState(() => _zoomLeft = moved);
+      _dragTo(moved + fraction * span);
+      return;
+    }
+    final closest = _closest(time);
+    var span =
+        (_zoomSpan ?? widget.duration) *
+        math.pow(.5, seconds * 1000 / _halving.inMilliseconds);
+    if (span <= closest) {
+      span = closest;
+      _zooming = false;
+    }
+    setState(() {
+      _zoomSpan = span;
+      _zoomLeft = (time - fraction * span).clamp(0.0, widget.duration - span);
     });
   }
 
@@ -200,21 +284,41 @@ class _VideoTimelineState extends State<VideoTimeline> {
     _pointerX = event.position.dx;
     final span = _zoomSpan;
     final scale = span == null ? _secondsPerPixel : span / width;
-    final previous = open ? widget.start : widget.end;
     // Keep sub-frame motion until it crosses a real frame boundary.
-    _dragPosition = ((_dragPosition ?? previous) + event.delta.dx * scale)
-        .clamp(open ? _lower : widget.start, open ? widget.end : _upper);
-    final snapped = _bound(_dragPosition!, open: open);
-    if (snapped != previous) {
-      if (_indexed) unawaited(HapticFeedback.selectionClick());
-      widget.onChanged(
-        open ? snapped : widget.start,
-        open ? widget.end : snapped,
-      );
-    }
-    if (span == null && (_pointerX - _stationaryX).abs() > _stationaryRadius) {
+    _dragTo(
+      (_dragPosition ?? (open ? widget.start : widget.end)) +
+          event.delta.dx * scale,
+    );
+    final moved = _pointerX - _stationaryX;
+    if (moved.abs() > _stationaryRadius) {
+      _push = moved.sign.toInt();
       _waitForHold();
+      if (_pushing) _run();
     }
+  }
+
+  void _dragTo(double time) {
+    final open = _opening!;
+    final previous = open ? widget.start : widget.end;
+    _dragPosition = time.clamp(
+      open ? _lower : widget.start,
+      open ? widget.end : _upper,
+    );
+    final snapped = _bound(_dragPosition!, open: open);
+    if (snapped == previous) return;
+    if (_indexed) unawaited(HapticFeedback.selectionClick());
+    widget.onChanged(
+      open ? snapped : widget.start,
+      open ? widget.end : snapped,
+      _shown(snapped, open: open),
+    );
+  }
+
+  /// The frame to show for an edge at [time]: the end is where the first
+  /// frame left out starts, so the last kept is the one before it.
+  double _shown(double time, {required bool open}) {
+    if (open || !_indexed) return time;
+    return _boundaries[math.max(0, _nearestIndex(time) - 1)];
   }
 
   void _finish(PointerEvent event) {
@@ -225,6 +329,9 @@ class _VideoTimelineState extends State<VideoTimeline> {
       _opening = null;
       _shifting = false;
       _zoomSpan = null;
+      _zoomLeft = 0;
+      _zooming = false;
+      _push = 0;
       _dragPosition = null;
     });
   }
@@ -270,7 +377,7 @@ class _VideoTimelineState extends State<VideoTimeline> {
     }
     if (start == widget.start && end == widget.end) return;
     if (_indexed) unawaited(HapticFeedback.selectionClick());
-    widget.onChanged(start, end);
+    widget.onChanged(start, end, start);
   }
 
   int _atOrAfter(double value) {
@@ -329,7 +436,7 @@ class _VideoTimelineState extends State<VideoTimeline> {
     next = _decoding.then((_) async {
       if (!mounted || !cache.containsValue(next)) return null;
       try {
-        return await FfmpegRunner.videoStill(
+        final bytes = await FfmpegRunner.videoStill(
           widget.path!,
           timestampUs: timestamp,
           maxEdge: 160,
@@ -339,6 +446,9 @@ class _VideoTimelineState extends State<VideoTimeline> {
             if (!mounted) await run.cancel();
           },
         );
+        _read[timestamp] = bytes;
+        if (_read.length > 48) _read.remove(_read.keys.first);
+        return bytes;
       } catch (_) {
         // Keep the time selection usable when one thumbnail cannot decode.
         return null;
@@ -355,6 +465,7 @@ class _VideoTimelineState extends State<VideoTimeline> {
   @override
   void dispose() {
     _hold?.cancel();
+    _ticker.dispose();
     unawaited(_decodingFrame?.cancel());
     unawaited(_indexing?.cancel());
     super.dispose();
@@ -367,12 +478,7 @@ class _VideoTimelineState extends State<VideoTimeline> {
     final span = _zoomSpan ?? widget.duration;
     if (span <= 0) return const SizedBox(height: _stripHeight);
     final zoomed = _zoomSpan != null;
-    final left = zoomed
-        ? (_anchorTime - span * _anchorFraction).clamp(
-            0.0,
-            widget.duration - span,
-          )
-        : 0.0;
+    final left = _zoomLeft;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -469,7 +575,10 @@ class _VideoTimelineState extends State<VideoTimeline> {
                   ),
                 ),
               for (final open in [true, false])
-                if (!zoomed || open == _opening)
+                // Zoomed, the other handle shows while it is on the strip.
+                if (!zoomed ||
+                    open == _opening ||
+                    (open ? widget.start >= left : widget.end <= left + span))
                   Positioned(
                     left: open ? start : end,
                     width: _handleWidth,
@@ -538,10 +647,38 @@ class _VideoTimelineState extends State<VideoTimeline> {
       left + span,
     ).clamp(first + 1, _boundaries.length - 1);
     double x(double time) => ((time - left) / span).clamp(0.0, 1.0) * width;
+    if (last - first > _singleFrames) {
+      // On the way in: the whole strip's pictures, split in two each time it
+      // halves, so a picture already there stays where it is until then.
+      final length =
+          widget.duration /
+          _sampleCount /
+          (1 << (math.log(widget.duration / span) / math.ln2).floor());
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          for (
+            var i = (left / length).floor();
+            i * length < left + span && i * length < widget.duration;
+            i++
+          )
+            Positioned(
+              key: ValueKey((length, i)),
+              left: (i * length - left) / span * width,
+              width: length / span * width,
+              top: 0,
+              bottom: 0,
+              // Under a second apart, keyframes would repeat one picture.
+              child: _preview((i + .5) * length, keyframe: length >= 1),
+            ),
+        ],
+      );
+    }
     return Stack(
       children: [
         for (var i = first; i < last; i++)
           Positioned(
+            key: ValueKey(i),
             left: x(_boundaries[i]),
             right: width - x(_boundaries[i + 1]),
             top: 0,
@@ -552,14 +689,25 @@ class _VideoTimelineState extends State<VideoTimeline> {
     );
   }
 
+  Uint8List? _nearestRead(double time) {
+    final us = time * Duration.microsecondsPerSecond;
+    int? best;
+    for (final at in _read.keys) {
+      if (best == null || (at - us).abs() < (best - us).abs()) best = at;
+    }
+    return _read[best];
+  }
+
   Widget _preview(double time, {bool keyframe = false}) =>
       FutureBuilder<Uint8List?>(
         future: _thumbnail(time, keyframe: keyframe),
+        initialData: _nearestRead(time),
         builder: (context, state) => switch (state.data) {
           final bytes? => Image.memory(
             bytes,
             fit: BoxFit.cover,
             cacheWidth: 120,
+            gaplessPlayback: true,
           ),
           null => const SizedBox.expand(),
         },
@@ -579,6 +727,10 @@ class _VideoTimelineState extends State<VideoTimeline> {
     );
     if (next == previous) return;
     if (_indexed) unawaited(HapticFeedback.selectionClick());
-    widget.onChanged(open ? next : widget.start, open ? widget.end : next);
+    widget.onChanged(
+      open ? next : widget.start,
+      open ? widget.end : next,
+      _shown(next, open: open),
+    );
   }
 }

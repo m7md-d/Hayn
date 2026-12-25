@@ -44,7 +44,8 @@ enum _CropHandle {
 
 class CropCanvas extends StatefulWidget {
   const CropCanvas({
-    required this.imageBytes,
+    this.imageBytes,
+    this.image,
     required this.imageWidth,
     required this.imageHeight,
     required this.rotationQuarters,
@@ -55,9 +56,12 @@ class CropCanvas extends StatefulWidget {
     this.initialFraction,
     this.resetToken = 0,
     super.key,
-  });
+  }) : assert((imageBytes == null) != (image == null));
 
-  final Uint8List imageBytes;
+  final Uint8List? imageBytes;
+
+  /// What to crop, in place of [imageBytes]: a playing video.
+  final Widget? image;
   final int imageWidth;
   final int imageHeight;
   final int rotationQuarters; // 0/1/2/3 = 0°/90°/180°/270°
@@ -648,11 +652,13 @@ class _CropCanvasState extends State<CropCanvas> {
                             child: SizedBox(
                               width: preW,
                               height: preH,
-                              child: Image.memory(
-                                widget.imageBytes,
-                                fit: BoxFit.contain,
-                                gaplessPlayback: true,
-                              ),
+                              child:
+                                  widget.image ??
+                                  Image.memory(
+                                    widget.imageBytes!,
+                                    fit: BoxFit.contain,
+                                    gaplessPlayback: true,
+                                  ),
                             ),
                           ),
                         ),

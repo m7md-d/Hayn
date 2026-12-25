@@ -400,7 +400,7 @@ void main() {
                 duration: 10,
                 start: 2,
                 end: 5,
-                onChanged: (_, _) {},
+                onChanged: (_, _, _) {},
               ),
             ),
           ),
