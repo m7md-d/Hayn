@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/features/library/presentation/providers/library_provider.dart';
 import 'package:hayn/features/library/presentation/widgets/asset_filmstrip.dart';
@@ -33,6 +34,8 @@ void main() {
           LibraryEntry(id: '$direction-$i', type: AssetType.image),
       ];
       Widget strip(int current) => MaterialApp(
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
         theme: AppTheme.light,
         home: Directionality(
           textDirection: direction,

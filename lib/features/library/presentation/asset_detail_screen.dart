@@ -1942,6 +1942,7 @@ class _DetailAppBar extends StatelessWidget {
         foregroundColor: Colors.white,
         systemOverlayStyle: SystemUiOverlayStyle.light,
         leading: IconButton(
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
@@ -1965,12 +1966,14 @@ class _DetailAppBar extends StatelessWidget {
               onPressed: onToggleMute,
             ),
           IconButton(
+            tooltip: AppLocalizations.of(context).selectionInfo,
             icon: const Icon(Icons.info_outline_rounded),
             onPressed: onInfo,
           ),
           // A popup anchored to the button (it scales out FROM here, just under
           // the dots) rather than a sheet from the bottom.
           PopupMenuButton<int>(
+            tooltip: AppLocalizations.of(context).selectionMore,
             icon: const Icon(Icons.more_horiz_rounded),
             color: context.hc.surface,
             position: PopupMenuPosition.under,

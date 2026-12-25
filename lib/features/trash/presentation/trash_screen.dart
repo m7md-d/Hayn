@@ -161,25 +161,31 @@ class _TrashRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          GestureDetector(
-            onTap: () => _preview(context),
-            child: Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: hc.surfaceSunken,
-                borderRadius: BorderRadius.circular(AppRadius.sm),
+          Semantics(
+            label: _backupExists
+                ? AppLocalizations.of(context).trashPreview
+                : null,
+            button: _backupExists,
+            child: GestureDetector(
+              onTap: () => _preview(context),
+              child: Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: hc.surfaceSunken,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: _backupExists
+                    ? PlatformFileImage(
+                        item.backupPath,
+                        maxEdge: 112,
+                        fit: BoxFit.cover,
+                        cacheWidth: 112,
+                        errorBuilder: (_, __, ___) => _fallbackIcon(hc),
+                      )
+                    : _fallbackIcon(hc),
               ),
-              clipBehavior: Clip.antiAlias,
-              child: _backupExists
-                  ? PlatformFileImage(
-                      item.backupPath,
-                      maxEdge: 112,
-                      fit: BoxFit.cover,
-                      cacheWidth: 112,
-                      errorBuilder: (_, __, ___) => _fallbackIcon(hc),
-                    )
-                  : _fallbackIcon(hc),
             ),
           ),
           const SizedBox(width: AppSpacing.s3),
@@ -291,6 +297,7 @@ class _TrashRow extends StatelessWidget {
               end: 0,
               child: SafeArea(
                 child: IconButton(
+                  tooltip: MaterialLocalizations.of(ctx).closeButtonTooltip,
                   icon: const Icon(Icons.close_rounded, color: Colors.white),
                   onPressed: () => Navigator.of(ctx).pop(),
                 ),

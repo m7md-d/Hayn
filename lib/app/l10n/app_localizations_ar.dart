@@ -258,7 +258,19 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoMute => 'كتم الصوت';
 
   @override
-  String get videoUnmute => 'تشغيل الصوت';
+  String get videoUnmute => 'إلغاء كتم الصوت';
+
+  @override
+  String get playbackPlay => 'تشغيل';
+
+  @override
+  String get playbackPause => 'إيقاف مؤقت';
+
+  @override
+  String get playbackPosition => 'الموقع الحالي';
+
+  @override
+  String get trashPreview => 'معاينة';
 
   @override
   String get toolSeparateMusic => 'إزالة الموسيقى';

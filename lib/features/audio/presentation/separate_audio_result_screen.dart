@@ -420,44 +420,50 @@ class _SeparateAudioResultScreenState
                           color: Colors.black,
                           alignment: Alignment.center,
                           child: _ready && activeVideo != null
-                              ? GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: _togglePlay,
-                                  child: Stack(
-                                    alignment: Alignment.center,
-                                    children: [
-                                      AspectRatio(
-                                        aspectRatio:
-                                            activeVideo.value.aspectRatio > 0
-                                            ? activeVideo.value.aspectRatio
-                                            : 16 / 9,
-                                        child: KeyedSubtree(
-                                          key: ValueKey(_showClean),
-                                          child: IgnorePointer(
-                                            child: activeVideo.surface(),
-                                          ),
-                                        ),
-                                      ),
-                                      AnimatedOpacity(
-                                        opacity: _playing ? 0.0 : 1.0,
-                                        duration: AppDuration.micro,
-                                        child: Container(
-                                          width: 60,
-                                          height: 60,
-                                          decoration: BoxDecoration(
-                                            color: Colors.black.withValues(
-                                              alpha: 0.55,
+                              ? Semantics(
+                                  label: _playing
+                                      ? l.playbackPause
+                                      : l.playbackPlay,
+                                  button: true,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: _togglePlay,
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        AspectRatio(
+                                          aspectRatio:
+                                              activeVideo.value.aspectRatio > 0
+                                              ? activeVideo.value.aspectRatio
+                                              : 16 / 9,
+                                          child: KeyedSubtree(
+                                            key: ValueKey(_showClean),
+                                            child: IgnorePointer(
+                                              child: activeVideo.surface(),
                                             ),
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: const Icon(
-                                            Icons.play_arrow_rounded,
-                                            color: Colors.white,
-                                            size: 36,
                                           ),
                                         ),
-                                      ),
-                                    ],
+                                        AnimatedOpacity(
+                                          opacity: _playing ? 0.0 : 1.0,
+                                          duration: AppDuration.micro,
+                                          child: Container(
+                                            width: 60,
+                                            height: 60,
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(
+                                                alpha: 0.55,
+                                              ),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(
+                                              Icons.play_arrow_rounded,
+                                              color: Colors.white,
+                                              size: 36,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 )
                               : _previewFailed
@@ -590,6 +596,9 @@ class _SeparateAudioResultScreenState
                       child: Row(
                         children: [
                           IconButton(
+                            tooltip: _playing
+                                ? l.playbackPause
+                                : l.playbackPlay,
                             icon: Icon(
                               _playing
                                   ? Icons.pause_rounded
@@ -607,11 +616,16 @@ class _SeparateAudioResultScreenState
                             ),
                           ),
                           Expanded(
-                            child: Slider(
-                              value: _positionFrac.clamp(0.0, 1.0),
-                              onChanged: _previewFailed
-                                  ? null
-                                  : _seekToFraction,
+                            child: Semantics(
+                              label: l.playbackPosition,
+                              child: Slider(
+                                value: _positionFrac.clamp(0.0, 1.0),
+                                onChanged: _previewFailed
+                                    ? null
+                                    : _seekToFraction,
+                                semanticFormatterCallback: (v) =>
+                                    _fmt(_duration * v),
+                              ),
                             ),
                           ),
                           Text(

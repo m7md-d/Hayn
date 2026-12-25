@@ -273,10 +273,7 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
 
   @override
   Widget build(BuildContext context) {
-    // Resolve `auto` to the codec that will actually run — the compress screen
-    // models the real codec too, so both land on the same number.
-    final raw = ref.watch(defaultFormatProvider);
-    final format = raw == DefaultFormat.auto ? DefaultFormat.autoUsual : raw;
+    final format = ref.watch(defaultFormatProvider);
     final quality = qualityIntFor(ref.watch(defaultQualityProvider));
     final ids = ref.watch(libraryProvider.select((s) => s.selectedIds));
     final key = Object.hash(Object.hashAllUnordered(ids), format, quality);

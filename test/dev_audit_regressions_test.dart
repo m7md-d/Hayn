@@ -9,6 +9,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/shared/widgets/advanced_settings_card.dart';
+import 'package:hayn/features/image_ops/data/image_compress_task.dart';
+import 'package:hayn/core/isolates/task_runner.dart';
+import 'package:hayn/core/isolates/media_task.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/core/capabilities/format_capabilities.dart';
@@ -63,6 +67,14 @@ class _FakeAsset extends AssetEntity {
 
   @override
   Future<Uint8List?> get originBytes async => _noisyJpeg;
+}
+
+class _RecordingRunner extends TaskRunner {
+  final tasks = <MediaTask>[];
+  @override
+  List<TaskState> build() => const [];
+  @override
+  Future<void> enqueue(MediaTask task) async => tasks.add(task);
 }
 
 void main() {
@@ -223,6 +235,93 @@ void main() {
       );
     },
   );
+
+  testWidgets('Auto is the defaults, whatever Advanced holds (AUD-49)', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final db = MediaIndexDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    AssetEntityCache.put('photo', _FakeAsset(id: 'photo'));
+    final encodes = <Map<Object?, Object?>>[];
+    messenger.setMockMethodCallHandler(metadata, (call) async {
+      if (call.method != 'encodeImage') return null;
+      encodes.add(call.arguments as Map);
+      return _noisyJpeg;
+    });
+    final runner = _RecordingRunner();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          mediaIndexDatabaseProvider.overrideWithValue(db),
+          taskRunnerProvider.overrideWith(() => runner),
+          defaultFormatProvider.overrideWith(_JpegDefault.new),
+          formatCapabilitiesProvider.overrideWithValue(
+            const FormatCapabilities(
+              supportsHeic: false,
+              supportsHeif: false,
+              supportsWebp: false,
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const CompressScreen(assetIds: ['photo']),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+
+    await settle();
+    expect(encodes.last['quality'], 80);
+
+    // The same settings: a look at Advanced encodes nothing.
+    final first = encodes.length;
+    await tester.tap(find.text('Advanced'));
+    await settle();
+    expect(encodes, hasLength(first));
+
+    HaynAdvancedSettingsCard card() =>
+        tester.widget(find.byType(HaynAdvancedSettingsCard));
+    card().onQualityChanged(40);
+    card().onKeepMetaChanged(false);
+    await settle();
+    expect(encodes.last['quality'], 40);
+    expect(encodes.last['keepMetadata'], isFalse);
+
+    await tester.tap(find.text('Auto').first);
+    await settle();
+    expect(encodes.last['quality'], 80);
+    expect(encodes.last['keepMetadata'], isTrue);
+
+    // Advanced still holds what was picked there.
+    await tester.tap(find.text('Advanced'));
+    await settle();
+    expect(card().quality, 40);
+    expect(card().keepMetadata, isFalse);
+
+    // And Auto saves what it shows.
+    await tester.tap(find.text('Auto').first);
+    await settle();
+    await tester.tap(find.text('Done'));
+    await tester.pump(const Duration(seconds: 1));
+    final task = runner.tasks.single as ImageCompressTask;
+    expect(task.quality, 80);
+    expect(task.keepMetadata, isTrue);
+    await tester.pump(const Duration(seconds: 4));
+  });
 
   testWidgets(
     'REV-17b (T1/T2): disposing VideoTimeline during FFprobe fallback logs no exception',

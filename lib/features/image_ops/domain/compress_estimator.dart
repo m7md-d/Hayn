@@ -1,10 +1,13 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
+
 import '../../settings/providers/preferences_providers.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CompressEstimator — predicts the output size of a (possibly huge) compress
-// batch WITHOUT encoding everything. Pure + dependency-free (no Flutter, no IO),
+// batch WITHOUT encoding everything. Pure (no widgets, no IO),
 // so the whole model is unit-testable; the costly bits (a few real proxy
 // encodes used to calibrate it) are injected by the caller as [BppSample]s.
 //
@@ -111,7 +114,7 @@ abstract final class CompressEstimator {
     DefaultFormat.avif => 0.7,
     DefaultFormat.webp => 1.3,
     DefaultFormat.png => 6.0, // lossless — content-bound, very rough
-    DefaultFormat.auto => 1.0, // resolved before here in practice
+    DefaultFormat.auto => 0.7, // resolved per photo before here
   };
 
   // Quality → bpp multiplier (monotonic). 80 is the reference (×1). Higher
@@ -133,13 +136,24 @@ abstract final class CompressEstimator {
     SourceFamily.other => 2.0,
   };
 
-  /// Per-item predicted output bytes from metadata alone.
+  /// What "Auto" most likely is for a photo known by its family alone. On iOS
+  /// a camera's HEIC carries a gain map, and stays HEIC to keep it
+  /// (`SourceFacts.autoPrefersHeic`): as AVIF it promised 49% where 1% was
+  /// saved (user decision 2026-12-25, AUD-48).
+  static DefaultFormat autoFor(SourceFamily family) =>
+      family == SourceFamily.heif && defaultTargetPlatform == TargetPlatform.iOS
+      ? DefaultFormat.heic
+      : DefaultFormat.autoUsual;
+
+  /// Per-item predicted output bytes from metadata alone. [target] may be
+  /// `auto`: see [autoFor].
   static int predictItemBytes(
     EstimateItem item,
     DefaultFormat target,
     int quality,
   ) {
     if (item.pixels <= 0) return 0;
+    if (target == DefaultFormat.auto) target = autoFor(item.family);
     final ref = _refSourceBpp(item.family);
     // Output bpp grows SUB-linearly with source detail (a codec spends fewer
     // extra bits as detail rises), so a 0.8 power tracks reality far better than

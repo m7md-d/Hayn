@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
+import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
 import '../../../../shared/widgets/badges.dart';
 import '../providers/thumbnail_cache.dart';
 import 'id_thumbnail.dart';
+import 'media_label.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MediaThumbnail — single tile inside the library grid.
@@ -35,6 +37,7 @@ class MediaThumbnail extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     this.sizeBytes,
+    this.created,
     this.durationSeconds = 0,
     this.showSize = true,
     this.disabled = false,
@@ -44,6 +47,7 @@ class MediaThumbnail extends StatelessWidget {
   final String id;
   final AssetType type;
   final int? sizeBytes;
+  final DateTime? created;
   final int durationSeconds;
   final bool isSelected;
   final bool isSelecting;
@@ -66,167 +70,177 @@ class MediaThumbnail extends StatelessWidget {
     return RepaintBoundary(
       child: Opacity(
         opacity: disabled ? 0.35 : 1.0,
-        child: GestureDetector(
-          onTap: disabled
-              ? null
-              : () {
-                  HapticFeedback.selectionClick();
-                  onTap();
-                },
-          onLongPress: disabled
-              ? null
-              : () {
-                  HapticFeedback.mediumImpact();
-                  onLongPress();
-                },
-          child: AnimatedScale(
-            scale: selected ? 0.94 : 1.0,
-            duration: AppDuration.fast,
-            curve: AppCurves.standard,
-            child: Hero(
-              tag: 'asset-$id',
-              // Straight tween (not the Material arc) so the tile scales directly
-              // up into the viewer — matches the detail Hero for a clean flight.
-              createRectTween: (begin, end) =>
-                  RectTween(begin: begin, end: end),
-              flightShuttleBuilder: assetHeroShuttle(id),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // 1) Sunken background (visible while loading)
-                  Container(color: hc.surfaceSunken),
+        child: Semantics(
+          label: mediaLabel(
+            AppLocalizations.of(context),
+            video: type == AssetType.video,
+            created: created,
+          ),
+          // "Selected", in the system's own words.
+          selected: selecting ? selected : null,
+          button: true,
+          child: GestureDetector(
+            onTap: disabled
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    onTap();
+                  },
+            onLongPress: disabled
+                ? null
+                : () {
+                    HapticFeedback.mediumImpact();
+                    onLongPress();
+                  },
+            child: AnimatedScale(
+              scale: selected ? 0.94 : 1.0,
+              duration: AppDuration.fast,
+              curve: AppCurves.standard,
+              child: Hero(
+                tag: 'asset-$id',
+                // Straight tween (not the Material arc) so the tile scales directly
+                // up into the viewer — matches the detail Hero for a clean flight.
+                createRectTween: (begin, end) =>
+                    RectTween(begin: begin, end: end),
+                flightShuttleBuilder: assetHeroShuttle(id),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // 1) Sunken background (visible while loading)
+                    Container(color: hc.surfaceSunken),
 
-                  // 2) Thumbnail image (lazy, by id)
-                  IdThumbnail(id: id, placeholderColor: hc.surfaceSunken),
+                    // 2) Thumbnail image (lazy, by id)
+                    IdThumbnail(id: id, placeholderColor: hc.surfaceSunken),
 
-                  // 3) Dim overlay during selection (for non-selected items)
-                  AnimatedOpacity(
-                    opacity: selecting && !selected ? 1.0 : 0.0,
-                    duration: AppDuration.fast,
-                    child: Container(
-                      color: Colors.black.withValues(alpha: 0.18),
-                    ),
-                  ),
-
-                  // 4) Selection ring (drawn outside, so it's visible on edges)
-                  AnimatedOpacity(
-                    opacity: selected ? 1.0 : 0.0,
-                    duration: AppDuration.fast,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: Border.all(color: hc.accent, width: 3),
+                    // 3) Dim overlay during selection (for non-selected items)
+                    AnimatedOpacity(
+                      opacity: selecting && !selected ? 1.0 : 0.0,
+                      duration: AppDuration.fast,
+                      child: Container(
+                        color: Colors.black.withValues(alpha: 0.18),
                       ),
                     ),
-                  ),
 
-                  // 5) Corner checkmark — scales in/out.
-                  PositionedDirectional(
-                    top: 5,
-                    start: 5,
-                    child: AnimatedScale(
-                      scale: selecting ? 1.0 : 0.0,
+                    // 4) Selection ring (drawn outside, so it's visible on edges)
+                    AnimatedOpacity(
+                      opacity: selected ? 1.0 : 0.0,
                       duration: AppDuration.fast,
-                      curve: AppCurves.spring,
-                      child: AnimatedContainer(
-                        duration: AppDuration.micro,
-                        curve: AppCurves.standard,
-                        width: 18,
-                        height: 18,
+                      child: DecoratedBox(
                         decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: selected
-                              ? hc.accent
-                              : Colors.white.withValues(alpha: 0.85),
-                          border: Border.all(
-                            color: selected ? Colors.transparent : hc.text2,
-                            width: 1.2,
+                          border: Border.all(color: hc.accent, width: 3),
+                        ),
+                      ),
+                    ),
+
+                    // 5) Corner checkmark — scales in/out.
+                    PositionedDirectional(
+                      top: 5,
+                      start: 5,
+                      child: AnimatedScale(
+                        scale: selecting ? 1.0 : 0.0,
+                        duration: AppDuration.fast,
+                        curve: AppCurves.spring,
+                        child: AnimatedContainer(
+                          duration: AppDuration.micro,
+                          curve: AppCurves.standard,
+                          width: 18,
+                          height: 18,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: selected
+                                ? hc.accent
+                                : Colors.white.withValues(alpha: 0.85),
+                            border: Border.all(
+                              color: selected ? Colors.transparent : hc.text2,
+                              width: 1.2,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x33000000),
+                                blurRadius: 3,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
                           ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x33000000),
-                              blurRadius: 3,
-                              offset: Offset(0, 1),
+                          alignment: Alignment.center,
+                          child: selected
+                              ? const Icon(
+                                  Icons.check_rounded,
+                                  size: 11,
+                                  color: Colors.white,
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+
+                    // 6) File size (bottom-start) and 7) video duration
+                    // (bottom-end), each in its half of the bottom edge: large
+                    // text shrinks them to fit the tile instead of overlapping
+                    // (UI-49). The size stays visible during selection too (the
+                    // checkmark sits top-start); users want sizes while picking.
+                    if ((showSize && sizeBytes != null) ||
+                        type == AssetType.video)
+                      PositionedDirectional(
+                        bottom: 5,
+                        start: 5,
+                        end: 5,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: showSize && sizeBytes != null
+                                    ? FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(
+                                              alpha: 0.55,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            libraryBytesLabel(sizeBytes!),
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                              fontFeatures: [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Align(
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: type == AssetType.video
+                                    ? FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: HaynVideoDurationBadge(
+                                          duration: durationSeconds,
+                                        ),
+                                      )
+                                    : null,
+                              ),
                             ),
                           ],
                         ),
-                        alignment: Alignment.center,
-                        child: selected
-                            ? const Icon(
-                                Icons.check_rounded,
-                                size: 11,
-                                color: Colors.white,
-                              )
-                            : null,
                       ),
-                    ),
-                  ),
-
-                  // 6) File size (bottom-start) and 7) video duration
-                  // (bottom-end), each in its half of the bottom edge: large
-                  // text shrinks them to fit the tile instead of overlapping
-                  // (UI-49). The size stays visible during selection too (the
-                  // checkmark sits top-start); users want sizes while picking.
-                  if ((showSize && sizeBytes != null) ||
-                      type == AssetType.video)
-                    PositionedDirectional(
-                      bottom: 5,
-                      start: 5,
-                      end: 5,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: showSize && sizeBytes != null
-                                  ? FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 5,
-                                          vertical: 1,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black.withValues(
-                                            alpha: 0.55,
-                                          ),
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          libraryBytesLabel(sizeBytes!),
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w600,
-                                            fontFeatures: [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    )
-                                  : null,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: type == AssetType.video
-                                  ? FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: HaynVideoDurationBadge(
-                                        duration: durationSeconds,
-                                      ),
-                                    )
-                                  : null,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

@@ -260,6 +260,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get videoUnmute => 'Unmute';
 
   @override
+  String get playbackPlay => 'Play';
+
+  @override
+  String get playbackPause => 'Pause';
+
+  @override
+  String get playbackPosition => 'Current position';
+
+  @override
+  String get trashPreview => 'Preview';
+
+  @override
   String get toolSeparateMusic => 'Remove music';
 
   @override

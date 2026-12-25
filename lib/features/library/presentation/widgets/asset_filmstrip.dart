@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
 import '../providers/library_provider.dart';
 import 'id_thumbnail.dart';
+import 'media_label.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AssetFilmstrip — horizontal strip of tiny thumbnails for the whole sibling
@@ -240,6 +242,7 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
                       curve: AssetFilmstrip.leaveCurve,
                       child: _FilmTile(
                         entry: widget.entries[i],
+                        selected: i == widget.currentIndex,
                         onTap: () {
                           HapticFeedback.selectionClick();
                           widget.onSelect(i);
@@ -270,34 +273,48 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
 }
 
 class _FilmTile extends StatelessWidget {
-  const _FilmTile({required this.entry, required this.onTap});
+  const _FilmTile({
+    required this.entry,
+    required this.selected,
+    required this.onTap,
+  });
   final LibraryEntry entry;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     // Uniform tiles — the fixed centre frame indicates the selection, so tiles
     // don't need per-item borders/opacity (which also keeps scrubbing cheap).
-    return GestureDetector(
-      onTap: onTap,
-      child: SizedBox(
-        width: AssetFilmstrip.tileSize,
-        height: AssetFilmstrip.tileSize,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadius.xs),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              IdThumbnail(id: entry.id, placeholderColor: Colors.white12),
-              if (entry.isVideo)
-                const Center(
-                  child: Icon(
-                    Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 16,
+    return Semantics(
+      label: mediaLabel(
+        AppLocalizations.of(context),
+        video: entry.isVideo,
+        created: entry.created,
+      ),
+      selected: selected,
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: AssetFilmstrip.tileSize,
+          height: AssetFilmstrip.tileSize,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.xs),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                IdThumbnail(id: entry.id, placeholderColor: Colors.white12),
+                if (entry.isVideo)
+                  const Center(
+                    child: Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 16,
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

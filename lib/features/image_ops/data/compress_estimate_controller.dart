@@ -58,12 +58,6 @@ class CompressEstimateController {
       );
     }
 
-    // Model the codec that will actually run: resolve `auto` to the concrete
-    // target (so the prior matches the selection chip, which resolves too).
-    final codec = target == DefaultFormat.auto
-        ? DefaultFormat.autoUsual
-        : target;
-
     final items = [
       for (final f in facts)
         EstimateItem(
@@ -84,7 +78,7 @@ class CompressEstimateController {
           item: anchorItem,
           predicted: CompressEstimator.predictItemBytes(
             anchorItem,
-            codec,
+            target,
             quality,
           ),
           actual: anchorRealBytes,
@@ -96,8 +90,8 @@ class CompressEstimateController {
     // content like itself, weakly the rest — so the total doesn't swing as the
     // user flips between preview images.
     final size = anchor != null
-        ? CompressEstimator.calibrateWithAnchor(items, codec, quality, anchor)
-        : CompressEstimator.prior(items, codec, quality);
+        ? CompressEstimator.calibrateWithAnchor(items, target, quality, anchor)
+        : CompressEstimator.prior(items, target, quality);
 
     double? eta;
     if (anchorMs != null && anchorMs > 0 && anchorItem != null) {

@@ -578,6 +578,30 @@ abstract class AppLocalizations {
   /// **'Unmute'**
   String get videoUnmute;
 
+  /// No description provided for @playbackPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Play'**
+  String get playbackPlay;
+
+  /// No description provided for @playbackPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get playbackPause;
+
+  /// No description provided for @playbackPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Current position'**
+  String get playbackPosition;
+
+  /// No description provided for @trashPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get trashPreview;
+
   /// No description provided for @toolSeparateMusic.
   ///
   /// In en, this message translates to:

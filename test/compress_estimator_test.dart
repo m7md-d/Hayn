@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/core/batch/batch_savings_estimator.dart';
 import 'package:hayn/features/image_ops/domain/compress_estimator.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 
@@ -76,6 +78,55 @@ List<BppSample> _stratifiedSamples(
 }
 
 void main() {
+  test('Auto counts an iPhone HEIC as HEIC (AUD-48)', () {
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    // Three iPhone photos with a gain map and what they saved at quality 80.
+    const photos = [
+      (pixels: 4032 * 3024, bytes: 1909331, saved: .01),
+      (pixels: 4032 * 3024, bytes: 5259335, saved: .37),
+      (pixels: 2524 * 1893, bytes: 2074202, saved: .24),
+    ];
+    double promised(({int pixels, int bytes, double saved}) p) =>
+        1 -
+        CompressEstimator.predictItemBytes(
+              EstimateItem(
+                pixels: p.pixels,
+                sourceBytes: p.bytes,
+                family: SourceFamily.heif,
+              ),
+              DefaultFormat.auto,
+              80,
+            ) /
+            p.bytes;
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final ios = photos.map(promised).toList();
+    expect(
+      CompressEstimator.autoFor(SourceFamily.jpeg),
+      DefaultFormat.autoUsual,
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final android = photos.map(promised).toList();
+    for (final (i, p) in photos.indexed) {
+      expect((ios[i] - p.saved).abs(), lessThan((android[i] - p.saved).abs()));
+    }
+    expect(ios.map((v) => (v * 100).round()), [27, 40, 40]);
+    // The library's chip lands on the same number.
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final chip = BatchSavingsEstimator.estimate(
+      facts: [
+        BatchSavingsEstimator.factsFrom(
+          sizeBytes: photos.first.bytes,
+          width: 4032,
+          height: 3024,
+          title: 'IMG_1.HEIC',
+        ),
+      ],
+      format: DefaultFormat.auto,
+      quality: 80,
+    );
+    expect(chip.savedPercent, 27);
+  });
+
   group('CompressEstimator.prior (metadata-only)', () {
     test('scales ~linearly with pixels at equal source bpp', () {
       EstimateItem item(int px) => EstimateItem(

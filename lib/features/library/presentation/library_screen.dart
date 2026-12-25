@@ -491,6 +491,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                   id: entry.id,
                   type: entry.type,
                   sizeBytes: entry.sizeBytes,
+                  created: entry.created,
                   durationSeconds: entry.durationSeconds,
                   isSelected: state.selectedIds.contains(entry.id),
                   isSelecting: state.isSelecting,

@@ -71,12 +71,22 @@ class CompressScreen extends ConsumerStatefulWidget {
 
 class _CompressScreenState extends ConsumerState<CompressScreen> {
   _Mode _mode = _Mode.auto;
-  DefaultFormat _format = DefaultFormat.auto;
-  double _quality = 80;
-  bool _keepMetadata = true;
+  bool get _advanced => _mode == _Mode.advanced;
+
+  // "Auto" is the user's defaults alone: what was picked under "Advanced"
+  // counts, and comes back, only there (user decision 2026-12-25, AUD-49).
+  DefaultFormat _autoFormat = DefaultFormat.auto;
+  double _autoQuality = 80;
+  DefaultFormat _pickedFormat = DefaultFormat.auto;
+  double _pickedQuality = 80;
+  bool _pickedKeepMetadata = true;
+  DefaultFormat get _format => _advanced ? _pickedFormat : _autoFormat;
+  double get _quality => _advanced ? _pickedQuality : _autoQuality;
+  bool get _keepMetadata => !_advanced || _pickedKeepMetadata;
   // Off by default: the copy gets the current time so it lands at the top of
   // the timeline. The user opts in to keep the original capture date.
-  bool _keepOriginalTime = false;
+  bool _pickedKeepOriginalTime = false;
+  bool get _keepOriginalTime => _advanced && _pickedKeepOriginalTime;
 
   /// The output replaces the original instead of creating a new copy.
   /// Defaults to true for Crop (Edit original) and false for Compress/Upscale.
@@ -118,9 +128,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   bool? get _hasAlpha => _facts?.alpha;
   NativeImageInfo? _info; // real bit depth / alpha / HDR of the source
   // The share of the photo's sides to write (IMG-78); 1 on every opening.
-  double _scale = 1;
-  double get _chosenScale => _mode == _Mode.advanced ? _scale : 1;
-  bool get _outputGiant => _facts?.scaled(_chosenScale).giant ?? false;
+  double _pickedScale = 1;
+  double get _scale => _advanced ? _pickedScale : 1;
+  bool get _outputGiant => _facts?.scaled(_scale).giant ?? false;
 
   bool get _sourceIsAvif =>
       _originBytes != null &&
@@ -136,7 +146,9 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
             bitDepth: _isSingle ? _bitDepth : 0,
           ) ??
           false);
-  int _bitDepth = 0; // target: 0 = match source (preserves HDR), 8 = SDR
+  // target: 0 = match source (preserves HDR), 8 = SDR
+  int _pickedBitDepth = 0;
+  int get _bitDepth => _advanced ? _pickedBitDepth : 0;
   EncodedImage? _encoded;
   double _encodeMs = 0; // active image's real encode time (anchors the ETA)
   bool _encoding = false;
@@ -185,8 +197,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   @override
   void initState() {
     super.initState();
-    _format = ref.read(defaultFormatProvider);
-    _quality = qualityIntFor(ref.read(defaultQualityProvider)).toDouble();
+    _pickedFormat = _autoFormat = ref.read(defaultFormatProvider);
+    _pickedQuality = _autoQuality = qualityIntFor(
+      ref.read(defaultQualityProvider),
+    ).toDouble();
     _replaceOriginal = _crop != null;
     _mode = _Mode.auto;
     _loadActive();
@@ -280,6 +294,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
         MediaOperation.display,
         MediaDiagnosticCode.unavailable,
       );
+    } else if (widget.edit == null && mounted && gen == _loadGen) {
+      // On screen while the original is read and inspected (AUD-49). An edit's
+      // picture is not this one.
+      setState(() => _previewBytes = thumb);
     }
     Uint8List? origin;
     try {
@@ -347,7 +365,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _info = info;
       _encodeFailed = origin == null;
     });
-    _scheduleEncode();
+    _scheduleEncode(wait: Duration.zero);
   }
 
   Future<void> _loadCroppedActive({
@@ -435,7 +453,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _info = info;
       _encodeFailed = origin == null;
     });
-    _scheduleEncode();
+    _scheduleEncode(wait: Duration.zero);
   }
 
   Future<void> _loadUpscaleActive({
@@ -625,13 +643,14 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   /// Debounced real encode of the ACTIVE image — re-runs when format / quality /
   /// metadata change, without thrashing on every slider tick. Runs for both
   /// single and multi (multi uses it as the preview + the estimate anchor).
-  void _scheduleEncode() {
+  /// A photo just loaded has no slider to [wait] for (AUD-49).
+  void _scheduleEncode({Duration wait = const Duration(milliseconds: 350)}) {
     if (_originBytes == null) return;
     if (_isUpscale && !_upscaled) return;
     // What is in flight was asked for other settings.
     _previews.invalidate();
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 350), _runEncode);
+    _debounce = Timer(wait, _runEncode);
   }
 
   Future<void> _runEncode() async {
@@ -795,7 +814,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       ids: _ids,
       target: _format,
       quality: q,
-      scale: _chosenScale,
+      scale: _scale,
       anchorId: anchored ? _ids[_activeAssetIndex] : null,
       anchorRealBytes: anchored ? _encoded!.bytes.length : null,
       anchorMs: anchored ? _encodeMs : null,
@@ -926,7 +945,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       sourceDirectHdr: facts.directHdr == true,
       sourceGainMap: facts.gainMap == true,
       // An AVIF's gain map stays only at its own size (IMG-78).
-      sourceIsAvif: _chosenScale >= 1 && _sourceIsAvif,
+      sourceIsAvif: _scale >= 1 && _sourceIsAvif,
       keepMetadata: _keepMetadata,
       platformCopiesGainMap: Platform.isIOS,
     );
@@ -1031,7 +1050,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       bitDepth: _isSingle
           ? ImageFormatPolicy.depthFor(_bitDepth, resolved, caps)
           : 0,
-      scale: _chosenScale,
+      scale: _scale,
       replaceOriginal: _replaceOriginal,
     );
   }
@@ -1292,11 +1311,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
               value: _mode,
               onChanged: (m) {
                 if (m == _mode) return;
+                final before = _request(_originId);
                 setState(() => _mode = m);
-                if (_scale < 1) {
-                  _scheduleEncode();
-                  _scheduleEstimate();
-                }
+                if (_request(_originId) != before) _scheduleEncode();
+                _scheduleEstimate();
               },
               items: [
                 HaynSegmentItem(value: _Mode.auto, label: l.compressModeAuto),
@@ -1369,16 +1387,16 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                                   ? _info!.bitDepth
                                   : null),
                           onBitDepthChanged: (v) {
-                            setState(() => _bitDepth = v);
+                            setState(() => _pickedBitDepth = v);
                             _scheduleEncode();
                           },
                           onFormatChanged: (v) {
-                            setState(() => _format = v);
+                            setState(() => _pickedFormat = v);
                             _scheduleEncode();
                             _scheduleEstimate();
                           },
                           onQualityChanged: (v) {
-                            setState(() => _quality = v);
+                            setState(() => _pickedQuality = v);
                             _scheduleEncode();
                             _scheduleEstimate();
                           },
@@ -1387,12 +1405,12 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                           onScaleChanged: crop != null || _isUpscale
                               ? null
                               : (v) {
-                                  setState(() => _scale = v);
+                                  setState(() => _pickedScale = v);
                                   _scheduleEncode();
                                   _scheduleEstimate();
                                 },
                           onKeepMetaChanged: (v) {
-                            setState(() => _keepMetadata = v);
+                            setState(() => _pickedKeepMetadata = v);
                             _scheduleEncode();
                           },
                           // A replaced original keeps its capture time.
@@ -1401,7 +1419,8 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                               : _keepOriginalTime,
                           onKeepOriginalTimeChanged: _replaceOriginal
                               ? null
-                              : (v) => setState(() => _keepOriginalTime = v),
+                              : (v) =>
+                                    setState(() => _pickedKeepOriginalTime = v),
                         ),
                 ),
                 const SizedBox(height: AppSpacing.md),

@@ -73,9 +73,8 @@ abstract final class BatchSavingsEstimator {
     );
   }
 
-  /// [format] must be a CONCRETE codec — resolve `auto` (via
-  /// `DefaultFormat.resolveAuto`) before calling, so the modelled bytes match
-  /// the codec that will actually run (auto≈heic over-predicts AVIF by ~40%).
+  /// [format] may be `auto`: the model takes the codec each photo's family
+  /// gets ([CompressEstimator.autoFor]).
   static BatchSavingsEstimate estimate({
     required List<AssetSizeFacts> facts,
     required DefaultFormat format,

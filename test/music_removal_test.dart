@@ -114,13 +114,17 @@ void main() {
         saveToGallery: false,
       );
       final tasks = [removal(), removal(), removal()];
-      final ends = [
-        for (final task in tasks)
-          task.run().drain<void>().then((_) => true, onError: (_) => false),
-      ];
+      Future<bool> run(MusicRemovalTask task) =>
+          task.run().drain<void>().then((_) => true, onError: (_) => false);
+      // The first has its place before the others ask: side by side, whichever
+      // made its folder first got it.
+      final ends = [run(tasks[0])];
       while (running.isEmpty) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
+      ends.add(run(tasks[1]));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      ends.add(run(tasks[2]));
       var photo = false;
       await HeavyWork.instance
           .run(estimateBytes: 0, body: () async => photo = true)
