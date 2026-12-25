@@ -603,4 +603,27 @@ void main() {
       });
     });
   });
+
+  // AUD-58: DarkLib decodes it whole for the encoders that read it through
+  // Android. The rest decode it themselves and keep their own estimate.
+  test('a transparent AVIF on Android needs more on its way to HEIC, PNG', () {
+    NativeImageEncoder.onAndroid = true;
+    addTearDown(() => NativeImageEncoder.onAndroid = false);
+    int perPixel(DefaultFormat target, {required bool alpha}) =>
+        ImageEncoder.memoryEstimate(
+          SourceFacts.sdr(alpha: alpha, width: 1000, height: 1000),
+          target,
+          0,
+          source: SniffedFormat.avif,
+        ) ~/
+        1000000;
+    for (final target in [DefaultFormat.heic, DefaultFormat.png]) {
+      expect(perPixel(target, alpha: true), 16);
+      expect(perPixel(target, alpha: false), lessThan(16));
+    }
+    expect(
+      perPixel(DefaultFormat.jpeg, alpha: true),
+      perPixel(DefaultFormat.jpeg, alpha: false),
+    );
+  });
 }

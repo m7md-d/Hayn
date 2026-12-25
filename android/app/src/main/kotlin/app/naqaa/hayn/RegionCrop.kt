@@ -102,9 +102,9 @@ object RegionCrop {
         if (storedW <= 0 || storedH <= 0) return decline("no bounds")
 
         val mime = bounds.outMimeType ?: ""
-        // Android's HEIF decoder drops the alpha plane (IMG-15); let Dart handle
-        // transparent HEIF via HeifAlpha.restore.
-        if (hasAlpha && (mime == "image/heif" || mime == "image/heic")) return decline("HEIF alpha")
+        // Android's decoder drops the alpha of a HEIF (IMG-15) and an AVIF
+        // (AUD-58); Dart's bridge restores both.
+        if (hasAlpha && mime in setOf("image/heif", "image/heic", "image/avif")) return decline("HEIF alpha")
 
         val combinedOri = composeOrientation(srcOrientation, rotationQuarters, flipH, flipV)
         val swapped = combinedOri in 5..8

@@ -33,13 +33,28 @@ final _png = Uint8List.fromList(img.encodePng(img.Image(width: 2, height: 2)));
 /// source's metadata, which [carries] = false makes fail.
 class _Api extends Fake implements DarkLibApi {
   bool carries = true;
+  Presence alpha = Presence.absent;
+  final decoded = <(DarkLibFormat, int)>[];
+
+  @override
+  Future<Transcoded> crateApiCodecTranscode({
+    required List<int> bytes,
+    required DarkLibFormat format,
+    required int quality,
+    required int maxEdge,
+    required bool keepMetadata,
+    required int bitDepth,
+  }) async {
+    decoded.add((format, maxEdge));
+    return Transcoded(bytes: _png, hdr: HdrOutcome.none, dropped: const []);
+  }
 
   @override
   Future<Facts> crateApiInspectInspectImage({required List<int> bytes}) async =>
-      const Facts(
+      Facts(
         transfer: Transfer.noHdrSignal,
         gainMap: Presence.absent,
-        alpha: Presence.absent,
+        alpha: alpha,
         width: 0,
         height: 0,
         orientation: 0,
@@ -165,6 +180,22 @@ void main() {
     expect(calls.single['colours'], 'raw');
     expect(calls.single.containsKey('space'), isFalse);
     expect(events, contains('androidDecoder.transplant.unavailable'));
+  });
+
+  // AUD-58: Android's AVIF decoder returns a transparent picture opaque.
+  test('Android reads a transparent AVIF from DarkLib', () async {
+    NativeImageEncoder.onAndroid = true;
+    addTearDown(() => api.alpha = Presence.absent);
+    final avif = encodedHeader(DefaultFormat.avif);
+    for (final (alpha, given) in [
+      (Presence.absent, avif),
+      (Presence.present, _png),
+    ]) {
+      api.alpha = alpha;
+      await PlatformPixels.forDisplay(avif, maxEdge: 512);
+      expect(calls.last['bytes'], given, reason: alpha.name);
+    }
+    expect(api.decoded, [(DarkLibFormat.png, 512)]);
   });
 
   test('PNG output names the engine that produced it', () async {

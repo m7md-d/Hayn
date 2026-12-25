@@ -3,7 +3,7 @@
 # the ADB array (adb -s <serial>) set by the caller.
 #
 # Taps "Allow all" (or "Allow") in the photo permission dialog, found by id.
-# flutter drive installs the app afresh each run, so the app asks for photo
+# An app installed for the first time asks for photo
 # access; an unanswered dialog left the real-app test paused until it failed
 # (2026-10-02), and the performance test waited for the phone's owner. The
 # user decided the scripts answer it themselves (2026-10-02).

@@ -5,6 +5,7 @@ import 'package:image/image.dart' as img;
 
 import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
+import 'heif_alpha.dart';
 import 'native_image_info.dart';
 
 // Alpha inspection is tri-state: true = present, false = confirmed absent,
@@ -93,6 +94,9 @@ abstract final class ImageProbe {
       },
     };
     if (code == null) return true;
+    // DarkLib decodes no HEIC and takes its alpha channel for transparency;
+    // the channel can be opaque everywhere, with nothing to lose (AUD-59).
+    if (kept == AlphaKept.lost && await HeifAlpha.isOpaque(source)) return true;
     MediaDiagnostics.record(backend, operation, code);
     return false;
   }

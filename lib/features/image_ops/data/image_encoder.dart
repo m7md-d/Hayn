@@ -722,15 +722,20 @@ abstract final class ImageEncoder {
       DefaultFormat.webp || DefaultFormat.auto => 17,
     };
     // A full-frame decoder and the SDR rendition need memory even if the
-    // destination uses a tiled encoder.
-    final androidHdr =
+    // destination uses a tiled encoder. So does a transparent AVIF on its way
+    // to HEIC or PNG, which DarkLib decodes for Android first (AUD-58).
+    final androidWhole =
         NativeImageEncoder.android &&
-        facts.directHdr == true &&
-        (source == SniffedFormat.heic || source == SniffedFormat.avif);
+        (facts.directHdr == true &&
+                (source == SniffedFormat.heic ||
+                    source == SniffedFormat.avif) ||
+            facts.alpha == true &&
+                source == SniffedFormat.avif &&
+                (target == DefaultFormat.heic || target == DefaultFormat.png));
     // Off Android an AVIF is decoded whole first to see it is not damaged
     // (IMG-55), up to 6 B/px for one 10-bit 4:4:4 item.
     final checked = !NativeImageEncoder.android && source == SniffedFormat.avif;
-    final budget = androidHdr && perPixel < 16
+    final budget = androidWhole && perPixel < 16
         ? 16
         : checked && perPixel < 8
         ? 8
@@ -1103,10 +1108,18 @@ abstract final class ImageEncoder {
           facts.directHdr != true) {
         backend = MediaBackend.androidHeic;
         final alpha = hasAlpha != false;
-        // Android's HEIF decoder drops a HEIC's alpha plane (IMG-15): such a
-        // source goes in as the bridge's upright PNG, its alpha restored and
-        // its metadata carried, upright, so no orientation goes in again.
-        final baked = alpha && ImageProbe.sniff(source) == SniffedFormat.heic
+        // Android's decoder drops the alpha of a HEIC (IMG-15) and an AVIF
+        // (AUD-58): such a source goes in as the bridge's upright PNG, its
+        // alpha restored and its metadata carried, upright, so no orientation
+        // goes in again. Checked here: the output is a HEIC DarkLib cannot
+        // decode, so the check after the encode sees the channel only.
+        final bridged =
+            alpha &&
+            const {
+              SniffedFormat.heic,
+              SniffedFormat.avif,
+            }.contains(ImageProbe.sniff(source));
+        final baked = bridged
             ? await NativeImageEncoder.bakeUpright(
                 source: source,
                 keepMetadata: keepMetadata,
@@ -1114,7 +1127,17 @@ abstract final class ImageEncoder {
               )
             : null;
         final input = baked ?? source;
-        final tiles = baked != null && baked.isEmpty
+        final lost =
+            bridged &&
+            hasAlpha == true &&
+            (baked == null ||
+                !await ImageProbe.keepsAlpha(
+                  source: source,
+                  output: baked,
+                  backend: NativeImageEncoder.bakeBackend,
+                  operation: MediaOperation.bake,
+                ));
+        final tiles = lost || baked != null && baked.isEmpty
             ? null
             : await NativeImageEncoder.encodeHeicTiles(
                 source: input,

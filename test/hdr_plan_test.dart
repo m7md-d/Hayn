@@ -709,6 +709,46 @@ void main() {
         );
       });
 
+      // AUD-59: a HEIC written from a PNG with an unused alpha channel. The
+      // output is right to be opaque; its container alone cannot tell.
+      group('and in the source', () {
+        final decodeGrey = HeifAlpha.decodeGrey;
+        setUp(() {
+          api.alphaStream = AlphaStream(
+            hevc: Uint8List(0),
+            frames: 1,
+            width: 2,
+            height: 2,
+          );
+        });
+        tearDown(() {
+          HeifAlpha.decodeGrey = decodeGrey;
+          api.alphaStream = null;
+        });
+        Future<EncodedImage> encode(List<int> plane) {
+          HeifAlpha.decodeGrey = (_) async => Uint8List.fromList(plane);
+          return ImageEncoder.encode(
+            source: _heic,
+            target: DefaultFormat.png,
+            quality: 80,
+            facts: transparent,
+            keepMetadata: false,
+          );
+        }
+
+        test('is an opaque image, not a lost transparency', () async {
+          final out = await encode([255, 255, 255, 255]);
+          expect(out.format, DefaultFormat.png);
+        });
+
+        test('one transparent sample is a lost transparency', () async {
+          await expectLater(
+            encode([255, 255, 254, 255]),
+            throwsA(isA<ImageEncodingFailure>()),
+          );
+        });
+      });
+
       test('real transparency from the bridge is kept', () async {
         final rgba = Uint8List.fromList(
           img.encodePng(

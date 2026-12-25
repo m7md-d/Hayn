@@ -81,7 +81,12 @@ class _Api extends Fake implements DarkLibApi {
   Future<AlphaKept> crateApiVerifyAlphaKept({
     required List<int> source,
     required List<int> output,
-  }) async => output.last == joinedMark ? AlphaKept.declared : AlphaKept.lost;
+  }) async => output.last == joinedMark
+      ? AlphaKept.declared
+      : bakeKeepsAlpha
+      ? AlphaKept.kept
+      : AlphaKept.lost;
+  bool bakeKeepsAlpha = false;
 
   @override
   Future<Transplanted> crateApiMetadataTransplantMetadata({
@@ -291,6 +296,8 @@ void main() {
   // Android's HEIF decoder drops a HEIC's alpha (IMG-15): a transparent HEIC
   // goes in as the bridge's upright decode, with no orientation again.
   test('a transparent HEIC source goes in through the bridge', () async {
+    api.bakeKeepsAlpha = true;
+    addTearDown(() => api.bakeKeepsAlpha = false);
     await ImageEncoder.encode(
       source: encodedHeader(DefaultFormat.heic),
       target: DefaultFormat.heic,
@@ -307,6 +314,30 @@ void main() {
     expect(tileCalls.single['orientation'], 0);
     expect(tileCalls.single['alpha'], isTrue);
   });
+
+  // The output is a HEIC DarkLib cannot decode, so nothing later would tell.
+  for (final source in [DefaultFormat.heic, DefaultFormat.avif]) {
+    test(
+      'a ${source.name} whose alpha was not read is no opaque HEIC',
+      () async {
+        await expectLater(
+          ImageEncoder.encode(
+            source: encodedHeader(source),
+            target: DefaultFormat.heic,
+            quality: 85,
+            facts: const SourceFacts(
+              alpha: true,
+              directHdr: false,
+              gainMap: false,
+            ),
+            keepMetadata: true,
+          ),
+          throwsA(isA<ImageEncodingFailure>()),
+        );
+        expect(tileCalls, isEmpty);
+      },
+    );
+  }
 
   test('a join DarkLib refuses fails the HEIC: no other encoder', () async {
     api.joinFails = true;

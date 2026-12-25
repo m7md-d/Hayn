@@ -437,6 +437,20 @@ abstract final class NativeImageEncoder {
         );
         return null;
       }
+      // Android's AVIF decoder returns a transparent picture opaque (AUD-58):
+      // DarkLib's decode, upright and with its profile, goes in instead.
+      final pixels =
+          android &&
+              inspected?.alpha == Presence.present &&
+              ImageProbe.sniff(source) == SniffedFormat.avif
+          ? (await DarkLibCore.transcode(
+              source,
+              format: DarkLibFormat.png,
+              quality: 100,
+              keepMetadata: false,
+              maxEdge: maxEdge,
+            ))?.bytes
+          : null;
       // On iOS, move non-SDR metadata carrying to DarkLib's canonical metadata
       // model (IMG-26) when keepOriginalTime is on, matching Android so
       // Extended XMP and IPTC→XMP are preserved into PNG outputs.
@@ -446,7 +460,7 @@ abstract final class NativeImageEncoder {
           ? await DarkLibCore.profileSpace(source)
           : null;
       final args = {
-        'bytes': source,
+        'bytes': pixels ?? source,
         'keepMetadata': iosCanonicalMeta ? false : keepMetadata,
         'keepOriginalTime': keepOriginalTime,
         'toSdr': toSdr,

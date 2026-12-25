@@ -6,8 +6,8 @@
 # `adb reverse` (127.0.0.1 only) and artifacts come back in the drive report.
 # The photo permission the app asks for is answered "Allow all" (user
 # decision 2026-10-02: the library is read, as the performance test reads it).
-# This script taps "Allow all" in the system dialog (flutter drive reinstalls
-# the app, so `pm grant` cannot precede the run). The crop tests save their
+# This script taps "Allow all" in the system dialog, on a phone that has not
+# answered it yet. The crop tests save their
 # sources and results to the gallery (`hayn-test-crop-*`) on every run (user
 # decision 2026-10-03: no test is skipped); those files are left for the
 # phone's owner to remove. The screen must be on.
@@ -105,5 +105,7 @@ if [[ "$TARGET" == *in_place_test* ]]; then
   allow_modify &
   MODIFY_WATCHER=$!
 fi
-flutter drive --profile --no-pub -d "$SERIAL" \
+# Without --keep-app-running flutter drive uninstalls the app, and with it the
+# data of whoever uses this phone.
+flutter drive --profile --no-pub --keep-app-running -d "$SERIAL" \
   --driver test_driver/integration_test.dart --target "$TARGET" "${DEFINES[@]}"
