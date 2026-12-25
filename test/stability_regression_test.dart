@@ -201,6 +201,35 @@ void main() {
     });
   }
 
+  test(
+    'retrying a frame extraction takes the unsaved frames only (AUD-52)',
+    () {
+      ExportStillFrameTask task() => ExportStillFrameTask(
+        sourceAssetId: 'v',
+        index: 3,
+        videoTimestampUs: 300,
+        videoRevision: 7,
+        additionalFrames: [
+          (index: 5, timestampUs: 500),
+          (index: 9, timestampUs: 900),
+        ],
+        maxEdge: 720,
+      );
+      final fresh = task().retryTask()! as ExportStillFrameTask;
+      expect((fresh.index, fresh.itemCount), (3, 3));
+
+      final stopped = task()..outputAssetIds.add('saved');
+      final left = stopped.retryTask()! as ExportStillFrameTask;
+      expect((left.index, left.videoTimestampUs), (5, 500));
+      expect(left.additionalFrames, [(index: 9, timestampUs: 900)]);
+      expect((left.videoRevision, left.maxEdge), (7, 720));
+
+      final done = task()..outputAssetIds.addAll(['a', 'b', 'c']);
+      expect(done.canRetry, isFalse);
+      expect(done.retryTask(), isNull);
+    },
+  );
+
   test('cancel reaches producer before waiting for stream shutdown', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);

@@ -66,31 +66,34 @@ class _ToolbarSettingsScreenState extends ConsumerState<ToolbarSettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.md,
-          AppSpacing.s2,
+          0,
           AppSpacing.md,
           AppSpacing.xl,
         ),
         children: [
-          HaynSegmentedPill<ViewerKind>(
-            value: _kind,
-            onChanged: (kind) {
-              HapticFeedback.selectionClick();
-              setState(() => _kind = kind);
-            },
-            items: [
-              HaynSegmentItem(
-                value: ViewerKind.photo,
-                label: l.toolbarKindPhoto,
-              ),
-              HaynSegmentItem(
-                value: ViewerKind.video,
-                label: l.toolbarKindVideo,
-              ),
-              HaynSegmentItem(
-                value: ViewerKind.animated,
-                label: l.toolbarKindAnimated,
-              ),
-            ],
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.s2),
+            child: HaynSegmentedPill<ViewerKind>(
+              value: _kind,
+              onChanged: (kind) {
+                HapticFeedback.selectionClick();
+                setState(() => _kind = kind);
+              },
+              items: [
+                HaynSegmentItem(
+                  value: ViewerKind.photo,
+                  label: l.toolbarKindPhoto,
+                ),
+                HaynSegmentItem(
+                  value: ViewerKind.video,
+                  label: l.toolbarKindVideo,
+                ),
+                HaynSegmentItem(
+                  value: ViewerKind.animated,
+                  label: l.toolbarKindAnimated,
+                ),
+              ],
+            ),
           ),
           label(l.toolbarPreview),
           _BarPreview(

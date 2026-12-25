@@ -44,29 +44,36 @@ class ExportStillFrameTask extends MediaTask {
 
 
   @override
-  bool get canRetry => true;
+  bool get canRetry => outputAssetIds.length < itemCount;
 
+  /// The frames not saved yet: they are saved in order.
   @override
-  MediaTask retryTask() => ExportStillFrameTask(
-    sourceAssetId: sourceAssetId,
-    index: index,
-    videoTimestampUs: videoTimestampUs,
-    videoRevision: videoRevision,
-    additionalFrames: additionalFrames,
-    format: format,
-    quality: quality,
-    maxEdge: maxEdge,
-  );
+  MediaTask? retryTask() {
+    if (!canRetry) return null;
+    final left = _frames.sublist(outputAssetIds.length);
+    return ExportStillFrameTask(
+      sourceAssetId: sourceAssetId,
+      index: left.first.index,
+      videoTimestampUs: left.first.timestampUs,
+      videoRevision: videoRevision,
+      additionalFrames: left.sublist(1),
+      format: format,
+      quality: quality,
+      maxEdge: maxEdge,
+    );
+  }
+
+  List<({int index, int? timestampUs})> get _frames => [
+    (index: index, timestampUs: videoTimestampUs),
+    ...additionalFrames,
+  ];
 
   @override
   Stream<TaskEvent> run() async* {
     yield const TaskProgress(progress: .1, phase: 'prepare');
     final asset = await AssetEntity.fromId(sourceAssetId);
     if (asset == null) throw StillFrameFailure.source;
-    final frames = [
-      (index: index, timestampUs: videoTimestampUs),
-      ...additionalFrames,
-    ];
+    final frames = _frames;
     final timestamps = frames
         .map((frame) => frame.timestampUs)
         .nonNulls

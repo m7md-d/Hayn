@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../app/theme/design_tokens.dart';
+import 'controls.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // HaynComparisonViewer — zoom-capable before/after comparison.
@@ -253,20 +254,22 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
                   PositionedDirectional(
                     bottom: AppSpacing.s2,
                     end: AppSpacing.s2,
-                    child: AnimatedBuilder(
-                      animation: _ctrl,
-                      builder: (ctx, _) {
-                        final scale = _ctrl.value.getMaxScaleOnAxis();
-                        final zoomed = scale > 1.02;
-                        return IgnorePointer(
-                          ignoring: !zoomed,
-                          child: AnimatedOpacity(
-                            duration: AppDuration.fast,
-                            opacity: zoomed ? 1.0 : 0.0,
-                            child: _ZoomChip(onTap: _resetZoom),
-                          ),
-                        );
-                      },
+                    child: HaynTapTarget(
+                      child: AnimatedBuilder(
+                        animation: _ctrl,
+                        builder: (ctx, _) {
+                          final scale = _ctrl.value.getMaxScaleOnAxis();
+                          final zoomed = scale > 1.02;
+                          return IgnorePointer(
+                            ignoring: !zoomed,
+                            child: AnimatedOpacity(
+                              duration: AppDuration.fast,
+                              opacity: zoomed ? 1.0 : 0.0,
+                              child: _ZoomChip(onTap: _resetZoom),
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ),
 

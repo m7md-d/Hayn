@@ -1213,6 +1213,40 @@ void main() {
     },
   );
 
+  testWidgets('nothing left to compress leaves Start off (AUD-52)', (
+    tester,
+  ) async {
+    final tasks = _Tasks([]);
+    final state = container(_Library(const LibraryState()), tasks);
+    addTearDown(state.dispose);
+    await prepare(tester, state);
+    unawaited(
+      state
+          .read(appRouterProvider)
+          .push(
+            '/video-batch',
+            extra: (ids: ['c'], tool: VideoBatchTool.compress),
+          ),
+    );
+    await tester.pumpAndSettle();
+    final l = AppLocalizations.of(
+      tester.element(find.byType(VideoBatchScreen)),
+    );
+    HaynPrimaryButton start() =>
+        tester.widget(find.widgetWithText(HaynPrimaryButton, l.commonStart));
+    expect(find.text(l.videoBatchAlreadyCompressed), findsOneWidget);
+    expect(start().onPressed, isNull);
+
+    // The estimator plans work for this video at high quality.
+    await tester.tap(find.text(l.videoQualityHigh));
+    await tester.pump();
+    expect(start().onPressed, isNotNull);
+    await tester.tap(find.text(l.commonStart));
+    await tester.pumpAndSettle();
+    expect(tasks.enqueued.single, isA<VideoCompressTask>());
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('a video that cannot be read does not hold the totals (AUD-40)', (
     tester,
   ) async {

@@ -111,6 +111,9 @@ class _VideoBatchScreenState extends ConsumerState<VideoBatchScreen> {
   bool _hasWork(String id) =>
       _compresses(id) || _removesMusic(id) || _removesSound(id);
 
+  bool _willCompress(String id) =>
+      _compresses(id) && _outcome(id)?.alreadyCompressed != true;
+
   /// Bytes after the chosen work, or the source's when it is not compressed.
   int? _bytesAfter(String id, rust.VideoQuality quality) {
     final estimate = _estimates[id];
@@ -220,13 +223,8 @@ class _VideoBatchScreenState extends ConsumerState<VideoBatchScreen> {
         (
           assetId: id,
           // Unread videos are compressed all the same: the task plans them.
-          compress:
-              _compresses(id) &&
-                  codec != null &&
-                  _outcome(id)?.alreadyCompressed != true
-              ? videoBatchRequest(codec, _quality)
-              : _compresses(id) && codec == null
-              ? videoBatchRequest(rust.VideoCodec.hevc, _quality)
+          compress: _willCompress(id)
+              ? videoBatchRequest(codec ?? rust.VideoCodec.hevc, _quality)
               : null,
           sound: _removesSound(id)
               ? VideoSoundEdit.remove
@@ -247,7 +245,9 @@ class _VideoBatchScreenState extends ConsumerState<VideoBatchScreen> {
     final l = AppLocalizations.of(context);
     final hc = context.hc;
     final theme = Theme.of(context);
-    final anyWork = _working.isNotEmpty;
+    final anyWork = _ids.any(
+      (id) => _willCompress(id) || _removesMusic(id) || _removesSound(id),
+    );
     return Scaffold(
       appBar: HaynDetailAppBar(
         titleWidget: Column(
@@ -323,21 +323,25 @@ class _VideoBatchScreenState extends ConsumerState<VideoBatchScreen> {
                         const SizedBox(height: AppSpacing.s4),
                         if (_codec != null && _codecs.length > 1) ...[
                           _Label(l.compressFormat),
-                          HaynSegmentedPill<rust.VideoCodec>(
-                            value: _codec!,
-                            onChanged: (codec) =>
-                                setState(() => _codec = codec),
-                            items: [
-                              for (final codec in _codecs)
-                                HaynSegmentItem(
-                                  value: codec,
-                                  label: codec == rust.VideoCodec.hevc
-                                      ? 'HEVC'
-                                      : 'H.264',
-                                ),
-                            ],
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.s4,
+                            ),
+                            child: HaynSegmentedPill<rust.VideoCodec>(
+                              value: _codec!,
+                              onChanged: (codec) =>
+                                  setState(() => _codec = codec),
+                              items: [
+                                for (final codec in _codecs)
+                                  HaynSegmentItem(
+                                    value: codec,
+                                    label: codec == rust.VideoCodec.hevc
+                                        ? 'HEVC'
+                                        : 'H.264',
+                                  ),
+                              ],
+                            ),
                           ),
-                          const SizedBox(height: AppSpacing.s4),
                         ],
                         _Label(l.compressQuality),
                         Row(

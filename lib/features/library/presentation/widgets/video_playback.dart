@@ -73,6 +73,31 @@ abstract class VideoPlayback extends ValueNotifier<VideoPlayerValue> {
   /// Changes the rate of a running player without pausing or seeking.
   Future<void> setSpeed(double speed) async {}
 
+  Duration? _seekTarget;
+
+  /// Shows [position] at once and holds it until [seek] is done: AVPlayer
+  /// takes 280–340 ms to land on a frame of a 4K video, and a bar that waits
+  /// for it answers a tap that late (AUD-52). The newest seek decides.
+  @protected
+  Future<void> holdWhile(
+    Duration position,
+    Future<void> Function() seek,
+  ) async {
+    final target = position > value.duration ? value.duration : position;
+    _seekTarget = target;
+    show(value);
+    try {
+      await seek();
+    } finally {
+      if (identical(_seekTarget, target)) _seekTarget = null;
+    }
+  }
+
+  /// The player's own [now], under the position a running seek holds.
+  @protected
+  void show(VideoPlayerValue now) =>
+      value = _seekTarget == null ? now : now.copyWith(position: _seekTarget);
+
   Widget surface();
   Future<void> play();
   Future<void> pause();
@@ -86,8 +111,9 @@ class _PluginPlayback extends VideoPlayback {
     controller.addListener(_update);
   }
   final VideoPlayerController controller;
+  bool _closed = false;
 
-  void _update() => value = controller.value;
+  void _update() => show(controller.value);
 
   @override
   Widget surface() => VideoPlayer(controller);
@@ -96,7 +122,11 @@ class _PluginPlayback extends VideoPlayback {
   @override
   Future<void> pause() => controller.pause();
   @override
-  Future<void> seekTo(Duration position) => controller.seekTo(position);
+  Future<void> seekTo(Duration position) async {
+    if (_closed) return;
+    await holdWhile(position, () => controller.seekTo(position));
+  }
+
   @override
   Future<void> setVolume(double volume) => controller.setVolume(volume);
   @override
@@ -106,6 +136,7 @@ class _PluginPlayback extends VideoPlayback {
   Future<void> setSpeed(double speed) => controller.setPlaybackSpeed(speed);
   @override
   Future<void> close() async {
+    _closed = true;
     controller.removeListener(_update);
     dispose();
     await controller.dispose();
@@ -180,7 +211,7 @@ class _AperturePlayback extends VideoPlayback {
       }
       final playing = state['playing'] == true;
       final position = Duration(microseconds: state['us']! as int);
-      value = value.copyWith(position: position, isPlaying: playing);
+      show(value.copyWith(position: position, isPlaying: playing));
       if (!playing && state['ready'] == true) _stopPolling();
     } on PlatformException {
       if (!_closed) {
@@ -236,7 +267,11 @@ class _AperturePlayback extends VideoPlayback {
 
   @override
   Future<void> seekTo(Duration position) async {
-    await _send('seek', {'us': position.inMicroseconds});
+    if (_closed) return;
+    await holdWhile(
+      position,
+      () => _send('seek', {'us': position.inMicroseconds}),
+    );
     await _readState();
   }
 

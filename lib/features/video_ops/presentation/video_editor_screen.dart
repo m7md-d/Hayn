@@ -542,20 +542,22 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
                         ..._compressSection(asset, facts),
                       ],
                       if (!widget.animation && _canSaveHere) ...[
-                        const SizedBox(height: AppSpacing.md),
-                        HaynSegmentedPill<bool>(
-                          value: _replace,
-                          onChanged: (v) => setState(() => _replace = v),
-                          items: [
-                            HaynSegmentItem(
-                              value: true,
-                              label: l.cropSaveModeOriginal,
-                            ),
-                            HaynSegmentItem(
-                              value: false,
-                              label: l.cropSaveModeCopy,
-                            ),
-                          ],
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.md),
+                          child: HaynSegmentedPill<bool>(
+                            value: _replace,
+                            onChanged: (v) => setState(() => _replace = v),
+                            items: [
+                              HaynSegmentItem(
+                                value: true,
+                                label: l.cropSaveModeOriginal,
+                              ),
+                              HaynSegmentItem(
+                                value: false,
+                                label: l.cropSaveModeCopy,
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                       const SizedBox(height: AppSpacing.lg),

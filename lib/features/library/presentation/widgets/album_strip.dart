@@ -6,6 +6,7 @@ import 'package:photo_manager/photo_manager.dart';
 import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
+import '../../../../shared/widgets/controls.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AlbumStrip — horizontal pill list. First chip = synthesized "All"
@@ -62,38 +63,40 @@ class AlbumStrip extends StatelessWidget {
     )..layout();
     final height = math.max(36.0, line.height + AppSpacing.s2 * 2 + 2);
     line.dispose();
-    return SizedBox(
-      height: height,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsetsDirectional.fromSTEB(
-          AppSpacing.md,
-          0,
-          AppSpacing.md,
-          0,
-        ),
-        itemCount: chips.length + (onMoreTap != null ? 1 : 0),
-        separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.s2),
-        itemBuilder: (context, index) {
-          if (index < chips.length) {
-            final chip = chips[index];
-            return _AlbumChip(
-              data: chip,
-              selected: chip.id == selectedId,
+    return HaynTapTarget(
+      child: SizedBox(
+        height: height,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsetsDirectional.fromSTEB(
+            AppSpacing.md,
+            0,
+            AppSpacing.md,
+            0,
+          ),
+          itemCount: chips.length + (onMoreTap != null ? 1 : 0),
+          separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.s2),
+          itemBuilder: (context, index) {
+            if (index < chips.length) {
+              final chip = chips[index];
+              return _AlbumChip(
+                data: chip,
+                selected: chip.id == selectedId,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onSelected(chip.id);
+                },
+              );
+            }
+            return _MoreChip(
+              extraCount: extraCount,
               onTap: () {
                 HapticFeedback.selectionClick();
-                onSelected(chip.id);
+                onMoreTap!();
               },
             );
-          }
-          return _MoreChip(
-            extraCount: extraCount,
-            onTap: () {
-              HapticFeedback.selectionClick();
-              onMoreTap!();
-            },
-          );
-        },
+          },
+        ),
       ),
     );
   }

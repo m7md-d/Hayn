@@ -1549,38 +1549,43 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                                     setState(() => _pickedKeepOriginalTime = v),
                         ),
                 ),
-                const SizedBox(height: AppSpacing.md),
 
                 // ── Save mode: a new copy, or in the original's place ─────────
-                if (!_copyOnly)
-                  HaynSegmentedPill<bool>(
-                    value: _replaceOriginal,
-                    onChanged: (v) {
-                      if (v == _replaceOriginal) return;
-                      setState(() => _replaceOriginal = v);
-                      if (crop != null || !_keepOriginalTime) _scheduleEncode();
-                    },
-                    items: crop != null
-                        ? [
-                            HaynSegmentItem(
-                              value: true,
-                              label: l.cropSaveModeOriginal,
-                            ),
-                            HaynSegmentItem(
-                              value: false,
-                              label: l.cropSaveModeCopy,
-                            ),
-                          ]
-                        : [
-                            HaynSegmentItem(
-                              value: false,
-                              label: l.compressSaveModeCopy,
-                            ),
-                            HaynSegmentItem(
-                              value: true,
-                              label: l.compressSaveModeReplace,
-                            ),
-                          ],
+                if (_copyOnly)
+                  const SizedBox(height: AppSpacing.md)
+                else
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.md),
+                    child: HaynSegmentedPill<bool>(
+                      value: _replaceOriginal,
+                      onChanged: (v) {
+                        if (v == _replaceOriginal) return;
+                        setState(() => _replaceOriginal = v);
+                        if (crop != null || !_keepOriginalTime)
+                          _scheduleEncode();
+                      },
+                      items: crop != null
+                          ? [
+                              HaynSegmentItem(
+                                value: true,
+                                label: l.cropSaveModeOriginal,
+                              ),
+                              HaynSegmentItem(
+                                value: false,
+                                label: l.cropSaveModeCopy,
+                              ),
+                            ]
+                          : [
+                              HaynSegmentItem(
+                                value: false,
+                                label: l.compressSaveModeCopy,
+                              ),
+                              HaynSegmentItem(
+                                value: true,
+                                label: l.compressSaveModeReplace,
+                              ),
+                            ],
+                    ),
                   ),
                 if (_replaceOriginal) ...[
                   const SizedBox(height: AppSpacing.s2),

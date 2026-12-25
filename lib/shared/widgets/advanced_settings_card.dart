@@ -221,47 +221,49 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // ── Format row ──────────────────────────────────────────────────
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  l.compressFormat,
-                  style: theme.textTheme.bodyMedium,
+          HaynTapTarget(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l.compressFormat,
+                    style: theme.textTheme.bodyMedium,
+                  ),
                 ),
-              ),
-              InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.full),
-                onTap: () => _openFormatPicker(context, ref),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.s3,
-                    vertical: AppSpacing.s1 + 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: hc.accentSoft,
-                    borderRadius: BorderRadius.circular(AppRadius.full),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        formatDisplay,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: hc.accent,
-                          fontWeight: FontWeight.w600,
+                InkWell(
+                  borderRadius: BorderRadius.circular(AppRadius.full),
+                  onTap: () => _openFormatPicker(context, ref),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.s3,
+                      vertical: AppSpacing.s1 + 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: hc.accentSoft,
+                      borderRadius: BorderRadius.circular(AppRadius.full),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          formatDisplay,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: hc.accent,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.expand_more_rounded,
-                        size: 14,
-                        color: hc.accent,
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.expand_more_rounded,
+                          size: 14,
+                          color: hc.accent,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           if (currentNote != null) ...[
             const SizedBox(height: AppSpacing.s1),

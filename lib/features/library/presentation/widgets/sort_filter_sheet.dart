@@ -201,37 +201,41 @@ class _OptionChips<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final hc = context.hc;
     final theme = Theme.of(context);
-    return Wrap(
-      spacing: AppSpacing.s2,
-      runSpacing: AppSpacing.s2,
-      children: [
-        for (final opt in options)
-          GestureDetector(
-            onTap: () => onSelect(opt.value),
-            child: AnimatedContainer(
-              duration: AppDuration.fast,
-              curve: AppCurves.standard,
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.s3,
-                vertical: AppSpacing.s2,
-              ),
-              decoration: BoxDecoration(
-                color: opt.value == value ? hc.accent : hc.surface2,
-                borderRadius: BorderRadius.circular(AppRadius.full),
-                border: Border.all(
-                  color: opt.value == value ? hc.accent : hc.border,
-                ),
-              ),
-              child: Text(
-                opt.label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: opt.value == value ? hc.onAccent : hc.text2,
-                  fontWeight: FontWeight.w600,
+    return HaynTapTarget(
+      child: Wrap(
+        spacing: AppSpacing.s2,
+        runSpacing: AppSpacing.s2,
+        children: [
+          for (final opt in options)
+            HaynTapTarget(
+              child: GestureDetector(
+                onTap: () => onSelect(opt.value),
+                child: AnimatedContainer(
+                  duration: AppDuration.fast,
+                  curve: AppCurves.standard,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s3,
+                    vertical: AppSpacing.s2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: opt.value == value ? hc.accent : hc.surface2,
+                    borderRadius: BorderRadius.circular(AppRadius.full),
+                    border: Border.all(
+                      color: opt.value == value ? hc.accent : hc.border,
+                    ),
+                  ),
+                  child: Text(
+                    opt.label,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: opt.value == value ? hc.onAccent : hc.text2,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

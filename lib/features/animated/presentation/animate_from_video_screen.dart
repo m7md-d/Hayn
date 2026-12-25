@@ -255,32 +255,34 @@ class _AnimateFromVideoScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l.animatedFormat,
-                        style: theme.textTheme.bodyMedium,
+                HaynTapTarget(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l.animatedFormat,
+                          style: theme.textTheme.bodyMedium,
+                        ),
                       ),
-                    ),
-                    _PickChip(
-                      label: 'WebP',
-                      selected: _format == _AnimFormat.webp,
-                      onTap: () => setState(() => _format = _AnimFormat.webp),
-                    ),
-                    const SizedBox(width: 4),
-                    _PickChip(
-                      label: 'AVIF',
-                      selected: _format == _AnimFormat.avif,
-                      onTap: () => setState(() => _format = _AnimFormat.avif),
-                    ),
-                    const SizedBox(width: 4),
-                    _PickChip(
-                      label: 'GIF',
-                      selected: _format == _AnimFormat.gif,
-                      onTap: () => setState(() => _format = _AnimFormat.gif),
-                    ),
-                  ],
+                      _PickChip(
+                        label: 'WebP',
+                        selected: _format == _AnimFormat.webp,
+                        onTap: () => setState(() => _format = _AnimFormat.webp),
+                      ),
+                      const SizedBox(width: 4),
+                      _PickChip(
+                        label: 'AVIF',
+                        selected: _format == _AnimFormat.avif,
+                        onTap: () => setState(() => _format = _AnimFormat.avif),
+                      ),
+                      const SizedBox(width: 4),
+                      _PickChip(
+                        label: 'GIF',
+                        selected: _format == _AnimFormat.gif,
+                        onTap: () => setState(() => _format = _AnimFormat.gif),
+                      ),
+                    ],
+                  ),
                 ),
                 const Divider(height: AppSpacing.lg),
                 HaynValueSlider(
@@ -293,24 +295,26 @@ class _AnimateFromVideoScreenState
                   onChanged: (v) => setState(() => _fps = v),
                 ),
                 const Divider(height: AppSpacing.lg),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l.animatedSize,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ),
-                    for (final r in const ['480p', '720p', '1080p'])
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 4),
-                        child: _PickChip(
-                          label: r,
-                          selected: _resolution == r,
-                          onTap: () => setState(() => _resolution = r),
+                HaynTapTarget(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l.animatedSize,
+                          style: theme.textTheme.bodyMedium,
                         ),
                       ),
-                  ],
+                      for (final r in const ['480p', '720p', '1080p'])
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 4),
+                          child: _PickChip(
+                            label: r,
+                            selected: _resolution == r,
+                            onTap: () => setState(() => _resolution = r),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ],
             ),
