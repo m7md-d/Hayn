@@ -818,6 +818,24 @@ abstract class AppLocalizations {
   /// **'{count,plural, =1{1 day ago} other{{count} days ago}}'**
   String timeDaysAgo(int count);
 
+  /// No description provided for @elapsedSeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds}s'**
+  String elapsedSeconds(String seconds);
+
+  /// No description provided for @elapsedMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes}m {seconds}s'**
+  String elapsedMinutes(String minutes, String seconds);
+
+  /// No description provided for @elapsedHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours}h {minutes}m'**
+  String elapsedHours(String hours, String minutes);
+
   /// No description provided for @taskDoneLabel.
   ///
   /// In en, this message translates to:

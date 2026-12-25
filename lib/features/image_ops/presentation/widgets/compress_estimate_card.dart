@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
+import '../../../../shared/clock.dart';
 import '../../../../shared/file_size.dart';
 import '../../../../shared/widgets/widgets.dart';
 import '../../data/compress_estimate_controller.dart';
@@ -140,7 +141,8 @@ class CompressEstimateCard extends StatelessWidget {
                 Icon(Icons.schedule_rounded, size: 13, color: hc.text3),
                 const SizedBox(width: 6),
                 Text(
-                  '${l.compressEtaLabel}  ${_clock(eta)}',
+                  '${l.compressEtaLabel}  ≈ '
+                  '${formatElapsed(Duration(seconds: eta.round()), l)}',
                   style: theme.textTheme.bodySmall?.copyWith(color: hc.text3),
                 ),
               ],
@@ -149,13 +151,5 @@ class CompressEstimateCard extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static String _clock(double secs) {
-    final t = secs.round();
-    if (t < 60) return '≈ ${t}s';
-    final m = t ~/ 60;
-    final s = t % 60;
-    return '≈ $m:${s.toString().padLeft(2, '0')}';
   }
 }

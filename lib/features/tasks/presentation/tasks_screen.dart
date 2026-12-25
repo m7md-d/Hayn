@@ -14,6 +14,7 @@ import '../../../app/theme/motion.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
 import '../../../core/isolates/task_runner.dart';
+import '../../../shared/clock.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
 import '../../video_ops/data/video_batch.dart';
@@ -327,15 +328,9 @@ String taskRelativeTime(DateTime when, AppLocalizations l) {
   return l.timeDaysAgo(d.inDays);
 }
 
-/// "2.4s" / "1m 04s" — wall-clock run time.
-String taskElapsedLabel(Duration d) {
-  if (d.inSeconds < 60) {
-    return '${(d.inMilliseconds / 1000).toStringAsFixed(1)}s';
-  }
-  final m = d.inMinutes;
-  final s = (d.inSeconds % 60).toString().padLeft(2, '0');
-  return '${m}m ${s}s';
-}
+/// Wall-clock run time.
+String taskElapsedLabel(Duration d, AppLocalizations l) =>
+    formatElapsed(d, l, tenths: true);
 
 class _TaskCard extends StatelessWidget {
   const _TaskCard({required this.taskState, required this.ref});

@@ -494,6 +494,8 @@ class HaynListCell extends StatelessWidget {
     final hc = context.hc;
     final theme = Theme.of(context);
     final color = danger ? hc.dangerColor : theme.colorScheme.onSurface;
+    // Beside a large value the label had no room left (AUD-71).
+    final valueBelow = MediaQuery.textScalerOf(context).scale(16) > 21;
 
     final iconLeading = leadingIcon != null
         ? Container(
@@ -542,10 +544,13 @@ class HaynListCell extends StatelessWidget {
                       label,
                       style: theme.textTheme.bodyLarge?.copyWith(color: color),
                     ),
-                    if (description != null) ...[
+                    for (final below in [
+                      ?description,
+                      if (valueBelow) ?value,
+                    ]) ...[
                       const SizedBox(height: 2),
                       Text(
-                        description!,
+                        below,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: hc.text2,
                           height: 1.4,
@@ -555,7 +560,7 @@ class HaynListCell extends StatelessWidget {
                   ],
                 ),
               ),
-              if (value != null)
+              if (value != null && !valueBelow)
                 Padding(
                   padding: const EdgeInsetsDirectional.only(
                     start: AppSpacing.s2,

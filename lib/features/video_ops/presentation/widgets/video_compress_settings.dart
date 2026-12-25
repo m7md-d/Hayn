@@ -292,11 +292,9 @@ class _VideoCompressSettingsState extends State<VideoCompressSettings> {
     required Map<T, String> choices,
     required ValueChanged<T> onChanged,
   }) {
-    final largeText = MediaQuery.textScalerOf(context).scale(16) > 21;
     return HaynListCell(
       label: label,
-      value: largeText ? null : choices[value],
-      description: largeText ? choices[value] : null,
+      value: choices[value],
       onTap: choices.length <= 1
           ? null
           : () => _choose(

@@ -414,6 +414,21 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String elapsedSeconds(String seconds) {
+    return '${seconds}s';
+  }
+
+  @override
+  String elapsedMinutes(String minutes, String seconds) {
+    return '${minutes}m ${seconds}s';
+  }
+
+  @override
+  String elapsedHours(String hours, String minutes) {
+    return '${hours}h ${minutes}m';
+  }
+
+  @override
   String get taskDoneLabel => 'Done';
 
   @override

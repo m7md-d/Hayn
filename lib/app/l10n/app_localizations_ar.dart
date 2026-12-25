@@ -427,6 +427,21 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String elapsedSeconds(String seconds) {
+    return '$seconds ث';
+  }
+
+  @override
+  String elapsedMinutes(String minutes, String seconds) {
+    return '$minutes د $seconds ث';
+  }
+
+  @override
+  String elapsedHours(String hours, String minutes) {
+    return '$hours س $minutes د';
+  }
+
+  @override
   String get taskDoneLabel => 'اكتمل';
 
   @override

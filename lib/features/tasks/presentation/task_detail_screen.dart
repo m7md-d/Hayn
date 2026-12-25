@@ -502,7 +502,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     ];
     final elapsed = task.elapsed;
     if (elapsed != null) {
-      rows.add((label: l.taskTimeTaken, value: taskElapsedLabel(elapsed)));
+      rows.add((label: l.taskTimeTaken, value: taskElapsedLabel(elapsed, l)));
     }
     final t = task.task;
     if (t is ImageCompressTask) {
