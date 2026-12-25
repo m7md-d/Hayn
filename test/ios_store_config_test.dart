@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 // API (ITMS-91053) without the app's privacy manifest declaring it. These
 // checks read the iOS project files, so they run without Xcode.
 void main() {
-  test('privacy manifest is a Runner resource and covers systemUptime', () {
+  test('privacy manifest is a Runner resource and covers what Swift calls', () {
     final manifest = File('ios/Runner/PrivacyInfo.xcprivacy');
     expect(manifest.existsSync(), isTrue);
     final project = File(
@@ -14,15 +14,21 @@ void main() {
     ).readAsStringSync();
     expect(project, contains('/* PrivacyInfo.xcprivacy in Resources */,'));
 
-    final usesUptime = Directory('ios/Runner')
+    final swift = Directory('ios/Runner')
         .listSync()
         .whereType<File>()
         .where((f) => f.path.endsWith('.swift'))
-        .any((f) => f.readAsStringSync().contains('systemUptime'));
-    if (usesUptime) {
+        .map((f) => f.readAsStringSync())
+        .join();
+    for (final (api, category) in [
+      ('systemUptime', 'SystemBootTime'),
+      ('volumeAvailableCapacity', 'DiskSpace'), // AUD-67
+    ]) {
+      if (!swift.contains(api)) continue;
       expect(
         manifest.readAsStringSync(),
-        contains('NSPrivacyAccessedAPICategorySystemBootTime'),
+        contains('NSPrivacyAccessedAPICategory$category<'),
+        reason: api,
       );
     }
   });
