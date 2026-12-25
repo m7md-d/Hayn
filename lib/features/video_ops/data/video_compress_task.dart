@@ -437,6 +437,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
               '1000000',
               '-movflags',
               '+write_colr',
+              ...FfmpegRunner.videoBoxes,
               out,
             ]);
             _preparation = remux;
@@ -455,7 +456,10 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
                 normalized.tracks != source.tracks ||
                 normalized.codec != source.codec ||
                 normalized.tenBit != source.tenBit ||
-                normalized.dolbyVision != source.dolbyVision ||
+                // FFmpeg writes no Dolby Vision to a MOV. Over HLG it changes
+                // no pixel AVFoundation reads (AUD-61).
+                (normalized.dolbyVision != source.dolbyVision &&
+                    !(Platform.isIOS && source.transfer == 18)) ||
                 transfer(normalized.transfer) != transfer(source.transfer)) {
               MediaDiagnostics.record(
                 MediaBackend.ffmpeg,

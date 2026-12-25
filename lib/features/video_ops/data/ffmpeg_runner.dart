@@ -95,6 +95,10 @@ abstract final class FfmpegRunner {
       ? const []
       : ['-metadata', 'creation_time=${at.toUtc().toIso8601String()}'];
 
+  /// Has FFmpeg write a copied video's Dolby Vision configuration and 360°
+  /// projection to an MP4: it leaves both out otherwise (AUD-61).
+  static const videoBoxes = ['-strict', 'unofficial'];
+
   /// Run FFmpeg with [args]. [onProgress] receives the processed media time in
   /// milliseconds (pair it with the clip duration for a 0–1 bar). The returned
   /// [FfmpegRun] exposes success + cancellation. Never throws — a failed launch

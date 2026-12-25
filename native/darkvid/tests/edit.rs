@@ -934,6 +934,28 @@ fn frame_times_leave_a_delayed_track_to_a_decoder() {
 
 // ─── VID-50: what only the editor refuses does not stop `inspect` ─────────
 
+/// AUD-62: Media3 writes a picture that starts after the sound with an empty
+/// edit, and a movie header as long as the picture alone. The gap counts, or
+/// an encode of such a video is refused as too short.
+#[test]
+fn the_gap_before_a_late_picture_is_part_of_the_duration() {
+    let src = fixture("video_x264_ms.mp4");
+    assert_eq!(
+        inspect(&mut Cursor::new(&src)).unwrap().duration_us,
+        1_000_000
+    );
+    let mut m = moov(&src);
+    let trak = m.child_mut(b"trak").unwrap();
+    let edts = trak.child_mut(b"edts").unwrap();
+    let elst = edts.child_mut(b"elst").unwrap().payload_mut().unwrap();
+    let gap = [&500u32.to_be_bytes()[..], &[0xff; 4], &[0, 1, 0, 0]].concat();
+    elst.splice(8..8, gap);
+    elst[7] = 2;
+    let late = with_moov(&src, &m);
+    let facts = inspect(&mut Cursor::new(&late)).unwrap();
+    assert_eq!(facts.duration_us, 1_500_000);
+}
+
 /// `b` with its `moov` (the last box in these fixtures) replaced by `m`.
 fn with_moov(b: &[u8], m: &Node) -> Vec<u8> {
     let (_, p, s) = top(b).into_iter().find(|t| &t.0 == b"moov").unwrap();

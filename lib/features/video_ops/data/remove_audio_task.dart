@@ -100,6 +100,7 @@ class RemoveAudioTask extends MediaTask {
       '-an',
       '-movflags',
       '+faststart',
+      ...FfmpegRunner.videoBoxes,
       ...FfmpegRunner.takenAt(entity.createDateTime),
       out,
     ]);

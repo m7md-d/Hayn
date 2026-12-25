@@ -1431,6 +1431,16 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
         .max()
         .unwrap_or(0)
         .max(0) as u64;
+    // Media3 leaves the gap before a picture that starts late out of the
+    // movie header (AUD-62).
+    let late_end = tracks
+        .iter()
+        .filter(|t| t.edit.empty > 0 && t.is_video())
+        .map(|t| t.shown(ts))
+        .max()
+        .unwrap_or(0)
+        .max(0) as u64;
+    let shown = dur.max(late_end).min(playable_end);
     Ok(VideoInfo {
         duration_us: if fragmented {
             tracks
@@ -1440,7 +1450,7 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
                 .max()
                 .unwrap_or(0)
         } else {
-            rescale(dur.min(playable_end) as i64, ts, 1_000_000, Round::Nearest)
+            rescale(shown as i64, ts, 1_000_000, Round::Nearest)
         },
         needs_duration_limit: fragmented || playable_end < dur,
         fragmented,

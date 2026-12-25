@@ -498,6 +498,7 @@ class MusicRemovalTask extends MediaTask {
         'copy',
         '-movflags',
         '+faststart',
+        ...FfmpegRunner.videoBoxes,
         ...FfmpegRunner.takenAt(takenAt),
         muxedPath,
       ],
