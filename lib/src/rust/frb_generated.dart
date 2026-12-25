@@ -82,7 +82,7 @@ class DarkLib extends BaseEntrypoint<DarkLibApi, DarkLibApiImpl, DarkLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => 1965608636;
+  int get rustContentHash => 1329138029;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -333,6 +333,8 @@ abstract class DarkLibApi extends BaseApi {
   Future<VideoFacts> crateApiVideoVideoFacts({required String path});
 
   Future<Int64List?> crateApiVideoVideoFrameTimes({required String path});
+
+  Future<bool?> crateApiVideoVideoUnsaidBt709({required String path});
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_ImageUpscaleJob;
@@ -2216,6 +2218,34 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
 
   TaskConstMeta get kCrateApiVideoVideoFrameTimesConstMeta =>
       const TaskConstMeta(debugName: "video_frame_times", argNames: ["path"]);
+
+  @override
+  Future<bool?> crateApiVideoVideoUnsaidBt709({required String path}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 56,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_bool,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiVideoVideoUnsaidBt709ConstMeta,
+        argValues: [path],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVideoVideoUnsaidBt709ConstMeta =>
+      const TaskConstMeta(debugName: "video_unsaid_bt709", argNames: ["path"]);
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_ImageUpscaleJob => wire

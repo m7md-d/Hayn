@@ -934,6 +934,53 @@ fn frame_times_leave_a_delayed_track_to_a_decoder() {
 
 // ─── VID-50: what only the editor refuses does not stop `inspect` ─────────
 
+/// AUD-63: FFmpeg reads a video that names no matrix as BT.601, and drops the
+/// one only the container names from HEVC; players read both as BT.709.
+#[test]
+fn bt709_the_stream_does_not_say_is_found() {
+    let unsaid = |b: &[u8]| darkvid::unsaid_bt709(&mut Cursor::new(b)).unwrap();
+    // `name` at `size`, its `colr` with `matrix` or without one.
+    let with = |name: &str, size: (u16, u16), matrix: Option<u8>| {
+        let src = fixture(name);
+        let mut m = moov(&src);
+        let traks = m.children_mut().unwrap().iter_mut();
+        let trak = traks
+            .filter(|t| &t.typ == b"trak")
+            .find(|t| &handler(t) == b"vide");
+        let stsd = trak
+            .unwrap()
+            .path_mut(&[b"mdia", b"minf", b"stbl", b"stsd"]);
+        let stsd = stsd.unwrap().payload_mut().unwrap();
+        let mut entry = stsd.split_off(8);
+        entry[32..34].copy_from_slice(&size.0.to_be_bytes());
+        entry[34..36].copy_from_slice(&size.1.to_be_bytes());
+        let mut children = Node::parse_all(&entry[86..]).unwrap();
+        children.retain(|c| &c.typ != b"colr");
+        if let Some(matrix) = matrix {
+            let nclx = [b"nclx".as_slice(), &[0, 1, 0, 1, 0, matrix, 0]].concat();
+            children.push(Node::data(b"colr", nclx));
+        }
+        entry.truncate(86);
+        entry.extend(children.iter().flat_map(Node::to_bytes));
+        let len = entry.len() as u32;
+        entry[..4].copy_from_slice(&len.to_be_bytes());
+        stsd.extend(entry);
+        with_moov(&src, &m)
+    };
+    let (hd, sd) = ((1280, 720), (720, 576));
+    for name in ["video_x264_ms.mp4", "video_vt_hevc_rot90.mov"] {
+        assert_eq!(unsaid(&with(name, hd, None)), Some(true), "{name}");
+        assert_eq!(unsaid(&with(name, hd, Some(2))), Some(true), "{name}");
+        assert_eq!(unsaid(&with(name, (720, 1280), None)), Some(true));
+        assert_eq!(unsaid(&with(name, sd, None)), Some(false), "{name}");
+        assert_eq!(unsaid(&with(name, sd, Some(1))), Some(true), "{name}");
+        assert_eq!(unsaid(&with(name, hd, Some(6))), Some(false), "{name}");
+    }
+    // The stream says BT.2020: that stands whatever the container leaves out.
+    let pq = "hevc_pq_colr_unspecified.mp4";
+    assert_eq!(unsaid(&with(pq, hd, None)), Some(false));
+}
+
 /// AUD-62: Media3 writes a picture that starts after the sound with an empty
 /// edit, and a movie header as long as the picture alone. The gap counts, or
 /// an encode of such a video is refused as too short.

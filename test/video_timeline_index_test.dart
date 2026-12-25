@@ -25,6 +25,10 @@ class _Api extends Fake implements DarkLibApi {
   @override
   Future<Int64List?> crateApiVideoVideoFrameTimes({required String path}) =>
       times.future;
+
+  @override
+  Future<bool?> crateApiVideoVideoUnsaidBt709({required String path}) async =>
+      true;
 }
 
 void main() {
@@ -186,6 +190,10 @@ void main() {
         .where((a) => !a.contains('-skip_frame'))
         .toList();
     expect(zoom, isNotEmpty, reason: 'the hold did not zoom');
+    // An HD video that names no colours: FFmpeg would read BT.601 (AUD-63).
+    for (final args in stillArgs) {
+      expect(args[args.indexOf('-vf') + 1], startsWith('setparams=colorspace'));
+    }
     // Ten distinct frames around the handle, not one keyframe ten times.
     expect(
       zoom.map((a) => a[a.indexOf('-ss') + 1]).toSet().length,

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
@@ -13,6 +14,7 @@ import 'package:ffmpeg_kit_flutter_new_min/statistics.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/diagnostics/media_diagnostics.dart';
+import 'video_colours.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FfmpegRunner — the single seam between the app and the FFmpeg engine
@@ -283,6 +285,21 @@ abstract final class FfmpegRunner {
     return await session.getOutput() ?? '{}';
   }
 
+  /// Whether the video is larger than SD and names no colour matrix.
+  static Future<bool> unsaidHd(
+    String path, {
+    void Function(FfmpegRun run)? onStarted,
+  }) async {
+    final output = await _probe(path, [
+      '-show_entries',
+      'stream=width,height,color_space',
+    ], onStarted);
+    final stream = ((jsonDecode(output) as Map)['streams'] as List).first;
+    final (w, h) = (stream['width'] as int, stream['height'] as int);
+    return (stream['color_space'] ?? 'unknown') == 'unknown' &&
+        (math.max(w, h) > 720 || math.min(w, h) > 576);
+  }
+
   /// PQ or HLG: the decoded frame carries what the stream signals; the
   /// stream entry can hold only the container's "unspecified" (FFmpegKit
   /// 8.1.2, VID-45).
@@ -338,6 +355,17 @@ abstract final class FfmpegRunner {
     );
     final output = File('${dir.path}/frame.png');
     try {
+      final filters = [
+        // A strip's picture does not wait for FFprobe.
+        ...await VideoColours.filters(
+          path,
+          probe: !keyframe,
+          onStarted: onStarted,
+        ),
+        if (maxEdge != null)
+          "scale='min(iw,$maxEdge)':'min(ih,$maxEdge)'"
+              ':force_original_aspect_ratio=decrease',
+      ];
       final session = await run([
         // The keyframe at or before the time. Its timestamp is before -ss;
         // without -copyts the image muxer drops it and the next keyframe
@@ -354,10 +382,7 @@ abstract final class FfmpegRunner {
         path,
         '-map',
         '0:V:0',
-        if (maxEdge != null) ...[
-          '-vf',
-          "scale='min(iw,$maxEdge)':'min(ih,$maxEdge)':force_original_aspect_ratio=decrease",
-        ],
+        if (filters.isNotEmpty) ...['-vf', filters.join(',')],
         '-frames:v',
         '1',
         output.path,

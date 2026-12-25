@@ -22,6 +22,7 @@ import '../../image_ops/data/gallery_saver.dart';
 import '../../image_ops/data/native_image_encoder.dart';
 import '../../../src/rust/api/video.dart' as rust;
 import '../../video_ops/data/ffmpeg_runner.dart';
+import '../../video_ops/data/video_colours.dart';
 import '../../video_ops/data/video_selection.dart';
 import '../../video_ops/data/video_source.dart';
 import 'animation_files.dart';
@@ -360,6 +361,9 @@ class PhotoAnimationTask extends MediaTask {
     );
   }
 
+  /// What FFmpeg must be told of the video's colours ([VideoColours]).
+  List<String> _colours = const [];
+
   /// FFmpeg's input arguments for the selected stretch, and its filters
   /// (crop, frame rate, size).
   (List<String>, String) _videoGraph() {
@@ -385,6 +389,7 @@ class PhotoAnimationTask extends MediaTask {
         '-an',
       ],
       [
+        ..._colours,
         if (crop != null && crop != VideoSelection.fullFrame)
           'crop=trunc(iw*${fraction(crop.width)}/2)*2'
               ':trunc(ih*${fraction(crop.height)}/2)*2'
@@ -417,6 +422,7 @@ class PhotoAnimationTask extends MediaTask {
     if (facts.transfer == 16 || facts.transfer == 18 || facts.dolbyVision) {
       throw const PhotoExportFailure(PhotoExportStage.hdr);
     }
+    _colours = await VideoColours.filters(video.input.path);
     final (input, filters) = _videoGraph();
     // The first frame alone, for its size: the encoders need it first.
     final first = File('${dir.path}/first.png');

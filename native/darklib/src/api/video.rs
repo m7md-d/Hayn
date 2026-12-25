@@ -310,6 +310,13 @@ pub fn video_frame_times(path: String) -> Result<Option<Vec<i64>>, String> {
     video::frame_times(&mut BufReader::new(f)).map_err(error)
 }
 
+/// Whether FFmpeg must be told the video is BT.709; `None` where its stream
+/// could not be read (AUD-63, `darkvid::unsaid_bt709`).
+pub fn video_unsaid_bt709(path: String) -> Result<Option<bool>, String> {
+    let f = File::open(&path).map_err(|_| "unsupported:unreadable file".to_string())?;
+    video::unsaid_bt709(&mut BufReader::new(f)).map_err(error)
+}
+
 /// Trims (`start_us`..`end_us`, both 0 for no trim) and/or crops `input` into
 /// a new file at `output`. A failed or cancelled edit deletes `output` and
 /// throws (`cancelled` when cancelled).

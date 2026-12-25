@@ -23,6 +23,7 @@ pub mod tables;
 pub mod upscale;
 
 pub use edit::{
-    edit, frame_times, inspect, CropMethod, CropRequest, EditPlan, EditReport, VideoInfo,
+    edit, frame_times, inspect, unsaid_bt709, CropMethod, CropRequest, EditPlan, EditReport,
+    VideoInfo,
 };
 pub use error::{Error, Result};

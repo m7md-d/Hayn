@@ -58,6 +58,11 @@ Future<VideoFacts> videoFacts({required String path}) =>
 Future<Int64List?> videoFrameTimes({required String path}) =>
     DarkLib.instance.api.crateApiVideoVideoFrameTimes(path: path);
 
+/// Whether FFmpeg must be told the video is BT.709; `None` where its stream
+/// could not be read (AUD-63, `darkvid::unsaid_bt709`).
+Future<bool?> videoUnsaidBt709({required String path}) =>
+    DarkLib.instance.api.crateApiVideoVideoUnsaidBt709(path: path);
+
 /// Trims (`start_us`..`end_us`, both 0 for no trim) and/or crops `input` into
 /// a new file at `output`. A failed or cancelled edit deletes `output` and
 /// throws (`cancelled` when cancelled).

@@ -104,25 +104,28 @@ pub struct VideoInfo {
     pub lossless_too_long: bool,
 }
 
-/// 0 only when nothing says: no `colr` value and no SPS to read. A stream
-/// that signals no transfer gives 2, as FFprobe's "unknown" did (REV-03).
-fn transfer_of(e: &Entry, sps: Option<(Codec, &[u8])>) -> u8 {
-    let container = e
-        .children
+/// The CICP code at `at` in the entry's `colr`: 6 the transfer, 8 the matrix.
+fn colr(e: &Entry, at: usize) -> Option<u8> {
+    e.children
         .iter()
         .filter(|c| &c.typ == b"colr")
         .filter_map(Node::payload)
         .find_map(|p| match p.get(..4) {
-            Some(b"nclx") | Some(b"nclc") => u16_at(p, 6).and_then(|t| u8::try_from(t).ok()),
+            Some(b"nclx") | Some(b"nclc") => u16_at(p, at).and_then(|t| u8::try_from(t).ok()),
             _ => None,
         })
-        .unwrap_or(0);
+}
+
+/// 0 only when nothing says: no `colr` value and no SPS to read. A stream
+/// that signals no transfer gives 2, as FFprobe's "unknown" did (REV-03).
+fn transfer_of(e: &Entry, sps: Option<(Codec, &[u8])>) -> u8 {
+    let container = colr(e, 6).unwrap_or(0);
     if !matches!(container, 0 | 2) {
         return container;
     }
     // "Unspecified" does not override a transfer signalled by the stream.
-    match sps.map(|(codec, nal)| sps::transfer(codec, nal)) {
-        Some(Ok(Some(t))) if !matches!(t, 0 | 2) => t,
+    match sps.map(|(codec, nal)| sps::colour(codec, nal)) {
+        Some(Ok(Some((t, _)))) if !matches!(t, 0 | 2) => t,
         Some(Ok(_)) => 2,
         Some(Err(_)) | None => container,
     }
@@ -1473,6 +1476,38 @@ pub fn inspect<R: Read + Seek>(src: &mut R) -> Result<VideoInfo> {
         ten_bit: ten_bit(&e),
         lossless_edit: !too_long && !tracks.iter().any(|t| t.facts.unknown_boxes || t.odd_edits),
         lossless_too_long: too_long,
+    })
+}
+
+/// Whether the video is BT.709 without its stream saying so: `colr` alone
+/// says it, or nothing does and the picture is larger than SD, which players
+/// then read as BT.709 and FFmpeg as BT.601 (AUD-63). `None` when the stream
+/// could not be read.
+pub fn unsaid_bt709<R: Read + Seek>(src: &mut R) -> Result<Option<bool>> {
+    let layout = scan(src)?;
+    let (moov, _, _) = movie(&layout)?;
+    let tracks = read_tracks(src, &layout, &moov, false)?;
+    let video = tracks
+        .iter()
+        .find(|t| t.is_video())
+        .ok_or(Error::Unsupported("no video track"))?;
+    let e = facts_entry(&moov.children()[video.at])?;
+    let assumed = match colr(&e, 8) {
+        Some(1) => true,
+        None | Some(2) => {
+            let (w, h) = (e.width(), e.height());
+            w.max(h) > 720 || w.min(h) > 576
+        }
+        Some(_) => false,
+    };
+    let (Some(codec), Some(cfg)) = (e.codec(), e.config().and_then(Node::payload)) else {
+        return Ok(None);
+    };
+    let sets = config_sps(codec, cfg).unwrap_or_default();
+    Ok(match sets.first().map(|s| sps::colour(codec, s)) {
+        Some(Ok(None | Some((_, 2)))) => Some(assumed),
+        Some(Ok(Some(_))) => Some(false),
+        Some(Err(_)) | None => None,
     })
 }
 

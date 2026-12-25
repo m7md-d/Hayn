@@ -310,10 +310,10 @@ fn parse(codec: Codec, rbsp: &[u8]) -> Result<Parsed> {
     }
 }
 
-/// transfer_characteristics from the SPS VUI (H.264 and H.265 Annex E):
-/// `None` when the stream signals none (no VUI, no colour description), an
+/// transfer_characteristics and matrix_coeffs from the SPS VUI (H.264 and
+/// H.265 Annex E): `None` when the stream signals none (no VUI, no colour description), an
 /// error when this is not an SPS that can be read (REV-03).
-pub(crate) fn transfer(codec: Codec, nal: &[u8]) -> Result<Option<u8>> {
+pub(crate) fn colour(codec: Codec, nal: &[u8]) -> Result<Option<(u8, u8)>> {
     match codec {
         Codec::Avc => {
             if !is_sps(codec, nal) {
@@ -321,17 +321,17 @@ pub(crate) fn transfer(codec: Codec, nal: &[u8]) -> Result<Option<u8>> {
             }
             let rbsp = to_rbsp(nal);
             let header = parse_avc(&rbsp)?;
-            vui_transfer(&mut Bits {
+            vui_colour(&mut Bits {
                 b: &rbsp,
                 pos: header.after,
             })
         }
-        Codec::Hevc => hevc_transfer(nal),
+        Codec::Hevc => hevc_colour(nal),
     }
 }
 
 /// Only the base-layer SPS uses the header layout parsed above.
-fn hevc_transfer(nal: &[u8]) -> Result<Option<u8>> {
+fn hevc_colour(nal: &[u8]) -> Result<Option<(u8, u8)>> {
     if !matches!(nal, [0x42, layer_and_temporal_id, ..] if layer_and_temporal_id & 0xf8 == 0) {
         return Err(bad());
     }
@@ -378,12 +378,12 @@ fn hevc_transfer(nal: &[u8]) -> Result<Option<u8>> {
         b.skip((count * (log2_poc_minus4 + 5)) as usize)?;
     }
     b.skip(2)?; // sps_temporal_mvp_enabled, strong_intra_smoothing_enabled
-    vui_transfer(&mut b)
+    vui_colour(&mut b)
 }
 
-/// From vui_parameters_present_flag to transfer_characteristics: the same
+/// From vui_parameters_present_flag to matrix_coeffs: the same
 /// fields in H.264 and H.265.
-fn vui_transfer(b: &mut Bits<'_>) -> Result<Option<u8>> {
+fn vui_colour(b: &mut Bits<'_>) -> Result<Option<(u8, u8)>> {
     if b.bit()? == 0 {
         // vui_parameters_present
         return Ok(None);
@@ -407,8 +407,8 @@ fn vui_transfer(b: &mut Bits<'_>) -> Result<Option<u8>> {
     }
     b.skip(8)?; // colour_primaries
     let transfer = b.bits(8)? as u8;
-    b.skip(8)?; // matrix_coeffs
-    Ok(Some(transfer))
+    let matrix = b.bits(8)? as u8;
+    Ok(Some((transfer, matrix)))
 }
 
 fn skip_hevc_scaling_lists(b: &mut Bits<'_>) -> Result<()> {
@@ -590,7 +590,7 @@ mod tests {
         let mut truncated = rbsp[..2].to_vec();
         truncated.extend(to_ebsp(&rbsp[2..header.after.div_ceil(8)]));
         assert_eq!(read_window(Codec::Hevc, &truncated).unwrap(), header.window);
-        assert!(hevc_transfer(&truncated).is_err());
+        assert!(hevc_colour(&truncated).is_err());
     }
 
     #[test]
