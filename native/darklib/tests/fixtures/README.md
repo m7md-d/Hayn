@@ -181,6 +181,16 @@ P3 بـICC وحده بلا وسم لون آخر موجود في `apple_gainmap_*
 |---|---|---|---|
 | `hayn_progressive_64.avif` | AVIF بطبقتين: الأولى 32×32 والأخيرة 64×64. يفصل حدًا لا يتسع إلا للطبقة الأولى | تدرج اصطناعي 64×64، بلا رخصة، بـ`avifenc 1.4.2 --layered --scaling-mode:u 1/2 src.png --scaling-mode:u 1 src.png` (aom 3.15.3) | IMG-59 |
 
+## من libjpeg-turbo محليًا
+
+| الملف | ما فيه | المصدر | البند |
+|---|---|---|---|
+| `jpeg_420_interleaved.jpg` | JPEG ‏99×67 بـ4:2:0، مسح واحد | `testsrc` من FFmpeg، بلا رخصة، بـ`cjpeg 3.2.1 -quality 92 -sample 2x2` | AUD-60 |
+| `jpeg_420_separate_scans.jpg` | المعاملات نفسها، ومسح لكل من Y وCb وCr | الملف السابق بـ`jpegtran -scans` (`0; 1; 2;`)، بلا إعادة ترميز | AUD-60 |
+
+- `jpeg_420_interleaved.jpg`: `0dd5b1ce4873cd531fb383a0e7e367bcf3f2a69a2686178dde40ee967c46f94a`
+- `jpeg_420_separate_scans.jpg`: `59afed1284394dabff0e63d0a49cfcb5a6d2f3b94e05dd0fd1bb1a8497d092d2`
+
 ## من iPhone
 
 | الملف | ما فيه | المصدر | البند |
