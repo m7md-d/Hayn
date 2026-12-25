@@ -51,6 +51,21 @@ class AnimationComparison extends ConsumerStatefulWidget {
       _AnimationComparisonState();
 }
 
+/// Whether [context]'s box is out of view in the list around it: past its
+/// edge, or only kept alive.
+@visibleForTesting
+bool scrolledOut(BuildContext context) {
+  final list = Scrollable.maybeOf(context)?.context.findRenderObject();
+  final box = context.findRenderObject();
+  if (list is! RenderBox || box is! RenderBox || !box.hasSize) return false;
+  final at = MatrixUtils.transformRect(
+    box.getTransformTo(list),
+    Offset.zero & box.size,
+  );
+  // Only kept alive, it has no place in the list.
+  return !at.isFinite || !at.overlaps(Offset.zero & list.size);
+}
+
 class _AnimationComparisonState extends ConsumerState<AnimationComparison>
     with TickerProviderStateMixin, AutomaticKeepAliveClientMixin {
   late final ImageProvider? _original = animatedAssetImage(widget.bytes);
@@ -130,7 +145,7 @@ class _AnimationComparisonState extends ConsumerState<AnimationComparison>
           _player = player;
           _previewReady = true;
         });
-        player.play(this);
+        player.play(this, hidden: () => scrolledOut(context));
         widget.onEncoded(preview.lengthInBytes);
       } catch (_) {
         if (mounted && generation == _generation) {

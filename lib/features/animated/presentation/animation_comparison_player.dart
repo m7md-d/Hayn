@@ -216,6 +216,7 @@ class AnimationComparisonPlayer extends ChangeNotifier {
   int _nextFrame = 0; // stream mode: the frame the codecs give next
 
   Ticker? _ticker;
+  bool Function()? _hidden;
   int _index = 0;
   (ui.Image, ui.Image)? _decoded; // PNG and stream: the pair on screen
   int? _decoding; // PNG and stream: the frame being decoded
@@ -240,7 +241,10 @@ class AnimationComparisonPlayer extends ChangeNotifier {
   };
 
   /// Starts at the first frame.
-  void play(TickerProvider vsync) {
+  /// Nothing is read while [hidden] says the frames are not on screen; the
+  /// clock runs on, so it returns at the right one.
+  void play(TickerProvider vsync, {bool Function()? hidden}) {
+    _hidden = hidden;
     _ticker?.dispose();
     _index = 0;
     _wanted = 0;
@@ -273,6 +277,7 @@ class AnimationComparisonPlayer extends ChangeNotifier {
         _repetitions >= 0 &&
         elapsed.inMicroseconds ~/ _ends.last.inMicroseconds > _repetitions;
     if (ended) _ticker?.stop();
+    if (!ended && next != _index && (_hidden?.call() ?? false)) return;
     if (next == _index) {
       // Ended on the frame shown: nothing more is read (REV-13).
       if (ended && _decoding == null) _closeCodecs();

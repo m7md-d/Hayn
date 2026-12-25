@@ -5,6 +5,7 @@ import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
 import '../../../../shared/widgets/widgets.dart';
+import '../providers/thumbnail_cache.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AlbumPickerSheet — full-height sheet for switching between albums. Used
@@ -42,6 +43,9 @@ class AlbumPickerSheet extends StatefulWidget {
 
 class _AlbumPickerSheetState extends State<AlbumPickerSheet> {
   String _query = '';
+
+  /// What each row read, for when it scrolls back in (AUD-75).
+  final Map<String, ({int count, Uint8List? cover})> _read = {};
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +109,7 @@ class _AlbumPickerSheetState extends State<AlbumPickerSheet> {
                         return _AlbumRowWidget(
                           key: ValueKey(row.id ?? '__all__'),
                           row: row,
+                          read: _read,
                           selected: row.id == widget.currentId,
                           onTap: () {
                             HapticFeedback.selectionClick();
@@ -131,12 +136,14 @@ class _AlbumRow {
 class _AlbumRowWidget extends StatefulWidget {
   const _AlbumRowWidget({
     required this.row,
+    required this.read,
     required this.selected,
     required this.onTap,
     super.key,
   });
 
   final _AlbumRow row;
+  final Map<String, ({int count, Uint8List? cover})> read;
   final bool selected;
   final VoidCallback onTap;
 
@@ -145,13 +152,12 @@ class _AlbumRowWidget extends StatefulWidget {
 }
 
 class _AlbumRowWidgetState extends State<_AlbumRowWidget> {
-  Uint8List? _thumb;
-  int? _count;
+  late ({int count, Uint8List? cover})? _shown = widget.read[widget.row.id];
 
   @override
   void initState() {
     super.initState();
-    _load();
+    if (_shown == null) _load();
   }
 
   Future<void> _load() async {
@@ -161,25 +167,19 @@ class _AlbumRowWidgetState extends State<_AlbumRowWidget> {
       return;
     }
     final count = await path.assetCountAsync;
+    if (!mounted) return;
     final list = count > 0
         ? await path.getAssetListRange(start: 0, end: 1)
         : <AssetEntity>[];
-    Uint8List? thumb;
-    if (list.isNotEmpty) {
-      try {
-        thumb = await list.first.thumbnailDataWithSize(
-          const ThumbnailSize.square(160),
-        );
-      } catch (_) {
-        thumb = null; // the tile shows without a cover (UI-10)
-      }
-    }
-    if (mounted) {
-      setState(() {
-        _thumb = thumb;
-        _count = count;
-      });
-    }
+    if (!mounted) return;
+    // Null where the library makes none: the tile shows without it (UI-10).
+    final cover = list.isEmpty
+        ? null
+        : await ThumbnailCache.load(list.first, cancelled: () => !mounted);
+    if (!mounted) return;
+    setState(() {
+      _shown = widget.read[path.id] = (count: count, cover: cover);
+    });
   }
 
   @override
@@ -212,10 +212,10 @@ class _AlbumRowWidgetState extends State<_AlbumRowWidget> {
                         color: hc.text2,
                         size: 22,
                       )
-                    : _thumb == null
+                    : _shown?.cover == null
                     ? null
                     : Image.memory(
-                        _thumb!,
+                        _shown!.cover!,
                         fit: BoxFit.cover,
                         gaplessPlayback: true,
                       ),
@@ -231,9 +231,9 @@ class _AlbumRowWidgetState extends State<_AlbumRowWidget> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (_count != null)
+                    if (_shown case final shown?)
                       Text(
-                        '$_count',
+                        '${shown.count}',
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: hc.text2,
                           fontFeatures: const [FontFeature.tabularFigures()],

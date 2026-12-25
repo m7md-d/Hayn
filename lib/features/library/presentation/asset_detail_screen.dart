@@ -88,7 +88,10 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   /// Fade factor for the bottom action bar — driven by the active page's
   /// inline info sheet (0 = sheet closed, 1 = sheet fully open). The bar
   /// fades out while the sheet rises so they never visually overlap.
-  double _infoProgress = 0;
+
+  /// How far the info sheet is up. Only the bars' fade follows it; the screen
+  /// is built again when the sheet leaves or reaches the bottom (AUD-75).
+  final _infoProgress = ValueNotifier<double>(0);
 
   /// Mirrors the active page's zoom state. While true the PageView is locked
   /// (NeverScrollableScrollPhysics) so 2-finger pinches can't be hijacked as
@@ -176,6 +179,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     _ctrl?.dispose();
     _infoToggle.dispose();
     _videoControls.dispose();
+    _infoProgress.dispose();
     super.dispose();
   }
 
@@ -202,7 +206,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       }
       // A fresh asset starts with no info-sheet pull-in, and "more" closed:
       // its tools were for the previous one.
-      _infoProgress = 0;
+      _infoProgress.value = 0;
       _moreOpen = false;
     });
     // Report the focused index so closing the viewer returns the grid here.
@@ -707,11 +711,9 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
           duration: AppDuration.normal,
           curve: AppCurves.standard,
           offset: _uiVisible ? Offset.zero : const Offset(0, -1),
-          child: Opacity(
-            opacity: _uiVisible
-                ? (1.0 - _infoProgress * 0.6).clamp(0.0, 1.0)
-                : 0.0,
-            child: _DetailAppBar(
+          child: _fadedByInfo(
+            0.6,
+            _DetailAppBar(
               title: _titleFor(_entries[_currentIndex]),
               muted: isVideo ? _muted : null,
               onToggleMute: () {
@@ -748,7 +750,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
             // sheet is up, so the sheet never stays over another photo.
             physics:
                 _zoomLocked ||
-                    _infoProgress > 0 ||
+                    _infoProgress.value > 0 ||
                     _deletePending ||
                     _leavingId != null
                 ? const NeverScrollableScrollPhysics()
@@ -772,9 +774,10 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                 videoControls: i == _currentIndex ? _videoControls : null,
                 onInfoProgressChanged: i == _currentIndex
                     ? (p) {
-                        if (_infoProgress == p) return;
+                        final wasUp = _infoProgress.value > 0;
+                        _infoProgress.value = p;
+                        if (wasUp == p > 0) return;
                         setState(() {
-                          _infoProgress = p;
                           if (p > 0) _moreOpen = false;
                         });
                       }
@@ -816,21 +819,19 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
               // The filmstrip changes photos too; locked with the pager.
               ignoring:
                   !_uiVisible ||
-                  _infoProgress > 0 ||
+                  _infoProgress.value > 0 ||
                   _deletePending ||
                   _leavingId != null,
               child: AnimatedSlide(
                 duration: AppDuration.normal,
                 curve: AppCurves.standard,
                 offset: _uiVisible ? Offset.zero : const Offset(0, 1),
-                child: Opacity(
-                  opacity: _uiVisible
-                      ? (1.0 - _infoProgress).clamp(0.0, 1.0)
-                      : 0.0,
+                child: _fadedByInfo(
+                  1,
                   // No SafeArea: the action bar's backdrop runs to the
                   // screen's bottom edge and pads its buttons above the
                   // home indicator itself.
-                  child: Column(
+                  Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (widget.bareVideo)
@@ -868,6 +869,17 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       ),
     );
   }
+
+  /// [bar] gone with the rest of the controls, and [by] as much of it as the
+  /// info sheet is up.
+  Widget _fadedByInfo(double by, Widget bar) => ValueListenableBuilder<double>(
+    valueListenable: _infoProgress,
+    child: bar,
+    builder: (_, up, child) => Opacity(
+      opacity: _uiVisible ? (1.0 - up * by).clamp(0.0, 1.0) : 0.0,
+      child: child,
+    ),
+  );
 
   String _titleFor(LibraryEntry entry) {
     final created = entry.created;
