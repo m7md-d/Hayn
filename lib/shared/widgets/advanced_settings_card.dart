@@ -348,90 +348,99 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
           const Divider(height: AppSpacing.lg),
 
           // ── Keep metadata toggle ────────────────────────────────────────
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(l.compressKeepMeta, style: theme.textTheme.bodyMedium),
-                    const SizedBox(height: 2),
-                    Text(
-                      l.compressKeepMetaDesc,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: hc.text2,
+          MergeSemantics(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l.compressKeepMeta,
+                        style: theme.textTheme.bodyMedium,
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        l.compressKeepMetaDesc,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: hc.text2,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              Switch.adaptive(
-                value: keepMetadata,
-                onChanged: onKeepMetaChanged,
-              ),
-            ],
+                Switch.adaptive(
+                  value: keepMetadata,
+                  onChanged: onKeepMetaChanged,
+                ),
+              ],
+            ),
           ),
 
           // ── (Optional) keep-original-time toggle ────────────────────────
           if (keepOriginalTime != null &&
               onKeepOriginalTimeChanged != null) ...[
             const Divider(height: AppSpacing.lg),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l.compressKeepTime,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        l.compressKeepTimeDesc,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: hc.text2,
+            MergeSemantics(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l.compressKeepTime,
+                          style: theme.textTheme.bodyMedium,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 2),
+                        Text(
+                          l.compressKeepTimeDesc,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: hc.text2,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Switch.adaptive(
-                  value: keepOriginalTime!,
-                  onChanged: onKeepOriginalTimeChanged,
-                ),
-              ],
+                  Switch.adaptive(
+                    value: keepOriginalTime!,
+                    onChanged: onKeepOriginalTimeChanged,
+                  ),
+                ],
+              ),
             ),
           ],
 
           // ── (Optional) trash-backup toggle ──────────────────────────────
           if (keepTrashBackup != null && onKeepTrashChanged != null) ...[
             const Divider(height: AppSpacing.lg),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l.surgicalKeepBackup,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        l.surgicalKeepBackupDesc,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: hc.text2,
+            MergeSemantics(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l.surgicalKeepBackup,
+                          style: theme.textTheme.bodyMedium,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 2),
+                        Text(
+                          l.surgicalKeepBackupDesc,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: hc.text2,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Switch.adaptive(
-                  value: keepTrashBackup!,
-                  onChanged: onKeepTrashChanged,
-                ),
-              ],
+                  Switch.adaptive(
+                    value: keepTrashBackup!,
+                    onChanged: onKeepTrashChanged,
+                  ),
+                ],
+              ),
             ),
           ],
         ],
@@ -478,6 +487,7 @@ class _QualitySliderState extends State<_QualitySlider> {
       max: 100,
       divisions: widget.divisions,
       step: widget.step,
+      semanticFormatter: (v) => '${v.round()}',
       onChanged: (v) => setState(() => _dragging = v),
       onChangeEnd: (v) {
         setState(() => _dragging = null);

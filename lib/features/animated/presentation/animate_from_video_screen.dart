@@ -288,6 +288,7 @@ class _AnimateFromVideoScreenState
                 HaynValueSlider(
                   label: l.animatedFrameRate,
                   valueLabel: '${_fps.round()} ${l.animatedFpsUnit}',
+                  semanticFormatter: (v) => '${v.round()} ${l.animatedFpsUnit}',
                   value: _fps,
                   min: 6,
                   max: 30,
@@ -387,27 +388,32 @@ class _PickChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final hc = context.hc;
     final theme = Theme.of(context);
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: AnimatedContainer(
-        duration: AppDuration.fast,
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.s3,
-          vertical: AppSpacing.s1 + 1,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? hc.accent : hc.surface2,
-          borderRadius: BorderRadius.circular(AppRadius.full),
-          border: Border.all(color: selected ? hc.accent : hc.border),
-        ),
-        child: Text(
-          label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: selected ? hc.onAccent : hc.text2,
-            fontWeight: FontWeight.w600,
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: AnimatedContainer(
+          duration: AppDuration.fast,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s3,
+            vertical: AppSpacing.s1 + 1,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? hc.accent : hc.surface2,
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            border: Border.all(color: selected ? hc.accent : hc.border),
+          ),
+          child: Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: selected ? hc.onAccent : hc.text2,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ),

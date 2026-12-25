@@ -208,27 +208,32 @@ class _OptionChips<T> extends StatelessWidget {
         children: [
           for (final opt in options)
             HaynTapTarget(
-              child: GestureDetector(
-                onTap: () => onSelect(opt.value),
-                child: AnimatedContainer(
-                  duration: AppDuration.fast,
-                  curve: AppCurves.standard,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.s3,
-                    vertical: AppSpacing.s2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: opt.value == value ? hc.accent : hc.surface2,
-                    borderRadius: BorderRadius.circular(AppRadius.full),
-                    border: Border.all(
-                      color: opt.value == value ? hc.accent : hc.border,
+              child: Semantics(
+                container: true,
+                button: true,
+                selected: opt.value == value,
+                child: GestureDetector(
+                  onTap: () => onSelect(opt.value),
+                  child: AnimatedContainer(
+                    duration: AppDuration.fast,
+                    curve: AppCurves.standard,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.s3,
+                      vertical: AppSpacing.s2,
                     ),
-                  ),
-                  child: Text(
-                    opt.label,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: opt.value == value ? hc.onAccent : hc.text2,
-                      fontWeight: FontWeight.w600,
+                    decoration: BoxDecoration(
+                      color: opt.value == value ? hc.accent : hc.surface2,
+                      borderRadius: BorderRadius.circular(AppRadius.full),
+                      border: Border.all(
+                        color: opt.value == value ? hc.accent : hc.border,
+                      ),
+                    ),
+                    child: Text(
+                      opt.label,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: opt.value == value ? hc.onAccent : hc.text2,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),

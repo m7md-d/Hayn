@@ -212,6 +212,7 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen> {
               max: 100,
               label: l.compressQuality,
               valueLabel: '${_quality.round()}%',
+              semanticFormatter: (v) => '${v.round()}%',
               onChanged: (value) => _change(() => _quality = value),
             ),
           if (_format == PhotoFormat.gif) Text(l.photoGifStep),

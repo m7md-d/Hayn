@@ -243,6 +243,7 @@ class _StillFrameScreenState extends ConsumerState<StillFrameScreen> {
                       min: 1,
                       max: 100,
                       valueLabel: '${quality.round()}%',
+                      semanticFormatter: (v) => '${v.round()}%',
                       onChanged: (q) => update(() => quality = q),
                     ),
                 ],

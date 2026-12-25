@@ -425,57 +425,62 @@ class _NavTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          AnimatedSwitcher(
-            duration: AppDuration.fast,
-            switchInCurve: AppCurves.decelerate,
-            transitionBuilder: (child, anim) => FadeTransition(
-              opacity: anim,
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 0.9, end: 1).animate(anim),
-                child: child,
-              ),
-            ),
-            child: dest.showsTaskStatus
-                ? TasksTabIcon(
-                    icon: selected ? dest.activeIcon : dest.icon,
-                    key: ValueKey(selected),
-                    color: selected ? hc.accent : hc.text3,
-                  )
-                : Icon(
-                    selected ? dest.activeIcon : dest.icon,
-                    key: ValueKey(selected),
-                    size: 22,
-                    color: selected ? hc.accent : hc.text3,
-                  ),
-          ),
-          const SizedBox(height: 4),
-          // The bar's height is fixed: large text shrinks to fit (UI-49).
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: AnimatedDefaultTextStyle(
-                duration: AppDuration.fast,
-                curve: AppCurves.standard,
-                // From the theme, so the labels keep the app's typeface — a bare
-                // TextStyle here falls back to the platform font.
-                style: theme.textTheme.labelSmall!.copyWith(
-                  fontSize: 10,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? hc.accent : hc.text3,
-                  height: 1.2,
-                  letterSpacing: 0,
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedSwitcher(
+              duration: AppDuration.fast,
+              switchInCurve: AppCurves.decelerate,
+              transitionBuilder: (child, anim) => FadeTransition(
+                opacity: anim,
+                child: ScaleTransition(
+                  scale: Tween<double>(begin: 0.9, end: 1).animate(anim),
+                  child: child,
                 ),
-                child: Text(dest.label, maxLines: 1),
+              ),
+              child: dest.showsTaskStatus
+                  ? TasksTabIcon(
+                      icon: selected ? dest.activeIcon : dest.icon,
+                      key: ValueKey(selected),
+                      color: selected ? hc.accent : hc.text3,
+                    )
+                  : Icon(
+                      selected ? dest.activeIcon : dest.icon,
+                      key: ValueKey(selected),
+                      size: 22,
+                      color: selected ? hc.accent : hc.text3,
+                    ),
+            ),
+            const SizedBox(height: 4),
+            // The bar's height is fixed: large text shrinks to fit (UI-49).
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: AnimatedDefaultTextStyle(
+                  duration: AppDuration.fast,
+                  curve: AppCurves.standard,
+                  // From the theme, so the labels keep the app's typeface — a bare
+                  // TextStyle here falls back to the platform font.
+                  style: theme.textTheme.labelSmall!.copyWith(
+                    fontSize: 10,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected ? hc.accent : hc.text3,
+                    height: 1.2,
+                    letterSpacing: 0,
+                  ),
+                  child: Text(dest.label, maxLines: 1),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

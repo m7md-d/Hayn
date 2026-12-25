@@ -29,6 +29,8 @@ class MainActivity : FlutterActivity() {
     private var pendingInPlace: PendingInPlace? = null
     // The batch modify prompt's answer (EDIT-15): true when granted.
     private var pendingWriteAccess: MethodChannel.Result? = null
+    // The move-to-trash prompt's answer (AUD-69).
+    private var pendingTrash: MethodChannel.Result? = null
     // Native audio file picker callback for music removal (docs/29).
     private var pendingAudioPick: MethodChannel.Result? = null
 
@@ -60,6 +62,8 @@ class MainActivity : FlutterActivity() {
         pendingInPlace = null
         pendingWriteAccess?.success(false)
         pendingWriteAccess = null
+        pendingTrash?.success("refused")
+        pendingTrash = null
         pendingAudioPick?.success(null)
         pendingAudioPick = null
         sizeExecutor.shutdown()
@@ -94,6 +98,11 @@ class MainActivity : FlutterActivity() {
         if (requestCode == REQ_WRITE_ACCESS) {
             pendingWriteAccess?.success(resultCode == Activity.RESULT_OK)
             pendingWriteAccess = null
+            return
+        }
+        if (requestCode == REQ_TRASH) {
+            pendingTrash?.success(if (resultCode == Activity.RESULT_OK) "ok" else "denied")
+            pendingTrash = null
             return
         }
         if (requestCode == REQ_WRITE_IN_PLACE) {
@@ -533,6 +542,44 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    // Android 11+: moves the photos and videos to the trash
+                    // after the system's prompt. The plugin asks MediaStore
+                    // about each one first: seconds with nothing on screen for
+                    // a large selection (AUD-69).
+                    "deleteAssets" -> {
+                        val ids = call.argument<List<String>>("ids").orEmpty()
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || pendingTrash != null) {
+                            result.success("refused")
+                        } else {
+                            pendingTrash = result
+                            sizeExecutor.execute {
+                                val request = runCatching {
+                                    presentUris(ids).takeIf { it.isNotEmpty() }?.let {
+                                        MediaStore.createTrashRequest(contentResolver, it, true)
+                                    }
+                                }
+                                mainHandler.post {
+                                    // The activity may have ended and answered.
+                                    val waiting = pendingTrash ?: return@post
+                                    val answer = request.mapCatching { intent ->
+                                        if (intent == null) {
+                                            "ok" // all gone already
+                                        } else {
+                                            @Suppress("DEPRECATION")
+                                            startIntentSenderForResult(
+                                                intent.intentSender, REQ_TRASH, null, 0, 0, 0,
+                                            )
+                                            null
+                                        }
+                                    }.getOrElse { "refused" }
+                                    if (answer != null) {
+                                        pendingTrash = null
+                                        waiting.success(answer)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // In-place overwrite via MediaStore (docs/25-IN-PLACE-EDITING.md):
                     // writes directly if owned, or prompts once via createWriteRequest.
                     "editAssetInPlace" -> {
@@ -728,6 +775,34 @@ class MainActivity : FlutterActivity() {
         return out
     }
 
+    /** Where MediaStore holds the photos and videos of [ids] still there. */
+    private fun presentUris(ids: List<String>): List<android.net.Uri> {
+        val out = ArrayList<android.net.Uri>()
+        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE)
+        ids.mapNotNull { it.toLongOrNull() }.chunked(900).forEach { chunk ->
+            // A failed read is not "all gone": it throws.
+            checkNotNull(
+                contentResolver.query(
+                    MediaStore.Files.getContentUri("external"),
+                    columns,
+                    "${MediaStore.MediaColumns._ID} IN (${chunk.joinToString(",")})",
+                    null,
+                    null,
+                ),
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val collection = when (cursor.getInt(1)) {
+                        MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO ->
+                            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                        else -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    }
+                    out += android.content.ContentUris.withAppendedId(collection, cursor.getLong(0))
+                }
+            }
+        }
+        return out
+    }
+
     /** The first 256 bytes of each photo; an unreadable one is left out. */
     private fun readHeads(ids: List<String>): Map<String, ByteArray> {
         val out = HashMap<String, ByteArray>()
@@ -853,6 +928,7 @@ class MainActivity : FlutterActivity() {
         const val MUSIC_REMOVAL_CHANNEL = "hayn/music_removal"
         const val REQ_WRITE_IN_PLACE = 9411
         const val REQ_WRITE_ACCESS = 9412
+        const val REQ_TRASH = 9414
         const val REQ_PICK_AUDIO = 9413
     }
 }

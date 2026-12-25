@@ -179,9 +179,9 @@ abstract final class NativeInPlaceEditor {
     }
   }
 
-  /// iOS: deletes [assetIds] in one change, so Photos asks once for the
-  /// batch; they go to Recently Deleted. ok, denied (the user kept them) or
-  /// refused.
+  /// Deletes [assetIds] in one change, so the system asks once for the batch;
+  /// they go to Recently Deleted on iOS and to the trash on Android 11 and
+  /// later (refused before). ok, denied (the user kept them) or refused.
   static Future<InPlaceStatus> deleteAssets(List<String> assetIds) async {
     if (assetIds.isEmpty) return InPlaceStatus.ok;
     asking.value = true;
@@ -200,8 +200,8 @@ abstract final class NativeInPlaceEditor {
     }
   }
 
-  /// Whether iOS is asking the user about a delete: its prompt does not show
-  /// in the app's own lifecycle.
+  /// Whether the system is asking the user about a delete: iOS's prompt does
+  /// not show in the app's own lifecycle.
   static final asking = ValueNotifier(false);
 
   /// iOS: the current edited rendition (`.fullSizePhoto`) when the asset has

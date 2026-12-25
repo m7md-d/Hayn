@@ -88,20 +88,24 @@ class AdvancedSettingsScreen extends ConsumerWidget {
           HaynListSection(
             title: l.advancedSectionVideo,
             children: [
-              HaynListCell(
-                label: l.settingsLargeVideoUpscale,
-                description: l.settingsLargeVideoUpscaleHint,
-                showChevron: false,
-                onTap: largeVideoUpscale == null
-                    ? null
-                    : () => ref
-                          .read(largeVideoUpscaleProvider.notifier)
-                          .setAllowed(!largeVideoUpscale),
-                trailing: Switch.adaptive(
-                  value: largeVideoUpscale ?? false,
-                  onChanged: largeVideoUpscale == null
+              MergeSemantics(
+                child: HaynListCell(
+                  label: l.settingsLargeVideoUpscale,
+                  description: l.settingsLargeVideoUpscaleHint,
+                  showChevron: false,
+                  onTap: largeVideoUpscale == null
                       ? null
-                      : ref.read(largeVideoUpscaleProvider.notifier).setAllowed,
+                      : () => ref
+                            .read(largeVideoUpscaleProvider.notifier)
+                            .setAllowed(!largeVideoUpscale),
+                  trailing: Switch.adaptive(
+                    value: largeVideoUpscale ?? false,
+                    onChanged: largeVideoUpscale == null
+                        ? null
+                        : ref
+                              .read(largeVideoUpscaleProvider.notifier)
+                              .setAllowed,
+                  ),
                 ),
               ),
               HaynToggleRow(

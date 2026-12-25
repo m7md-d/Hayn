@@ -559,17 +559,19 @@ class _VideoComparisonPlayerState extends State<VideoComparisonPlayer>
           icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
         ),
         Expanded(
-          child: Semantics(
-            label: l.videoReviewSeek,
-            child: Slider(
-              value: millis,
-              max: total,
-              onChangeStart: _working ? null : _startDrag,
-              onChanged: _working
-                  ? null
-                  : (value) => setState(() => _dragMillis = value),
-              onChangeEnd: _working ? null : _endDrag,
-              semanticFormatterCallback: (value) => _time(value.round()),
+          child: MergeSemantics(
+            child: Semantics(
+              label: l.videoReviewSeek,
+              child: Slider(
+                value: millis,
+                max: total,
+                onChangeStart: _working ? null : _startDrag,
+                onChanged: _working
+                    ? null
+                    : (value) => setState(() => _dragMillis = value),
+                onChangeEnd: _working ? null : _endDrag,
+                semanticFormatterCallback: (value) => _time(value.round()),
+              ),
             ),
           ),
         ),

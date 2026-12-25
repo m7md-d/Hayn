@@ -113,33 +113,37 @@ class _MoreChip extends StatelessWidget {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context);
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: AppSpacing.s3,
-          vertical: AppSpacing.s2,
-        ),
-        decoration: BoxDecoration(
-          color: hc.surface2,
-          borderRadius: BorderRadius.circular(AppRadius.full),
-          border: Border.all(color: hc.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.more_horiz_rounded, size: 14, color: hc.text2),
-            const SizedBox(width: 4),
-            Text(
-              extraCount > 0
-                  ? '${l.selectionMore} (+$extraCount)'
-                  : l.libraryAlbumsTitle,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: hc.text2,
-                fontWeight: FontWeight.w500,
+    return Semantics(
+      container: true,
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: AppSpacing.s3,
+            vertical: AppSpacing.s2,
+          ),
+          decoration: BoxDecoration(
+            color: hc.surface2,
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            border: Border.all(color: hc.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.more_horiz_rounded, size: 14, color: hc.text2),
+              const SizedBox(width: 4),
+              Text(
+                extraCount > 0
+                    ? '${l.selectionMore} (+$extraCount)'
+                    : l.libraryAlbumsTitle,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: hc.text2,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -173,45 +177,50 @@ class _AlbumChip extends StatelessWidget {
     final hc = context.hc;
     final theme = Theme.of(context);
 
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: AppDuration.fast,
-        curve: AppCurves.standard,
-        padding: EdgeInsetsDirectional.symmetric(
-          horizontal: data.isAll ? AppSpacing.s3 : AppSpacing.s3,
-          vertical: AppSpacing.s2,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? hc.accent : hc.surface2,
-          borderRadius: BorderRadius.circular(AppRadius.full),
-          border: selected ? null : Border.all(color: hc.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (data.isAll)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 6),
-                child: Icon(
-                  Icons.photo_library_rounded,
-                  size: 14,
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: AppDuration.fast,
+          curve: AppCurves.standard,
+          padding: EdgeInsetsDirectional.symmetric(
+            horizontal: data.isAll ? AppSpacing.s3 : AppSpacing.s3,
+            vertical: AppSpacing.s2,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? hc.accent : hc.surface2,
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            border: selected ? null : Border.all(color: hc.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (data.isAll)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: Icon(
+                    Icons.photo_library_rounded,
+                    size: 14,
+                    color: selected ? hc.onAccent : hc.text2,
+                  ),
+                ),
+              AnimatedDefaultTextStyle(
+                duration: AppDuration.fast,
+                style: theme.textTheme.labelMedium!.copyWith(
                   color: selected ? hc.onAccent : hc.text2,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+                child: Text(
+                  data.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-            AnimatedDefaultTextStyle(
-              duration: AppDuration.fast,
-              style: theme.textTheme.labelMedium!.copyWith(
-                color: selected ? hc.onAccent : hc.text2,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              ),
-              child: Text(
-                data.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

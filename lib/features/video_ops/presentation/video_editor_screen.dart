@@ -735,11 +735,13 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          HaynListCell(
-            leadingIcon: Icons.high_quality_outlined,
-            label: l.toolUpscaleVideo,
-            onTap: () => setUpscale(!_upscale),
-            trailing: Switch.adaptive(value: _upscale, onChanged: setUpscale),
+          MergeSemantics(
+            child: HaynListCell(
+              leadingIcon: Icons.high_quality_outlined,
+              label: l.toolUpscaleVideo,
+              onTap: () => setUpscale(!_upscale),
+              trailing: Switch.adaptive(value: _upscale, onChanged: setUpscale),
+            ),
           ),
           if (_upscale)
             Padding(
@@ -772,13 +774,15 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     });
     return [
       _SectionCard(
-        child: HaynListCell(
-          leadingIcon: Icons.compress_rounded,
-          label: l.toolCompressVideo,
-          onTap: () => setCompressing(!_compressing),
-          trailing: Switch.adaptive(
-            value: _compressing,
-            onChanged: setCompressing,
+        child: MergeSemantics(
+          child: HaynListCell(
+            leadingIcon: Icons.compress_rounded,
+            label: l.toolCompressVideo,
+            onTap: () => setCompressing(!_compressing),
+            trailing: Switch.adaptive(
+              value: _compressing,
+              onChanged: setCompressing,
+            ),
           ),
         ),
       ),
@@ -870,6 +874,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
               max: 100,
               label: l.compressQuality,
               valueLabel: '${_quality.round()}%',
+              semanticFormatter: (v) => '${v.round()}%',
               onChanged: (value) => setState(() => _quality = value),
             ),
         ],

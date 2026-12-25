@@ -114,36 +114,41 @@ class _RatioChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final hc = context.hc;
     final theme = Theme.of(context);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: AppDuration.fast,
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.s3,
-          vertical: AppSpacing.s2,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? hc.accent : hc.surface2,
-          borderRadius: BorderRadius.circular(AppRadius.full),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              meta.icon,
-              size: 16,
-              color: selected ? Colors.white : hc.text2,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              meta.label,
-              style: theme.textTheme.labelMedium?.copyWith(
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: AppDuration.fast,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s3,
+            vertical: AppSpacing.s2,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? hc.accent : hc.surface2,
+            borderRadius: BorderRadius.circular(AppRadius.full),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                meta.icon,
+                size: 16,
                 color: selected ? Colors.white : hc.text2,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               ),
-            ),
-          ],
+              const SizedBox(width: 6),
+              Text(
+                meta.label,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: selected ? Colors.white : hc.text2,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

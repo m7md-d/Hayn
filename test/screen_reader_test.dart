@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,7 +12,16 @@ import 'package:hayn/features/library/presentation/widgets/asset_filmstrip.dart'
 import 'package:hayn/features/library/presentation/widgets/asset_video_player.dart';
 import 'package:hayn/features/library/presentation/widgets/media_thumbnail.dart';
 import 'package:hayn/features/library/presentation/widgets/video_playback.dart';
-import 'package:photo_manager/photo_manager.dart' show AssetType;
+import 'package:hayn/features/image_ops/presentation/widgets/aspect_ratio_chips.dart';
+import 'package:hayn/features/library/domain/entities/library_sort_filter.dart';
+import 'package:hayn/features/library/presentation/widgets/album_strip.dart';
+import 'package:hayn/features/library/presentation/widgets/sort_filter_sheet.dart';
+import 'package:hayn/features/settings/providers/preferences_providers.dart';
+import 'package:hayn/shared/widgets/advanced_settings_card.dart';
+import 'package:hayn/shared/widgets/controls.dart';
+import 'package:hayn/shared/widgets/sheets.dart';
+import 'package:photo_manager/photo_manager.dart'
+    show AssetPathEntity, AssetType;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
@@ -168,6 +179,202 @@ void main() {
     );
     tester.semantics.increase(find.semantics.byLabel('الموقع الحالي'));
     expect(seeks.single, closeTo(.35, 1e-9));
+    semantics.dispose();
+  });
+
+  // AUD-70: a chosen one of several says it is a button and which is chosen.
+  testWidgets('segments, chips and lists say which is chosen', (tester) async {
+    final semantics = tester.ensureSemantics();
+    void chosen(String label, {String? other}) {
+      Finder named(String text) => find.bySemanticsLabel(RegExp('^$text'));
+      expect(
+        tester.getSemantics(named(label)),
+        isSemantics(isButton: true, isSelected: true, hasTapAction: true),
+        reason: label,
+      );
+      if (other != null) {
+        expect(
+          tester.getSemantics(named(other)),
+          isSemantics(
+            isButton: true,
+            hasSelectedState: true,
+            isSelected: false,
+          ),
+          reason: other,
+        );
+      }
+    }
+
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: Column(
+            children: [
+              HaynSegmentedPill<int>(
+                value: 1,
+                onChanged: (_) {},
+                items: const [
+                  HaynSegmentItem(value: 0, label: 'قطعة'),
+                  HaynSegmentItem(value: 1, label: 'صور'),
+                ],
+              ),
+              AspectRatioChips(
+                value: CropAspectRatio.square,
+                onChanged: (_) {},
+              ),
+              AlbumStrip(
+                albums: [
+                  AssetPathEntity(id: 'all', name: 'Recents', isAll: true),
+                  AssetPathEntity(id: 'selfies', name: 'Selfies'),
+                ],
+                selectedId: 'selfies',
+                onSelected: (_) {},
+              ),
+              Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showHaynPickerSheet<int>(
+                    context: context,
+                    title: 'اللغة',
+                    currentValue: 0,
+                    options: const [
+                      HaynPickerOption(value: 0, label: 'العربية'),
+                      HaynPickerOption(value: 1, label: 'English'),
+                    ],
+                    onChanged: (_) {},
+                  ),
+                  child: const Text('افتح'),
+                ),
+              ),
+              Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showSortFilterSheet(
+                    context: context,
+                    current: const LibrarySortFilter(),
+                  ),
+                  child: const Text('الفرز'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    chosen('صور', other: 'قطعة');
+    chosen('1:1', other: '4:3');
+    chosen('Selfies', other: 'الكل');
+    await tester.tap(find.text('افتح'));
+    await tester.pumpAndSettle();
+    chosen('العربية', other: 'English');
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الفرز'));
+    await tester.pumpAndSettle();
+    expect(
+      find.semantics.byPredicate(
+        (node) =>
+            node.getSemanticsData().flagsCollection.isButton &&
+            node.getSemanticsData().flagsCollection.isSelected ==
+                Tristate.isTrue,
+      ),
+      findsAtLeast(3),
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('a value slider says its name and its value', (tester) async {
+    final semantics = tester.ensureSemantics();
+    var quality = 80.0;
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: HaynValueSlider(
+            label: 'الجودة',
+            valueLabel: '80',
+            value: quality,
+            min: 30,
+            max: 100,
+            step: 1,
+            semanticFormatter: (v) => '${v.round()}',
+            onChanged: (v) => quality = v,
+          ),
+        ),
+      ),
+    );
+    expect(find.bySemanticsLabel(RegExp('الجودة')), findsOneWidget);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('الجودة')),
+      isSemantics(isSlider: true, value: '80', hasIncreaseAction: true),
+    );
+    expect(find.bySemanticsLabel('80'), findsNothing, reason: 'said once');
+    tester.semantics.increase(find.semantics.byLabel('الجودة'));
+    expect(quality, greaterThan(80));
+    semantics.dispose();
+  });
+
+  testWidgets('a switch is one stop with its name', (tester) async {
+    final semantics = tester.ensureSemantics();
+    var on = false;
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: HaynToggleRow(
+            label: 'الاهتزاز',
+            value: on,
+            onChanged: (v) => on = v,
+          ),
+        ),
+      ),
+    );
+    final row = find.semantics.byPredicate(
+      (node) =>
+          !node.isMergedIntoParent &&
+          node.getSemanticsData().flagsCollection.isToggled != Tristate.none,
+    );
+    expect(row, findsOne);
+    expect(row.evaluate().single.getSemanticsData().label, 'الاهتزاز');
+    tester.semantics.tap(row);
+    expect(on, isTrue);
+    semantics.dispose();
+  });
+
+  testWidgets('the compress card names its slider and switches', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: SingleChildScrollView(
+            child: HaynAdvancedSettingsCard(
+              format: DefaultFormat.jpeg,
+              quality: 80,
+              keepMetadata: true,
+              onFormatChanged: (_) {},
+              onQualityChanged: (_) {},
+              onKeepMetaChanged: (_) {},
+              keepOriginalTime: true,
+              onKeepOriginalTimeChanged: (_) {},
+              keepTrashBackup: false,
+              onKeepTrashChanged: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('الجودة')),
+      isSemantics(isSlider: true, value: '80'),
+    );
+    final switches = find.semantics.byPredicate(
+      (node) =>
+          !node.isMergedIntoParent &&
+          node.getSemanticsData().flagsCollection.isToggled != Tristate.none,
+    );
+    expect(switches, findsNWidgets(3));
+    for (final node in switches.evaluate()) {
+      expect(node.getSemanticsData().label, isNotEmpty);
+    }
     semantics.dispose();
   });
 }

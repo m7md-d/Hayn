@@ -616,15 +616,17 @@ class _SeparateAudioResultScreenState
                             ),
                           ),
                           Expanded(
-                            child: Semantics(
-                              label: l.playbackPosition,
-                              child: Slider(
-                                value: _positionFrac.clamp(0.0, 1.0),
-                                onChanged: _previewFailed
-                                    ? null
-                                    : _seekToFraction,
-                                semanticFormatterCallback: (v) =>
-                                    _fmt(_duration * v),
+                            child: MergeSemantics(
+                              child: Semantics(
+                                label: l.playbackPosition,
+                                child: Slider(
+                                  value: _positionFrac.clamp(0.0, 1.0),
+                                  onChanged: _previewFailed
+                                      ? null
+                                      : _seekToFraction,
+                                  semanticFormatterCallback: (v) =>
+                                      _fmt(_duration * v),
+                                ),
                               ),
                             ),
                           ),

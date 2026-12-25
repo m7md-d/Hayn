@@ -452,6 +452,8 @@ class _VideoCompressSettingsState extends State<VideoCompressSettings> {
                     child: HaynValueSlider(
                       label: l.videoBitrate,
                       valueLabel: _bitrateLabel(l, bitrate),
+                      semanticFormatter: (t) =>
+                          _bitrateLabel(l, _fromSlider(plan, t)),
                       value: _toSlider(plan, bitrate),
                       min: 0,
                       max: 1,

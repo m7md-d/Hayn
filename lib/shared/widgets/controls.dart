@@ -93,50 +93,56 @@ class HaynSegmentedPill<T> extends StatelessWidget {
                   children: items.map((item) {
                     final selected = item.value == value;
                     return Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          if (!selected) {
-                            HapticFeedback.selectionClick();
-                            onChanged(item.value);
-                          }
-                        },
-                        // Large text that does not fit its segment shrinks
-                        // to fit, as iOS's own segmented control does (UI-48).
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.s1,
-                          ),
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (item.icon != null) ...[
-                                    Icon(
-                                      item.icon,
-                                      size: 14,
-                                      color: selected
-                                          ? theme.colorScheme.onSurface
-                                          : hc.text2,
+                      child: Semantics(
+                        container: true,
+                        button: true,
+                        selected: selected,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (!selected) {
+                              HapticFeedback.selectionClick();
+                              onChanged(item.value);
+                            }
+                          },
+                          // Large text that does not fit its segment shrinks
+                          // to fit, as iOS's own segmented control does (UI-48).
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.s1,
+                            ),
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (item.icon != null) ...[
+                                      Icon(
+                                        item.icon,
+                                        size: 14,
+                                        color: selected
+                                            ? theme.colorScheme.onSurface
+                                            : hc.text2,
+                                      ),
+                                      const SizedBox(width: AppSpacing.s1),
+                                    ],
+                                    AnimatedDefaultTextStyle(
+                                      duration: AppDuration.fast,
+                                      curve: AppCurves.standard,
+                                      style: theme.textTheme.labelLarge!
+                                          .copyWith(
+                                            fontWeight: selected
+                                                ? FontWeight.w600
+                                                : FontWeight.w500,
+                                            color: selected
+                                                ? theme.colorScheme.onSurface
+                                                : hc.text2,
+                                          ),
+                                      child: Text(item.label, maxLines: 1),
                                     ),
-                                    const SizedBox(width: AppSpacing.s1),
                                   ],
-                                  AnimatedDefaultTextStyle(
-                                    duration: AppDuration.fast,
-                                    curve: AppCurves.standard,
-                                    style: theme.textTheme.labelLarge!.copyWith(
-                                      fontWeight: selected
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                      color: selected
-                                          ? theme.colorScheme.onSurface
-                                          : hc.text2,
-                                    ),
-                                    child: Text(item.label, maxLines: 1),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -188,7 +194,8 @@ class HaynValueSlider extends StatelessWidget {
   /// A tick on every new value; off where the caller gives its own.
   final bool haptics;
 
-  /// What a screen reader says for a value; the track's percentage when null.
+  /// What a screen reader says for a value, as [valueLabel] shows it; the
+  /// track's percentage when null.
   final String Function(double value)? semanticFormatter;
 
   /// The value where a drag or tap ended.
@@ -221,23 +228,30 @@ class HaynValueSlider extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
+            // Both are the slider's own name and value below.
+            Expanded(
+              child: ExcludeSemantics(
+                child: Text(label, style: theme.textTheme.bodyMedium),
+              ),
+            ),
             if (valueLabel != null)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.s2,
-                  vertical: 2,
-                ),
-                decoration: BoxDecoration(
-                  color: hc.accentSoft,
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                ),
-                child: Text(
-                  valueLabel!,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: hc.accent,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+              ExcludeSemantics(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s2,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: hc.accentSoft,
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                  ),
+                  child: Text(
+                    valueLabel!,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: hc.accent,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ),
@@ -253,23 +267,28 @@ class HaynValueSlider extends StatelessWidget {
         // empty callbacks just register the recognizer in the gesture arena
         // — Material's Slider keeps the horizontal axis for itself.
         _SliderDragGuard(
-          child: Slider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            divisions: step == null ? divisions : null,
-            semanticFormatterCallback: semanticFormatter,
-            onChangeStart: onChangeStart,
-            onChangeEnd: onChangeEnd == null
-                ? null
-                : (v) => onChangeEnd!(_snap(v)),
-            onChanged: (v) {
-              final snapped = _snap(v);
-              // Undivided, a drag reports every pixel: tick on a new value.
-              if (snapped == value.clamp(min, max)) return;
-              if (haptics) HapticFeedback.selectionClick();
-              onChanged(snapped);
-            },
+          child: MergeSemantics(
+            child: Semantics(
+              label: label,
+              child: Slider(
+                value: value.clamp(min, max),
+                min: min,
+                max: max,
+                divisions: step == null ? divisions : null,
+                semanticFormatterCallback: semanticFormatter,
+                onChangeStart: onChangeStart,
+                onChangeEnd: onChangeEnd == null
+                    ? null
+                    : (v) => onChangeEnd!(_snap(v)),
+                onChanged: (v) {
+                  final snapped = _snap(v);
+                  // Undivided, a drag reports every pixel: tick on a new value.
+                  if (snapped == value.clamp(min, max)) return;
+                  if (haptics) HapticFeedback.selectionClick();
+                  onChanged(snapped);
+                },
+              ),
+            ),
           ),
         ),
         if (helper != null)
@@ -345,47 +364,49 @@ class HaynToggleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final hc = context.hc;
     final theme = Theme.of(context);
-    return InkWell(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onChanged(!value);
-      },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.s3,
-        ),
-        child: Row(
-          children: [
-            if (leading != null) ...[
-              leading!,
-              const SizedBox(width: AppSpacing.s3),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: theme.textTheme.bodyLarge),
-                  if (description != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      description!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: hc.text2,
-                        height: 1.4,
+    return MergeSemantics(
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onChanged(!value);
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.s3,
+          ),
+          child: Row(
+            children: [
+              if (leading != null) ...[
+                leading!,
+                const SizedBox(width: AppSpacing.s3),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: theme.textTheme.bodyLarge),
+                    if (description != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        description!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: hc.text2,
+                          height: 1.4,
+                        ),
                       ),
-                    ),
+                    ],
+                    if (warning case final text?) ...[
+                      const SizedBox(height: 4),
+                      HaynWarningBadge(text),
+                    ],
                   ],
-                  if (warning case final text?) ...[
-                    const SizedBox(height: 4),
-                    HaynWarningBadge(text),
-                  ],
-                ],
+                ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.s3),
-            Switch.adaptive(value: value, onChanged: onChanged),
-          ],
+              const SizedBox(width: AppSpacing.s3),
+              Switch.adaptive(value: value, onChanged: onChanged),
+            ],
+          ),
         ),
       ),
     );

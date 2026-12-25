@@ -188,55 +188,64 @@ class _AlbumRowWidgetState extends State<_AlbumRowWidget> {
     final theme = Theme.of(context);
     final isAll = widget.row.path == null;
 
-    return InkWell(
-      onTap: widget.onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.s3),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: hc.surfaceSunken,
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: isAll
-                  ? Icon(Icons.photo_library_rounded, color: hc.text2, size: 22)
-                  : _thumb == null
-                  ? null
-                  : Image.memory(
-                      _thumb!,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                    ),
-            ),
-            const SizedBox(width: AppSpacing.s3),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.row.name,
-                    style: theme.textTheme.bodyLarge,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (_count != null)
-                    Text(
-                      '$_count',
-                      style: theme.textTheme.labelSmall?.copyWith(
+    return Semantics(
+      container: true,
+      button: true,
+      selected: widget.selected,
+      child: InkWell(
+        onTap: widget.onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.s3),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: hc.surfaceSunken,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: isAll
+                    ? Icon(
+                        Icons.photo_library_rounded,
                         color: hc.text2,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                        size: 22,
+                      )
+                    : _thumb == null
+                    ? null
+                    : Image.memory(
+                        _thumb!,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
                       ),
-                    ),
-                ],
               ),
-            ),
-            if (widget.selected)
-              Icon(Icons.check_rounded, color: hc.accent, size: 22),
-          ],
+              const SizedBox(width: AppSpacing.s3),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.row.name,
+                      style: theme.textTheme.bodyLarge,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (_count != null)
+                      Text(
+                        '$_count',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: hc.text2,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (widget.selected)
+                Icon(Icons.check_rounded, color: hc.accent, size: 22),
+            ],
+          ),
         ),
       ),
     );

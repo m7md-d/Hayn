@@ -232,78 +232,83 @@ class _PickerSheetBodyState<T> extends State<_PickerSheetBody<T>> {
           children: [
             HaynSheetHeader(title: widget.title, subtitle: widget.subtitle),
             for (var i = 0; i < widget.options.length; i++) ...[
-              InkWell(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() => _selected = widget.options[i].value);
-                  widget.onChanged(widget.options[i].value);
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.s3,
-                  ),
-                  child: Row(
-                    children: [
-                      if (widget.options[i].icon != null) ...[
-                        Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: hc.accentSoft,
-                            borderRadius: BorderRadius.circular(AppRadius.sm),
-                          ),
-                          alignment: Alignment.center,
-                          child: Icon(
-                            widget.options[i].icon,
-                            size: 18,
-                            color: hc.accent,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.s3),
-                      ],
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.options[i].label,
-                              style: theme.textTheme.bodyLarge,
+              Semantics(
+                container: true,
+                button: true,
+                selected: widget.options[i].value == _selected,
+                child: InkWell(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _selected = widget.options[i].value);
+                    widget.onChanged(widget.options[i].value);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.s3,
+                    ),
+                    child: Row(
+                      children: [
+                        if (widget.options[i].icon != null) ...[
+                          Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: hc.accentSoft,
+                              borderRadius: BorderRadius.circular(AppRadius.sm),
                             ),
-                            if (widget.options[i].description != null) ...[
-                              const SizedBox(height: 2),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              widget.options[i].icon,
+                              size: 18,
+                              color: hc.accent,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.s3),
+                        ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Text(
-                                widget.options[i].description!,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: hc.text2,
-                                  height: 1.4,
-                                ),
+                                widget.options[i].label,
+                                style: theme.textTheme.bodyLarge,
                               ),
-                            ],
-                            if (widget.options[i].note != null) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                widget.options[i].note!,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: hc.text3,
-                                  height: 1.4,
+                              if (widget.options[i].description != null) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  widget.options[i].description!,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: hc.text2,
+                                    height: 1.4,
+                                  ),
                                 ),
-                              ),
+                              ],
+                              if (widget.options[i].note != null) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  widget.options[i].note!,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: hc.text3,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
-                      ),
-                      // Instant, like a native iOS list. A fade would also be
-                      // frozen half-drawn by the theme/locale reveal snapshot.
-                      Opacity(
-                        opacity: widget.options[i].value == _selected ? 1 : 0,
-                        child: Icon(
-                          Icons.check_rounded,
-                          color: hc.accent,
-                          size: 22,
+                        // Instant, like a native iOS list. A fade would also be
+                        // frozen half-drawn by the theme/locale reveal snapshot.
+                        Opacity(
+                          opacity: widget.options[i].value == _selected ? 1 : 0,
+                          child: Icon(
+                            Icons.check_rounded,
+                            color: hc.accent,
+                            size: 22,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
