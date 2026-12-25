@@ -3,12 +3,14 @@ import 'dart:math' as math;
 
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/features/library/domain/entities/library_sort_filter.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/data/index/media_index_service.dart';
+import 'package:hayn/features/image_ops/data/native_in_place_editor.dart';
 import 'package:hayn/features/library/presentation/providers/library_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
@@ -191,6 +193,108 @@ void main() {
     await pumpEventQueue(times: 100);
   });
 
+  test('a deleted photo leaves the list before the index (UI-72)', () async {
+    sizes.complete(); // sizes are not the point here
+    final library = container.read(libraryProvider.notifier);
+    source.assets = [_a('new'), _a('old')];
+    await library.syncAfterLibraryChange();
+    final done = library.removeAssets({'old'});
+    expect(ids(), ['new'], reason: 'in the same frame');
+    await done;
+    expect(ids(), ['new']);
+  });
+
+  test(
+    'a replaced original gives its place to its copy at once (UI-72)',
+    () async {
+      sizes.complete(); // sizes are not the point here
+      const photos = MethodChannel('com.fluttercandies/photo_manager');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        photos,
+        (call) async => call.method == 'fetchEntityProperties'
+            ? {
+                'data': {'id': 'copy', 'type': 1, 'width': 10, 'height': 10},
+              }
+            : null,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(photos, null));
+      final library = container.read(libraryProvider.notifier);
+      source.assets = [_a('new'), _a('old'), _a('zero')];
+      await library.syncAfterLibraryChange();
+      expect(ids(), ['new', 'old', 'zero']);
+      final done = library.replaceAssets({'old': 'copy'}, ['copy']);
+      expect(ids(), ['new', 'copy', 'zero'], reason: 'in the same frame');
+      expect(library.standInFor('old'), 'copy');
+      await done;
+      expect(ids()..sort(), ['copy', 'new', 'zero']);
+
+      // The copy was listed already (a sync during the batch): once, not twice.
+      await library.replaceAssets({'zero': 'copy'}, const []);
+      expect(ids()..sort(), ['copy', 'new']);
+    },
+  );
+
+  test(
+    'only a return from another app reads the library again (UI-72)',
+    () async {
+      sizes.complete(); // sizes are not the point here
+      const photos = MethodChannel('com.fluttercandies/photo_manager');
+      final binding = TestWidgetsFlutterBinding.ensureInitialized();
+      final messenger = binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(photos, (call) async {
+        return switch (call.method) {
+          'requestPermissionExtend' => PermissionState.authorized.index,
+          'getAssetPathList' => {'data': <Object?>[]},
+          'notify' => true,
+          _ => null,
+        };
+      });
+      addTearDown(() {
+        container.dispose(); // stops the change notices over the channel
+        messenger.setMockMethodCallHandler(photos, null);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      });
+      await container.read(libraryProvider.notifier).init();
+      await pumpEventQueue(times: 100);
+      void go(List<AppLifecycleState> states) =>
+          states.forEach(binding.handleAppLifecycleStateChanged);
+
+      // The system's delete prompt, or Control Center.
+      source.counts = 0;
+      go([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      await pumpEventQueue(times: 100);
+      expect(source.counts, 0);
+      // Another app.
+      go([
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]);
+      await pumpEventQueue(times: 100);
+      expect(source.counts, greaterThan(0));
+
+      // A change while iOS asks about a delete is read after the answer.
+      Future<void> change() => messenger.handlePlatformMessage(
+        'com.fluttercandies/photo_manager/notify',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('change'),
+        ),
+        (_) {},
+      );
+      source.counts = 0;
+      NativeInPlaceEditor.asking.value = true;
+      await change();
+      await Future<void>.delayed(const Duration(milliseconds: 2100));
+      expect(source.counts, 0);
+      NativeInPlaceEditor.asking.value = false;
+      await Future<void>.delayed(const Duration(milliseconds: 2100));
+      expect(source.counts, greaterThan(0));
+    },
+  );
+
   test('the stored list shows before the albums are read (AUD-13)', () async {
     sizes.complete(); // sizes are not the point here
     const photos = MethodChannel('com.fluttercandies/photo_manager');
@@ -262,6 +366,7 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final album = [for (var i = 0; i < 450; i++) 'p$i'];
     Map<Object?, Object?>? options;
+    Completer<void>? slow;
     Map<String, Object?> photo(String id) => {
       'id': id,
       'type': 1,
@@ -273,6 +378,7 @@ void main() {
       switch (call.method) {
         case 'getAssetPathList':
           options = args['option'] as Map;
+          await slow?.future;
           return {
             'data': [
               {'id': 'all', 'name': 'Recent', 'isAll': true, 'albumType': 1},
@@ -320,6 +426,20 @@ void main() {
     album.insert(0, 'camera');
     await library.syncAfterLibraryChange();
     expect(ids().first, 'camera');
+    expect(ids(), hasLength(402));
+
+    // A replaced original gives its place to its copy before the album is read
+    // again, which can take seconds (UI-72).
+    slow = Completer();
+    album[album.indexOf('p5')] = 'small';
+    final at = ids().indexOf('p5');
+    final done = library.replaceAssets({'p5': 'small'}, ['small']);
+    await pumpEventQueue();
+    expect(ids()[at], 'small');
+    expect(ids(), hasLength(402));
+    slow.complete();
+    await done;
+    expect(ids()[at], 'small');
     expect(ids(), hasLength(402));
 
     // Another album starts from its first page.

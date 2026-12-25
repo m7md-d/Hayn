@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 
 import '../../../core/diagnostics/media_diagnostics.dart';
@@ -183,6 +184,7 @@ abstract final class NativeInPlaceEditor {
   /// refused.
   static Future<InPlaceStatus> deleteAssets(List<String> assetIds) async {
     if (assetIds.isEmpty) return InPlaceStatus.ok;
+    asking.value = true;
     try {
       final answer = await _channel.invokeMethod<String>('deleteAssets', {
         'ids': assetIds,
@@ -193,8 +195,14 @@ abstract final class NativeInPlaceEditor {
       return InPlaceStatus.refused;
     } on PlatformException {
       return InPlaceStatus.refused;
+    } finally {
+      asking.value = false;
     }
   }
+
+  /// Whether iOS is asking the user about a delete: its prompt does not show
+  /// in the app's own lifecycle.
+  static final asking = ValueNotifier(false);
 
   /// iOS: the current edited rendition (`.fullSizePhoto`) when the asset has
   /// non-destructive adjustments, so every reader starts from what Photos

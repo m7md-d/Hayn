@@ -15,6 +15,7 @@ import 'package:photo_manager/photo_manager.dart';
 import '../../../../core/isolates/task_runner.dart';
 import '../../../../data/index/index_providers.dart';
 import '../../../../data/index/media_index_database.dart';
+import '../../../image_ops/data/native_in_place_editor.dart';
 import '../../data/library_access.dart';
 import '../../domain/entities/library_sort_filter.dart';
 import '../../domain/entities/media_filter.dart';
@@ -247,15 +248,35 @@ class LibraryState {
 
 /// Forwards app-resume events to the library so it can re-sync. Photo deletions
 /// / edits made in the Photos app while Hayn is backgrounded don't fire the
-/// in-app change callback, so resuming is our reliable cue to reconcile.
+/// in-app change callback, so resuming is our reliable cue to reconcile. Only a
+/// return from another app: after the system's delete prompt or Control Center,
+/// which never hide Hayn, the callback has seen every change, and a full read
+/// then ran under the delete's own animation (UI-72, AUD-14).
 class _LifecycleObserver extends WidgetsBindingObserver {
-  _LifecycleObserver(this.onResume);
-  final VoidCallback onResume;
+  _LifecycleObserver(this.onReturn);
+  final VoidCallback onReturn;
+  bool _hidden = false;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) onResume();
+    if (state == AppLifecycleState.hidden) _hidden = true;
+    if (state != AppLifecycleState.resumed || !_hidden) return;
+    _hidden = false;
+    onReturn();
   }
+}
+
+/// What a task deleted since [prev], each with the copy in its place.
+Map<String, String?> freshTaskDeletions(
+  List<TaskState> prev,
+  List<TaskState> next,
+) {
+  final before = {for (final t in prev) t.task.id: t.deletedAssets};
+  return {
+    for (final t in next)
+      for (final MapEntry(:key, :value) in t.deletedAssets.entries)
+        if (!(before[t.task.id]?.containsKey(key) ?? false)) key: value,
+  };
 }
 
 /// Each saved item enters the library once, including partial batches and
@@ -299,7 +320,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // so new assets appear without waiting for the debounced device-change sync.
     ref.listen<List<TaskState>>(taskRunnerProvider, (prev, next) {
       final fresh = freshTaskOutputs(prev ?? const [], next);
-      if (fresh.isNotEmpty) unawaited(ingestNewAssets(fresh));
+      final deleted = freshTaskDeletions(prev ?? const [], next);
+      if (deleted.isNotEmpty) {
+        unawaited(replaceAssets(deleted, fresh));
+      } else if (fresh.isNotEmpty) {
+        unawaited(ingestNewAssets(fresh));
+      }
     });
     return const LibraryState();
   }
@@ -312,9 +338,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // OS Settings and returning to Hayn automatically recovers without a kill.
     if (_lifecycle == null) {
       _lifecycle = _LifecycleObserver(_onAppResumed);
+      NativeInPlaceEditor.asking.addListener(_onDeleteAnswered);
       WidgetsBinding.instance.addObserver(_lifecycle!);
       ref.onDispose(() {
         _changeDebounce?.cancel();
+        NativeInPlaceEditor.asking.removeListener(_onDeleteAnswered);
         if (_changeListening) {
           PhotoManager.removeChangeCallback(_onLibraryChanged);
           PhotoManager.stopChangeNotify();
@@ -357,12 +385,26 @@ class LibraryNotifier extends Notifier<LibraryState> {
     unawaited(_ensureSync());
   }
 
-  void _onLibraryChanged(MethodCall _) {
+  /// A change came while iOS was asking about a delete. Read once it is
+  /// answered: a replaced original's copy showed beside it meanwhile (UI-72).
+  bool _changedWhileAsking = false;
+
+  void _onLibraryChanged([MethodCall? _]) {
     _changeDebounce?.cancel();
-    _changeDebounce = Timer(
-      const Duration(seconds: 2),
-      () => unawaited(syncAfterLibraryChange()),
-    );
+    _changedWhileAsking = false;
+    _changeDebounce = Timer(const Duration(seconds: 2), () {
+      if (NativeInPlaceEditor.asking.value) {
+        _changedWhileAsking = true;
+        return;
+      }
+      unawaited(syncAfterLibraryChange());
+    });
+  }
+
+  void _onDeleteAnswered() {
+    if (!NativeInPlaceEditor.asking.value && _changedWhileAsking) {
+      _onLibraryChanged();
+    }
   }
 
   void _onAppResumed() {
@@ -375,6 +417,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // stale count can't hide the change. Cancel any pending change-debounce so
     // we don't run twice back-to-back.
     _changeDebounce?.cancel();
+    _changedWhileAsking = false;
     unawaited(syncAfterLibraryChange());
   }
 
@@ -625,40 +668,110 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   /// Immediately drop deleted assets from the index + view — no full enumerate.
   /// Called right after a known removal (our delete action) so the grid updates
-  /// at once instead of waiting for the debounced device-change sync.
+  /// at once instead of waiting for the debounced device-change sync: the list
+  /// changes before the first await, the index after it (UI-72).
   Future<void> removeAssets(Set<String> ids) async {
     if (ids.isEmpty) return;
     for (final id in ids) {
       AssetEntityCache.evict(id);
     }
+    final indexed = _dbMode;
+    // A load under way read the index before the delete; read again below.
+    if (indexed) _loadGen++;
+    state = state.copyWith(
+      entries: state.entries.where((e) => !ids.contains(e.id)).toList(),
+      assets: state.assets.where((a) => !ids.contains(a.id)).toList(),
+      displayAssets: state.displayAssets
+          .where((a) => !ids.contains(a.id))
+          .toList(),
+      totalCount: (state.totalCount - ids.length).clamp(0, 1 << 31).toInt(),
+      selectedIds: state.selectedIds.difference(ids),
+    );
     await ref.read(mediaIndexDatabaseProvider).deleteIds(ids);
+    if (indexed && _dbMode) await _loadIndexSpine();
+  }
+
+  final _standIns = <String, String>{};
+
+  /// The copy that took the deleted original [id]'s place, for a viewer open
+  /// on it.
+  String? standInFor(String id) => _standIns[id];
+
+  /// iOS "replace original": [deleted] originals leave as their copies take
+  /// their places, in one step (UI-72). [fresh] is what the task saved.
+  Future<void> replaceAssets(
+    Map<String, String?> deleted,
+    List<String> fresh,
+  ) async {
+    for (final MapEntry(key: id, value: copy) in deleted.entries) {
+      AssetEntityCache.evict(id);
+      if (copy == null) continue;
+      _standIns[id] = copy;
+      // The same picture, until the copy's own thumbnail is read.
+      final thumb = ThumbnailCache.get(id);
+      if (thumb != null) ThumbnailCache.put(copy, thumb);
+    }
+    final copies = deleted.values.nonNulls.toSet();
     if (_dbMode) {
-      await _loadIndexSpine();
-    } else {
+      _loadGen++; // as in removeAssets
+      final listed = {for (final e in state.entries) e.id};
+      final entries = <LibraryEntry>[
+        for (final e in state.entries)
+          if (!deleted.containsKey(e.id))
+            e
+          else if (deleted[e.id] case final copy? when !listed.contains(copy))
+            LibraryEntry(id: copy, type: e.type, created: e.created),
+      ];
       state = state.copyWith(
-        entries: state.entries.where((e) => !ids.contains(e.id)).toList(),
-        assets: state.assets.where((a) => !ids.contains(a.id)).toList(),
-        displayAssets: state.displayAssets
-            .where((a) => !ids.contains(a.id))
-            .toList(),
-        totalCount: (state.totalCount - ids.length).clamp(0, 1 << 31).toInt(),
+        entries: entries,
+        totalCount: entries.length,
+        selectedIds: state.selectedIds.difference(deleted.keys.toSet()),
+      );
+    } else {
+      // An open album, before its slow read again below.
+      final read = await Future.wait(copies.map(AssetEntity.fromId));
+      _loadGen++;
+      final byId = {for (final e in read.nonNulls) e.id: e};
+      final listed = {for (final a in state.assets) a.id};
+      final assets = [
+        for (final a in state.assets)
+          if (!deleted.containsKey(a.id))
+            a
+          else if (!listed.contains(deleted[a.id]))
+            ?byId[deleted[a.id]],
+      ];
+      state = state.copyWith(
+        assets: assets,
+        totalCount: state.totalCount - state.assets.length + assets.length,
+        selectedIds: state.selectedIds.difference(deleted.keys.toSet()),
       );
     }
-    if (state.selectedIds.intersection(ids).isNotEmpty) {
-      state = state.copyWith(selectedIds: state.selectedIds.difference(ids));
+    await ref.read(mediaIndexDatabaseProvider).deleteIds(deleted.keys);
+    if (fresh.isNotEmpty) {
+      await ingestNewAssets(fresh, standIns: copies);
+    } else if (_dbMode) {
+      await _loadIndexSpine();
+    } else {
+      await _loadAlbumsAndAssets(keepLoaded: true);
     }
+    // On screen by now: each tile reads the copy's own over what it shows.
+    copies.forEach(ThumbnailCache.evict);
   }
 
   /// Immediately fold freshly-created assets (task outputs) into the index +
   /// view in sort order, without a full enumerate. Indexes only [ids].
-  Future<void> ingestNewAssets(List<String> ids) async {
+  /// [standIns] keep the thumbnail they were given.
+  Future<void> ingestNewAssets(
+    List<String> ids, {
+    Set<String> standIns = const {},
+  }) async {
     if (ids.isEmpty) return;
     final entities = <AssetEntity>[];
     for (final id in ids) {
       // An output can be an original edited in place (same id, new pixels and
       // dimensions): drop what was cached of the old one (EDIT-10).
       AssetEntityCache.evict(id);
-      ThumbnailCache.evict(id);
+      if (!standIns.contains(id)) ThumbnailCache.evict(id);
       final e = await AssetEntity.fromId(id);
       if (e != null) entities.add(e);
     }

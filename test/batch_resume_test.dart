@@ -611,6 +611,13 @@ void main() {
       expect((await settle(c)).status, TaskStatus.completed);
       // The rest go in one deletion at the end.
       expect(deletions.last, ['b', 'c']);
+      // The library is told what went, and the copy in each one's place (UI-72).
+      expect(paused.deletedAssets, {'a': 'copy0'});
+      expect(c.read(taskRunnerProvider).single.deletedAssets, {
+        'a': 'copy0',
+        'b': 'copy1',
+        'c': 'copy2',
+      });
     });
 
     test('cancelling a paused batch deletes what it replaced', () async {

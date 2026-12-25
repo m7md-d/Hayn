@@ -21,6 +21,7 @@ class TaskState {
     this.startedAt,
     this.endedAt,
     this.savedAssetIds = const [],
+    this.deletedAssets = const {},
     this.pauseReason,
   });
 
@@ -34,6 +35,9 @@ class TaskState {
 
   /// Snapshot used to publish new gallery items, including saves after review.
   final List<String> savedAssetIds;
+
+  /// Snapshot of [MediaTask.deletedAssets].
+  final Map<String, String?> deletedAssets;
 
   /// When the task entered the queue — drives the relative-time label.
   final DateTime enqueuedAt;
@@ -54,6 +58,7 @@ class TaskState {
     DateTime? startedAt,
     DateTime? endedAt,
     List<String>? savedAssetIds,
+    Map<String, String?>? deletedAssets,
     PauseReason? pauseReason,
     bool clearPause = false,
   }) {
@@ -67,6 +72,7 @@ class TaskState {
       startedAt: startedAt ?? this.startedAt,
       endedAt: endedAt ?? this.endedAt,
       savedAssetIds: savedAssetIds ?? this.savedAssetIds,
+      deletedAssets: deletedAssets ?? this.deletedAssets,
     );
   }
 }
@@ -315,6 +321,7 @@ class TaskRunner extends Notifier<List<TaskState>> {
         status: TaskStatus.paused,
         pauseReason: reason,
         savedAssetIds: List.unmodifiable(run.task.outputAssetIds),
+        deletedAssets: Map.unmodifiable(run.task.deletedAssets),
       ),
     );
     done.complete();
@@ -403,6 +410,7 @@ class TaskRunner extends Notifier<List<TaskState>> {
         endedAt: DateTime.now(),
         clearPause: true,
         savedAssetIds: List.unmodifiable(run.task.outputAssetIds),
+        deletedAssets: Map.unmodifiable(run.task.deletedAssets),
       ),
     );
   }

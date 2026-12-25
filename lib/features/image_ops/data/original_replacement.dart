@@ -94,6 +94,13 @@ class OriginalReplacement {
   final List<String> _toDelete = [];
   int _replaced = 0;
 
+  /// iOS: each original's copy, once in place.
+  final Map<String, String?> _copies = {};
+
+  /// iOS: what [finish] deleted, with the copy in its place (null for a stray
+  /// copy, or an original of a run before the app was closed).
+  final Map<String, String?> deleted = {};
+
   static Future<bool> _livePhoto(String id) async =>
       (await NativeInPlaceEditor.support(id)).reason == 'live photo';
 
@@ -195,6 +202,7 @@ class OriginalReplacement {
     switch (copy.status) {
       case InPlaceStatus.ok:
         _toDelete.add(original.assetId);
+        _copies[original.assetId] = copy.newId;
         _replaced++;
         return (ReplaceOutcome.replaced, copy.newId);
       case InPlaceStatus.denied:
@@ -229,6 +237,7 @@ class OriginalReplacement {
     final status = await _deleteAssets(ids);
     if (status == InPlaceStatus.ok) {
       _toDelete.removeWhere(ids.contains);
+      deleted.addAll({for (final id in ids) id: _copies[id]});
     } else {
       _record(MediaDiagnosticCode.exception);
     }

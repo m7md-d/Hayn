@@ -135,6 +135,7 @@ class _Review extends VideoCompressTask {
 
 void main() {
   const photoChannel = MethodChannel('com.fluttercandies/photo_manager');
+  const editorChannel = MethodChannel('hayn/metadata');
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
@@ -147,6 +148,10 @@ void main() {
 
   tearDown(() {
     binding.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, null);
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      editorChannel,
+      null,
+    );
     AssetEntityCache.clear();
   });
 
@@ -219,14 +224,13 @@ void main() {
 
   for (final type in [AssetType.image, AssetType.video]) {
     testWidgets(
-      'gallery notification and mismatched delete reply keep the current ${type.name}',
+      'gallery notification and a declined delete keep the current ${type.name}',
       (tester) async {
-        final reply = Completer<List<String>>();
-        binding.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, (
-          call,
-        ) async {
-          return call.method == 'deleteWithIds' ? reply.future : null;
-        });
+        final reply = Completer<String>();
+        binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          editorChannel,
+          (call) async => call.method == 'deleteAssets' ? reply.future : null,
+        );
         final first = LibraryEntry(id: 'first', type: type);
         final middle = LibraryEntry(id: 'middle', type: type);
         final last = LibraryEntry(id: 'last', type: type);
@@ -258,7 +262,7 @@ void main() {
           isA<NeverScrollableScrollPhysics>(),
         );
 
-        reply.complete(['different-id']);
+        reply.complete('denied');
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(pager.page, 0);
@@ -272,12 +276,11 @@ void main() {
     testWidgets(
       'confirmed ${type.name} delete fades first and selects the original next asset',
       (tester) async {
-        final reply = Completer<List<String>>();
-        binding.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, (
-          call,
-        ) async {
-          return call.method == 'deleteWithIds' ? reply.future : null;
-        });
+        final reply = Completer<String>();
+        binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          editorChannel,
+          (call) async => call.method == 'deleteAssets' ? reply.future : null,
+        );
         final entries = [
           'first',
           'middle',
@@ -308,14 +311,24 @@ void main() {
         await tester.pump();
         expect(pager.page, 1);
         expect(
-          find.byWidgetPredicate((w) => w is AnimatedScale && w.scale < 1),
+          find.descendant(
+            of: find.byType(PageView),
+            matching: find.byWidgetPredicate(
+              (w) => w is AnimatedScale && w.scale < 1,
+            ),
+          ),
           findsNothing,
         );
 
-        reply.complete(['middle']);
+        reply.complete('ok');
         await tester.pump();
         expect(
-          find.byWidgetPredicate((w) => w is AnimatedScale && w.scale < 1),
+          find.descendant(
+            of: find.byType(PageView),
+            matching: find.byWidgetPredicate(
+              (w) => w is AnimatedScale && w.scale < 1,
+            ),
+          ),
           findsOneWidget,
         );
         await tester.pump(const Duration(milliseconds: 400));

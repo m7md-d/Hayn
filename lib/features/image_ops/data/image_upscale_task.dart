@@ -486,6 +486,7 @@ class ImageUpscaleTask extends MediaTask {
         } finally {
           // Once: declined, the original stays and is not asked for again.
           await replacing.finish();
+          deletedAssets.addAll(replacing.deleted);
         }
         if (outcome == ReplaceOutcome.declined) {
           yield const TaskCancelled();

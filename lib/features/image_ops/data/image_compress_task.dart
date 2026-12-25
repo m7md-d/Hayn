@@ -257,6 +257,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
         if (replacing != null && replacing.pendingDeletes.isNotEmpty) {
           final pending = replacing.pendingDeletes;
           if (await replacing.finish() == InPlaceStatus.ok) {
+            deletedAssets.addAll(replacing.deleted);
             for (final id in pending) {
               _deletedBytes += _pendingBytes.remove(id) ?? 0;
             }
@@ -506,6 +507,8 @@ class ImageCompressTask extends MediaTask with BatchCursor {
     // Released however the task ended (L1), before the step that may throw;
     // Retry builds a task that reads the source again.
     _precomputed = null;
-    await _replacing()?.finish();
+    final replacing = _replacing();
+    await replacing?.finish();
+    deletedAssets.addAll(replacing?.deleted ?? const {});
   }
 }

@@ -4,12 +4,19 @@ import 'dart:math' show min;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:photo_manager/photo_manager.dart';
 
+import '../../image_ops/data/native_in_place_editor.dart';
+
 /// Deletes [ids] from the gallery after the system's own prompt; the ids that
 /// went, none when the user declined. They go to the system's trash: Recently
 /// Deleted on iOS, and on Android 11 and later, where the plugin's delete is
 /// for good (AUD-06). Older Android has no trash.
 Future<List<String>> deleteFromGallery(List<String> ids) async {
-  if (!Platform.isAndroid) return PhotoManager.editor.deleteWithIds(ids);
+  // Not the plugin's call on iOS: it waits at background priority, before the
+  // prompt and after the answer (AUD-21).
+  if (!Platform.isAndroid) {
+    final answer = await NativeInPlaceEditor.deleteAssets(ids);
+    return answer == InPlaceStatus.ok ? ids : const [];
+  }
   final trash = hasTrash(await PhotoManager.systemVersion());
   return deletePresent(
     ids,

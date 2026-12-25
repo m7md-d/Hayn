@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -106,8 +107,13 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   /// neighbour slides into its place (as Photos does). Swipes are off then.
   String? _leavingId;
   bool _deletePending = false;
-  static const _leaveDuration = Duration(milliseconds: 220);
-  static const _closeGapDuration = Duration(milliseconds: 320);
+
+  /// The neighbour sliding into its place: see [AssetFilmstrip.closing].
+  int _closing = 0;
+
+  /// The sharp rendition on screen, for the copy that takes a replaced
+  /// original's place: the same picture, so the change does not show.
+  ({String id, Uint8List bytes})? _sharp;
 
   @override
   void initState() {
@@ -322,27 +328,40 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       _deletePending = false;
       _leavingId = id;
     });
-    await Future<void>.delayed(_leaveDuration);
+    await Future<void>.delayed(AssetFilmstrip.leaveDuration);
     if (!mounted) return;
     if (stays && _ctrl?.hasClients == true) {
-      // …then its neighbour slides into the gap: the next one, or the
-      // previous when it was the last.
+      // …then its neighbour slides into the gap, in the strip too: the next
+      // one, or the previous when it was the last.
       final from = _currentIndex;
       final to = from + 1 < _entries.length ? from + 1 : from - 1;
+      setState(() => _closing = to - from);
       await _ctrl!.animateToPage(
         to,
-        duration: _closeGapDuration,
-        curve: Curves.easeInOutCubic,
+        duration: AssetFilmstrip.closeDuration,
+        curve: AssetFilmstrip.closeCurve,
       );
       if (!mounted) return;
     }
-    // Out of the spine; build keeps the neighbour in place in the same frame.
-    await ref.read(libraryProvider.notifier).removeAssets({id});
-    if (!mounted) return;
-    setState(() => _leavingId = null);
+    // Out of the spine at once, the index after it; build keeps the neighbour
+    // in place in the same frame.
+    unawaited(ref.read(libraryProvider.notifier).removeAssets({id}));
+    setState(() {
+      _leavingId = null;
+      _closing = 0;
+    });
     HaynSnack.success(context, l.deleteDone);
     if (stays) return;
     if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+  }
+
+  /// Where a built page went when the list changed. Without it the photo on
+  /// screen is built anew at its new index, black until it is decoded (UI-72).
+  int? _pageIndexOf(Key key) {
+    for (var i = max(0, _currentIndex - 1); i <= _currentIndex + 1; i++) {
+      if (i < _entries.length && ValueKey(_entries[i].id) == key) return i;
+    }
+    return null;
   }
 
   // iOS PhotoKit ids contain '/' (e.g. UUID/L0/001); a raw interpolation into
@@ -602,7 +621,23 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     if (!_standalone &&
         (_currentIndex >= _entries.length ||
             _entries[_currentIndex].id != _currentAssetId)) {
-      final relocated = _entries.indexWhere((e) => e.id == _currentAssetId);
+      var relocated = _entries.indexWhere((e) => e.id == _currentAssetId);
+      if (relocated < 0) {
+        // A replaced original: stay on the copy in its place.
+        final copy = ref
+            .read(libraryProvider.notifier)
+            .standInFor(_currentAssetId);
+        if (copy != null) {
+          relocated = _entries.indexWhere((e) => e.id == copy);
+          if (relocated >= 0) {
+            if (_sharp case (:final id, :final bytes)?
+                when id == _currentAssetId) {
+              _sharp = (id: copy, bytes: bytes);
+            }
+            _currentAssetId = copy;
+          }
+        }
+      }
       if (relocated >= 0) {
         _currentIndex = relocated;
         // Same photo, new index (a deleted one before it, a saved one
@@ -612,7 +647,11 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
         if (ctrl != null && ctrl.hasClients) {
           final position = ctrl.position;
           if (position.hasViewportDimension) {
-            position.correctPixels(relocated * position.viewportDimension);
+            position
+              ..correctPixels(relocated * position.viewportDimension)
+              // A list of the same length is not laid out again by itself.
+              // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+              ..notifyListeners();
           }
         }
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -708,12 +747,15 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                 ? const NeverScrollableScrollPhysics()
                 : const BouncingScrollPhysics(),
             itemCount: _entries.length,
+            findChildIndexCallback: _pageIndexOf,
             itemBuilder: (ctx, i) {
               final entry = _entries[i];
               final leaving = entry.id == _leavingId;
               final page = _AssetPage(
                 key: ValueKey(entry.id),
                 entry: entry,
+                sharp: _sharp?.id == entry.id ? _sharp!.bytes : null,
+                onSharp: (bytes) => _sharp = (id: entry.id, bytes: bytes),
                 isActive: i == _currentIndex,
                 muted: _muted,
                 onMutedChanged: (muted) => setState(() => _muted = muted),
@@ -744,11 +786,11 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                 color: leaving ? Colors.black : Colors.transparent,
                 child: AnimatedScale(
                   scale: leaving ? 0.82 : 1,
-                  duration: _leaveDuration,
-                  curve: Curves.easeInCubic,
+                  duration: AssetFilmstrip.leaveDuration,
+                  curve: AssetFilmstrip.leaveCurve,
                   child: AnimatedOpacity(
                     opacity: leaving ? 0 : 1,
-                    duration: _leaveDuration,
+                    duration: AssetFilmstrip.leaveDuration,
                     curve: Curves.easeIn,
                     child: page,
                   ),
@@ -794,6 +836,8 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                             currentIndex: _currentIndex,
                             onSelect: _jumpToIndex,
                             onScrub: _scrubToIndex,
+                            leavingId: _leavingId,
+                            closing: _closing,
                           ),
                         // The bottom bar's "more" is for additional TOOLS
                         // (its own topic) — distinct from the app-bar dots
@@ -840,6 +884,8 @@ class _AssetPage extends StatefulWidget {
     required this.onMutedChanged,
     required this.infoToggle,
     required this.onTap,
+    this.sharp,
+    this.onSharp,
     this.uiVisible = true,
     this.videoControls,
     this.onInfoProgressChanged,
@@ -854,6 +900,10 @@ class _AssetPage extends StatefulWidget {
   final VideoControlsSlot? videoControls;
 
   final LibraryEntry entry;
+
+  /// A sharp rendition to start from, and where this page's own goes.
+  final Uint8List? sharp;
+  final ValueChanged<Uint8List>? onSharp;
   final bool isActive;
   final bool muted;
   final ValueChanged<bool> onMutedChanged;
@@ -943,7 +993,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
 
     // Show the cached small thumb instantly (Hero landing), then materialise
     // the entity lazily and swap in the crisp 1080-px version.
-    _lowResBytes = ThumbnailCache.get(widget.entry.id);
+    _lowResBytes = widget.sharp ?? ThumbnailCache.get(widget.entry.id);
     _aspect = _aspectOf(AssetEntityCache.get(widget.entry.id));
     if (_aspect == null && _lowResBytes != null) _aspectFrom(_lowResBytes!);
     _load();
@@ -1075,6 +1125,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
         return;
       }
       setState(() => _hiResBytes = data);
+      widget.onSharp?.call(data);
       if (_aspect == null) _aspectFrom(data);
     });
   }
