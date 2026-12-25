@@ -20,6 +20,7 @@ class HaynColors extends ThemeExtension<HaynColors> {
     required this.accentHover,
     required this.accentSoft,
     required this.onAccent,
+    required this.onAccentSoft,
     required this.successColor,
     required this.successSoft,
     required this.warningColor,
@@ -46,6 +47,10 @@ class HaynColors extends ThemeExtension<HaynColors> {
   final Color accentSoft;
   final Color onAccent;
 
+  /// Small text on [accentSoft], where the dark accent reads at 3.87:1
+  /// (AUD-71).
+  final Color onAccentSoft;
+
   // ── Semantic ──────────────────────────────────────────────────────────────
   final Color successColor;
   final Color successSoft;
@@ -69,6 +74,7 @@ class HaynColors extends ThemeExtension<HaynColors> {
     accentHover: AppColors.accentHoverLight,
     accentSoft: Color(0x1F1D4ED8), // accent @ 12 %
     onAccent: AppColors.onAccent,
+    onAccentSoft: AppColors.accentLight,
     successColor: AppColors.successLight,
     successSoft: Color(0x1F2E9E5B),
     warningColor: AppColors.warningLight,
@@ -90,6 +96,7 @@ class HaynColors extends ThemeExtension<HaynColors> {
     accentHover: AppColors.accentHoverDark,
     accentSoft: Color(0x2E4F86F7), // accent @ 18 %
     onAccent: AppColors.onAccent,
+    onAccentSoft: AppColors.onAccentSoftDark,
     successColor: AppColors.successDark,
     successSoft: Color(0x2E3FBE71),
     warningColor: AppColors.warningDark,
@@ -111,6 +118,7 @@ class HaynColors extends ThemeExtension<HaynColors> {
     Color? accentHover,
     Color? accentSoft,
     Color? onAccent,
+    Color? onAccentSoft,
     Color? successColor,
     Color? successSoft,
     Color? warningColor,
@@ -130,6 +138,7 @@ class HaynColors extends ThemeExtension<HaynColors> {
       accentHover: accentHover ?? this.accentHover,
       accentSoft: accentSoft ?? this.accentSoft,
       onAccent: onAccent ?? this.onAccent,
+      onAccentSoft: onAccentSoft ?? this.onAccentSoft,
       successColor: successColor ?? this.successColor,
       successSoft: successSoft ?? this.successSoft,
       warningColor: warningColor ?? this.warningColor,
@@ -154,6 +163,7 @@ class HaynColors extends ThemeExtension<HaynColors> {
       accentHover: Color.lerp(accentHover, other.accentHover, t)!,
       accentSoft: Color.lerp(accentSoft, other.accentSoft, t)!,
       onAccent: Color.lerp(onAccent, other.onAccent, t)!,
+      onAccentSoft: Color.lerp(onAccentSoft, other.onAccentSoft, t)!,
       successColor: Color.lerp(successColor, other.successColor, t)!,
       successSoft: Color.lerp(successSoft, other.successSoft, t)!,
       warningColor: Color.lerp(warningColor, other.warningColor, t)!,

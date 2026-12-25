@@ -248,7 +248,7 @@ class HaynValueSlider extends StatelessWidget {
                   child: Text(
                     valueLabel!,
                     style: theme.textTheme.labelSmall?.copyWith(
-                      color: hc.accent,
+                      color: hc.onAccentSoft,
                       fontWeight: FontWeight.w600,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),

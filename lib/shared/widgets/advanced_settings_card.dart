@@ -248,7 +248,7 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
                         Text(
                           formatDisplay,
                           style: theme.textTheme.labelMedium?.copyWith(
-                            color: hc.accent,
+                            color: hc.onAccentSoft,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -256,7 +256,7 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
                         Icon(
                           Icons.expand_more_rounded,
                           size: 14,
-                          color: hc.accent,
+                          color: hc.onAccentSoft,
                         ),
                       ],
                     ),
