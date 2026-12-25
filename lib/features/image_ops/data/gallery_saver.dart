@@ -1,10 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/diagnostics/media_diagnostics.dart';
+import '../../animated/data/image_sequence.dart' show isAnimationContainer;
 import 'heif_exif_form.dart';
+import 'image_probe.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GallerySaver — writes a processed image as a NEW asset in the device gallery
@@ -70,6 +73,11 @@ abstract final class GallerySaver {
     // A HEIF's EXIF in the form this device reads right (EDIT-16).
     bytes = await HeifExifForm.instance.prepare(bytes);
     try {
+      if (Platform.isIOS &&
+          ImageProbe.sniff(bytes) == SniffedFormat.avif &&
+          isAnimationContainer(bytes)) {
+        return await _saveSequence(bytes, filename, creationDate, at);
+      }
       final asset = await _pending()
           ? await _write(
               title: filename,
@@ -93,6 +101,32 @@ abstract final class GallerySaver {
         MediaDiagnosticCode.exception,
       );
       return null;
+    }
+  }
+
+  /// PhotoKit refuses a moving AVIF given as data (3302) and takes the same
+  /// bytes from a file (ANIM-02).
+  static Future<AssetEntity> _saveSequence(
+    Uint8List bytes,
+    String filename,
+    DateTime? creationDate,
+    ({double latitude, double longitude})? at,
+  ) async {
+    final dir = await (await getTemporaryDirectory()).createTemp(
+      'photo-animation-',
+    );
+    try {
+      final file = File('${dir.path}/sequence.avif');
+      await file.writeAsBytes(bytes);
+      return await PhotoManager.editor.saveImageWithPath(
+        file.path,
+        title: filename,
+        creationDate: creationDate,
+        latitude: at?.latitude,
+        longitude: at?.longitude,
+      );
+    } finally {
+      await dir.delete(recursive: true);
     }
   }
 

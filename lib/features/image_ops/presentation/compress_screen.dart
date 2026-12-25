@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +8,8 @@ import 'package:flutter_avif/flutter_avif.dart' show AvifImage;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:photo_manager/photo_manager.dart';
 import '../../animated/data/image_sequence.dart';
+import '../../animated/data/photo_animation.dart' show PhotoFormat;
+import '../../animated/presentation/animation_comparison.dart';
 import '../../animated/presentation/compress_animation_screen.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
@@ -19,6 +22,7 @@ import '../../../core/isolates/heavy_work.dart';
 import '../../../core/isolates/task_runner.dart';
 import '../../../core/storage/app_temp_cleanup.dart';
 import '../../../data/index/index_providers.dart';
+import '../../../data/index/media_size_channel.dart';
 import '../../../shared/clock.dart';
 import '../../../shared/file_size.dart';
 import '../../../shared/widgets/widgets.dart';
@@ -44,6 +48,8 @@ import '../data/platform_pixels.dart';
 import '../data/region_image.dart';
 import '../data/source_facts.dart';
 import '../domain/compress_edit_spec.dart';
+import '../domain/compress_estimator.dart'
+    show SourceFamily, SourceFamilyFromMime;
 import '../domain/image_format_policy.dart';
 import '../../library/presentation/full_res_image.dart';
 import 'preview_encodes.dart';
@@ -118,6 +124,28 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   // ── Single-image real encode ──────────────────────────────────────────
   Uint8List? _originBytes;
   Uint8List? _animationBytes;
+
+  // ── A batch with moving images (AUD-57) ───────────────────────────────
+  Size? _animationSize; // of [_animationBytes]
+  /// The ids known to move: the formats offered keep their motion.
+  final _moving = <String>{};
+
+  /// The active moving image's real encode: its size, and the settings it
+  /// was made with.
+  (DefaultFormat, int, double, int)? _movingEncode;
+
+  /// Queued when the screen goes: until then the comparison's frames would
+  /// count in the task's memory check (ANIM-10).
+  VoidCallback? _queueOnDispose;
+
+  /// The batch's format: one picked before a moving image was found, or the
+  /// user's default, may not keep its motion.
+  DefaultFormat get _batchFormat =>
+      _moving.isEmpty || ImageFormatPolicy.keepsMotion(_format)
+      ? _format
+      : DefaultFormat.auto;
+  DefaultFormat get _movingFormat =>
+      ImageFormatPolicy.movingTarget(_batchFormat);
   String? _originId; // the image [_originBytes] belongs to
   Uint8List? _originShown; // what the "before" pane draws (IMG-13 on Android)
   int _beforeSize = 0;
@@ -204,7 +232,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     _replaceOriginal = _crop != null;
     _mode = _Mode.auto;
     _loadActive();
-    if (!_isSingle) _loadOriginalBytes();
+    if (!_isSingle) {
+      _loadOriginalBytes();
+      unawaited(_findMoving());
+    }
   }
 
   @override
@@ -218,6 +249,8 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     _compareCtrl.dispose();
     _beforeRegion?.close();
     _afterRegion?.close();
+    // After this frame: no provider may change while the tree is torn down.
+    if (_queueOnDispose case final queue?) scheduleMicrotask(queue);
     super.dispose();
   }
 
@@ -227,6 +260,44 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final sum = facts.fold<int>(0, (s, f) => s + f.sizeBytes);
     if (mounted) setState(() => _originalBytes = sum);
     _scheduleEstimate(); // instant metadata prior; refines after the encode
+  }
+
+  /// Which of the selection move, for the formats to offer: GIFs by name, and
+  /// WebP and AVIF by the first bytes of their files.
+  Future<void> _findMoving() async {
+    final facts = await ref
+        .read(mediaIndexDatabaseProvider)
+        .estimateFactsFor(_ids);
+    final unsure = <String>[];
+    final moving = <String>{};
+    for (final f in facts) {
+      final family = SourceFamilyFromMime.of(
+        f.mimeType,
+        ext: f.title?.split('.').last,
+      );
+      if (family == SourceFamily.gif) moving.add(f.id);
+      if (family == SourceFamily.webp || family == SourceFamily.avif) {
+        unsure.add(f.id);
+      }
+    }
+    _addMoving(moving);
+    for (var i = 0; i < unsure.length && mounted; i += 100) {
+      final heads = await MediaSizeChannel.getHeads(
+        unsure.sublist(i, math.min(i + 100, unsure.length)),
+      );
+      _addMoving({
+        for (final MapEntry(:key, :value) in heads.entries)
+          if (isAnimationContainer(value)) key,
+      });
+    }
+  }
+
+  void _addMoving(Set<String> ids) {
+    if (!mounted || _moving.containsAll(ids)) return;
+    final before = _request(_originId);
+    setState(() => _moving.addAll(ids));
+    if (_request(_originId) != before) _scheduleEncode();
+    _scheduleEstimate();
   }
 
   /// An edited iOS photo reads its smaller rendition, but the library lists
@@ -310,10 +381,23 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final animated = origin != null && await isAnimatedImage(origin);
     if (!mounted || gen != _loadGen) return;
     if (_crop == null && !_isUpscale && animated) {
+      Size? size;
+      try {
+        if (!_isSingle) size = await animationDimensions(origin);
+      } catch (_) {
+        MediaDiagnostics.record(
+          MediaBackend.imageEncoder,
+          MediaOperation.display,
+          MediaDiagnosticCode.exception,
+        );
+      }
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _animationBytes = origin;
-        _encodeFailed = !_isSingle;
+        _animationSize = size;
+        _encodeFailed = !_isSingle && size == null;
       });
+      if (!_isSingle) _addMoving({id});
       return;
     }
 
@@ -809,15 +893,22 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final ctrl = CompressEstimateController(ref);
     final q = _quality.round();
     // Anchor on the active image once its real encode is in.
-    final anchored = _encoded != null && !_encoding;
+    final moving = switch (_movingEncode) {
+      (final format, final quality, final scale, final bytes)
+          when format == _movingFormat && quality == q && scale == _scale =>
+        bytes,
+      _ => null,
+    };
+    final anchored = _encoded != null && !_encoding || moving != null;
     final res = await ctrl.estimate(
       ids: _ids,
-      target: _format,
+      target: _batchFormat,
       quality: q,
       scale: _scale,
+      moving: _moving,
       anchorId: anchored ? _ids[_activeAssetIndex] : null,
-      anchorRealBytes: anchored ? _encoded!.bytes.length : null,
-      anchorMs: anchored ? _encodeMs : null,
+      anchorRealBytes: anchored ? moving ?? _encoded!.bytes.length : null,
+      anchorMs: anchored && moving == null ? _encodeMs : null,
     );
     // A newer estimate (other settings) runs or ran: this one is stale.
     if (!mounted || gen != _estimateGen) return;
@@ -984,6 +1075,8 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _previewBytes = null;
       _originBytes = null;
       _animationBytes = null;
+      _animationSize = null;
+      _movingEncode = null;
       _originId = null;
       _originShown = null;
       _facts = null;
@@ -1014,6 +1107,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
         hasAlpha: _hasAlpha,
         caps: caps,
       ) &&
+      (_moving.isEmpty || ImageFormatPolicy.keepsMotion(f)) &&
       (_crop == null ||
           !_replaceOriginal ||
           NativeInPlaceEditor.supportsFormat(f));
@@ -1127,25 +1221,27 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       return;
     }
 
-    unawaited(
-      ref
-          .read(taskRunnerProvider.notifier)
-          .enqueue(
-            ImageCompressTask(
-              assetIds: _ids,
-              format: _format,
-              quality: q,
-              keepMetadata: _keepMetadata,
-              keepOriginalTime: _keepOriginalTime,
-              bitDepth: request.bitDepth,
-              scale: request.scale,
-              precomputedId: reuse == null ? null : activeId,
-              precomputed: reuse,
-              replaceOriginal: _replaceOriginal,
-              trash: ref.read(trashRepositoryProvider),
-            ),
-          ),
+    final runner = ref.read(taskRunnerProvider.notifier);
+    final task = ImageCompressTask(
+      assetIds: _ids,
+      format: _batchFormat,
+      quality: q,
+      keepMetadata: _keepMetadata,
+      keepOriginalTime: _keepOriginalTime,
+      bitDepth: request.bitDepth,
+      scale: request.scale,
+      smallAvif: ref.read(advancedSettingsProvider).smallAvif,
+      precomputedId: reuse == null ? null : activeId,
+      precomputed: reuse,
+      replaceOriginal: _replaceOriginal,
+      trash: ref.read(trashRepositoryProvider),
     );
+    void queue() => unawaited(runner.enqueue(task));
+    if (_animationBytes == null) {
+      queue();
+    } else {
+      _queueOnDispose = queue;
+    }
     HaynSnack.success(context, l.compressQueued(1));
     Navigator.of(context).pop();
   }
@@ -1170,13 +1266,17 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
         : _outputGiant;
     bool offered(DefaultFormat f) => _offersFormat(f, giant: giant, caps: caps);
     final shownFormat = offered(_format) ? _format : DefaultFormat.auto;
-    final autoResolved = ImageFormatPolicy.resolve(
-      choice: DefaultFormat.auto,
-      hasAlpha: _hasAlpha,
-      caps: caps,
-      giant: giant,
-      preferHeic: _preferHeic(caps),
-    ).format;
+    final animation = _animationBytes;
+    final animationSize = _animationSize;
+    final autoResolved = animation != null
+        ? ImageFormatPolicy.movingTarget(DefaultFormat.auto)
+        : ImageFormatPolicy.resolve(
+            choice: DefaultFormat.auto,
+            hasAlpha: _hasAlpha,
+            caps: caps,
+            giant: giant,
+            preferHeic: _preferHeic(caps),
+          ).format;
     final upscaleError = _upscaleErrorMessage(l);
     final sourceError =
         upscaleError ?? (_assetMissing ? l.upscaleReadFailed : null);
@@ -1225,7 +1325,28 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
               aspectRatio: 4 / 3,
               // The panes come from the original; the library may give no
               // thumbnail (UI-10: iOS Photos makes none for a 10-bit AVIF).
-              child: (_originShown ?? _previewBytes) == null
+              child: animation != null && animationSize != null
+                  ? AnimationComparison(
+                      key: ValueKey(_ids[_activeAssetIndex]),
+                      assetId: _ids[_activeAssetIndex],
+                      bytes: animation,
+                      sourceSize: animationSize,
+                      format: _movingFormat == DefaultFormat.avif
+                          ? PhotoFormat.avif
+                          : PhotoFormat.webp,
+                      maxEdge: scaledEdge(animationSize, _scale),
+                      quality: _quality.round(),
+                      onEncoded: (bytes) {
+                        _movingEncode = (
+                          _movingFormat,
+                          _quality.round(),
+                          _scale,
+                          bytes,
+                        );
+                        _runEstimate();
+                      },
+                    )
+                  : (_originShown ?? _previewBytes) == null
                   ? Container(
                       decoration: BoxDecoration(
                         color: hc.surfaceSunken,
@@ -1400,7 +1521,12 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                             _scheduleEncode();
                             _scheduleEstimate();
                           },
-                          size: _facts?.upright,
+                          size: animationSize == null
+                              ? _facts?.upright
+                              : (
+                                  width: animationSize.width.round(),
+                                  height: animationSize.height.round(),
+                                ),
                           scale: _scale,
                           onScaleChanged: crop != null || _isUpscale
                               ? null

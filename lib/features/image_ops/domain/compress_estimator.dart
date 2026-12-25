@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 
 import '../../settings/providers/preferences_providers.dart';
+import 'image_format_policy.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CompressEstimator — predicts the output size of a (possibly huge) compress
@@ -35,7 +36,20 @@ import '../../settings/providers/preferences_providers.dart';
 // on real content, so they only need to be in the right ballpark.
 // ─────────────────────────────────────────────────────────────────────────────
 
-enum SourceFamily { jpeg, heif, avif, webp, png, other }
+enum SourceFamily {
+  jpeg,
+  heif,
+  avif,
+  webp,
+  png,
+
+  /// Taken as moving. Its bytes are all its frames', and its pixels one
+  /// frame's, so it is predicted from its bytes alone (AUD-56).
+  /// shortcut: a one-frame GIF looks the same in the index, and a moving WebP
+  /// or AVIF looks still; store the motion there if they matter.
+  gif,
+  other,
+}
 
 extension SourceFamilyFromMime on SourceFamily {
   static SourceFamily of(String? mime, {String? ext}) {
@@ -46,6 +60,7 @@ extension SourceFamilyFromMime on SourceFamily {
       return SourceFamily.jpeg;
     }
     if (has('png')) return SourceFamily.png;
+    if (has('gif')) return SourceFamily.gif;
     if (m.contains('hei') || e == 'heic' || e == 'heif') {
       return SourceFamily.heif;
     }
@@ -133,7 +148,7 @@ abstract final class CompressEstimator {
     SourceFamily.avif => 1.0,
     SourceFamily.webp => 1.6,
     SourceFamily.png => 8.0,
-    SourceFamily.other => 2.0,
+    SourceFamily.gif || SourceFamily.other => 2.0,
   };
 
   /// What "Auto" most likely is for a photo known by its family alone. On iOS
@@ -153,6 +168,15 @@ abstract final class CompressEstimator {
     int quality,
   ) {
     if (item.pixels <= 0) return 0;
+    if (item.family == SourceFamily.gif) {
+      // The middle of real GIFs at quality 80: WebP 15 to 60% of the source,
+      // AVIF 5 to 78% (AUD-57).
+      final share = ImageFormatPolicy.movingTarget(target) == DefaultFormat.avif
+          ? .25
+          : .45;
+      return (item.sourceBytes * math.min(1, share * _qualityFactor(quality)))
+          .round();
+    }
     if (target == DefaultFormat.auto) target = autoFor(item.family);
     final ref = _refSourceBpp(item.family);
     // Output bpp grows SUB-linearly with source detail (a codec spends fewer
@@ -317,6 +341,11 @@ abstract final class CompressEstimator {
     final aTier = _bppTier(anchor.item.sourceBpp);
     double weightFor(EstimateItem it) {
       final sameFamily = it.family == aFamily;
+      // A photo says nothing of a moving image, nor it of a photo.
+      if (!sameFamily &&
+          (it.family == SourceFamily.gif || aFamily == SourceFamily.gif)) {
+        return 0;
+      }
       final tierDist = (_bppTier(it.sourceBpp) - aTier).abs();
       if (sameFamily && tierDist == 0) return 0.9; // same content → trust it
       if (sameFamily && tierDist == 1) return 0.6;

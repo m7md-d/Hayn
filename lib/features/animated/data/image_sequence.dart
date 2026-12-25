@@ -70,6 +70,11 @@ Future<void> requireSdrSequence(Uint8List bytes) async {
   }
 }
 
+/// The long side for a moving image written at [scale] of its sides; null
+/// keeps its own.
+int? scaledEdge(ui.Size size, double scale) =>
+    scale == 1 ? null : math.max(1, (size.longestSide * scale).round());
+
 /// How long a frame is shown: one of no duration for 100 ms, as browsers do
 /// (AUD-46).
 Duration shownDuration(Duration frame) =>

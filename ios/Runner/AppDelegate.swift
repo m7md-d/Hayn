@@ -61,6 +61,14 @@ import VideoToolbox
           result(values?.volumeAvailableCapacityForImportantUsage.map { NSNumber(value: $0) })
           return
         }
+        if call.method == "getHeads" {
+          let ids = (call.arguments as? [String: Any])?["ids"] as? [String] ?? []
+          DispatchQueue.global(qos: .utility).async {
+            let heads = MediaSizeResolver.heads(ids)
+            DispatchQueue.main.async { result(heads) }
+          }
+          return
+        }
         guard call.method == "getSizes" else {
           result(FlutterMethodNotImplemented)
           return
@@ -1474,6 +1482,37 @@ private enum ImageProbeNative {
 /// requesting the data just to measure its length. Kept inline in this file so
 /// no extra source needs registering in the Xcode target.
 private enum MediaSizeResolver {
+  /// The first 256 bytes of each photo's own file, without the rest and never
+  /// from iCloud; one that cannot be read is left out.
+  static func heads(_ ids: [String]) -> [String: FlutterStandardTypedData] {
+    var out = [String: FlutterStandardTypedData]()
+    let options = PHAssetResourceRequestOptions()
+    options.isNetworkAccessAllowed = false
+    let manager = PHAssetResourceManager.default()
+    PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { asset, _, _ in
+      guard let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.type == .photo })
+      else { return }
+      let lock = NSLock()
+      var head = Data()
+      let done = DispatchSemaphore(value: 0)
+      let request = manager.requestData(for: resource, options: options) { chunk in
+        lock.lock()
+        defer { lock.unlock() }
+        guard head.count < 256 else { return }
+        head.append(chunk.prefix(256 - head.count))
+        if head.count >= 256 { done.signal() }
+      } completionHandler: { _ in
+        done.signal()
+      }
+      _ = done.wait(timeout: .now() + 5)
+      manager.cancelDataRequest(request)
+      lock.lock()
+      defer { lock.unlock() }
+      if !head.isEmpty { out[asset.localIdentifier] = FlutterStandardTypedData(bytes: Data(head)) }
+    }
+    return out
+  }
+
   static func resolve(_ ids: [String]) -> [String: Int] {
     var out = [String: Int]()
     if ids.isEmpty { return out }
@@ -2989,18 +3028,31 @@ private enum OriginalReplacerNative {
       if index != NSNotFound { places.append((album, index)) }
     }
 
+    // A moving AVIF is refused as data (3302) and taken from a file (ANIM-02).
+    var sequence: URL?
+    if bytes.count >= 12, bytes.subdata(in: 4..<12) == Data("ftypavis".utf8) {
+      let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("hayn-bake-\(UUID().uuidString).avif")
+      do { try bytes.write(to: url) } catch { return refuse("sequence not written") }
+      sequence = url
+    }
     var placeholder: PHObjectPlaceholder?
     PHPhotoLibrary.shared().performChanges({
       let req = PHAssetCreationRequest.forAsset()
       let opts = PHAssetResourceCreationOptions()
       opts.originalFilename = filename
-      req.addResource(with: .photo, data: bytes, options: opts)
+      if let sequence {
+        req.addResource(with: .photo, fileURL: sequence, options: opts)
+      } else {
+        req.addResource(with: .photo, data: bytes, options: opts)
+      }
       req.creationDate = original.creationDate
       if keepLocation { req.location = original.location }
       req.isFavorite = original.isFavorite
       req.isHidden = original.isHidden
       placeholder = req.placeholderForCreatedAsset
     }) { ok, err in
+      if let sequence { try? FileManager.default.removeItem(at: sequence) }
       if let err = err as NSError?, err.domain == PHPhotosErrorDomain,
          err.code == PHPhotosError.userCancelled.rawValue {
         return completion(["status": "denied"])

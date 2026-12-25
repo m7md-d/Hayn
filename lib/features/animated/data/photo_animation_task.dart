@@ -916,7 +916,6 @@ Duration? encodeRemaining(Duration elapsed, double from, double done) =>
 /// reports (0–1), placed between [from] and .95, with the time left
 /// ([encodeRemaining]), then hands its result to [onDone]. An encoder failure
 /// is rethrown after the last progress. [clock] is for tests.
-@visibleForTesting
 Stream<TaskProgress> trackEncode<T>(
   Future<T> Function(void Function(double done) report) encode, {
   required double from,

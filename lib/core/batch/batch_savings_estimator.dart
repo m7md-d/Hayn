@@ -80,7 +80,12 @@ abstract final class BatchSavingsEstimator {
     required DefaultFormat format,
     required int quality,
   }) {
-    if (facts.isEmpty) return BatchSavingsEstimate.empty;
+    // One GIF opens its own screen, which keeps it a GIF unless told
+    // otherwise: nothing to promise (AUD-56).
+    if (facts.isEmpty ||
+        facts.length == 1 && facts.single.family == SourceFamily.gif) {
+      return BatchSavingsEstimate.empty;
+    }
 
     var totalOriginal = 0;
     var totalOutput = 0;

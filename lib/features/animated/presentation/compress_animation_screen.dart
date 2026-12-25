@@ -12,12 +12,11 @@ import '../../../core/isolates/task_runner.dart';
 import '../../../shared/file_size.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../image_ops/data/image_probe.dart';
-import '../../library/presentation/widgets/animated_asset_image.dart';
 import '../../settings/providers/advanced_preferences.dart';
 import '../data/image_sequence.dart';
 import '../data/photo_animation.dart';
 import '../data/photo_animation_task.dart';
-import 'animation_comparison_player.dart';
+import 'animation_comparison.dart';
 
 class CompressAnimationScreen extends ConsumerStatefulWidget {
   const CompressAnimationScreen({
@@ -34,9 +33,7 @@ class CompressAnimationScreen extends ConsumerStatefulWidget {
       _CompressAnimationState();
 }
 
-class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
-    with TickerProviderStateMixin {
-  late final ImageProvider? _original = animatedAssetImage(widget.bytes);
+class _CompressAnimationState extends ConsumerState<CompressAnimationScreen> {
   late PhotoFormat _format = switch (ImageProbe.sniff(widget.bytes)) {
     SniffedFormat.avif => PhotoFormat.avif,
     SniffedFormat.gif => PhotoFormat.gif,
@@ -47,19 +44,7 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
   Size? _sourceSize;
   bool _zoomLocked = false;
   bool _failed = false;
-  bool _previewReady = false;
-  int _generation = 0;
-  Timer? _debounce;
-  PhotoAnimationTask? _previewTask;
-  AnimationComparisonPlayer? _player;
   int? _previewSize;
-
-  /// AVIF frames encoded, 0–1, and the time left at the rate since the
-  /// first one (ANIM-11). Null until DarkLib reports.
-  double? _encoded;
-  Duration? _remaining;
-  (Duration, double)? _firstEncoded;
-  final Stopwatch _clock = Stopwatch()..start();
 
   @override
   void initState() {
@@ -72,7 +57,6 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
       final size = await animationDimensions(widget.bytes);
       if (!mounted) return;
       setState(() => _sourceSize = size);
-      _refresh();
     } catch (_) {
       MediaDiagnostics.record(
         MediaBackend.imageEncoder,
@@ -91,83 +75,19 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
     smallAvif: ref.read(advancedSettingsProvider).smallAvif,
   );
 
-  void _refresh([VoidCallback? change]) {
-    final generation = ++_generation;
-    _debounce?.cancel();
-    final previous = _previewTask;
-    if (previous != null) unawaited(previous.cancel());
-    _retire(_player);
-    setState(() {
-      change?.call();
-      _failed = _sourceSize == null && _failed;
-      _previewReady = false;
-      _player = null;
-      _previewSize = null;
-      _encoded = null;
-      _remaining = null;
-      _firstEncoded = null;
-    });
-    final size = _sourceSize;
-    if (size == null) return;
-    _debounce = Timer(const Duration(milliseconds: 250), () async {
-      final task = _previewTask = _request()
-        ..onEncodeProgress = (done) => _onEncoded(generation, done);
-      try {
-        final preview = await task.preview(widget.bytes, size);
-        bool stale() => !mounted || generation != _generation;
-        if (stale()) return;
-        // Both files decoded whole, then one clock for both (ANIM-10).
-        final player = await AnimationComparisonPlayer.prepare(
-          widget.bytes,
-          preview,
-          cancelled: stale,
-        );
-        if (stale()) {
-          player.dispose();
-          return;
-        }
-        // Keep the comparison widget mounted, including its zoom and divider.
-        setState(() {
-          _player = player;
-          _previewSize = preview.lengthInBytes;
-          _previewReady = true;
-        });
-        player.play(this);
-      } catch (_) {
-        if (mounted && generation == _generation) {
-          MediaDiagnostics.record(
-            MediaBackend.imageEncoder,
-            MediaOperation.encode,
-            MediaDiagnosticCode.exception,
-          );
-          setState(() => _failed = true);
-        }
-      } finally {
-        if (identical(_previewTask, task)) _previewTask = null;
-      }
-    });
-  }
-
-  void _onEncoded(int generation, double done) {
-    if (!mounted || generation != _generation) return;
-    final now = _clock.elapsed;
-    final first = _firstEncoded ??= (now, done);
-    final (since, from) = first;
-    setState(() {
-      _encoded = done;
-      _remaining = encodeRemaining(now - since, from, done);
-    });
-  }
+  /// Applies [change] to the settings: the size shown was not theirs.
+  void _change(VoidCallback change) => setState(() {
+    change();
+    _previewSize = null;
+  });
 
   @override
   void dispose() {
-    _debounce?.cancel();
-    unawaited(_previewTask?.cancel());
-    // The sides unmounted first and let go of their handles: this frees the
-    // frames, and only then does the save reach the memory gate.
-    _player?.dispose();
+    // The comparison went first and freed its frames: only then does the
+    // save reach the memory gate.
     if (_pendingSave case (final runner, final task)) {
-      unawaited(runner.enqueue(task));
+      // After this frame: no provider may change while the tree is torn down.
+      scheduleMicrotask(() => unawaited(runner.enqueue(task)));
     }
     super.dispose();
   }
@@ -182,26 +102,10 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
     Navigator.pop(context);
   }
 
-  /// Disposed once the frame that still paints it has passed.
-  void _retire(AnimationComparisonPlayer? player) {
-    if (player == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) => player.dispose());
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final player = _player;
     final sourceSize = _sourceSize;
-    Widget image(ImageProvider provider) => Image(
-      image: provider,
-      width: double.infinity,
-      height: double.infinity,
-      fit: BoxFit.contain,
-      gaplessPlayback: true,
-      errorBuilder: (_, __, ___) => Text(l.compressPreviewFailed),
-    );
-    final remaining = _remaining;
     return HaynScaffold(
       appBar: HaynModalAppBar(
         title: l.compressTitle,
@@ -214,29 +118,15 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
         children: [
           AspectRatio(
             aspectRatio: 4 / 3,
-            child: HaynComparisonViewer(
-              beforeLabel: l.compressOriginalLabel,
-              afterLabel: l.compressPreviewLabel,
-              before: player != null
-                  ? AnimationComparisonSide(player: player, after: false)
-                  : switch (_original) {
-                      final ImageProvider source => image(source),
-                      _ => const SizedBox.shrink(),
-                    },
-              after: player == null
-                  ? const SizedBox.shrink()
-                  : AnimationComparisonSide(player: player, after: true),
-              statusLabel: _failed
-                  ? l.compressPreviewFailed
-                  : _previewReady
-                  ? null
-                  : remaining != null
-                  ? l.audioRemainingSeconds(
-                      (remaining.inMilliseconds / 1000).ceil(),
-                    )
-                  : l.compressComputing,
-              statusLoading: !_failed && !_previewReady,
-              statusProgress: _failed || _previewReady ? null : _encoded,
+            child: AnimationComparison(
+              assetId: widget.assetId,
+              bytes: widget.bytes,
+              sourceSize: sourceSize,
+              format: _format,
+              maxEdge: _edge,
+              quality: _quality.round(),
+              failed: _failed,
+              onEncoded: (bytes) => setState(() => _previewSize = bytes),
               onZoomStateChanged: (locked) =>
                   setState(() => _zoomLocked = locked),
             ),
@@ -278,7 +168,7 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
                   ),
                   selected: format == _format,
                   onSelected: (_) {
-                    if (format != _format) _refresh(() => _format = format);
+                    if (format != _format) _change(() => _format = format);
                   },
                 ),
             ],
@@ -293,7 +183,7 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
                   label: Text(l.stillOriginalSize),
                   selected: _edge == null,
                   onSelected: (_) {
-                    if (_edge != null) _refresh(() => _edge = null);
+                    if (_edge != null) _change(() => _edge = null);
                   },
                 ),
                 for (final edge in [360, 480, 720, 1080, 1440, 2160])
@@ -305,7 +195,7 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
                       ),
                       selected: edge == _edge,
                       onSelected: (_) {
-                        if (_edge != edge) _refresh(() => _edge = edge);
+                        if (_edge != edge) _change(() => _edge = edge);
                       },
                     ),
               ],
@@ -322,7 +212,7 @@ class _CompressAnimationState extends ConsumerState<CompressAnimationScreen>
               max: 100,
               label: l.compressQuality,
               valueLabel: '${_quality.round()}%',
-              onChanged: (value) => _refresh(() => _quality = value),
+              onChanged: (value) => _change(() => _quality = value),
             ),
           if (_format == PhotoFormat.gif) Text(l.photoGifStep),
         ],

@@ -331,6 +331,13 @@ class MainActivity : FlutterActivity() {
                             mainHandler.post { result.success(sizes) }
                         }
                     }
+                    "getHeads" -> {
+                        val ids = call.argument<List<String>>("ids").orEmpty()
+                        sizeExecutor.execute {
+                            val heads = readHeads(ids)
+                            mainHandler.post { result.success(heads) }
+                        }
+                    }
                     // Bytes the app may write on the shared storage the
                     // gallery lives on (docs/36: a batch pauses when it runs
                     // out).
@@ -715,6 +722,28 @@ class MainActivity : FlutterActivity() {
                     if (size > 0) {
                         out[cursor.getLong(idCol).toString()] = size
                     }
+                }
+            }
+        }
+        return out
+    }
+
+    /** The first 256 bytes of each photo; an unreadable one is left out. */
+    private fun readHeads(ids: List<String>): Map<String, ByteArray> {
+        val out = HashMap<String, ByteArray>()
+        val files = MediaStore.Files.getContentUri("external")
+        for (id in ids) {
+            val uri = android.content.ContentUris.withAppendedId(files, id.toLongOrNull() ?: continue)
+            runCatching {
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    val head = ByteArray(256)
+                    var read = 0
+                    while (read < head.size) {
+                        val n = stream.read(head, read, head.size - read)
+                        if (n < 0) break
+                        read += n
+                    }
+                    out[id] = head.copyOf(read)
                 }
             }
         }

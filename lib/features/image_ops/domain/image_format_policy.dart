@@ -87,6 +87,18 @@ abstract final class ImageFormatPolicy {
     };
   }
 
+  /// Whether [format] keeps a moving image's motion. A selection with one is
+  /// offered these alone (user decision 2026-12-25, AUD-57).
+  static bool keepsMotion(DefaultFormat format) =>
+      format == DefaultFormat.auto ||
+      format == DefaultFormat.webp ||
+      format == DefaultFormat.avif;
+
+  /// What a moving image is written as for the batch's [choice]. Auto is
+  /// WebP: Android's galleries play it, and show an AVIF's first frame only.
+  static DefaultFormat movingTarget(DefaultFormat choice) =>
+      choice == DefaultFormat.avif ? DefaultFormat.avif : DefaultFormat.webp;
+
   /// Whether [format] (resolved) is offered at 10 bits: AVIF always
   /// (DarkLib), HEIC where its encoder writes it (IMG-23).
   static bool offersTenBit(DefaultFormat format, FormatCapabilities caps) =>

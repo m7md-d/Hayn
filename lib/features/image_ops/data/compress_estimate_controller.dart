@@ -37,26 +37,40 @@ class CompressEstimateController {
 
   /// Compute the estimate. [anchorId]/[anchorRealBytes]/[anchorMs] are the real
   /// result of compressing the active preview image (when available) — used to
-  /// calibrate the whole-batch prior + derive the ETA. With no anchor it returns
+  /// calibrate the whole-batch prior + derive the ETA. [moving] are the ids
+  /// known to move. With no anchor it returns
   /// the instant prior. Never encodes; never throws.
   Future<EstimateResult> estimate({
     required List<String> ids,
     required DefaultFormat target,
     required int quality,
     double scale = 1,
+    Set<String> moving = const {},
     String? anchorId,
     int? anchorRealBytes,
     double? anchorMs,
   }) async {
-    final facts = await ref
+    final all = await ref
         .read(mediaIndexDatabaseProvider)
         .estimateFactsFor(ids);
-    if (facts.isEmpty) {
+    if (all.isEmpty) {
       return const EstimateResult(
         size: SizeEstimate(low: 0, expected: 0, high: 0, confidence: 0),
         refining: false,
       );
     }
+
+    // The model reads a moving WebP or AVIF as a still: they are counted at
+    // their own size instead (AUD-57).
+    final facts = [
+      for (final f in all)
+        if (!moving.contains(f.id) ||
+            _family(f.mimeType, f.title) == SourceFamily.gif)
+          f,
+    ];
+    final kept =
+        all.fold<int>(0, (sum, f) => sum + f.sizeBytes) -
+        facts.fold<int>(0, (sum, f) => sum + f.sizeBytes);
 
     final items = [
       for (final f in facts)
@@ -64,7 +78,7 @@ class CompressEstimateController {
           // A smaller photo is encoded as one that was always that size.
           pixels: (f.width * f.height * scale * scale).round(),
           sourceBytes: (f.sizeBytes * scale * scale).round(),
-          family: SourceFamilyFromMime.of(f.mimeType, ext: _ext(f.title)),
+          family: _family(f.mimeType, f.title),
         ),
     ];
 
@@ -102,8 +116,20 @@ class CompressEstimateController {
       }
     }
 
-    return EstimateResult(size: size, refining: false, etaSeconds: eta);
+    return EstimateResult(
+      size: SizeEstimate(
+        low: size.low + kept,
+        expected: size.expected + kept,
+        high: size.high + kept,
+        confidence: size.confidence,
+      ),
+      refining: false,
+      etaSeconds: eta,
+    );
   }
+
+  static SourceFamily _family(String? mime, String? title) =>
+      SourceFamilyFromMime.of(mime, ext: _ext(title));
 
   static String _ext(String? title) {
     final t = title ?? '';

@@ -31,6 +31,22 @@ abstract final class MediaSizeChannel {
     }
   }
 
+  /// The first bytes of each photo's file, without reading the rest: enough
+  /// to tell a moving one. An id the platform could not read is left out.
+  static Future<Map<String, Uint8List>> getHeads(List<String> ids) async {
+    if (ids.isEmpty) return const {};
+    try {
+      return await channel.invokeMapMethod<String, Uint8List>('getHeads', {
+            'ids': ids,
+          }) ??
+          const {};
+    } on MissingPluginException {
+      return const {};
+    } on PlatformException {
+      return const {};
+    }
+  }
+
   /// Returns `id → byteSize` for the ids the platform could resolve cheaply.
   static Future<Map<String, int>> getSizes(List<String> ids) async {
     if (ids.isEmpty) return const {};

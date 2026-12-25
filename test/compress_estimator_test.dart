@@ -15,6 +15,7 @@ const _familyFactor = <SourceFamily, double>{
   SourceFamily.avif: 1.5,
   SourceFamily.webp: 2.6,
   SourceFamily.png: 11.0,
+  SourceFamily.gif: 3.0,
   SourceFamily.other: 3.0,
 };
 
@@ -482,6 +483,7 @@ void main() {
     test('maps mime types + extensions', () {
       expect(SourceFamilyFromMime.of('image/jpeg'), SourceFamily.jpeg);
       expect(SourceFamilyFromMime.of('image/png'), SourceFamily.png);
+      expect(SourceFamilyFromMime.of('image/gif'), SourceFamily.gif);
       expect(SourceFamilyFromMime.of('image/heic'), SourceFamily.heif);
       expect(SourceFamilyFromMime.of('image/avif'), SourceFamily.avif);
       expect(SourceFamilyFromMime.of(null, ext: 'webp'), SourceFamily.webp);

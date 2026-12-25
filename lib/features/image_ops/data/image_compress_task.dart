@@ -17,6 +17,8 @@ import '../../trash/data/trash_repository.dart';
 import '../domain/image_format_policy.dart';
 import 'gallery_saver.dart';
 import '../../animated/data/image_sequence.dart';
+import '../../animated/data/photo_animation.dart' show PhotoFormat;
+import '../../animated/data/photo_animation_task.dart';
 import 'image_encoder.dart';
 import 'image_probe.dart';
 import 'in_place_replacer.dart';
@@ -35,7 +37,8 @@ import 'current_asset_bytes.dart';
 // (docs/03-FORMATS.md, transparency-safe) → encode (with the encoder's own
 // alpha-safe fallback) → save a NEW asset to the gallery, the original
 // untouched; or, with [replaceOriginal], put the smaller encode in the
-// original's place (OriginalReplacement, EDIT-15). Heavy work (decode/encode) happens in native/FFI off the main
+// original's place (OriginalReplacement, EDIT-15). A moving image is encoded
+// whole by PhotoAnimationTask, as its own screen does (AUD-57). Heavy work (decode/encode) happens in native/FFI off the main
 // isolate, so the async loop here never blocks the UI.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -48,6 +51,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
     this.keepOriginalTime = false,
     this.bitDepth = 0,
     this.scale = 1,
+    this.smallAvif = 0,
     this.precomputedId,
     this._precomputed,
     FormatCapabilities? caps,
@@ -79,6 +83,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
       bitDepth: data['bitDepth']! as int,
       // Absent from a journal written before the choice existed.
       scale: (data['scale'] as num?)?.toDouble() ?? 1,
+      smallAvif: data['smallAvif'] as int? ?? 0,
       replaceOriginal: data['replaceOriginal']! as bool,
       trash: trash,
       encode: encode,
@@ -130,6 +135,9 @@ class ImageCompressTask extends MediaTask with BatchCursor {
 
   /// The share of each photo's own sides to write (IMG-78); 1 keeps them.
   final double scale;
+
+  /// For moving images written as AVIF: PhotoAnimationTask.smallAvif.
+  final int smallAvif;
 
   /// Release iOS's tmp-exported originals every this many images (memory).
   static const int _cacheClearEvery = 12;
@@ -189,6 +197,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
     'keepOriginalTime': keepOriginalTime,
     'bitDepth': bitDepth,
     'scale': scale,
+    'smallAvif': smallAvif,
     'replaceOriginal': replaceOriginal,
     ...cursorJournal(),
     'deletedBytes': _deletedBytes,
@@ -216,6 +225,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
           keepOriginalTime: keepOriginalTime,
           bitDepth: bitDepth,
           scale: scale,
+          smallAvif: smallAvif,
           caps: _caps,
           replaceOriginal: replaceOriginal,
           trash: _trash,
@@ -224,6 +234,9 @@ class ImageCompressTask extends MediaTask with BatchCursor {
   // The encode's place in the heavy-work gate: a cancel withdraws it if it
   // has not started (RUN-02), instead of letting it run to be dropped.
   HeavyWorkTicket? _ticket;
+
+  /// The moving image being encoded, for a cancel to stop.
+  PhotoAnimationTask? _moving;
 
   @override
   Stream<TaskEvent> run() async* {
@@ -290,10 +303,6 @@ class ImageCompressTask extends MediaTask with BatchCursor {
           await skipUnread(assetId);
           continue;
         }
-        if (await isAnimatedImage(src)) {
-          skipFailed(assetId);
-          continue;
-        }
         if (!await replacing.eligible(assetId, src)) {
           // A Live / Motion Photo stays as it is: nothing to do for it.
           batchSaved++;
@@ -306,6 +315,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
       // load + probe + encode. The reuse path skips `originBytes` when not
       // replacing, so it neither re-exports the original nor encodes again.
       EncodedImage? encoded;
+      var moving = false;
       final reuse = _precomputed;
       if (reuse != null && assetId == precomputedId) {
         encoded = reuse;
@@ -317,10 +327,35 @@ class ImageCompressTask extends MediaTask with BatchCursor {
           await skipUnread(assetId);
           continue;
         }
+        moving = await isAnimatedImage(src);
         final encode = _encode;
         if (encode != null) {
           encoded = await encode(src);
-        } else if (!await isAnimatedImage(src)) {
+        } else if (moving) {
+          final source = src;
+          EncodedImage? made;
+          try {
+            // AVIF reports its frames: the bar moves within the image's share.
+            await for (final p in trackEncode<EncodedImage>(
+              (report) => _encodeMoving(assetId, source, report),
+              from: 0,
+              onDone: (result) => made = result,
+            )) {
+              yield TaskProgress(
+                progress: (batchNext + p.progress) / total,
+                phase: '$batchNext/$total',
+              );
+            }
+          } catch (_) {
+            if (_cancelled) return;
+            MediaDiagnostics.record(
+              MediaBackend.taskRunner,
+              MediaOperation.encode,
+              MediaDiagnosticCode.exception,
+            );
+          }
+          encoded = made;
+        } else {
           final facts = await SourceInspector.inspect(src);
           // A giant image gets JPEG or HEIC whatever the batch's format
           // (RUN-01), by the size it is written at.
@@ -388,6 +423,8 @@ class ImageCompressTask extends MediaTask with BatchCursor {
             filename: await outputFilename(entity, encoded.extension),
             keepMetadata: keepMetadata,
             scale: scale,
+            // A moving image's encode has no EXIF of its own.
+            forceCarryDate: moving,
             cancelled: () => _cancelled,
           );
           switch (outcome) {
@@ -470,6 +507,31 @@ class ImageCompressTask extends MediaTask with BatchCursor {
     yield const TaskSucceeded();
   }
 
+  /// [source], a moving image, encoded with every frame.
+  Future<EncodedImage> _encodeMoving(
+    String assetId,
+    Uint8List source,
+    void Function(double done) report,
+  ) async {
+    final target = ImageFormatPolicy.movingTarget(format);
+    final size = await animationDimensions(source);
+    final task = _moving = PhotoAnimationTask.recompress(
+      sourceAssetId: assetId,
+      format: target == DefaultFormat.avif
+          ? PhotoFormat.avif
+          : PhotoFormat.webp,
+      maxEdge: scaledEdge(size, scale),
+      quality: quality,
+      smallAvif: smallAvif,
+    )..onEncodeProgress = report;
+    try {
+      if (_cancelled) throw HeavyWorkWithdrawn();
+      return EncodedImage(await task.preview(source, size), target);
+    } finally {
+      _moving = null;
+    }
+  }
+
   /// The photo's current bytes, or null when they cannot be read (iOS throws
   /// for a photo deleted since it was listed).
   static Future<Uint8List?> _read(AssetEntity entity) async {
@@ -496,6 +558,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
   Future<void> cancel() async {
     _cancelled = true;
     _ticket?.withdraw();
+    await _moving?.cancel();
   }
 
   /// iOS: the replaced originals go in one deletion here, however the batch
