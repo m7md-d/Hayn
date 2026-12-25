@@ -214,9 +214,7 @@ void main() {
       messenger.setMockMethodCallHandler(
         photos,
         (call) async => call.method == 'fetchEntityProperties'
-            ? {
-                'data': {'id': 'copy', 'type': 1, 'width': 10, 'height': 10},
-              }
+            ? {'id': 'copy', 'type': 1, 'width': 10, 'height': 10}
             : null,
       );
       addTearDown(() => messenger.setMockMethodCallHandler(photos, null));

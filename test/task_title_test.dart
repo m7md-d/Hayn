@@ -87,6 +87,9 @@ void main() {
   });
 
   test('video tasks count videos (UI-24)', () {
+    // As the batch screen says it (AUD-30).
+    expect(l.taskVideoItemsCount(5), '5 فيديوهات');
+    expect(l.taskVideoItemsCount(20), '20 فيديو');
     final video = l.taskVideoItemsCount(1);
     expect(RemoveAudioTask(assetId: 'a').itemCountLabel(l), video);
     expect(

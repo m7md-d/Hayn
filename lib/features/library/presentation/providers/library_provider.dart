@@ -327,7 +327,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
         unawaited(ingestNewAssets(fresh));
       }
     });
-    return const LibraryState();
+    // Loading until [init] answers: the first frame comes before it, and must
+    // not say the library is empty (AUD-30).
+    return const LibraryState(isLoading: true);
   }
 
   bool _changeListening = false;

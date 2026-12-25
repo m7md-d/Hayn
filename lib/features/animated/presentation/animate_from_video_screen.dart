@@ -8,6 +8,7 @@ import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../core/isolates/task_runner.dart';
+import '../../../shared/file_size.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
 import '../../video_ops/data/animate_gif_task.dart';
@@ -84,10 +85,7 @@ class _AnimateFromVideoScreenState
       _AnimFormat.gif => 1.4,
     };
     final bytes = (pixels * _fps * dur * 0.0005 * formatFactor).round();
-    if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(0)} KB';
-    }
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    return formatFileSize(bytes);
   }
 
   void _export() {

@@ -215,9 +215,9 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
   }
 
   Future<void> deleteIds(Iterable<String> ids) async {
-    final list = ids.toList();
-    if (list.isEmpty) return;
-    await (delete(mediaAssets)..where((t) => t.id.isIn(list))).go();
+    for (final chunk in _chunks(ids)) {
+      await (delete(mediaAssets)..where((t) => t.id.isIn(chunk))).go();
+    }
   }
 
   Future<void> clearAll() => delete(mediaAssets).go();
@@ -294,16 +294,31 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
     return out;
   }
 
+  /// The most ids one statement takes: SQLite refuses more than 32,766
+  /// variables, which selecting all of a larger library passed (AUD-55).
+  static const _maxIds = 30000;
+
+  static Iterable<List<String>> _chunks(Iterable<String> ids) sync* {
+    final list = ids.toList();
+    for (var i = 0; i < list.length; i += _maxIds) {
+      yield list.sublist(i, math.min(i + _maxIds, list.length));
+    }
+  }
+
+  Future<List<MediaAsset>> _sizedRows(List<String> ids) async => [
+    for (final chunk in _chunks(ids))
+      ...await (select(mediaAssets)
+            ..where((t) => t.id.isIn(chunk) & t.sizeBytes.isBiggerThanValue(0)))
+          .get(),
+  ];
+
   /// Size + pixel dimensions for the given ids (only rows with a known, real
   /// size). Feeds the savings estimator so it can model output from dimensions
   /// across the WHOLE selection, not just the loaded pages.
   Future<List<({int sizeBytes, int width, int height})>> factsFor(
     List<String> ids,
   ) async {
-    if (ids.isEmpty) return const [];
-    final q = select(mediaAssets)
-      ..where((t) => t.id.isIn(ids) & t.sizeBytes.isBiggerThanValue(0));
-    final rows = await q.get();
+    final rows = await _sizedRows(ids);
     return [
       for (final r in rows)
         (sizeBytes: r.sizeBytes!, width: r.width, height: r.height),
@@ -325,10 +340,7 @@ class MediaIndexDatabase extends _$MediaIndexDatabase {
     >
   >
   estimateFactsFor(List<String> ids) async {
-    if (ids.isEmpty) return const [];
-    final q = select(mediaAssets)
-      ..where((t) => t.id.isIn(ids) & t.sizeBytes.isBiggerThanValue(0));
-    final rows = await q.get();
+    final rows = await _sizedRows(ids);
     return [
       for (final r in rows)
         (

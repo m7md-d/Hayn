@@ -243,6 +243,10 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
   Future<BatchSavingsEstimate>? _future;
   int? _lastKey;
 
+  // Kept while selecting, so a tap reads its own photo and not the whole
+  // selection again (AUD-52).
+  final _facts = <String, AssetSizeFacts>{};
+
   Future<BatchSavingsEstimate> _estimate(
     List<String> ids,
     DefaultFormat format,
@@ -251,21 +255,21 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
     // Mime-aware facts from the index, so the chip classifies each source the
     // SAME way the compress screen does — spanning the WHOLE selection (even
     // select-all over thousands), not just the loaded grid pages.
-    final rows = await ref
-        .read(mediaIndexDatabaseProvider)
-        .estimateFactsFor(ids);
-    final facts = [
-      for (final r in rows)
-        BatchSavingsEstimator.factsFrom(
-          sizeBytes: r.sizeBytes,
-          width: r.width,
-          height: r.height,
-          mimeType: r.mimeType,
-          title: r.title,
-        ),
-    ];
+    final rows = await ref.read(mediaIndexDatabaseProvider).estimateFactsFor([
+      for (final id in ids)
+        if (!_facts.containsKey(id)) id,
+    ]);
+    for (final r in rows) {
+      _facts[r.id] = BatchSavingsEstimator.factsFrom(
+        sizeBytes: r.sizeBytes,
+        width: r.width,
+        height: r.height,
+        mimeType: r.mimeType,
+        title: r.title,
+      );
+    }
     return BatchSavingsEstimator.estimate(
-      facts: facts,
+      facts: [for (final id in ids) ?_facts[id]],
       format: format,
       quality: quality,
     );

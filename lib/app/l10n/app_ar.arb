@@ -584,7 +584,7 @@
   "videoPlaybackDecodeFailed": "تعذّر على مشغّل الجهاز فتح ملف الفيديو.",
   "videoTrimOrCropFailed": "تعذّر تطبيق القص على هذا الفيديو بالإعدادات المحددة.",
   "videoEncodingFailed": "تعذّر على مرمّز الجهاز إنتاج الفيديو بإعدادات الضغط المختارة.",
-  "taskVideoItemsCount": "{count,plural, =1{فيديو واحد} =2{فيديوهان} other{{count} فيديو}}",
+  "taskVideoItemsCount": "{count,plural, =1{فيديو واحد} =2{فيديوهان} few{{count} فيديوهات} other{{count} فيديو}}",
   "taskVideoSource": "الفيديو المصدر",
   "taskVideoTarget": "الإعدادات المستهدفة",
   "taskVideoOutput": "الملف الناتج",

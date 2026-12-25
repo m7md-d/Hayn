@@ -1688,6 +1688,7 @@ class AppLocalizationsAr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count فيديو',
+      few: '$count فيديوهات',
       two: 'فيديوهان',
       one: 'فيديو واحد',
     );

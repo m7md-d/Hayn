@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
+import '../../../../shared/file_size.dart';
 import '../../../../shared/widgets/widgets.dart';
 import '../../data/compress_estimate_controller.dart';
 
@@ -83,7 +84,7 @@ class CompressEstimateCard extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            _bytes(originalBytes),
+                            formatFileSize(originalBytes),
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: hc.text3,
@@ -103,7 +104,7 @@ class CompressEstimateCard extends StatelessWidget {
                         const SizedBox(width: AppSpacing.s2),
                         Flexible(
                           child: Text(
-                            loading ? '…' : _bytes(expected),
+                            loading ? '…' : formatFileSize(expected),
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleLarge?.copyWith(
                               color: grew ? hc.warningColor : hc.successColor,
@@ -118,7 +119,7 @@ class CompressEstimateCard extends StatelessWidget {
                     if (!loading && est.high > est.low) ...[
                       const SizedBox(height: 2),
                       Text(
-                        '${_bytes(est.low)} – ${_bytes(est.high)}',
+                        '${formatFileSize(est.low)} – ${formatFileSize(est.high)}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: hc.text3,
                           fontFeatures: const [FontFeature.tabularFigures()],
@@ -148,15 +149,6 @@ class CompressEstimateCard extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static String _bytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
   static String _clock(double secs) {

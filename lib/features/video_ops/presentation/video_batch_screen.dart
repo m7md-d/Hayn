@@ -285,84 +285,92 @@ class _VideoBatchScreenState extends ConsumerState<VideoBatchScreen> {
             ),
           ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.s4,
-                0,
-                AppSpacing.s4,
-                AppSpacing.s4,
-              ),
-              children: [
-                _VideoList(
-                  children: [
-                    for (final id in _ids)
-                      _VideoRow(
-                        key: ValueKey(id),
-                        id: id,
-                        estimate: _estimates[id],
-                        chosen: _marks[_tab]!.contains(id),
-                        // A music choice kept under a removed sound.
-                        covered:
-                            _tab == VideoBatchTool.removeMusic &&
-                            _marks[_tab]!.contains(id) &&
-                            _removesSound(id),
-                        compress: _compresses(id),
-                        removeMusic: _removesMusic(id),
-                        removeSound: _removesSound(id),
-                        outcome: _compresses(id) ? _outcome(id) : null,
-                        onToggle: () => _toggle(id),
-                        onPlay: () => _play(id),
-                        onRemove: () => _remove(id),
-                      ),
-                    _AddRow(label: l.videoBatchAdd, onTap: _add),
-                  ],
-                ),
-                if (_tab == VideoBatchTool.compress) ...[
-                  const SizedBox(height: AppSpacing.s4),
-                  if (_codec != null && _codecs.length > 1) ...[
-                    _Label(l.compressFormat),
-                    HaynSegmentedPill<rust.VideoCodec>(
-                      value: _codec!,
-                      onChanged: (codec) => setState(() => _codec = codec),
-                      items: [
-                        for (final codec in _codecs)
-                          HaynSegmentItem(
-                            value: codec,
-                            label: codec == rust.VideoCodec.hevc
-                                ? 'HEVC'
-                                : 'H.264',
-                          ),
-                      ],
+            // Lazy: a selection can hold hundreds of videos, and each estimate
+            // and tap rebuilds what is shown (AUD-51).
+            child: CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s4,
+                  ),
+                  sliver: DecoratedSliver(
+                    decoration: BoxDecoration(
+                      color: hc.surface2,
+                      borderRadius: BorderRadius.circular(AppRadius.lg),
                     ),
-                    const SizedBox(height: AppSpacing.s4),
-                  ],
-                  _Label(l.compressQuality),
-                  Row(
+                    sliver: SliverList.builder(
+                      itemCount: _ids.length + 1,
+                      findChildIndexCallback: (key) {
+                        final i = _ids.indexOf((key as ValueKey<String>).value);
+                        return i < 0 ? null : i;
+                      },
+                      itemBuilder: (_, i) => i == _ids.length
+                          ? _AddRow(label: l.videoBatchAdd, onTap: _add)
+                          : _row(_ids[i]),
+                    ),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.s4,
+                    0,
+                    AppSpacing.s4,
+                    AppSpacing.s4,
+                  ),
+                  sliver: SliverList.list(
                     children: [
-                      for (final (i, quality)
-                          in videoBatchQualities.reversed.indexed) ...[
-                        if (i > 0) const SizedBox(width: AppSpacing.s2),
-                        Expanded(
-                          child: _QualityButton(
-                            label: switch (quality) {
-                              rust.VideoQuality.low => l.videoQualityLow,
-                              rust.VideoQuality.medium => l.videoQualityMedium,
-                              rust.VideoQuality.high => l.videoQualityHigh,
-                            },
-                            estimate: _sized && _read.any(_compresses)
-                                ? '≈ ${libraryBytesLabel(_totalAfter(quality))}'
-                                : null,
-                            selected: quality == _quality,
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              setState(() => _quality = quality);
-                            },
+                      if (_tab == VideoBatchTool.compress) ...[
+                        const SizedBox(height: AppSpacing.s4),
+                        if (_codec != null && _codecs.length > 1) ...[
+                          _Label(l.compressFormat),
+                          HaynSegmentedPill<rust.VideoCodec>(
+                            value: _codec!,
+                            onChanged: (codec) =>
+                                setState(() => _codec = codec),
+                            items: [
+                              for (final codec in _codecs)
+                                HaynSegmentItem(
+                                  value: codec,
+                                  label: codec == rust.VideoCodec.hevc
+                                      ? 'HEVC'
+                                      : 'H.264',
+                                ),
+                            ],
                           ),
+                          const SizedBox(height: AppSpacing.s4),
+                        ],
+                        _Label(l.compressQuality),
+                        Row(
+                          children: [
+                            for (final (i, quality)
+                                in videoBatchQualities.reversed.indexed) ...[
+                              if (i > 0) const SizedBox(width: AppSpacing.s2),
+                              Expanded(
+                                child: _QualityButton(
+                                  label: switch (quality) {
+                                    rust.VideoQuality.low => l.videoQualityLow,
+                                    rust.VideoQuality.medium =>
+                                      l.videoQualityMedium,
+                                    rust.VideoQuality.high =>
+                                      l.videoQualityHigh,
+                                  },
+                                  estimate: _sized && _read.any(_compresses)
+                                      ? '≈ ${libraryBytesLabel(_totalAfter(quality))}'
+                                      : null,
+                                  selected: quality == _quality,
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() => _quality = quality);
+                                  },
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ],
                     ],
                   ),
-                ],
+                ),
               ],
             ),
           ),
@@ -392,6 +400,25 @@ class _VideoBatchScreenState extends ConsumerState<VideoBatchScreen> {
       ),
     );
   }
+
+  Widget _row(String id) => _VideoRow(
+    key: ValueKey(id),
+    id: id,
+    estimate: _estimates[id],
+    chosen: _marks[_tab]!.contains(id),
+    // A music choice kept under a removed sound.
+    covered:
+        _tab == VideoBatchTool.removeMusic &&
+        _marks[_tab]!.contains(id) &&
+        _removesSound(id),
+    compress: _compresses(id),
+    removeMusic: _removesMusic(id),
+    removeSound: _removesSound(id),
+    outcome: _compresses(id) ? _outcome(id) : null,
+    onToggle: () => _toggle(id),
+    onPlay: () => _play(id),
+    onRemove: () => _remove(id),
+  );
 
   List<rust.VideoCodec> get _codecs => [
     for (final codec in rust.VideoCodec.values)
@@ -489,23 +516,6 @@ class _Tabs extends StatelessWidget {
       ),
     );
   }
-}
-
-class _VideoList extends StatelessWidget {
-  const _VideoList({required this.children});
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: context.hc.surface2,
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-    ),
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      child: Column(children: children),
-    ),
-  );
 }
 
 class _VideoRow extends StatelessWidget {
