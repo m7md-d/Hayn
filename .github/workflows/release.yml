@@ -35,7 +35,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.50.1 # same as ci.yml
+          flutter-version: 3.50.4 # same as ci.yml
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile

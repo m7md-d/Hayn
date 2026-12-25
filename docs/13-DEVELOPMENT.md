@@ -41,7 +41,7 @@ PATH="/Volumes/CUSU/Development/tools/cargo-expand-1.0.126/bin:$HOME/.cargo/bin:
 
 ## الأدوات المثبتة
 
-Flutter 3.50.1 / Dart 3.14.0 (منذ 2026-11-26، ومعه CI). Java هو Temurin 21 LTS. ثُبتت أدوات Android لسطر الأوامر وplatform-tools وAPI 36 وBuild Tools 35.0.0 وNDK 28.2.13676358 وCMake 3.22.1. قد تثبت Gradle منصات إضافية تطلبها plugins؛ يُسجل ذلك في سجل البناء الخارجي. لم تُثبت Android Studio أو emulator/system images.
+Flutter 3.50.4 / Dart 3.14.4 (منذ 2026-12-26، ومعه CI). Java هو Temurin 21 LTS. ثُبتت أدوات Android لسطر الأوامر وplatform-tools وAPI 36 وBuild Tools 35.0.0 وNDK 28.2.13676358 وCMake 3.22.1. قد تثبت Gradle منصات إضافية تطلبها plugins؛ يُسجل ذلك في سجل البناء الخارجي. لم تُثبت Android Studio أو emulator/system images.
 
 اختيرت الحزم بناءً على Flutter المثبت وAGP 8.11.1 في المشروع، لا بتنزيل كل إصدارات SDK. مرجع [توافق AGP 8.11](https://developer.android.com/build/releases/agp-8-11-0-release-notes)، و[تنزيل Android الرسمي](https://developer.android.com/studio)، و[Adoptium](https://adoptium.net/).
 

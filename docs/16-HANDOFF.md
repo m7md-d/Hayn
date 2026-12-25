@@ -470,7 +470,7 @@
 
 > الأوامر واحدة على الجهازين؛ تجهيز لينكس في [20-LINUX-WORKFLOW](20-LINUX-WORKFLOW.md). على الماك الأدوات على القرص الداخلي عبر `~/.config/hayn-development.zsh`، والمستودع في `~/Projects/Hayn`. مسارات `/Volumes/CUSU` في الوثائق الأقدم تاريخية ([13](13-DEVELOPMENT.md)).
 
-FFmpeg plugin **3.6.2**، وFRB runtime/codegen **2.12.0**، والحد الأدنى iOS **15**، وTemurin 21. على الماك Flutter **3.50.1** (2026-11-27).
+FFmpeg plugin **3.6.2**، وFRB runtime/codegen **2.12.0**، والحد الأدنى iOS **15**، وTemurin 21. على الماك Flutter **3.50.4** (2026-12-26).
 
 أوامر إعادة التحقق بعد كل دفعة، حسب ما لُمس (workflow.md):
 
