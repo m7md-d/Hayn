@@ -58,11 +58,19 @@ abstract final class AppTempCleanup {
   static Future<void> sweepOnLaunch({
     Future<Directory> Function()? tempDirProvider,
     Future<void> Function()? clearPhotoManagerCache,
+    @visibleForTesting bool? ios,
   }) async {
     try {
       final dir = await (tempDirProvider ?? temporaryDirectory)();
       await sweepTempDirectory(dir);
     } catch (_) {}
+
+    // The iOS side writes in tmp, which is not the directory above (AUD-19).
+    if (ios ?? Platform.isIOS) {
+      try {
+        await sweepTempDirectory(Directory.systemTemp);
+      } catch (_) {}
+    }
 
     try {
       await (clearPhotoManagerCache ??
@@ -156,6 +164,8 @@ abstract final class AppTempCleanup {
 
   static bool _isOwnedDirectory(String name) =>
       _ownedDirectoryNames.contains(name) ||
+      // The iOS file picker's copies: tmp/<bundle id>-Inbox.
+      name.endsWith('-Inbox') ||
       _ownedDirectoryPrefixes.any(name.startsWith);
 
   static bool _isOwnedFile(String name) =>

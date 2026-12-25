@@ -631,6 +631,29 @@ void main() {
     expect((await MetadataReader.read(plain))!.isEmpty, isTrue);
   });
 
+  // AUD-27: only EXIF and XMP counted, so a photo with a comment, IPTC or PNG
+  // text was "nothing to remove", though the strip removes them.
+  test('the strip preview sees all that the strip removes', () async {
+    Uint8List insert(Uint8List b, int at, List<int> part) =>
+        Uint8List.fromList([...b.take(at), ...part, ...b.skip(at)]);
+    List<int> segment(int marker, String payload) => [
+      0xFF, marker, 0, payload.length + 2, ...payload.codeUnits, //
+    ];
+    final jpeg = img.encodeJpg(img.Image(width: 8, height: 8));
+    expect((await MetadataReader.read(jpeg))!.isEmpty, isTrue);
+    for (final (marker, payload) in [
+      (0xFE, 'taken by someone'),
+      (0xED, 'Photoshop 3.0\u00008BIM\u0004\u0004\u0000\u0000someone'),
+    ]) {
+      final carrying = insert(jpeg, 2, segment(marker, payload));
+      expect((await MetadataReader.read(carrying))!.isEmpty, isFalse);
+    }
+    final text = img.Image(width: 4, height: 4)
+      ..textData = {'Author': 'someone'};
+    final png = img.encodePng(text);
+    expect((await MetadataReader.read(png))!.isEmpty, isFalse);
+  });
+
   // EDIT-11 / IMG-33 through the real bridge.
   test('capture date carried and dates stripped across the bridge', () async {
     final fixtures = '${Directory.current.path}/native/darklib/tests/fixtures';

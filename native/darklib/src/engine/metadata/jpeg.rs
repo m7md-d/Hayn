@@ -1,6 +1,7 @@
 //! Lossless JPEG metadata surgery.
 //!
-//! Drop APP1 EXIF, APP13 (IPTC/Photoshop) and COM; keep APP0 (JFIF), APP14
+//! Drop APP1 EXIF, APP13 (IPTC/Photoshop), APP11 JUMBF (Content Credentials,
+//! C2PA: Hayn AUD-28) and COM; keep APP0 (JFIF), APP14
 //! (Adobe: the colour transform the scan was coded with) and every coding
 //! segment. APP2 keeps the MPF index that locates an Ultra-HDR gain map, and
 //! ICC unless the policy strips colour. APP1 XMP is surgically filtered (not
@@ -13,7 +14,7 @@
 //! Removing segments moves everything after them, so the MPF entries are
 //! rewritten: the primary's size and each other image's offset (Hayn IMG-06).
 //! Any malformation, an MPF entry that no longer lands on an image, or a
-//! secondary image carrying EXIF/IPTC (which this cannot clean) is an error:
+//! secondary image carrying EXIF/IPTC/JUMBF (which this cannot clean) is an error:
 //! returning the input would hand back the private data as "clean".
 
 use super::{exif, xmp, IccPolicy, StripPolicy};
@@ -114,10 +115,10 @@ fn strip_bytes(b: &[u8], policy: StripPolicy) -> Option<Vec<u8>> {
             continue;
         }
 
-        // APP13 (ED) and COM (FE) always; APP2 ICC only when the policy strips
+        // APP13 (ED), JUMBF and COM (FE) always; APP2 ICC only when the policy strips
         // colour. The MPF index (also APP2) stays and is rewritten at the scan.
         let icc = marker == 0xE2 && payload.starts_with(b"ICC_PROFILE\0");
-        let drop = matches!(marker, 0xED | 0xFE) || (icc && strip_icc);
+        let drop = matches!(marker, 0xED | 0xFE) || is_jumbf(marker, payload) || (icc && strip_icc);
         if !drop {
             if marker == 0xE2 && payload.starts_with(b"MPF\0") {
                 if mpf.is_some() {
@@ -348,8 +349,15 @@ fn mpf_entries(b: &[u8]) -> Option<Vec<(usize, usize)>> {
     Some(out)
 }
 
-/// Whether the JPEG at the start of `b` carries EXIF (APP1) or IPTC (APP13)
-/// before its scan. `None` when its segments do not parse.
+/// Whether a segment is part of a JUMBF box, which holds Content Credentials.
+/// JPEG XT keeps image data in APP11 too, in boxes of other types; each
+/// segment of a box repeats its type, after "JP", two numbers and a length.
+fn is_jumbf(marker: u8, payload: &[u8]) -> bool {
+    marker == 0xEB && payload.starts_with(b"JP") && payload.get(12..16) == Some(b"jumb")
+}
+
+/// Whether the JPEG at the start of `b` carries EXIF (APP1), IPTC (APP13) or
+/// JUMBF (APP11) before its scan. `None` when its segments do not parse.
 fn carries_private(b: &[u8]) -> Option<bool> {
     let mut i = 2usize;
     loop {
@@ -362,7 +370,10 @@ fn carries_private(b: &[u8]) -> Option<bool> {
         }
         let len = u16::from_be_bytes([*b.get(i + 2)?, *b.get(i + 3)?]) as usize;
         let payload = b.get(i + 4..(i + 2).checked_add(len)?)?;
-        if marker == 0xED || (marker == 0xE1 && payload.starts_with(b"Exif\0\0")) {
+        if marker == 0xED
+            || is_jumbf(marker, payload)
+            || (marker == 0xE1 && payload.starts_with(b"Exif\0\0"))
+        {
             return Some(true);
         }
         i += 2 + len;
@@ -528,6 +539,20 @@ mod tests {
     #[test]
     fn secondary_image_with_exif_is_refused() {
         let second = jpeg(&[(0xE1, b"Exif\0\0gps-in-the-gain-map")], &[0x56]);
+        assert!(strip(&with_gain_map(&second), StripPolicy::default()).is_err());
+    }
+
+    /// AUD-28: Content Credentials (C2PA) name who made the photo and what
+    /// edited it. JPEG XT's boxes, also in APP11, hold image data.
+    #[test]
+    fn content_credentials_go_and_jpeg_xt_stays() {
+        let jumbf = b"JP\0\x01\0\0\0\x01\0\0\0\x20jumbclaim by someone";
+        let xt = b"JP\0\x01\0\0\0\x01\0\0\0\x10RESIresidual";
+        let j = jpeg(&[(0xEB, jumbf), (0xEB, xt)], &[0x12, 0x34]);
+        let out = strip(&j, StripPolicy::default()).unwrap();
+        assert_eq!(out, jpeg(&[(0xEB, xt)], &[0x12, 0x34]));
+        // In a gain map it cannot be removed, so the file is refused.
+        let second = jpeg(&[(0xEB, jumbf)], &[0x56]);
         assert!(strip(&with_gain_map(&second), StripPolicy::default()).is_err());
     }
 

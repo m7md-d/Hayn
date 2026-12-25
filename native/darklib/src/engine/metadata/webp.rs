@@ -3,7 +3,8 @@
 //! RIFF container: `RIFF` + a `u32` size + `WEBP`, then FourCC-tagged chunks
 //! (each a u32 little-endian size + payload padded to even length). Metadata is in
 //! the `EXIF` and `XMP ` chunks — drop them and clear the matching VP8X flag
-//! bits (EXIF=0x08, XMP=0x04). `ICCP` (+ flag 0x20) is kept unless the policy
+//! bits (EXIF=0x08, XMP=0x04). Content Credentials (`C2PA`, Hayn AUD-28) go
+//! too. `ICCP` (+ flag 0x20) is kept unless the policy
 //! strips colour. Coded chunks (VP8/VP8L/ALPH/ANMF…) are copied byte-for-byte.
 //! A file with nothing to remove comes back as it is; a malformed one is an
 //! error, since returning it would hand its private data back as "clean".
@@ -50,7 +51,7 @@ fn strip_bytes(b: &[u8], policy: StripPolicy) -> Option<Vec<u8>> {
             if let Some(tiff) = orientation.take() {
                 riff_chunk(&mut body, b"EXIF", &tiff);
             }
-        } else if fourcc == b"XMP " || (fourcc == b"ICCP" && strip_icc) {
+        } else if fourcc == b"XMP " || fourcc == b"C2PA" || (fourcc == b"ICCP" && strip_icc) {
             changed = true; // drop whole chunk (header + payload + pad)
         } else if fourcc == b"VP8X" && size >= 1 {
             // Clear EXIF (0x08) + XMP (0x04) flag bits; also ICCP (0x20) when
@@ -125,6 +126,7 @@ mod tests {
         chunk(&mut chunks, b"VP8 ", &[0xAA, 0xBB, 0xCC, 0xDD]); // coded pixels
         chunk(&mut chunks, b"EXIF", b"secret-exif-gps");
         chunk(&mut chunks, b"XMP ", b"<x:xmpmeta>private</x:xmpmeta>");
+        chunk(&mut chunks, b"C2PA", b"signed claim");
 
         let mut v = Vec::new();
         v.extend_from_slice(b"RIFF");
@@ -148,6 +150,7 @@ mod tests {
         let out = strip(&sample(), StripPolicy::default()).unwrap();
         assert!(!contains(&out, b"secret-exif-gps"), "EXIF chunk gone");
         assert!(!contains(&out, b"xmpmeta"), "XMP chunk gone");
+        assert!(!contains(&out, b"signed claim"), "C2PA gone (AUD-28)");
         assert!(contains(&out, b"fake-icc-profile"), "ICCP kept by default");
         assert!(
             contains(&out, &[0xAA, 0xBB, 0xCC, 0xDD]),

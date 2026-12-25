@@ -196,6 +196,12 @@ class VideoBatchTask extends MediaTask with BatchCursor {
       if (!succeeded) {
         // A video that stopped because the batch was cancelled is not failed.
         if (_cancelled) return;
+        // Leaving the app pauses the batch, and iOS then stops the encoder:
+        // that video is not failed, Resume runs it again (AUD-40, docs/36).
+        if (pauseRequested) {
+          yield const TaskPaused();
+          return;
+        }
         await skipUnread(choice.assetId);
       }
     }

@@ -379,6 +379,34 @@ void main() {
   );
 
   test(
+    'the iOS launch sweep reaches tmp and the picker\'s Inbox (AUD-19)',
+    () async {
+      final root = Directory.systemTemp.createTempSync('hayn_ios_tmp_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      File file(String path) =>
+          File('${root.path}/$path')..createSync(recursive: true);
+      final caches = file('Caches/hayn_audio_1_a.m4a');
+      final picked = file('tmp/hayn_audio_1_a.m4a');
+      final inbox = file('tmp/app.naqaa.hayn-Inbox/a.m4a');
+      final video = file('tmp/hayn-video-source-1/source.mov');
+      final other = file('tmp/other/keep.bin');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await IOOverrides.runZoned(
+        () => AppTempCleanup.sweepOnLaunch(
+          tempDirProvider: () async => caches.parent,
+          clearPhotoManagerCache: () async {},
+          ios: true,
+        ),
+        getSystemTempDirectory: () => picked.parent,
+      );
+      for (final gone in [caches, picked, inbox, video]) {
+        expect(gone.existsSync(), isFalse, reason: gone.path);
+      }
+      expect(other.existsSync(), isTrue);
+    },
+  );
+
+  test(
     'iOS drops the read photos, not a running task\'s video (AUD-20)',
     () async {
       final tmp = Directory.systemTemp.createTempSync('hayn_pm_');

@@ -413,6 +413,35 @@ void main() {
       onVideo = null;
     });
 
+    // AUD-40: iOS stops the encoder of an app the user left; the video it cut
+    // off was counted as failed, and Resume went on from the next one.
+    test('Resume redoes the video cut off by leaving the app', () async {
+      final c = container();
+      final runner = c.read(taskRunnerProvider.notifier);
+      final task = VideoBatchTask(choices: choices(), taskFor: fake);
+      failing = {'b'};
+      onVideo = (id) {
+        if (id == 'b') runner.pauseAll();
+      };
+      await runner.enqueue(task);
+      expect((await settle(c)).status, TaskStatus.paused);
+      expect(ran, ['a', 'b']);
+
+      onVideo = null;
+      failing = {};
+      runner.resume(task.id);
+      expect((await settle(c)).status, TaskStatus.completed);
+      expect(ran, ['a', 'b', 'b', 'c']);
+
+      // One that fails by itself is still passed over.
+      runner.clearFinished();
+      ran.clear();
+      failing = {'b'};
+      await runner.enqueue(VideoBatchTask(choices: choices(), taskFor: fake));
+      expect((await settle(c)).status, TaskStatus.failed);
+      expect(ran, ['a', 'b', 'c']);
+    });
+
     test(
       'pauses between videos; after a restart goes on from the next',
       () async {

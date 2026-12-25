@@ -1,7 +1,8 @@
 //! Lossless PNG metadata surgery.
 //!
 //! Drop text / timestamp / EXIF ancillary chunks (`tEXt`/`zTXt`/`iTXt`/`eXIf`/
-//! `tIME`); keep IHDR/PLTE/IDAT/IEND and the colour chunks (gAMA/cHRM/sRGB).
+//! `tIME`) and Content Credentials (`caBX`, Hayn AUD-28); keep
+//! IHDR/PLTE/IDAT/IEND and the colour chunks (gAMA/cHRM/sRGB).
 //! `iCCP` (ICC) is kept unless the policy strips colour. IDAT is copied
 //! byte-for-byte. `eXIf` is replaced by a minimal one holding only a
 //! non-upright Orientation (IMG-07). A malformed or truncated file is an
@@ -42,6 +43,7 @@ fn strip_bytes(b: &[u8], policy: StripPolicy) -> Option<Vec<u8>> {
             || kind == b"iTXt"
             || kind == b"eXIf"
             || kind == b"tIME"
+            || kind == b"caBX"
             || (kind == b"iCCP" && strip_icc);
         if kind == b"eXIf" {
             if let Some(tiff) = orientation.take() {
@@ -78,6 +80,7 @@ mod tests {
         chunk(&mut p, b"iCCP", b"profile\0fake-icc");
         chunk(&mut p, b"eXIf", b"secret-exif-gps");
         chunk(&mut p, b"tEXt", b"Comment\0private");
+        chunk(&mut p, b"caBX", b"signed claim");
         chunk(&mut p, b"IDAT", &[0x78, 0x9C, 0x01, 0x02, 0x03]);
         chunk(&mut p, b"IEND", &[]);
         p
@@ -92,6 +95,7 @@ mod tests {
         let out = strip(&sample(), StripPolicy::default()).unwrap();
         assert!(!contains(&out, b"secret-exif-gps"), "eXIf gone");
         assert!(!contains(&out, b"private"), "tEXt gone");
+        assert!(!contains(&out, b"signed claim"), "C2PA gone (AUD-28)");
         assert!(contains(&out, b"fake-icc"), "iCCP kept by default");
         assert!(
             contains(&out, &[0x78, 0x9C, 0x01, 0x02, 0x03]),

@@ -895,12 +895,13 @@ extension MusicRemoverNative: UIDocumentPickerDelegate {
       callback?(nil)
       return
     }
-    // Copy to a stable temp file in caches so Dart can inspect/process it after picker closes.
-    let dstDir = FileManager.default.temporaryDirectory
+    // The picker's copy is ours: move it to Caches, where Dart reads it and
+    // then deletes it (AUD-19).
+    let dstDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
     let safeName = url.lastPathComponent
     let dst = dstDir.appendingPathComponent("hayn_audio_\(UUID().uuidString)_\(safeName)")
     do {
-      try FileManager.default.copyItem(at: url, to: dst)
+      try FileManager.default.moveItem(at: url, to: dst)
       callback?([
         "path": dst.path,
         "name": safeName,
