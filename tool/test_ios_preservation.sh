@@ -95,7 +95,7 @@ for fixture in quadrants.mp4 quadrants-rot90.mov quadrants-rot180.mov quadrants-
 done
 # A Live Photo's still and paired video, when made (ios_in_place_test.dart;
 # tool/make_live_video.swift makes the video from a still with Apple's
-# ContentIdentifier, docs/17-TODO T-18).
+# ContentIdentifier).
 if [[ "$TARGET" == *ios_in_place_test.dart && -d test-data/live-photo ]]; then
   cp -R test-data/live-photo "$CONTAINER/Documents/"
 fi

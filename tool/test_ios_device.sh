@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs an integration test on a connected iPhone (T-18), as
+# Runs an integration test on a connected iPhone, as
 # tool/test_performance.sh does: the fixtures go into the app's Documents
 # (preservation-fixtures, and orientation-fixtures when made, docs/26), the
 # test runs in profile mode with the app kept, its result folders come back to

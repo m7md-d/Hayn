@@ -107,7 +107,7 @@ void main() {
   testWidgets('a Live Photo is cropped to a new photo, the original untouched '
       '(EDIT-06)', (_) async {
     // A real iPhone Live Photo still and the paired video made for it by
-    // tool/make_live_video.swift (docs/17-TODO T-18); not in the repository.
+    // tool/make_live_video.swift; not in the repository.
     final documents = await getApplicationDocumentsDirectory();
     final dir = Directory('${documents.path}/live-photo');
     final stills = dir.existsSync()
@@ -116,7 +116,7 @@ void main() {
           )
         : const <File>[];
     if (stills.isEmpty) {
-      markTestSkipped('no Live Photo in test-data/live-photo (T-18)');
+      markTestSkipped('no Live Photo in test-data/live-photo');
       return;
     }
     final still = stills.first.path;
