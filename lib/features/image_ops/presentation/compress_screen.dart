@@ -921,10 +921,12 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     );
   }
 
+  bool get _hasResult => !_upscaling && !_encoding && _encoded != null;
+
   /// Shows the full-resolution encode, or a dimmed source until it is ready.
   Widget _afterWidget() {
     final enc = _encoded;
-    if (_upscaling || _encoding || enc == null) {
+    if (!_hasResult || enc == null) {
       final bytes = _previewBytes;
       if (bytes == null) return const SizedBox.shrink();
       return Opacity(
@@ -1376,6 +1378,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                           : l.compressPreviewLabel,
                       before: _beforeWidget(),
                       after: _afterWidget(),
+                      afterReady: _hasResult,
                       statusLabel: _upscaling
                           ? l.upscaleComputing
                           : upscaleError ??

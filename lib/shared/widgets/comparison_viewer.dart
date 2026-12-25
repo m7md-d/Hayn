@@ -9,8 +9,8 @@ import 'controls.dart';
 //
 // Layout: a single InteractiveViewer hosts the "before" widget. The "after"
 // widget is rendered as a separate layer with the same transform matrix
-// applied via Transform, and is clipped horizontally based on a draggable
-// split fraction. The drag handle lives in *viewport* coordinates so the
+// applied via Transform. A draggable split fraction clips both: "before" to
+// its left, "after" to its right. The drag handle lives in *viewport* coordinates so the
 // split line always cuts the visible area regardless of the current pan/zoom.
 //
 // Zoom lock state machine — engaged the moment a 2nd finger touches the
@@ -30,6 +30,7 @@ class HaynComparisonViewer extends StatefulWidget {
     required this.after,
     required this.beforeLabel,
     required this.afterLabel,
+    this.afterReady = true,
     this.initialFraction = 0.5,
     this.maxScale = 16.0,
     this.onZoomStateChanged,
@@ -45,6 +46,10 @@ class HaynComparisonViewer extends StatefulWidget {
   final Widget after;
   final String beforeLabel;
   final String afterLabel;
+
+  /// Whether [after] is the result. Until it is, [before] stays whole under
+  /// whatever stands in for it.
+  final bool afterReady;
   final double initialFraction;
   final double maxScale;
 
@@ -207,7 +212,21 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
                         maxScale: widget.maxScale,
                         boundaryMargin: EdgeInsets.zero,
                         clipBehavior: Clip.none,
-                        child: Center(child: widget.before),
+                        // Cut at the split, or it shows through whatever of
+                        // the result is see-through. In the image's space,
+                        // inside the viewer: the gestures stay whole.
+                        child: AnimatedBuilder(
+                          animation: _ctrl,
+                          builder: (_, before) => ClipRect(
+                            clipper: _LeftClipper(
+                              widget.afterReady
+                                  ? _ctrl.toScene(Offset(splitX, 0)).dx
+                                  : double.infinity,
+                            ),
+                            child: before,
+                          ),
+                          child: Center(child: widget.before),
+                        ),
                       ),
                     ),
                   ),
@@ -447,6 +466,18 @@ class _RightClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_RightClipper old) => old.fraction != fraction;
+}
+
+class _LeftClipper extends CustomClipper<Rect> {
+  const _LeftClipper(this.right);
+  final double right;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, 0, right.clamp(0, size.width), size.height);
+
+  @override
+  bool shouldReclip(_LeftClipper old) => old.right != right;
 }
 
 enum _TagTone { dark, accent }

@@ -215,6 +215,7 @@ class _AnimationComparisonState extends ConsumerState<AnimationComparison>
       after: player == null
           ? const SizedBox.shrink()
           : AnimationComparisonSide(player: player, after: true),
+      afterReady: player != null,
       statusLabel: failed
           ? l.compressPreviewFailed
           : _previewReady
