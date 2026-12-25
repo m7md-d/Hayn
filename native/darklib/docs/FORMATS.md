@@ -83,9 +83,11 @@ HDR gain maps are first-class and must never be silently dropped:
 - **Ultra-HDR JPEG:** the gain-map parameters and the locating GContainer live in
   XMP. A naïve strip would drop the whole XMP and silently downgrade the image to
   SDR, so DarkLib does **XMP property surgery** — it keeps a strict allow-list
-  (`hdrgm` / `Container` / `Item` + RDF scaffolding) and drops every other
-  property *and* its namespace. The MPF index (APP2) that points at the gain map
-  is preserved.
+  (`hdrgm` / `Container` / `Item`, Apple's `apdi` / `HDRGainMap`, + RDF
+  scaffolding) and drops every other property *and* its namespace. The MPF index
+  (APP2) that points at the gain map is preserved. The images it points at get
+  the same surgery on their own XMP, and lose their comments, at the same length
+  (Hayn AUD-74); one with EXIF, IPTC or JUMBF is still refused.
 
 Carrying a gain map through a *re-encode* (true convert) needs the gain-map
 pixels and is tracked alongside hardware decode.

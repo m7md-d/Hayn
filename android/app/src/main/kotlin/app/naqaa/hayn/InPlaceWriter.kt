@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.FileInputStream
 import java.util.concurrent.CountDownLatch
@@ -71,7 +72,11 @@ object InPlaceWriter {
         "png" -> "image/png" to "png"
         "webp" -> "image/webp" to "webp"
         "avif" -> "image/avif" to "avif"
-        else -> null
+        // An original Hayn does not write (GIF, BMP, TIFF, RAW), back from the
+        // trash under its own extension (Hayn AUD-74).
+        else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(format.lowercase())
+            ?.takeIf { it.startsWith("image/") }
+            ?.let { it to format.lowercase() }
     }
 
     fun write(

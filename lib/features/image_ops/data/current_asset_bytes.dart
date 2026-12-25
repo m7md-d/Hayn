@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -39,6 +40,22 @@ abstract final class CurrentAssetBytes {
     } on StateError {
       return null; // Recorded where it failed.
     }
+  }
+
+  /// Whether the photo [id] is no longer [bytes], read when the gallery gave
+  /// it [modifiedMs]: another app edited it since (AUD-74). The date moves for
+  /// less than an edit, so the bytes decide.
+  static Future<bool> changedSince(
+    String id,
+    int modifiedMs,
+    Uint8List bytes,
+  ) async {
+    final now = await AssetEntity.fromId(id);
+    if (now == null ||
+        now.modifiedDateTime.millisecondsSinceEpoch == modifiedMs) {
+      return false;
+    }
+    return !listEquals(await tryRead(now), bytes);
   }
 
   /// With "Optimize iPhone Storage", photo_manager can answer with the small

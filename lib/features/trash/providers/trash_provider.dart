@@ -74,7 +74,14 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
   /// favourite, instead of adding a second photo next to the edited one
   /// (EDIT-12); if that asset is gone it is re-created. Returns false when the
   /// backup was gone or the gallery refused (the entry stays so it isn't lost).
-  Future<bool> restore(String id) async {
+  /// A second tap gets the first one's answer, not a second photo (AUD-74).
+  Future<bool> restore(String id) =>
+      _restoring[id] ??= _restore(id).whenComplete(() {
+        _restoring.remove(id);
+      });
+  final _restoring = <String, Future<bool>>{};
+
+  Future<bool> _restore(String id) async {
     final repo = ref.read(trashRepositoryProvider);
     final entry = await repo.byId(id);
     if (entry == null) return false;
@@ -91,7 +98,7 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
         final result = await _writeBack(
           assetId: entry.originalAssetId,
           bytes: bytes,
-          format: _formatOf(bytes),
+          format: _formatOf(bytes, entry.filename),
           backupPath: entry.backupPath,
         );
         restored = result.status == InPlaceStatus.ok;
@@ -141,15 +148,20 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
   static InPlaceWrite writeBack = NativeInPlaceEditor.editInPlace;
   InPlaceWrite get _writeBack => writeBack;
 
-  /// The format name the in-place writer takes, from the backup's bytes.
-  static String _formatOf(Uint8List b) => switch (ImageProbe.sniff(b)) {
-    SniffedFormat.jpeg => 'jpeg',
-    SniffedFormat.png => 'png',
-    SniffedFormat.webp => 'webp',
-    SniffedFormat.avif => 'avif',
-    SniffedFormat.heic => 'heic',
-    _ => 'jpeg',
-  };
+  /// The format name the in-place writer takes, from the backup's bytes; for
+  /// what Hayn does not write (GIF, BMP, TIFF, RAW) the original's extension.
+  static String _formatOf(Uint8List b, String filename) =>
+      switch (ImageProbe.sniff(b)) {
+        SniffedFormat.jpeg => 'jpeg',
+        SniffedFormat.png => 'png',
+        SniffedFormat.webp => 'webp',
+        SniffedFormat.avif => 'avif',
+        SniffedFormat.heic => 'heic',
+        _ => switch (p.extension(filename)) {
+          '' => 'jpeg',
+          final ext => ext.substring(1).toLowerCase(),
+        },
+      };
 
   /// Purge the entry + its backup file permanently.
   Future<void> deleteForever(String id) async {

@@ -161,6 +161,45 @@ void main() {
     },
   );
 
+  for (final android in [true, false]) {
+    final name = android ? 'Android' : 'iOS';
+    test('$name: an edit made meanwhile elsewhere stays (AUD-74)', () async {
+      const photos = MethodChannel('com.fluttercandies/photo_manager');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final file = File('${root.path}-gallery')..writeAsBytesSync(original);
+      addTearDown(file.deleteSync);
+      var modified = 0;
+      messenger.setMockMethodCallHandler(
+        photos,
+        (call) async => switch (call.method) {
+          'fetchEntityProperties' => {
+            'id': '42',
+            'type': 1,
+            'width': 100,
+            'height': 50,
+            'modifiedDt': modified,
+          },
+          'getFullFile' => file.path,
+          _ => null,
+        },
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(photos, null));
+      final r = replacer(InPlaceStatus.ok, android: android);
+
+      modified = 5;
+      file.writeAsBytesSync(List.filled(64, 8));
+      await expectLater(run(r), throwsA(isA<InPlaceFailure>()));
+      expect(calls, isEmpty);
+      expect(await backups(), isEmpty);
+
+      // Only its date moved: the same photo.
+      file.writeAsBytesSync(original);
+      expect(await run(r), isTrue);
+      expect(calls, hasLength(1));
+    });
+  }
+
   test('iOS: Photos keeps the original, no trash backup', () async {
     expect(await run(replacer(InPlaceStatus.ok, android: false)), isTrue);
     expect(calls.single['backup'], isNull);
@@ -383,6 +422,52 @@ void main() {
       expect(c.read(trashProvider), isEmpty);
       expect(File(path).existsSync(), isFalse);
     });
+
+    test('a second tap waits for the first (AUD-74)', () async {
+      writes(InPlaceStatus.ok);
+      final path = await entry();
+      title = 'holiday.jpg';
+      createDt = 5;
+      final notifier = c.read(trashProvider.notifier);
+      expect(
+        await Future.wait([notifier.restore('t1'), notifier.restore('t1')]),
+        [true, true],
+      );
+      expect(saved, ['a.jpg'], reason: 'one photo, not two');
+      // And the entry can be restored again once it is back.
+      expect(File(path).existsSync(), isFalse);
+      await entry();
+      expect(await notifier.restore('t1'), isTrue);
+      expect(saved, hasLength(2));
+    });
+
+    for (final (name, magic, format) in [
+      ('a.gif', 'GIF89a'.codeUnits, 'gif'),
+      ('a.bmp', 'BM'.codeUnits, 'bmp'),
+      ('a.TIF', [0x49, 0x49, 42, 0], 'tif'),
+      ('a.dng', [0x49, 0x49, 42, 0], 'dng'),
+    ]) {
+      test('$name comes back under its own type (AUD-74)', () async {
+        writes(InPlaceStatus.ok);
+        final path = await trash.writeBackup(
+          't1',
+          Uint8List.fromList([...magic, ...List.filled(40, 0)]),
+          ext: format,
+        );
+        await trash.insertPending(
+          TrashDraft(
+            id: 't1',
+            originalAssetId: '42',
+            filename: name,
+            backupPath: path,
+            createdDateMs: 1000 * 1000,
+          ),
+        );
+        await trash.markCommitted('t1', newAssetId: '42');
+        expect(await c.read(trashProvider.notifier).restore('t1'), isTrue);
+        expect(restoreCalls, ['42 $format']);
+      });
+    }
 
     test('a declined write keeps the entry', () async {
       await entry();

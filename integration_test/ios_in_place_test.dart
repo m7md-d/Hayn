@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
+import 'package:hayn/core/capabilities/format_capabilities.dart';
 import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
@@ -102,6 +103,53 @@ void main() {
     final (w2, h2) = await shown((await AssetEntity.fromId(asset.id))!);
     expect((w2 - (w1 / 2).round()).abs(), lessThanOrEqualTo(2));
     expect((h2 - (h1 / 2).round()).abs(), lessThanOrEqualTo(2));
+  });
+
+  testWidgets('an edit made elsewhere during the work stays; a favourite is no '
+      'edit (AUD-74)', (_) async {
+    final asset = (await GallerySaver.saveImage(
+      source,
+      filename: 'hayn-test-ios-inplace-meanwhile.jpg',
+    ))!;
+    final read = (await CurrentAssetBytes.read(asset))!;
+    final result = (await ImageCropTask.crop(
+      read,
+      rotationQuarters: 0,
+      flipH: false,
+      flipV: false,
+      cropFraction: const Rect.fromLTWH(0, 0, 0.5, 0.5),
+      format: DefaultFormat.jpeg,
+      quality: 80,
+      caps: FormatCapabilities.detect(),
+    ))!;
+    Future<bool> replace() => InPlaceReplacer().replace(
+      original: InPlaceOriginal(
+        assetId: asset.id,
+        filename: 'x.jpg',
+        modifiedDateMs: asset.modifiedDateTime.millisecondsSinceEpoch,
+      ),
+      originalBytes: read,
+      encoded: result,
+      expectedSize: null,
+      cancelled: () => false,
+    );
+    // The date is kept in seconds.
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    await PhotoManager.editor.darwin.favoriteAsset(
+      entity: asset,
+      favorite: true,
+    );
+    final liked = (await AssetEntity.fromId(asset.id))!;
+    debugPrint(
+      'date moved by the favourite: '
+      '${liked.modifiedDateTime != asset.modifiedDateTime}',
+    );
+    expect(await replace(), isTrue);
+
+    final theirs = (await CurrentAssetBytes.read(liked))!;
+    expect(theirs, isNot(read), reason: 'edited since it was read');
+    await expectLater(replace(), throwsA(isA<InPlaceFailure>()));
+    expect(await CurrentAssetBytes.read(liked), theirs);
   });
 
   testWidgets('a Live Photo is cropped to a new photo, the original untouched '

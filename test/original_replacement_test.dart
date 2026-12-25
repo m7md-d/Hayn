@@ -60,11 +60,13 @@ void main() {
     ),
     InPlaceStatus delete = InPlaceStatus.ok,
     bool reduced = false,
+    bool changed = false,
   }) => OriginalReplacement(
     android: android,
     replacer: InPlaceReplacer(
       trash: trash,
       android: android,
+      changed: (_, _, _) async => changed,
       outputSize: (_) async => outSize,
       decodes: (_) async => true,
       write:
@@ -143,6 +145,18 @@ void main() {
   group('both platforms', () {
     for (final android in [true, false]) {
       final name = android ? 'Android' : 'iOS';
+
+      test(
+        '$name: a photo edited meanwhile is not replaced (AUD-74)',
+        () async {
+          final r = replacement(android: android, changed: true);
+          await expectLater(replace(r), throwsA(isA<InPlaceFailure>()));
+          expect(writes, isEmpty);
+          expect(copies, isEmpty);
+          await r.finish();
+          expect(deletes, isEmpty);
+        },
+      );
 
       test(
         '$name: an encode that is not smaller leaves the original',

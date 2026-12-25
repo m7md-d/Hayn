@@ -4,7 +4,8 @@
 //! downgrades an Ultra-HDR JPEG to SDR: the `hdrgm` parameters and the Google
 //! `Container` directory that LOCATES the gain map live in XMP. Instead we filter
 //! the packet to a strict ALLOWLIST — only the RDF scaffolding (`rdf`/`x`) and the
-//! gain-map namespaces (`hdrgm`, `Container`, `Item`) survive; every other
+//! gain-map namespaces (`hdrgm`, `Container`, `Item`, and Apple's `apdi` and
+//! `HDRGainMap`) survive; every other
 //! property (`exif`/`tiff`/`dc`/`photoshop`/GPS/…) is dropped. Privacy-safe by
 //! construction (anything not explicitly HDR is removed) and HDR-preserving.
 
@@ -12,9 +13,17 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, Writer};
 
 /// Namespaces kept: the RDF scaffolding plus the gain-map metadata.
-const KEEP_PREFIXES: &[&[u8]] = &[b"rdf", b"x", b"hdrgm", b"Container", b"Item"];
+const KEEP_PREFIXES: &[&[u8]] = &[
+    b"rdf",
+    b"x",
+    b"hdrgm",
+    b"Container",
+    b"Item",
+    b"apdi",
+    b"HDRGainMap",
+];
 /// Of those, the ones whose presence means "this packet carries HDR".
-const HDR_PREFIXES: &[&[u8]] = &[b"hdrgm", b"Container", b"Item"];
+const HDR_PREFIXES: &[&[u8]] = &[b"hdrgm", b"Container", b"Item", b"apdi", b"HDRGainMap"];
 
 fn prefix_of(name: &[u8]) -> Option<&[u8]> {
     name.iter().position(|&c| c == b':').map(|i| &name[..i])
@@ -42,6 +51,8 @@ const KEEP_URIS: &[(&[u8], &[u8])] = &[
     (b"hdrgm", b"http://ns.adobe.com/hdr-gain-map/1.0/"),
     (b"Container", b"http://ns.google.com/photos/1.0/container/"),
     (b"Item", b"http://ns.google.com/photos/1.0/container/item/"),
+    (b"apdi", b"http://ns.apple.com/pixeldatainfo/1.0/"),
+    (b"HDRGainMap", b"http://ns.apple.com/HDRGainMap/1.0/"),
 ];
 
 /// False when `e` binds a kept prefix to a URI that is not its own.
@@ -72,11 +83,21 @@ fn keep_attr(key: &[u8]) -> bool {
 /// the XMP entirely — the non-HDR case). A parse error also yields `None` (fail
 /// safe: drop rather than risk leaking privacy data).
 pub fn strip_privacy_keeping_hdr(packet: &[u8]) -> Option<Vec<u8>> {
+    filter(packet).map(|(kept, _)| kept)
+}
+
+/// Whether [`strip_privacy_keeping_hdr`] would take nothing from `packet`.
+pub(crate) fn only_hdr(packet: &[u8]) -> bool {
+    filter(packet).is_some_and(|(_, dropped)| !dropped)
+}
+
+/// The packet filtered, and whether anything went.
+fn filter(packet: &[u8]) -> Option<(Vec<u8>, bool)> {
     let mut reader = Reader::from_reader(packet);
     let mut writer = Writer::new(Vec::new());
     let mut buf = Vec::new();
     let mut skip_depth = 0u32;
-    let mut kept_hdr = false;
+    let (mut kept_hdr, mut dropped) = (false, false);
 
     loop {
         match reader.read_event_into(&mut buf).ok()? {
@@ -87,9 +108,10 @@ pub fn strip_privacy_keeping_hdr(packet: &[u8]) -> Option<Vec<u8>> {
                 if skip_depth > 0 {
                     skip_depth += 1;
                 } else if keep_name(e.name().as_ref()) {
-                    let filtered = filter_start(&e, &mut kept_hdr)?;
+                    let filtered = filter_start(&e, &mut kept_hdr, &mut dropped)?;
                     writer.write_event(Event::Start(filtered)).ok()?;
                 } else {
+                    dropped = true;
                     skip_depth = 1; // drop this element and its whole subtree
                 }
             }
@@ -105,11 +127,13 @@ pub fn strip_privacy_keeping_hdr(packet: &[u8]) -> Option<Vec<u8>> {
                     return None;
                 }
                 if skip_depth == 0 && keep_name(e.name().as_ref()) {
-                    let filtered = filter_start(&e, &mut kept_hdr)?;
+                    let filtered = filter_start(&e, &mut kept_hdr, &mut dropped)?;
                     writer.write_event(Event::Empty(filtered)).ok()?;
+                } else {
+                    dropped = true;
                 }
             }
-            Event::Comment(_) => {} // comments can carry private text
+            Event::Comment(_) => dropped = true, // comments can carry private text
             Event::Eof => break,
             other => {
                 if skip_depth == 0 {
@@ -119,14 +143,19 @@ pub fn strip_privacy_keeping_hdr(packet: &[u8]) -> Option<Vec<u8>> {
         }
         buf.clear();
     }
-    kept_hdr.then(|| writer.into_inner())
+    kept_hdr.then(|| (writer.into_inner(), dropped))
 }
 
 /// Rebuild a start tag keeping only allow-listed attributes. Flags `kept_hdr`
-/// when the element or any kept attribute is a gain-map property. The kept
+/// when the element or any kept attribute is a gain-map property, `dropped`
+/// when an attribute went. The kept
 /// attribute values (gain-map numbers, MIME types, namespace URIs, `rdf:about=""`)
 /// carry no XML metacharacters, so writing them verbatim can't double-escape.
-fn filter_start(e: &BytesStart, kept_hdr: &mut bool) -> Option<BytesStart<'static>> {
+fn filter_start(
+    e: &BytesStart,
+    kept_hdr: &mut bool,
+    dropped: &mut bool,
+) -> Option<BytesStart<'static>> {
     if is_hdr_name(e.name().as_ref()) {
         *kept_hdr = true;
     }
@@ -141,6 +170,8 @@ fn filter_start(e: &BytesStart, kept_hdr: &mut bool) -> Option<BytesStart<'stati
             let k = String::from_utf8_lossy(key).into_owned();
             let v = String::from_utf8_lossy(&attr.value).into_owned();
             out.push_attribute((k.as_str(), v.as_str()));
+        } else {
+            *dropped = true;
         }
     }
     Some(out)

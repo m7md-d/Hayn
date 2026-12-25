@@ -192,6 +192,7 @@ class OriginalReplacement {
     }
 
     await _replacer.verify(encoded.bytes, expected);
+    await _replacer.checkUnchanged(original, source);
     if (cancelled()) return (ReplaceOutcome.declined, null);
     final copy = await _replaceWithCopy(
       assetId: original.assetId,
