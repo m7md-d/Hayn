@@ -90,6 +90,9 @@ class _FakeThumbAsset extends Fake implements AssetEntity {
   final Uint8List thumbBytes;
 
   @override
+  DateTime get modifiedDateTime => DateTime(2026);
+
+  @override
   int get orientatedWidth => 4000;
 
   @override

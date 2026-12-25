@@ -58,6 +58,11 @@ abstract final class CurrentAssetBytes {
     return !listEquals(await tryRead(now), bytes);
   }
 
+  /// Whether a preview made of [now] when it was [previewed] may show another
+  /// picture than the gallery does: it must not replace it (AUD-74).
+  static bool outdated(AssetEntity now, DateTime? previewed) =>
+      previewed != null && now.modifiedDateTime != previewed;
+
   /// With "Optimize iPhone Storage", photo_manager can answer with the small
   /// copy left on the phone (fixed in its 3.10.0): the photo is then read
   /// again, from iCloud, rather than worked on at a fraction of its size

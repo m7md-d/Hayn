@@ -57,6 +57,7 @@ class ImageCropTask extends MediaTask {
     this.bitDepth = 0,
     this.replaceOriginal = false,
     this._precomputed,
+    this.previewModified,
     this._trash,
     FormatCapabilities? caps,
     this._replacer,
@@ -78,6 +79,9 @@ class ImageCropTask extends MediaTask {
   final FormatCapabilities _caps;
   final InPlaceReplacer? _replacer;
   EncodedImage? _precomputed;
+
+  /// The photo's modification date when the preview read it.
+  final DateTime? previewModified;
 
   /// Whether the preview's encode is still held (L1).
   @visibleForTesting
@@ -166,7 +170,10 @@ class ImageCropTask extends MediaTask {
       }
     }
 
-    final reuse = _precomputed;
+    final reuse =
+        replaceOriginal && CurrentAssetBytes.outdated(entity, previewModified)
+        ? null
+        : _precomputed;
     _precomputed = null;
     final EncodedImage? encoded;
     if (reuse != null && inPlace == replaceOriginal && target == format) {

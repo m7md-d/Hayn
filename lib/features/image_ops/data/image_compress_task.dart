@@ -54,6 +54,7 @@ class ImageCompressTask extends MediaTask with BatchCursor {
     this.smallAvif = 0,
     this.precomputedId,
     this._precomputed,
+    this.previewModified,
     FormatCapabilities? caps,
     this.replaceOriginal = false,
     this._trash,
@@ -112,6 +113,9 @@ class ImageCompressTask extends MediaTask with BatchCursor {
   /// Taken once, then released: a finished task stays in the queue until the
   /// user clears it, and must not hold a whole encoded image (RUN-16).
   EncodedImage? _precomputed;
+
+  /// The previewed photo's modification date when it was read.
+  final DateTime? previewModified;
 
   /// Whether the preview's encode is still held (L1).
   @visibleForTesting
@@ -316,6 +320,11 @@ class ImageCompressTask extends MediaTask with BatchCursor {
       // replacing, so it neither re-exports the original nor encodes again.
       EncodedImage? encoded;
       var moving = false;
+      if (replaceOriginal &&
+          assetId == precomputedId &&
+          CurrentAssetBytes.outdated(entity, previewModified)) {
+        _precomputed = null;
+      }
       final reuse = _precomputed;
       if (reuse != null && assetId == precomputedId) {
         encoded = reuse;

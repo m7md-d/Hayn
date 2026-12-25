@@ -147,6 +147,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   DefaultFormat get _movingFormat =>
       ImageFormatPolicy.movingTarget(_batchFormat);
   String? _originId; // the image [_originBytes] belongs to
+  DateTime? _originModified; // its date before it was read
   Uint8List? _originShown; // what the "before" pane draws (IMG-13 on Android)
   int _beforeSize = 0;
   // The active photo's size as the library lists it (IMG-51), the base the
@@ -339,6 +340,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     }
     if (!mounted || gen != _loadGen) return;
     _listedBytes = null;
+    _originModified = entity?.modifiedDateTime;
     unawaited(_loadListedBytes(id, gen));
     if (entity == null) {
       setState(() {
@@ -1181,6 +1183,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                 keepOriginalTime: _replaceOriginal ? true : _keepOriginalTime,
                 bitDepth: request.bitDepth,
                 precomputed: reuse,
+                previewModified: _originModified,
                 replaceOriginal: _replaceOriginal,
                 trash: ref.read(trashRepositoryProvider),
                 caps: caps,
@@ -1209,6 +1212,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
                 bitDepth: request.bitDepth,
                 replaceOriginal: _replaceOriginal,
                 precomputed: reuse,
+                previewModified: _originModified,
                 upscaledBytes: _upscaledBytes,
                 upscaledFile: large,
                 allowLarge: large != null,
@@ -1235,6 +1239,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       smallAvif: ref.read(advancedSettingsProvider).smallAvif,
       precomputedId: reuse == null ? null : activeId,
       precomputed: reuse,
+      previewModified: _originModified,
       replaceOriginal: _replaceOriginal,
       trash: ref.read(trashRepositoryProvider),
     );

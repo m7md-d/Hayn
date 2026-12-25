@@ -1076,6 +1076,119 @@ void main() {
     );
   }
 
+  // The photo was edited in another app while the compress screen was open: the
+  // preview's result shows the old picture and must not take its place.
+  for (final kind in ['compress', 'crop', 'upscale']) {
+    for (final edited in [true, false]) {
+      test('AUD-74: $kind ${edited ? 'drops' : 'uses'} the preview of '
+          '${edited ? 'an edited' : 'the same'} photo', () async {
+        api.onInspect = (_) => const Facts(
+          transfer: Transfer.noHdrSignal,
+          gainMap: Presence.absent,
+          alpha: Presence.absent,
+          width: 48,
+          height: 32,
+          orientation: 1,
+          bitDepth: 8,
+        );
+        final file = File('${tempDir.path}/aud74.jpg')
+          ..writeAsBytesSync(_noisyJpeg);
+        messenger.setMockMethodCallHandler(
+          photos,
+          (call) async => switch (call.method) {
+            'fetchEntityProperties' => {
+              'id': 'a',
+              'type': 1,
+              'width': 48,
+              'height': 32,
+              'modifiedDt': edited ? 200 : 100,
+            },
+            'getTitleAsync' => 'a.jpg',
+            'systemVersion' => '35',
+            'getFullFile' => file.path,
+            _ => null,
+          },
+        );
+        const metadata = MethodChannel('hayn/metadata');
+        final written = <Uint8List>[];
+        messenger.setMockMethodCallHandler(metadata, (call) async {
+          switch (call.method) {
+            case 'inPlaceSupport':
+              return {'ok': true, 'heic': true, 'reason': ''};
+            case 'replaceWithCopy':
+              written.add((call.arguments as Map)['bytes'] as Uint8List);
+              return {'status': 'ok', 'newId': 'new-a'};
+            case 'editAssetInPlace':
+              written.add((call.arguments as Map)['bytes'] as Uint8List);
+              return {'status': 'ok'};
+            case 'deleteAssets':
+              return 'ok';
+            default:
+              return null;
+          }
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(metadata, null));
+
+        final preview = EncodedImage(
+          Uint8List.sublistView(_noisyJpeg, 0, _noisyJpeg.length - 1),
+          DefaultFormat.jpeg,
+        );
+        final read = DateTime.fromMillisecondsSinceEpoch(100 * 1000);
+        final task = switch (kind) {
+          'compress' => ImageCompressTask(
+            assetIds: const ['a'],
+            format: DefaultFormat.jpeg,
+            quality: 40,
+            keepMetadata: true,
+            replaceOriginal: true,
+            precomputedId: 'a',
+            precomputed: preview,
+            previewModified: read,
+            encode: (source) async => EncodedImage(
+              Uint8List.sublistView(source, 0, source.length - 2),
+              DefaultFormat.jpeg,
+            ),
+          ),
+          'crop' => ImageCropTask(
+            assetId: 'a',
+            rotationQuarters: 0,
+            flipH: false,
+            flipV: false,
+            cropFraction: const Rect.fromLTRB(0, 0, 1, 1),
+            format: DefaultFormat.jpeg,
+            replaceOriginal: true,
+            precomputed: preview,
+            previewModified: read,
+          ),
+          _ => ImageUpscaleTask(
+            sourceAssetId: 'a',
+            replaceOriginal: true,
+            precomputed: preview,
+            upscaledBytes: _noisyJpeg,
+            previewModified: read,
+          ),
+        };
+        Object? failure;
+        try {
+          await task.run().toList();
+        } catch (e) {
+          failure = e; // The host has no engine to make the result anew with.
+        }
+        if (edited) {
+          expect(written, everyElement(isNot(equals(preview.bytes))));
+          if (kind == 'compress') {
+            expect(written.single.length, preview.bytes.length - 1);
+          }
+          if (kind == 'upscale') expect(failure, isNotNull);
+        } else {
+          expect(failure, isNull);
+          expect(written.single, preview.bytes);
+        }
+        await task.cleanup();
+      });
+    }
+  }
+
   test(
     'REV-20: cancelling a multi-photo replaceOriginal batch after photo 1 reports cancelled',
     () async {

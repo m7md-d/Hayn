@@ -68,6 +68,7 @@ class ImageUpscaleTask extends MediaTask {
     this._precomputed,
     this._upscaledBytes,
     this._upscaledFile,
+    this.previewModified,
     this.allowLarge = false,
     this.platformDecode = false,
     this._trash,
@@ -95,6 +96,9 @@ class ImageUpscaleTask extends MediaTask {
 
   /// The same for a photo above the limit; deleted when the task ends.
   LargeUpscale? _upscaledFile;
+
+  /// The photo's modification date when the preview read it.
+  final DateTime? previewModified;
 
   /// The file the enlarging writes and the work that writes it, this task's
   /// from the start: a cancel ends [run] before it takes the result (IMG-86).
@@ -312,6 +316,13 @@ class ImageUpscaleTask extends MediaTask {
     final wantsReplacement = replaceOriginal && !asset.isLivePhoto;
     final keepTime = wantsReplacement || keepOriginalTime;
     var usedPlatformDecode = platformDecode;
+    if (wantsReplacement &&
+        CurrentAssetBytes.outdated(asset, previewModified)) {
+      _precomputed = null;
+      _upscaledBytes = null;
+      await _upscaledFile?.delete();
+      _upscaledFile = null;
+    }
     EncodedImage? encoded = _precomputed;
     _precomputed = null;
     Uint8List? upscaledPng = _upscaledBytes;
