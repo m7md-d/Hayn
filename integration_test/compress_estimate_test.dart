@@ -107,9 +107,11 @@ void main() {
 
         final looked = Completer<void>();
         final watch = Stopwatch()..start();
+        var calls = 0;
         final estimator = CompressEstimateController(
           ref,
-          onLooked: looked.complete,
+          // Once for the thumbnails, and at the end.
+          onLooked: () => ++calls == 2 ? looked.complete() : null,
         );
         Future<EstimateResult> ask(DefaultFormat to) async =>
             (await estimator.estimate(ids: ids, target: to, quality: 80))!;

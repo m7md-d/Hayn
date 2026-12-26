@@ -13,6 +13,7 @@ import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/heavy_work.dart';
 import '../../../data/index/index_providers.dart';
 import '../../../src/rust/api/size.dart';
+import '../../library/presentation/providers/thumbnail_cache.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../domain/compress_estimator.dart';
 import '../domain/image_format_policy.dart';
@@ -25,13 +26,14 @@ import 'region_image.dart';
 //
 // DarkLib's `SizeBatch` gives a number from the dimensions at once, then up to
 // [_looks] photos are read, the ones that decide the total first, and
-// the number gets better: [onLooked] says to ask again. Another format or
+// the number gets better: [onLooked] says to ask again. Their thumbnails come
+// first, and stand for those not read yet, or never. Another format or
 // quality needs no new look. The photo on screen is really encoded for its
 // preview, so its own size is used as it is, and its time gives the ETA.
 //
 // Reading goes through the heavy-work gate, two at a time at most, and never
-// from iCloud: a photo that is not on the phone keeps its number from the
-// index.
+// from iCloud: a photo that is not on the phone keeps the number of its
+// thumbnail.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class EstimateResult {
@@ -262,13 +264,42 @@ class CompressEstimateController {
       }
     }
 
-    await Future.wait([worker(), worker()]);
+    await Future.wait([worker(), worker(), _glance(batch, order)]);
     if (batch.closed) return;
     batch.looking = false;
     onLooked?.call();
   }
 
-  /// One that cannot be looked at keeps its number from the index.
+  /// The gallery's thumbnails tell the picture at once, less surely.
+  Future<void> _glance(_Batch batch, List<int> order) async {
+    var glanced = false;
+    await Future.wait([
+      for (final index in order)
+        if (!_moving.contains(batch.photos[index].id))
+          () async {
+            try {
+              final bytes = await ThumbnailCache.loadId(
+                batch.photos[index].id,
+                cancelled: () => batch.closed,
+              );
+              if (bytes == null || batch.closed) return;
+              await batch.sizes.lookThumbnail(index: index, bytes: bytes);
+              glanced = true;
+            } catch (_) {
+              if (batch.closed) return;
+              MediaDiagnostics.record(
+                MediaBackend.darklib,
+                MediaOperation.thumbnail,
+                MediaDiagnosticCode.exception,
+              );
+            }
+          }(),
+    ]);
+    if (glanced && !batch.closed) onLooked?.call();
+  }
+
+  /// One that cannot be looked at keeps the number of its thumbnail, or of its
+  /// dimensions.
   Future<void> _lookAt(_Batch batch, int index) async {
     final photo = batch.photos[index];
     if (_moving.contains(photo.id)) return;

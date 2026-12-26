@@ -41,7 +41,7 @@ class FakeSizeBatch extends Fake implements SizeBatch {
     required List<int> bytes,
   }) async {
     if (bytes.length < 10) throw 'not an image';
-    looked[index] = 'thumbnail';
+    looked.putIfAbsent(index, () => 'thumbnail');
   }
 
   @override

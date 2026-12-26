@@ -16,6 +16,8 @@ import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/features/image_ops/data/compress_estimate_controller.dart';
 import 'package:hayn/features/image_ops/data/region_image.dart';
 import 'package:hayn/features/image_ops/domain/compress_estimator.dart';
+import 'package:hayn/features/library/presentation/providers/asset_entity_cache.dart';
+import 'package:hayn/features/library/presentation/providers/thumbnail_cache.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/src/rust/engine/estimate/model.dart';
 import 'package:hayn/src/rust/frb_generated.dart';
@@ -51,6 +53,7 @@ void main() {
     Future<void> Function(WidgetRef ref, List<String> read) body, {
     Set<String> away = const {},
     Set<String> broken = const {},
+    bool thumbnails = false,
   }) async {
     final dir = Directory.systemTemp.createTempSync('hayn_estimate');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -65,6 +68,8 @@ void main() {
           return {'id': id, 'type': 1, 'width': 4000, 'height': 3000};
         case 'isLocallyAvailable':
           return !away.contains(id);
+        case 'getThumb':
+          return thumbnails ? Uint8List(100) : null;
         case 'getFullFile':
           read.add(id);
           return (broken.contains(id) ? bad : whole).path;
@@ -72,6 +77,8 @@ void main() {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(photos, null));
+    addTearDown(ThumbnailCache.clear);
+    addTearDown(AssetEntityCache.clear);
     final index = MediaIndexDatabase(NativeDatabase.memory());
     late WidgetRef ref;
     await tester.pumpWidget(
@@ -289,6 +296,47 @@ void main() {
     // photo_manager asks only Apple's library.
     skip: !Platform.isMacOS,
   );
+
+  testWidgets('thumbnails stand for the photos that cannot be read', (
+    tester,
+  ) async {
+    const rows = [
+      ('here', 'image/jpeg', 5000),
+      ('away', 'image/jpeg', 5000),
+      ('bad', 'image/jpeg', 5000),
+      ('moving', 'image/webp', 5000),
+    ];
+    await library(
+      tester,
+      rows,
+      away: {'away'},
+      broken: {'bad'},
+      thumbnails: true,
+      (ref, _) async {
+        final done = Completer<void>();
+        var calls = 0;
+        final estimator = CompressEstimateController(
+          ref,
+          // Once for the thumbnails, and at the end.
+          onLooked: () => ++calls == 2 ? done.complete() : null,
+        );
+        await estimator.estimate(
+          ids: [for (final r in rows) r.$1],
+          target: DefaultFormat.avif,
+          quality: 80,
+          moving: {'moving'},
+        );
+        await done.future;
+        // In the index's order: away, bad, here, moving.
+        expect(api.batches.single.looked, {
+          0: 'thumbnail',
+          1: 'thumbnail',
+          2: 'file',
+        });
+        estimator.close();
+      },
+    );
+  });
 
   testWidgets('a HEIC is looked at by bands of its pixels', (tester) async {
     final asked = <Int32List>[];

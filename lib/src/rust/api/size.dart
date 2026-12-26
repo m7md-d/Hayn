@@ -34,7 +34,8 @@ abstract class SizeBatch implements RustOpaqueInterface {
   });
 
   /// Looks at image `index` by a thumbnail of it in `bytes`, whole and not
-  /// cut: much faster than its file, and less sure.
+  /// cut: much faster than its file, and less sure. Nothing once it was seen
+  /// whole.
   Future<void> lookThumbnail({required int index, required List<int> bytes});
 
   factory SizeBatch({required List<SizeSource> images}) =>

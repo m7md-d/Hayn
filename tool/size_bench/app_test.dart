@@ -23,6 +23,7 @@ import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/features/image_ops/data/compress_estimate_controller.dart';
 import 'package:hayn/features/image_ops/data/region_image.dart';
+import 'package:hayn/features/library/presentation/providers/thumbnail_cache.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/src/rust/frb_generated.dart';
 
@@ -135,6 +136,7 @@ void main() {
     List<String> ids,
     Future<void> Function(WidgetRef ref, List<String> assets) body,
   ) async {
+    ThumbnailCache.clear(); // of the last library's names
     messenger.setMockMethodCallHandler(
       const MethodChannel('com.fluttercandies/photo_manager'),
       (call) async {
@@ -149,6 +151,7 @@ void main() {
           },
           'isLocallyAvailable' => true,
           'getFullFile' => image.path,
+          'getThumb' => await _thumbnail(ids[int.parse(id)]),
           _ => null,
         };
       },
@@ -201,7 +204,7 @@ void main() {
           var calls = 0;
           final estimator = CompressEstimateController(
             ref,
-            onLooked: () => ++calls == 2 ? done.complete() : null,
+            onLooked: () => ++calls == 3 ? done.complete() : null,
           );
           Future<void> note(Map<String, List<double>> into) async {
             for (final (target, format, on) in _targets) {
@@ -323,7 +326,7 @@ void main() {
       var calls = 0;
       final estimator = CompressEstimateController(
         ref,
-        onLooked: () => ++calls == 2 ? done.complete() : null,
+        onLooked: () => ++calls == 3 ? done.complete() : null,
       );
       Future<void> ask(int quality) => estimator.estimate(
         ids: assets,
@@ -351,8 +354,8 @@ void main() {
       final estimator = CompressEstimateController(
         ref,
         onLooked: () {
-          lap(++calls == 1 ? '8 looked at' : 'all it looks at');
-          if (calls == 2) done.complete();
+          lap(['8 or the thumbnails', 'both', 'all it looks at'][calls]);
+          if (++calls == 3) done.complete();
         },
       );
       Future<void> ask(int quality) => estimator.estimate(

@@ -22,14 +22,10 @@
 use super::model::{Estimate, Look, Model, Output, Size};
 
 /// The variance of one image's error over the variance a whole library's
-/// errors share, from the dimensions: so many images looked at weigh as much as
-/// knowing nothing. It is 1.3 to 2.9 between the images' origins when one is
-/// left out of the fit (EXP-045).
+/// errors share, from the dimensions or from looks: so many images looked at
+/// weigh as much as knowing nothing. About 2 between the images' origins when
+/// one is left out of the fit (EXP-045, EXP-047, EXP-050).
 const ALIKE: f64 = 2.0;
-
-/// The same for errors from looks. At 2 the range held far more totals
-/// than the 8 in 10 it says.
-const ALIKE_SEEN: f64 = 4.0;
 
 /// The output and quality the order is made for. Encoders agree on which
 /// images are heavy, so it serves for all.
@@ -49,10 +45,14 @@ impl<'a> Batch<'a> {
     }
 
     /// Notes what was seen of image `at`. Any order will do; [`Batch::order`]'s is
-    /// the one the total is best for.
+    /// the one the total is best for. A thumbnail adds nothing to an image that
+    /// was seen whole.
     pub fn look(&mut self, at: usize, look: Look) {
-        if let Some(image) = self.images.get_mut(at) {
-            image.1 = Some(look);
+        let Some((_, seen)) = self.images.get_mut(at) else {
+            return;
+        };
+        if seen.as_ref().is_none_or(|s| s.scale <= look.scale) {
+            *seen = Some(look);
         }
     }
 
@@ -149,7 +149,7 @@ impl<'a> Batch<'a> {
             1.0
         };
         let together =
-            seen_doubt.powi(2) / ALIKE_SEEN + (rest_doubt * correction).powi(2) / (count + ALIKE);
+            seen_doubt.powi(2) / ALIKE + (rest_doubt * correction).powi(2) / (count + ALIKE);
         let total = seen + rest * correction;
         if total <= 0.0 {
             return Estimate::around(0.0, 0.0);
@@ -281,6 +281,21 @@ mod tests {
         (0..400).for_each(|i| batch.look(i, holds(i).clone()));
         let off = few / total(&batch);
         assert!((0.95..1.05).contains(&off), "{off}");
+    }
+
+    #[test]
+    fn a_thumbnail_does_not_replace_the_image() {
+        let mut batch = Batch::new(Model::SHIPPED, library());
+        let [flat, noise] = looks();
+        let small = Look { scale: 0.3, ..flat };
+        let size = |b: &Batch| b.image(0, Output::Webp, 80).unwrap().expected;
+        batch.look(0, small.clone());
+        let by_thumbnail = size(&batch);
+        batch.look(0, noise);
+        let whole = size(&batch);
+        assert_ne!(by_thumbnail, whole);
+        batch.look(0, small);
+        assert_eq!(size(&batch), whole);
     }
 
     #[test]

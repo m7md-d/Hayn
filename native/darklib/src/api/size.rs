@@ -87,7 +87,8 @@ impl SizeBatch {
     }
 
     /// Looks at image `index` by a thumbnail of it in `bytes`, whole and not
-    /// cut: much faster than its file, and less sure.
+    /// cut: much faster than its file, and less sure. Nothing once it was seen
+    /// whole.
     pub fn look_thumbnail(&self, index: u32, bytes: Vec<u8>) -> Result<(), String> {
         let size = self.sizes.get(index as usize).ok_or("no such image")?;
         self.note(index, Look::of_thumbnail(&bytes, size))
