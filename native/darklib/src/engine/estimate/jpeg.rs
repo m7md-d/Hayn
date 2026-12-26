@@ -273,8 +273,8 @@ fn piece(scan: &Scan, from: usize, long: usize, counts: &mut Counts) -> Option<(
     let basis = basis();
     let back: Block = std::array::from_fn(|x| std::array::from_fn(|u| basis[u][x]));
     for (i, mut m) in held.into_iter().enumerate() {
-        // Decoding costs more than all the rest, and a quarter says as much.
-        if i % 4 == 0 {
+        // Decoding costs more than all the rest, and half says as much.
+        if i.is_multiple_of(2) {
             counts.errors.add(&pixels(&m, &back), 16, 16);
         }
         for (i, b) in m.iter_mut().enumerate() {
@@ -314,7 +314,7 @@ fn pixels(m: &[Block; 6], back: &Block) -> [[[u8; 3]; 16]; 16] {
     let near = |i: usize| {
         (
             i / 2,
-            if i % 2 == 0 {
+            if i.is_multiple_of(2) {
                 (i / 2).saturating_sub(1)
             } else {
                 (i / 2 + 1).min(7)

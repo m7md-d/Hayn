@@ -12,9 +12,9 @@
 //!
 //! The correction is the mean of (size from content ÷ size from facts) over
 //! the images looked at, which is right on average for images picked by weight
-//! (the Hansen–Hurwitz estimator). Its logarithm is shrunk by n / (n + 8),
+//! (the Hansen–Hurwitz estimator). Its logarithm is shrunk by n / (n + 4),
 //! because a few images say little of the rest: images of one library are off
-//! together about an eighth, in variance, of what each is off alone.
+//! together about a quarter, in variance, of what each is off alone.
 
 use super::content::Content;
 use super::model::{Estimate, Facts, Model, Output};
