@@ -3,7 +3,8 @@
 
 use crate::model::Sample;
 use crate::{Res, NODES};
-use darklib::engine::estimate::model::{features, Model, Node, Output};
+use darklib::engine::estimate::model::{alpha, features, Facts, Model, Node, Output};
+use darklib::engine::estimate::Content;
 use std::collections::BTreeSet;
 
 /// log₂ of the steps tried for each output and quality.
@@ -97,14 +98,21 @@ pub fn fit(samples: &[&Sample]) -> Numbers {
     }
 }
 
+/// Whether the output writes alpha beside the colours at a cost of its own.
+fn adds_alpha(to: Output) -> bool {
+    !to.lossless() && !matches!(to, Output::Jpeg | Output::JpegImageIo)
+}
+
 /// The step that explains the sizes best, and its weights.
 fn of_content(samples: &[&Sample], to: Output, q: usize) -> Node {
+    // The colours' numbers come from the opaque images, and what the others
+    // take above them is their alpha's.
+    let (clear, opaque): (Vec<&Sample>, Vec<&Sample>) = samples.iter().partition(|s| s.item.alpha);
     let mut best = (f64::INFINITY, 0.0, [0.0; 4]);
-    for step in steps() {
+    for step in steps().take(if to.lossless() { 1 } else { usize::MAX }) {
         let rows = || {
-            samples
-                .iter()
-                .map(move |s| (s.features(step), target(s, to, q), weight(s)))
+            let row = move |s: &&Sample| (s.features(to, step), target(s, to, q), weight(s));
+            opaque.iter().map(row)
         };
         let w = solve(rows());
         let off: f64 = rows()
@@ -114,9 +122,27 @@ fn of_content(samples: &[&Sample], to: Output, q: usize) -> Node {
             best = (off, step, w);
         }
     }
+    let (_, step, weights) = best;
+    let mut see: Vec<f64> = clear
+        .iter()
+        // A JPEG has none, and a lossless file is not this regular.
+        .filter(|s| adds_alpha(to) && alpha(&s.content) > 0.0)
+        .map(|s| {
+            let colours: f64 = s
+                .features(to, step)
+                .iter()
+                .zip(weights)
+                .map(|(x, w)| x * w)
+                .sum();
+            (target(s, to, q).exp() - colours.exp()) / alpha(&s.content)
+        })
+        .collect();
+    // The middle: a file that keeps the colours its alpha hides is far off.
+    see.sort_by(f64::total_cmp);
     Node {
-        step: best.1,
-        weights: best.2,
+        step,
+        weights,
+        see: see.get(see.len() / 2).map_or(0.0, |v| v.max(0.0)),
         facts: [0.0; 2],
         doubt: [0.0; 2],
     }
@@ -253,16 +279,17 @@ pub fn calibrate(samples: &[Sample], out: &str) -> Res<()> {
         text += &format!("    [{}],\n", list(f));
     }
     text += &format!("];\npub const SIZE: f64 = {:.4};\n\n", n.size);
-    text += "const fn node(step: f64, weights: [f64; 4], facts: [f64; 2], doubt: [f64; 2]) -> Node {\n    \
-             Node {\n        step,\n        weights,\n        facts,\n        doubt,\n    }\n}\n\n\
+    text += "const fn node(step: f64, weights: [f64; 4], see: f64, facts: [f64; 2], doubt: [f64; 2]) -> Node {\n    \
+             Node {\n        step,\n        weights,\n        see,\n        facts,\n        doubt,\n    }\n}\n\n\
              #[rustfmt::skip]\npub const NODES: [&[Node]; 8] = [\n";
     for (to, nodes) in Output::ALL.iter().zip(&n.nodes) {
         text += &format!("    // {to:?}\n    &[\n");
         for v in nodes {
             text += &format!(
-                "        node({:.1}, [{}], [{}], [{}]),\n",
+                "        node({:.1}, [{}], {:.4}, [{}], [{}]),\n",
                 v.step,
                 list(&v.weights),
+                v.see,
                 list(&v.facts),
                 list(&v.doubt)
             );
@@ -273,9 +300,10 @@ pub fn calibrate(samples: &[Sample], out: &str) -> Res<()> {
     Ok(std::fs::write(out, text)?)
 }
 
-pub fn features_at(s: &Sample) -> Vec<[f64; 4]> {
+pub fn features_at(content: &Content, facts: &Facts) -> Vec<[f64; 4]> {
+    // The step tells the lossy outputs apart, and the features do not.
     steps()
-        .map(|step| features(&s.content, &s.facts, step))
+        .map(|step| features(content, facts, Output::Jpeg, step))
         .collect()
 }
 

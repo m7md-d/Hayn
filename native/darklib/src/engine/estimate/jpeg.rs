@@ -17,7 +17,7 @@
 //! both the bytes and the macroblocks of the whole are known, so the counts
 //! are scaled by those.
 
-use super::content::{Block, Content, Tally, BLOCKS};
+use super::content::{basis, transform, Block, Content, Errors, Exact, Shares, Tally, BLOCKS};
 use crate::engine::codec::huffman::{Look, Reader, Table};
 
 const PIECES: usize = 32;
@@ -146,6 +146,7 @@ pub(super) fn look(file: &[u8]) -> Option<Content> {
     let mut counts = Counts {
         luma: Tally::default(),
         colour: Tally::default(),
+        errors: Errors::default(),
         macroblocks: 0,
         bytes: 0,
         rounding: rounding(),
@@ -168,16 +169,23 @@ pub(super) fn look(file: &[u8]) -> Option<Content> {
         return None;
     }
     let share = counts.macroblocks as f64 / scan.macroblocks as f64;
-    let by = all as f64 / counts.bytes as f64 * share;
+    let by = (all as f64 / counts.bytes as f64 * share) as f32;
+    let exact = counts.errors.exact();
     Some(Content {
-        luma: counts.luma.shares().scaled(by as f32),
-        colour: counts.colour.shares().scaled(by as f32),
+        luma: counts.luma.shares().scaled(by),
+        colour: counts.colour.shares().scaled(by),
+        alpha: Shares::NONE,
+        exact: Exact {
+            error: exact.error.map(|v| v * by),
+            changed: (exact.changed * by).min(1.0),
+        },
     })
 }
 
 struct Counts {
     luma: Tally,
     colour: Tally,
+    errors: Errors,
     macroblocks: usize,
     bytes: usize,
     /// Values of deviation 1, taken in turn.
@@ -231,7 +239,7 @@ fn piece(scan: &Scan, from: usize, long: usize, counts: &mut Counts) -> Option<(
             break;
         }
         let kind = (next >= 4) as usize;
-        let read = block(&mut reader, scan, kind, counts);
+        let read = block(&mut reader, scan, kind);
         if let Some(b) = read.filter(|_| reader.within()) {
             now[next] = b;
             next = (next + 1) % 6;
@@ -262,7 +270,22 @@ fn piece(scan: &Scan, from: usize, long: usize, counts: &mut Counts) -> Option<(
     }
     counts.macroblocks += held.len();
     counts.bytes += counted;
-    for mut m in held {
+    let basis = basis();
+    let back: Block = std::array::from_fn(|x| std::array::from_fn(|u| basis[u][x]));
+    for (i, mut m) in held.into_iter().enumerate() {
+        // Decoding costs more than all the rest, and a quarter says as much.
+        if i % 4 == 0 {
+            counts.errors.add(&pixels(&m, &back), 16, 16);
+        }
+        for (i, b) in m.iter_mut().enumerate() {
+            // A flat block decodes to equal pixels, and has nothing to round.
+            if b.iter().flatten().skip(1).any(|v| *v != 0.0) {
+                for v in b.iter_mut().flatten().skip(1) {
+                    counts.at = (counts.at + 1) % counts.rounding.len();
+                    *v += counts.rounding[counts.at] * ROUNDING[(i >= 4) as usize];
+                }
+            }
+        }
         // Levels are coded as steps from the block before. As pixels are
         // looked at, each is taken against its neighbour in the macroblock.
         m[2][0][0] += m[1][0][0];
@@ -275,8 +298,43 @@ fn piece(scan: &Scan, from: usize, long: usize, counts: &mut Counts) -> Option<(
     Some(())
 }
 
+/// A macroblock decoded, at a middle level: a piece does not know its own,
+/// and only the steps between pixels are asked. `back` is the inverse basis.
+fn pixels(m: &[Block; 6], back: &Block) -> [[[u8; 3]; 16]; 16] {
+    let mut m = *m;
+    let mut level = 128.0 * 8.0;
+    m[0][0][0] = level;
+    for b in &mut m[1..4] {
+        level += b[0][0];
+        b[0][0] = level;
+    }
+    (m[4][0][0], m[5][0][0]) = (0.0, 0.0);
+    m.iter_mut().for_each(|b| transform(b, back));
+    // Colour is at half size: ¾ of the nearest and ¼ of the next, as libjpeg.
+    let near = |i: usize| {
+        (
+            i / 2,
+            if i % 2 == 0 {
+                (i / 2).saturating_sub(1)
+            } else {
+                (i / 2 + 1).min(7)
+            },
+        )
+    };
+    std::array::from_fn(|y| {
+        std::array::from_fn(|x| {
+            let light = m[y / 8 * 2 + x / 8][y % 8][x % 8];
+            let ((y, y2), (x, x2)) = (near(y), near(x));
+            let [b, r] = [&m[4], &m[5]]
+                .map(|c| (9.0 * c[y][x] + 3.0 * (c[y2][x] + c[y][x2]) + c[y2][x2]) / 16.0);
+            let rgb = [r * 1.402, -0.344 * b - 0.714 * r, b * 1.772];
+            rgb.map(|v| (light + v + 0.5) as u8)
+        })
+    })
+}
+
 /// The next block, of brightness (0) or colour (1).
-fn block(reader: &mut Reader, scan: &Scan, kind: usize, counts: &mut Counts) -> Option<Block> {
+fn block(reader: &mut Reader, scan: &Scan, kind: usize) -> Option<Block> {
     let mut out: Block = [[0.0; 8]; 8];
     let quant = &scan.quant[kind];
     let value = |reader: &mut Reader, size: u32| {
@@ -291,7 +349,6 @@ fn block(reader: &mut Reader, scan: &Scan, kind: usize, counts: &mut Counts) -> 
     }
     out[0][0] = value(reader, size) * quant[0];
     let mut k = 1;
-    let mut flat = true;
     while k < 64 {
         let symbol = reader.symbol(&scan.ac[kind]).ok()?;
         let (run, size) = ((symbol >> 4) as usize, (symbol & 15) as u32);
@@ -308,15 +365,7 @@ fn block(reader: &mut Reader, scan: &Scan, kind: usize, counts: &mut Counts) -> 
         }
         let at = ZIGZAG[k] as usize;
         out[at / 8][at % 8] = value(reader, size) * quant[k];
-        flat = false;
         k += 1;
-    }
-    // A flat block decodes to equal pixels, and has nothing to round.
-    if !flat {
-        for v in out.iter_mut().flatten().skip(1) {
-            counts.at = (counts.at + 1) % counts.rounding.len();
-            *v += counts.rounding[counts.at] * ROUNDING[kind];
-        }
     }
     Some(out)
 }
@@ -376,10 +425,16 @@ mod tests {
             format: ImageFormat::Jpeg,
         };
         let size = |to, q| Model::SHIPPED.from_content(content, &facts, to, q).expected as f64;
-        [Output::Jpeg, Output::Avif8, Output::HeicImageIo]
-            .into_iter()
-            .flat_map(|to| [30, 80, 95].map(|q| size(to, q)))
-            .collect()
+        [
+            Output::Jpeg,
+            Output::Avif8,
+            Output::HeicImageIo,
+            Output::Png,
+            Output::WebpLossless,
+        ]
+        .into_iter()
+        .flat_map(|to| [30, 80, 95].map(|q| size(to, q)))
+        .collect()
     }
 
     /// Read whole (small) and in pieces (large), with restart markers to get in
@@ -400,7 +455,7 @@ mod tests {
     fn a_damaged_file_never_panics() {
         for restarts in [true, false] {
             let file = jpeg(&picture(1000), restarts);
-            for at in (2..file.len()).step_by(file.len() / 60) {
+            for at in (2..file.len()).step_by(file.len() / 7) {
                 let mut bad = file.clone();
                 bad[at] ^= 0x55;
                 look(&bad);

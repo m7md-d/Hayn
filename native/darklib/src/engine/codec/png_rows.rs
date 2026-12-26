@@ -58,23 +58,35 @@ impl<R: BufRead + Seek> PngRows<R> {
     /// Fills `rows` (whole RGB rows) with the next ones; alpha is left out
     /// and noted in `opaque`.
     pub fn read(&mut self, rows: &mut [u8]) -> Result<()> {
-        for row in rows.chunks_exact_mut(self.width as usize * 3) {
-            if self.channels == 3 {
+        self.fill::<3>(rows)
+    }
+
+    /// [`PngRows::read`], as RGBA.
+    pub fn read_rgba(&mut self, rows: &mut [u8]) -> Result<()> {
+        self.fill::<4>(rows)
+    }
+
+    fn fill<const N: usize>(&mut self, rows: &mut [u8]) -> Result<()> {
+        for row in rows.chunks_exact_mut(self.width as usize * N) {
+            if self.channels == N && N == 3 {
                 self.reader.read_row(row).ok().flatten().ok_or(FAILED)?;
                 continue;
             }
             let line = &mut self.line[..];
             self.reader.read_row(line).ok().flatten().ok_or(FAILED)?;
             let pixels = line.chunks_exact(self.channels);
-            for (rgb, pixel) in row.as_chunks_mut::<3>().0.iter_mut().zip(pixels) {
-                *rgb = if self.channels < 3 {
+            for (out, pixel) in row.as_chunks_mut::<N>().0.iter_mut().zip(pixels) {
+                let [r, g, b] = if self.channels < 3 {
                     [pixel[0]; 3]
                 } else {
                     [pixel[0], pixel[1], pixel[2]]
                 };
+                let mut alpha = 255;
                 if self.channels.is_multiple_of(2) {
-                    self.opaque &= pixel[self.channels - 1] == 255;
+                    alpha = pixel[self.channels - 1];
+                    self.opaque &= alpha == 255;
                 }
+                out.copy_from_slice(&[r, g, b, alpha][..N]);
             }
         }
         Ok(())

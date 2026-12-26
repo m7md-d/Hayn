@@ -3,7 +3,7 @@
 use crate::corpus::{self, Item, MANIFEST};
 use crate::score::{median, Truth, PREDICTIONS};
 use crate::{each, fit, Res, BETWEEN, NODES, QUALITIES, TARGETS};
-use darklib::engine::estimate::model::{Facts, Model, Output};
+use darklib::engine::estimate::model::{features, Facts, Model, Output};
 use darklib::engine::estimate::{Batch, Content};
 use darklib::engine::format::ImageFormat;
 use std::collections::{BTreeSet, HashMap};
@@ -23,7 +23,11 @@ impl Sample {
     pub fn pixels(&self) -> f64 {
         self.item.width as f64 * self.item.height as f64
     }
-    pub fn features(&self, step: f64) -> [f64; 4] {
+    /// The lossy ones are worked out once: the fit asks for them often.
+    pub fn features(&self, to: Output, step: f64) -> [f64; 4] {
+        if to.lossless() {
+            return features(&self.content, &self.facts, to, step);
+        }
         self.features[fit::step_index(step)]
     }
 }
@@ -62,15 +66,14 @@ pub fn samples(dir: &str) -> Res<Vec<Sample>> {
                     .collect()
             })
             .collect();
-        let mut s = Sample {
+        let facts = facts(item);
+        Ok(Sample {
             item: item.clone(),
-            facts: facts(item),
+            features: fit::features_at(&content, &facts),
+            facts,
             content,
             sizes,
-            features: Vec::new(),
-        };
-        s.features = fit::features_at(&s);
-        Ok(s)
+        })
     })
 }
 
@@ -79,6 +82,7 @@ type Say<'a> = &'a dyn Fn(&Sample, Output, u8) -> f64;
 
 /// Writes out-of-sample predictions of `name` to `out`:
 /// - `cv`: each dev scene by a fit on the other dev scenes and the study set;
+/// - `clear`: each transparent study scene by a fit on all the others;
 /// - `transfer`: dev by a fit on the study set alone;
 /// - `study`: by a fit on dev alone;
 /// - `locked`: by a fit on dev and the study set;
@@ -147,6 +151,14 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
             dev.iter().partition(|s| s.item.scene == *scene);
         taught.extend(&study);
         ask("cv", &taught, &asked)?;
+    }
+    // No photo of the user's is transparent.
+    let clear = study.iter().filter(|s| s.item.alpha);
+    for scene in clear.map(|s| &s.item.scene).collect::<BTreeSet<_>>() {
+        let (asked, taught): (Vec<&Sample>, Vec<&Sample>) =
+            (dev.iter().chain(&study).copied()).partition(|s| s.item.scene == *scene);
+        let asked: Vec<&Sample> = asked.into_iter().filter(|s| s.item.alpha).collect();
+        ask("clear", &taught, &asked)?;
     }
     ask("transfer", &study, &dev)?;
     ask("study", &dev, &study)?;

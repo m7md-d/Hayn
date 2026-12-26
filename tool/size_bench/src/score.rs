@@ -202,13 +202,13 @@ fn image_errors(
     scope: &str,
     qualities: &[u8],
 ) -> Res<Vec<Error>> {
-    let split = if matches!(scope, "cv" | "transfer") {
-        "dev"
-    } else {
-        scope
+    let asked = |i: &&Item| match scope {
+        "cv" | "transfer" => i.split == "dev",
+        "clear" => i.split == "study" && i.alpha,
+        _ => i.split == scope,
     };
     let mut out = Vec::new();
-    for i in items.iter().filter(|i| i.split == split) {
+    for i in items.iter().filter(asked) {
         for t in TARGETS {
             for &q in qualities {
                 let key = (scope.to_owned(), i.id.clone(), t.to_owned(), q);
@@ -231,7 +231,7 @@ fn image_errors(
         .map(|e| e.key.split(' ').next().unwrap_or(""))
         .collect();
     let targets: BTreeSet<&str> = out.iter().map(|e| e.target.as_str()).collect();
-    let whole = items.iter().filter(|i| i.split == split).count();
+    let whole = items.iter().filter(asked).count();
     if !out.is_empty()
         && (ids.len() != whole || out.len() != whole * targets.len() * qualities.len())
     {
@@ -350,7 +350,7 @@ fn change(title: &str, old: &[Error], new: &[Error]) -> Res<()> {
 pub fn score(files: &[&str], locked: bool) -> Res<()> {
     let items = corpus::read(Path::new(MANIFEST))?;
     let truth = Truth::read()?;
-    let mut scopes = vec!["cv", "transfer", "study"];
+    let mut scopes = vec!["cv", "clear", "transfer", "study"];
     if locked {
         scopes.push("locked");
     }

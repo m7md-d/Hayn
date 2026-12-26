@@ -30,10 +30,30 @@ const FALL: f32 = 0.2;
 /// brightness and for colour at half size. The blocks tell apart detail that
 /// is everywhere (leaves, noise) from as much of it in a few places (text),
 /// which codecs code more cheaply.
+///
+/// A transparent image is seen over white, as a JPEG shows it: what its
+/// transparent parts hide is dropped by the encoders. Its alpha is counted
+/// apart, as brightness is; of an opaque image it is nothing.
+///
+/// A lossless codec keeps every pixel, so what counts for it are the pixels
+/// themselves: `exact`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Content {
     pub(super) luma: Shares,
     pub(super) colour: Shares,
+    pub(super) alpha: Shares,
+    pub(super) exact: Exact,
+}
+
+/// How far pixels are from what their neighbours foretell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Exact {
+    /// Bits a channel's error takes, log₂(1 + error): of red, green and blue
+    /// as PNG codes them, and of green and the others less green as WebP does.
+    pub error: [f32; 2],
+    /// Share of pixels that differ from the one before or the one above. The
+    /// others cost next to nothing.
+    pub changed: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -43,6 +63,16 @@ pub(super) struct Shares {
 }
 
 impl Shares {
+    /// Of a plane with nothing in it.
+    pub const NONE: Shares = {
+        let mut all = [0.0; BINS];
+        all[0] = 1.0;
+        Shares {
+            coefficients: all,
+            blocks: all,
+        }
+    };
+
     /// With `by` times as much that is not nothing.
     pub fn scaled(mut self, by: f32) -> Shares {
         for shares in [&mut self.coefficients, &mut self.blocks] {
@@ -74,9 +104,12 @@ impl Content {
             let mut rows = JpegRows::open(bytes.to_vec())?;
             return look(rows.width, rows.height, 3, scale, |band| rows.read(band));
         }
-        // A transparent PNG is seen by its colours, whatever shows of them:
-        // the codecs keep them too.
         if let Ok(mut rows) = PngRows::open(Cursor::new(bytes)) {
+            if rows.may_be_transparent() {
+                return look(rows.width, rows.height, 4, scale, |band| {
+                    rows.read_rgba(band)
+                });
+            }
             return look(rows.width, rows.height, 3, scale, |band| rows.read(band));
         }
         let (w, h) = header_dimensions(bytes).ok_or(DarkError::UnsupportedFormat)?;
@@ -137,6 +170,8 @@ fn tally(
     let basis = basis();
     let mut luma = Tally::default();
     let mut colour = Tally::default();
+    let mut alpha = Tally::default();
+    let mut errors = Errors::default();
     let mut band = vec![0u8; width * channels * 16];
     for top in (0..height).step_by(16) {
         let rows = (height - top).min(16);
@@ -147,28 +182,40 @@ fn tally(
             let left = at % across * 16;
             let mut y = [[[0f32; 8]; 8]; 4];
             let mut chroma = [[[0f32; 8]; 8]; 2];
+            // How much is seen through each pixel.
+            let mut through = [[[0f32; 8]; 8]; 4];
+            let mut opaque = true;
+            let mut raw = [[[0u8; 3]; 16]; 16];
             for py in 0..16 {
                 let row = &band[py.min(rows - 1) * width * channels..];
                 for px in 0..16 {
-                    let p = &row[(left + px).min(width - 1) * channels..][..3];
-                    let [r, g, b] = [p[0], p[1], p[2]].map(f32::from);
+                    let p = &row[(left + px).min(width - 1) * channels..][..channels];
+                    raw[py][px] = [p[0], p[1], p[2]];
+                    let mut rgb = raw[py][px].map(f32::from);
+                    if channels == 4 && p[3] != 255 {
+                        let behind = 255.0 - p[3] as f32;
+                        rgb = rgb.map(|v| v + (255.0 - v) * behind / 255.0);
+                        through[py / 8 * 2 + px / 8][py % 8][px % 8] = behind;
+                        opaque = false;
+                    }
+                    let [r, g, b] = rgb;
                     let light = 0.299 * r + 0.587 * g + 0.114 * b;
                     y[py / 8 * 2 + px / 8][py % 8][px % 8] = light;
                     chroma[0][py / 2][px / 2] += (b - light) * (0.564 / 4.0);
                     chroma[1][py / 2][px / 2] += (r - light) * (0.713 / 4.0);
                 }
             }
+            errors.add(&raw, (width - left).min(16), rows);
             for block in y.iter_mut().chain(&mut chroma) {
                 transform(block, &basis);
             }
-            // Codecs predict a block's level from its neighbour's, and pay for
-            // the difference. The first of the four, and colour, have none here.
-            let level = [y[0][0][0], y[1][0][0], y[2][0][0], y[3][0][0]];
-            y[0][0][0] = 0.0;
-            y[1][0][0] = level[1] - level[0];
-            y[2][0][0] = level[2] - level[0];
-            y[3][0][0] = level[3] - level[2];
+            predict(&mut y);
             y.iter().for_each(|b| luma.add(b));
+            if !opaque {
+                through.iter_mut().for_each(|b| transform(b, &basis));
+                predict(&mut through);
+            }
+            through.iter().for_each(|b| alpha.add(b));
             for block in &mut chroma {
                 block[0][0] = 0.0;
                 colour.add(block);
@@ -178,11 +225,86 @@ fn tally(
     Ok(Content {
         luma: luma.shares(),
         colour: colour.shares(),
+        alpha: alpha.shares(),
+        exact: errors.exact(),
     })
 }
 
+/// Counts of the errors of a prediction from the neighbours, for [`Exact`].
+pub(super) struct Errors {
+    of: [[u32; 512]; 2],
+    pixels: u32,
+    changed: u32,
+}
+
+impl Default for Errors {
+    fn default() -> Self {
+        Errors {
+            of: [[0; 512]; 2],
+            pixels: 0,
+            changed: 0,
+        }
+    }
+}
+
+impl Errors {
+    /// Of the first `width`×`height` pixels of a macroblock, those with
+    /// neighbours in it.
+    pub fn add(&mut self, rgb: &[[[u8; 3]; 16]; 16], width: usize, height: usize) {
+        let less_green = |[r, g, b]: [i32; 3]| [r - g, g, b - g];
+        // A third of the rows says as much.
+        for y in (1..height).step_by(3) {
+            for x in 1..width {
+                let [now, left, above, corner] =
+                    [(y, x), (y, x - 1), (y - 1, x), (y - 1, x - 1)].map(|(y, x)| rgb[y][x]);
+                self.pixels += 1;
+                if now == left && now == above {
+                    self.of[0][0] += 3;
+                    self.of[1][0] += 3;
+                    continue;
+                }
+                self.changed += 1;
+                let plain = [now, left, above, corner].map(|p| p.map(i32::from));
+                for (of, p) in self.of.iter_mut().zip([plain, plain.map(less_green)]) {
+                    for c in 0..3 {
+                        let [now, left, above, corner] = p.map(|p| p[c]);
+                        // The best of a PNG's filters, or a WebP's predictors.
+                        let guesses = [left, above, left + above - corner];
+                        let error = guesses.map(|g| now.abs_diff(g)).into_iter().min();
+                        of[error.unwrap_or(0) as usize] += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn exact(&self) -> Exact {
+        let pixels = self.pixels.max(1) as f32;
+        let bits = |of: &[u32; 512]| {
+            let sum: f32 = (of.iter().enumerate())
+                .map(|(e, &n)| n as f32 * (1.0 + e as f32).log2())
+                .sum();
+            sum / (3.0 * pixels)
+        };
+        Exact {
+            error: [bits(&self.of[0]), bits(&self.of[1])],
+            changed: self.changed as f32 / pixels,
+        }
+    }
+}
+
+/// Codecs predict a block's level from its neighbour's, and pay for the
+/// difference. The first of a macroblock's four has no neighbour here.
+fn predict(blocks: &mut [Block; 4]) {
+    let level = [0, 1, 2, 3].map(|i| blocks[i][0][0]);
+    blocks[0][0][0] = 0.0;
+    blocks[1][0][0] = level[1] - level[0];
+    blocks[2][0][0] = level[2] - level[0];
+    blocks[3][0][0] = level[3] - level[2];
+}
+
 /// The 8-point DCT-II, orthonormal: row `u` holds frequency `u`.
-fn basis() -> Block {
+pub(super) fn basis() -> Block {
     std::array::from_fn(|u| {
         std::array::from_fn(|x| {
             let scale = if u == 0 { 0.125f32.sqrt() } else { 0.5 };
@@ -192,7 +314,7 @@ fn basis() -> Block {
 }
 
 /// `block` in both directions: basis × block × basis transposed.
-fn transform(block: &mut Block, basis: &Block) {
+pub(super) fn transform(block: &mut Block, basis: &Block) {
     let mut half = [[0f32; 8]; 8];
     for (out, freq) in half.iter_mut().zip(basis) {
         for (row, k) in block.iter().zip(freq) {

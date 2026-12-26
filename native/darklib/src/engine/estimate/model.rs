@@ -13,6 +13,12 @@
 //! The two constants stand for what a codec writes for an empty block. Each
 //! output and quality has its own `s` and `w`, fitted on real encodes.
 //!
+//! Lossless outputs are asked the pixels' [`Exact`] instead of the
+//! coefficients: `ln(error + 0.01)` and `ln(changed + 0.005)`.
+//!
+//! Alpha adds `see·rate` of its own plane: encoders write it at a quality of
+//! its own, near lossless, whatever the image's.
+//!
 //! **From its facts.** Encoders agree on which images are heavy, so one number
 //! says how heavy an image is. A file's own bits per pixel tell it, read
 //! according to its format (a PNG's bytes mean something else than a HEIC's):
@@ -24,6 +30,8 @@
 //!
 //! with `level` and `pull` of each output and quality.
 
+#[cfg(doc)]
+use super::content::Exact;
 use super::content::{energies, Content, BINS};
 use super::table;
 use crate::engine::format::ImageFormat;
@@ -126,9 +134,11 @@ impl Estimate {
 /// The numbers of one output at one quality.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Node {
-    /// log₂ of the step.
+    /// log₂ of the step; a lossless output has none.
     pub step: f64,
     pub weights: [f64; 4],
+    /// Bits per pixel for each unit of [`alpha`].
+    pub see: f64,
     /// Level and pull of the facts' weight.
     pub facts: [f64; 2],
     /// Deviation of ln(size) from the content and from the facts, on scenes
@@ -187,7 +197,9 @@ impl Model<'_> {
         let nodes = self.nodes[to as usize];
         let at = |node: &Node| match content {
             Some(c) => (
-                dot(&node.weights, &features(c, facts, node.step)),
+                (dot(&node.weights, &features(c, facts, to, node.step)).exp()
+                    + node.see * alpha(c))
+                .ln(),
                 node.doubt[0],
             ),
             None => (
@@ -221,8 +233,18 @@ fn dot(a: &[f64; 4], b: &[f64; 4]) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
-/// What [`Node::weights`] weigh, at a step of 2^`step`.
-pub fn features(content: &Content, facts: &Facts, step: f64) -> [f64; 4] {
+/// What [`Node::weights`] weigh, at a step of 2^`step` if `to` has one.
+pub fn features(content: &Content, facts: &Facts, to: Output, step: f64) -> [f64; 4] {
+    let megapixels = facts.logs()[1];
+    if to.lossless() {
+        let error = content.exact.error[(to == Output::WebpLossless) as usize];
+        return [
+            1.0,
+            (error as f64 + 0.01).ln(),
+            (content.exact.changed as f64 + 0.005).ln(),
+            megapixels,
+        ];
+    }
     // Colour is half as many coefficients as brightness, and codecs give it
     // a coarser step.
     let both = |luma: &[f32; BINS], colour: &[f32; BINS]| {
@@ -233,8 +255,13 @@ pub fn features(content: &Content, facts: &Facts, step: f64) -> [f64; 4] {
         1.0,
         (both(&luma.coefficients, &colour.coefficients) + 0.03).ln(),
         (both(&luma.blocks, &colour.blocks) + 0.05).ln(),
-        facts.logs()[1],
+        megapixels,
     ]
+}
+
+/// What [`Node::see`] weighs: 0 for an opaque image.
+pub fn alpha(content: &Content) -> f64 {
+    rate(&content.alpha.coefficients, -1.0)
 }
 
 /// The mean of ½·log₂(1 + energy / step²).
