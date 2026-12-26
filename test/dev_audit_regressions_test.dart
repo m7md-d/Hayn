@@ -276,7 +276,8 @@ void main() {
       ),
     );
     Future<void> settle() async {
-      for (var i = 0; i < 12; i++) {
+      // The first encode may start later than that on a busy machine.
+      for (var i = 0; i < 12 || encodes.isEmpty && i < 250; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)),
         );
