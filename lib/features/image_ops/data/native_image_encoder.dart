@@ -437,19 +437,19 @@ abstract final class NativeImageEncoder {
         );
         return null;
       }
-      // Android's AVIF decoder returns a transparent picture opaque (AUD-58):
-      // DarkLib's decode, upright and with its profile, goes in instead.
-      final pixels =
-          android &&
-              inspected?.alpha == Presence.present &&
-              ImageProbe.sniff(source) == SniffedFormat.avif
-          ? (await DarkLibCore.transcode(
-              source,
-              format: DarkLibFormat.png,
-              quality: 100,
-              keepMetadata: false,
-              maxEdge: maxEdge,
-            ))?.bytes
+      // Android's AVIF decoder returns a transparent picture opaque (AUD-58),
+      // and refuses some (IMG-91): DarkLib's decode, upright and with its
+      // profile, goes in instead.
+      final avif = android && ImageProbe.sniff(source) == SniffedFormat.avif;
+      Future<Uint8List?> darklib() async => (await DarkLibCore.transcode(
+        source,
+        format: DarkLibFormat.png,
+        quality: 100,
+        keepMetadata: false,
+        maxEdge: maxEdge,
+      ))?.bytes;
+      final pixels = avif && inspected?.alpha == Presence.present
+          ? await darklib()
           : null;
       // On iOS, move non-SDR metadata carrying to DarkLib's canonical metadata
       // model (IMG-26) when keepOriginalTime is on, matching Android so
@@ -475,11 +475,16 @@ abstract final class NativeImageEncoder {
         if (toneMapHlg) 'toneMapHlg': true,
         if (size != null) ...{'width': size.width, 'height': size.height},
       };
+      Future<Uint8List?> bake(Map<String, Object?> args) async => _readTemp(
+        await channel.invokeMethod<String>('bakeUprightFile', args),
+      );
       var res = android
-          ? await _readTemp(
-              await channel.invokeMethod<String>('bakeUprightFile', args),
-            )
+          ? await bake(args)
           : await channel.invokeMethod<Uint8List>('bakeUpright', args);
+      if (avif && pixels == null && (res == null || res.isEmpty)) {
+        final read = await darklib();
+        if (read != null) res = await bake({...args, 'bytes': read});
+      }
       if (res == null || res.isEmpty) {
         MediaDiagnostics.record(
           backend,

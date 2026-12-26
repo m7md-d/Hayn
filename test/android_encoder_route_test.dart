@@ -6,9 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/core/diagnostics/media_diagnostics.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
+import 'package:hayn/features/image_ops/data/image_probe.dart';
 import 'package:hayn/features/image_ops/data/native_image_encoder.dart';
 import 'package:hayn/features/image_ops/data/source_facts.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
+import 'package:hayn/src/rust/api/codec.dart';
 import 'package:hayn/src/rust/api/metadata.dart';
 import 'package:hayn/src/rust/engine/metadata.dart';
 import 'package:hayn/src/rust/frb_generated.dart';
@@ -59,6 +61,38 @@ class _Api extends Fake implements DarkLibApi {
     if (reencodeError case final e?) throw e;
     return encodedHeader(DefaultFormat.jpeg);
   }
+
+  static final png = Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10, 9]);
+  final resizes = <(int, int)>[];
+
+  @override
+  Future<Uint8List> crateApiCodecResizeToPng({
+    required List<int> bytes,
+    required int width,
+    required int height,
+    required bool whole,
+  }) async {
+    resizes.add((width, height));
+    return png;
+  }
+
+  @override
+  Future<Uint8List> crateApiCodecJpegFromPngFile({
+    required String path,
+    required int quality,
+  }) async => File(path).readAsBytesSync().length == png.length
+      ? encodedHeader(DefaultFormat.jpeg)
+      : throw 'not the PNG';
+
+  @override
+  Future<Transcoded> crateApiCodecTranscode({
+    required List<int> bytes,
+    required CodecFormat format,
+    required int quality,
+    required int maxEdge,
+    required bool keepMetadata,
+    required int bitDepth,
+  }) async => Transcoded(bytes: png, hdr: HdrOutcome.none, dropped: const []);
 
   /// Joined colour and alpha grids (IMG-19) end in [joinedMark]; [joinFails]
   /// stands for grids DarkLib refuses.
@@ -142,6 +176,8 @@ void main() {
   late List<Map> tileCalls;
   late List<Map> jpegCalls;
   late bool tilesFail;
+  // As the S25 Edge does with one wider or taller than 4096 (IMG-91).
+  late bool refusesAvif;
   late bool tenBit;
 
   setUp(() {
@@ -153,6 +189,8 @@ void main() {
     api.joinFails = false;
     tileCalls = [];
     tilesFail = false;
+    refusesAvif = false;
+    api.resizes.clear();
     tenBit = true;
     NativeImageEncoder.resetHeicTenBit();
     final old = FlutterImageCompressPlatform.instance;
@@ -162,17 +200,22 @@ void main() {
     jpegCalls = [];
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'heicTenBit') return tenBit;
+      final bytes = (call.arguments as Map?)?['bytes'];
+      final refused =
+          refusesAvif &&
+          bytes is Uint8List &&
+          ImageProbe.sniff(bytes) == SniffedFormat.avif;
       final dir = await Directory.systemTemp.createTemp('hayn-route-test');
       if (call.method == 'bakeUprightFile') {
         jpegCalls.add(call.arguments as Map);
-        if (tilesFail) return null;
+        if (tilesFail || refused) return null;
         final file = File('${dir.path}/out.jpg');
         await file.writeAsBytes(encodedHeader(DefaultFormat.jpeg));
         return file.path;
       }
       if (call.method != 'encodeHeicTiles') return null;
       tileCalls.add(call.arguments as Map);
-      if (tilesFail) return null;
+      if (tilesFail || refused) return null;
       final file = File('${dir.path}/out.heic');
       await file.writeAsBytes(encodedHeader(DefaultFormat.heic));
       final alpha = File('${dir.path}/alpha.heic');
@@ -547,6 +590,69 @@ void main() {
         'darklibJpeg.encode.formatFallback',
       ]),
     );
+  });
+
+  group('an AVIF that Android does not decode (IMG-91)', () {
+    final avif = encodedHeader(DefaultFormat.avif);
+    const facts = SourceFacts(
+      alpha: false,
+      directHdr: false,
+      gainMap: false,
+      width: 4608,
+      height: 3456,
+      bitDepth: 10,
+    );
+    Future<EncodedImage> encode(DefaultFormat target) => ImageEncoder.encode(
+      source: avif,
+      target: target,
+      quality: 85,
+      facts: facts,
+      keepMetadata: true,
+    );
+    setUp(() {
+      refusesAvif = true;
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      final dir = Directory.systemTemp.createTempSync('hayn-route-test');
+      messenger.setMockMethodCallHandler(paths, (_) async => dir.path);
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(paths, null);
+        dir.deleteSync(recursive: true);
+      });
+    });
+
+    test('goes to HEIC and JPEG by DarkLib\'s pixels', () async {
+      api.writtenDepth = 10;
+      addTearDown(() => api.writtenDepth = null);
+      final heic = await encode(DefaultFormat.heic);
+      expect(heic.format, DefaultFormat.heic);
+      expect(api.resizes, [(4608, 3456)]);
+      expect(tileCalls, hasLength(2));
+      expect(tileCalls.last['png'], endsWith('.png'));
+      expect(tileCalls.last['depth'], 10);
+      expect((await encode(DefaultFormat.jpeg)).format, DefaultFormat.jpeg);
+      expect(jpegCalls.single['bytes'], avif);
+    });
+
+    test('is not decoded twice when Android reads it', () async {
+      refusesAvif = false;
+      api.writtenDepth = 10;
+      addTearDown(() => api.writtenDepth = null);
+      await encode(DefaultFormat.heic);
+      expect(api.resizes, isEmpty);
+      expect(tileCalls, hasLength(1));
+    });
+
+    test('is shown by DarkLib\'s pixels', () async {
+      final shown = await NativeImageEncoder.bakeUpright(
+        source: avif,
+        keepMetadata: false,
+        keepOriginalTime: true,
+        maxEdge: 2048,
+        colours: BakeColours.srgb,
+      );
+      expect(shown, isNotNull);
+      expect(jpegCalls.map((c) => c['bytes']), [avif, _Api.png]);
+    });
   });
 
   test('only an original JPEG streams, on Android', () {

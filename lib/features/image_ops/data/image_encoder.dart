@@ -475,6 +475,18 @@ abstract final class ImageEncoder {
             );
           }
         }
+        // Android's decoder may refuse an AVIF that is sound: the S25 Edge's
+        // does one picture wider or taller than 4096 (IMG-91). DarkLib reads it.
+        if (encoded == null &&
+            NativeImageEncoder.android &&
+            sniffed == SniffedFormat.avif &&
+            (fmt == DefaultFormat.heic || fmt == DefaultFormat.jpeg)) {
+          size = plan.upright;
+          if (size != null && await resize()) {
+            encoded = await attempt(fullFrame: true);
+          }
+          size = null;
+        }
       } on DarkLibPreservationFailure {
         // Retrying another codec must not turn a preservation veto into success.
         throw ImageEncodingFailure(target, trace.events);
