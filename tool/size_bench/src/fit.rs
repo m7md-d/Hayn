@@ -1,0 +1,284 @@
+//! Fits DarkLib's estimate model to real sizes. Least squares on ln(size), so
+//! being twice too large and twice too small count the same.
+
+use crate::model::Sample;
+use crate::{Res, QUALITIES};
+use darklib::engine::estimate::model::{features, Model, Node, Output};
+use std::collections::BTreeSet;
+
+/// log₂ of the steps tried for each output and quality.
+fn steps() -> impl Iterator<Item = f64> {
+    (-4..=16).map(|i| i as f64 / 2.0)
+}
+
+/// A photo of the user's stands for more libraries than one made here.
+fn weight(s: &Sample) -> f64 {
+    if s.item.split == "study" {
+        1.0
+    } else {
+        4.0
+    }
+}
+
+/// Least squares of `y` on `x`, with a trace of ridge so that inputs that say
+/// the same do not blow up. Cholesky would do as well; this is Gauss's.
+fn solve<const N: usize>(rows: impl Iterator<Item = ([f64; N], f64, f64)>) -> [f64; N] {
+    let mut a = [[0.0; N]; N];
+    let mut b = [0.0; N];
+    for (x, y, w) in rows {
+        for i in 0..N {
+            for j in 0..N {
+                a[i][j] += w * x[i] * x[j];
+            }
+            b[i] += w * x[i] * y;
+        }
+    }
+    let ridge = (0..N).map(|i| a[i][i]).sum::<f64>() / N as f64 * 1e-6;
+    for (i, row) in a.iter_mut().enumerate() {
+        row[i] += ridge;
+    }
+    for i in 0..N {
+        let at = (i..N)
+            .max_by(|&p, &q| a[p][i].abs().total_cmp(&a[q][i].abs()))
+            .unwrap();
+        a.swap(i, at);
+        b.swap(i, at);
+        for r in 0..N {
+            if r != i {
+                let k = a[r][i] / a[i][i];
+                for c in i..N {
+                    a[r][c] -= k * a[i][c];
+                }
+                b[r] -= k * b[i];
+            }
+        }
+    }
+    std::array::from_fn(|i| b[i] / a[i][i])
+}
+
+/// A model with its numbers.
+pub struct Numbers {
+    pub formats: [[f64; 2]; 5],
+    pub size: f64,
+    pub nodes: Vec<Vec<Node>>,
+}
+
+impl Numbers {
+    pub fn model<'a>(&'a self, nodes: &'a mut Vec<&'a [Node]>) -> Model<'a> {
+        nodes.extend(self.nodes.iter().map(Vec::as_slice));
+        Model {
+            qualities: &QUALITIES,
+            formats: &self.formats,
+            size: self.size,
+            nodes,
+        }
+    }
+}
+
+/// Bits per pixel, as a logarithm.
+fn target(s: &Sample, to: Output, q: usize) -> f64 {
+    (s.sizes[to as usize][q] * 8.0 / s.pixels()).ln()
+}
+
+pub fn fit(samples: &[&Sample]) -> Numbers {
+    let mut nodes: Vec<Vec<Node>> = Output::ALL
+        .iter()
+        .map(|&to| {
+            // A lossless output has one size, written once.
+            let count = if to.lossless() { 1 } else { QUALITIES.len() };
+            (0..count).map(|q| of_content(samples, to, q)).collect()
+        })
+        .collect();
+    let (formats, size) = of_facts(samples, &mut nodes);
+    Numbers {
+        formats,
+        size,
+        nodes,
+    }
+}
+
+/// The step that explains the sizes best, and its weights.
+fn of_content(samples: &[&Sample], to: Output, q: usize) -> Node {
+    let mut best = (f64::INFINITY, 0.0, [0.0; 4]);
+    for step in steps() {
+        let rows = || {
+            samples
+                .iter()
+                .map(move |s| (s.features(step), target(s, to, q), weight(s)))
+        };
+        let w = solve(rows());
+        let off: f64 = rows()
+            .map(|(x, y, k)| k * (x.iter().zip(w).map(|(x, w)| x * w).sum::<f64>() - y).powi(2))
+            .sum();
+        if off < best.0 {
+            best = (off, step, w);
+        }
+    }
+    Node {
+        step: best.1,
+        weights: best.2,
+        facts: [0.0; 2],
+        doubt: [0.0; 2],
+    }
+}
+
+/// One weight for each image that every output's sizes follow in a line of its
+/// own: fits the lines to the weight and the weight to the lines, in turns.
+fn of_facts(samples: &[&Sample], nodes: &mut [Vec<Node>]) -> ([[f64; 2]; 5], f64) {
+    let inputs = |s: &Sample| -> [f64; 11] {
+        let [bits, size] = s.facts.logs();
+        let mut x = [0.0; 11];
+        x[s.facts.row()] = 1.0;
+        x[5 + s.facts.row()] = bits;
+        x[10] = size;
+        x
+    };
+    // Lossless sizes follow another order of images: they take a line on the
+    // weight, but do not decide it.
+    let lossy: Vec<(Output, usize)> = Output::ALL
+        .iter()
+        .filter(|o| !o.lossless())
+        .flat_map(|&o| (0..QUALITIES.len()).map(move |q| (o, q)))
+        .collect();
+    let mut lines = vec![[0.0, 1.0]; lossy.len()];
+    let mut w = [0.0; 11];
+    let line = |w: &[f64; 11], to, q| {
+        solve(samples.iter().map(|s| {
+            let z: f64 = inputs(s).iter().zip(w).map(|(x, w)| x * w).sum();
+            ([1.0, z], target(s, to, q), weight(s))
+        }))
+    };
+    for _ in 0..20 {
+        let pull: f64 = lines.iter().map(|l| l[1] * l[1]).sum();
+        w = solve(samples.iter().map(|s| {
+            let y: f64 = lossy
+                .iter()
+                .zip(&lines)
+                .map(|(&(to, q), l)| (target(s, to, q) - l[0]) * l[1])
+                .sum();
+            (inputs(s), y / pull, weight(s))
+        }));
+        for (l, &(to, q)) in lines.iter_mut().zip(&lossy) {
+            *l = line(&w, to, q);
+        }
+    }
+    for (o, nodes) in nodes.iter_mut().enumerate() {
+        for (q, node) in nodes.iter_mut().enumerate() {
+            node.facts = line(&w, Output::ALL[o], q);
+        }
+    }
+    (std::array::from_fn(|i| [w[i], w[5 + i]]), w[10])
+}
+
+/// |ln(estimate ÷ real)| of an image, and its weight.
+type Miss = (f64, f64);
+
+/// [`fit`], and how far off it is on scenes it has not seen: the deviation
+/// whose 80% range held 80% of them.
+pub fn fit_with_doubt(samples: &[&Sample]) -> Numbers {
+    let mut out = fit(samples);
+    let folds = 6;
+    let fold = |s: &Sample| crate::fnv(s.item.scene.as_bytes()) % folds;
+    let mut off: Vec<Vec<[Vec<Miss>; 2]>> = out
+        .nodes
+        .iter()
+        .map(|n| vec![Default::default(); n.len()])
+        .collect();
+    for f in 0..folds {
+        let (asked, taught): (Vec<&Sample>, Vec<&Sample>) =
+            samples.iter().partition(|s| fold(s) == f);
+        if asked.is_empty() || taught.is_empty() {
+            continue;
+        }
+        let numbers = fit(&taught);
+        let mut nodes = Vec::new();
+        let model = numbers.model(&mut nodes);
+        for s in asked {
+            for (o, per) in off.iter_mut().enumerate() {
+                for (q, per) in per.iter_mut().enumerate() {
+                    let to = Output::ALL[o];
+                    let real = s.sizes[o][q];
+                    let guesses = [
+                        model.from_content(&s.content, &s.facts, to, QUALITIES[q]),
+                        model.from_facts(&s.facts, to, QUALITIES[q]),
+                    ];
+                    for (per, g) in per.iter_mut().zip(guesses) {
+                        per.push(((g.expected.max(1) as f64 / real).ln().abs(), weight(s)));
+                    }
+                }
+            }
+        }
+    }
+    for (nodes, off) in out.nodes.iter_mut().zip(off) {
+        for (node, off) in nodes.iter_mut().zip(off) {
+            node.doubt = off.map(|mut e| {
+                e.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let all: f64 = e.iter().map(|e| e.1).sum();
+                let mut sum = 0.0;
+                let at = e.iter().find(|e| {
+                    sum += e.1;
+                    sum >= 0.8 * all
+                });
+                at.map_or(0.0, |e| e.0 / 1.28)
+            });
+        }
+    }
+    out
+}
+
+/// Writes DarkLib's table from every image there is.
+pub fn calibrate(samples: &[Sample], out: &str) -> Res<()> {
+    let all: Vec<&Sample> = samples.iter().collect();
+    let n = fit_with_doubt(&all);
+    let scenes: BTreeSet<&str> = all.iter().map(|s| s.item.scene.as_str()).collect();
+    let list = |v: &[f64]| {
+        v.iter()
+            .map(|v| format!("{v:.4}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut text = format!(
+        "//! Written by `size_bench calibrate` from {} images of {} scenes; do not edit.\n\n\
+         #![allow(clippy::approx_constant)]\n\n\
+         use super::model::Node;\n\n\
+         pub const QUALITIES: [u8; {}] = {:?};\n\n\
+         /// JPEG, HEIC, WebP, AVIF, lossless.\n\
+         pub const FORMATS: [[f64; 2]; 5] = [\n",
+        all.len(),
+        scenes.len(),
+        QUALITIES.len(),
+        QUALITIES,
+    );
+    for f in &n.formats {
+        text += &format!("    [{}],\n", list(f));
+    }
+    text += &format!("];\npub const SIZE: f64 = {:.4};\n\n", n.size);
+    text += "const fn node(step: f64, weights: [f64; 4], facts: [f64; 2], doubt: [f64; 2]) -> Node {\n    \
+             Node {\n        step,\n        weights,\n        facts,\n        doubt,\n    }\n}\n\n\
+             #[rustfmt::skip]\npub const NODES: [&[Node]; 8] = [\n";
+    for (to, nodes) in Output::ALL.iter().zip(&n.nodes) {
+        text += &format!("    // {to:?}\n    &[\n");
+        for v in nodes {
+            text += &format!(
+                "        node({:.1}, [{}], [{}], [{}]),\n",
+                v.step,
+                list(&v.weights),
+                list(&v.facts),
+                list(&v.doubt)
+            );
+        }
+        text += "    ],\n";
+    }
+    text += "];\n";
+    Ok(std::fs::write(out, text)?)
+}
+
+pub fn features_at(s: &Sample) -> Vec<[f64; 4]> {
+    steps()
+        .map(|step| features(&s.content, &s.facts, step))
+        .collect()
+}
+
+pub fn step_index(step: f64) -> usize {
+    ((step + 2.0) * 2.0).round() as usize
+}

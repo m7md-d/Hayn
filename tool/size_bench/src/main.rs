@@ -3,22 +3,26 @@
 //!   size_bench corpus <dir>               collect and check the test images
 //!   size_bench truth <dir> <out.csv>      encode them all: the real sizes
 //!   size_bench batches <out.csv>          draw the simulated batches
-//!   size_bench cv <model> <out.csv>       a model's out-of-sample predictions
+//!   size_bench cv <model> <dir> <out.csv> out-of-sample predictions of `flat`,
+//!                                         `facts`, `content` or `batch-<looks>`
+//!   size_bench calibrate <dir> <table.rs> write DarkLib's numbers
 //!   size_bench score [--locked] <predictions.csv> [<other.csv>]
 //!                                         errors; with two files, the change
-//!   size_bench cost <dir>                 time and peak memory of each stage
+//!   size_bench cost [--encodes] <dir>     time and peak memory of each stage
 //!                                         over a batch of 1000 images
 //!
 //! `corpus` and HEIC go through macOS's ImageIO (`sips`), so it runs on a Mac.
 
 mod corpus;
 mod draw;
+mod fit;
 mod model;
 mod score;
 
 use corpus::Item;
 use darklib::api::codec as api;
 use darklib::engine::codec::{self, Target};
+use darklib::engine::estimate::Content;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -35,11 +39,11 @@ pub const TARGETS: [&str; 8] = [
     "jpeg",
     "jpeg_ios",
     "webp",
+    "webp_lossless",
     "avif8",
     "avif10",
     "heic",
     "png",
-    "webp_lossless",
 ];
 
 fn main() -> Res<()> {
@@ -52,10 +56,12 @@ fn main() -> Res<()> {
         ["corpus", dir] => corpus::build(Path::new(dir)),
         ["truth", dir, out] => truth(Path::new(dir), out),
         ["batches", out] => score::batches(out),
-        ["cv", name, out] => model::cross_validate(name, out),
+        ["cv", name, dir, out] => model::cross_validate(name, dir, out),
+        ["calibrate", dir, out] => fit::calibrate(&model::samples(dir)?, out),
         ["score", "--locked", ref files @ ..] if !files.is_empty() => score::score(files, true),
         ["score", ref files @ ..] if !files.is_empty() => score::score(files, false),
-        ["cost", dir] => cost(dir),
+        ["cost", dir] => cost(dir, false),
+        ["cost", "--encodes", dir] => cost(dir, true),
         ["stage", dir, stage, threads] => stage_child(Path::new(dir), stage, threads.parse()?),
         _ => Err("usage: size_bench corpus|truth|batches|cv|score|cost …, see main.rs".into()),
     }
@@ -205,10 +211,10 @@ fn truth(dir: &Path, out: &str) -> Res<()> {
 /// Stages an estimate can be built from, over the first `even` batch of 1000
 /// images of the pinned `batches.csv`, each in a process of its own so its
 /// peak memory is its own.
-fn cost(dir: &str) -> Res<()> {
+fn cost(dir: &str, encodes: bool) -> Res<()> {
     println!("| stage | threads | ms per image | s per 1000 | peak MB |\n|---|--:|--:|--:|--:|");
     let me = std::env::current_exe()?;
-    for stage in ["open", "read", "header", "decode"] {
+    for stage in ["open", "read", "header", "decode", "look"] {
         for threads in ["1", "4"] {
             let run = Command::new(&me)
                 .args(["stage", dir, stage, threads])
@@ -220,6 +226,9 @@ fn cost(dir: &str) -> Res<()> {
         }
     }
     // Encodes: every real image once, one at a time, as the app would.
+    if !encodes {
+        return Ok(());
+    }
     for target in TARGETS {
         let run = Command::new(&me)
             .args(["stage", dir, target, "1"])
@@ -310,6 +319,9 @@ fn one(dir: &Path, item: &Item, stage: &str) -> Res<()> {
         }
         "decode" => {
             std::hint::black_box(codec::decode(&std::fs::read(&path)?, None)?);
+        }
+        "look" => {
+            std::hint::black_box(Content::of_file(&std::fs::read(&path)?)?);
         }
         target => {
             encoded(dir, item, target, 80)?;

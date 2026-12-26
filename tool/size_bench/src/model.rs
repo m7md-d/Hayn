@@ -1,79 +1,198 @@
-//! Models that estimate a size, and the only way they are measured: fitted on
-//! some scenes, asked about others.
+//! The only way a model is measured: fitted on some scenes, asked about others.
 
 use crate::corpus::{self, Item, MANIFEST};
-use crate::score::{median, Truth};
-use crate::{Res, QUALITIES, TARGETS};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::score::{median, Truth, PREDICTIONS};
+use crate::{each, fit, Res, QUALITIES, TARGETS};
+use darklib::engine::estimate::model::{Facts, Model, Output};
+use darklib::engine::estimate::{Batch, Content};
+use darklib::engine::format::ImageFormat;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
-pub trait Model {
-    /// Learns from `items` alone. `truth` is only for them.
-    fn fit(items: &[&Item], truth: &Truth) -> Self
-    where
-        Self: Sized;
-    fn bytes(&self, item: &Item, target: &str, quality: u8) -> f64;
+/// An image, what a model may know of it, and its real sizes.
+pub struct Sample {
+    pub item: Item,
+    pub facts: Facts,
+    pub content: Content,
+    /// `sizes[output][quality]`, outputs as in [`Output::ALL`].
+    pub sizes: Vec<Vec<f64>>,
+    features: Vec<[f64; 4]>,
 }
 
-/// Reference: the middle bits per pixel of each target and quality, blind to
-/// the picture. A model that does not beat it learned nothing from content.
-struct Flat(BTreeMap<(String, u8), f64>);
-
-impl Model for Flat {
-    fn fit(items: &[&Item], truth: &Truth) -> Self {
-        let mut bpp = BTreeMap::new();
-        for target in TARGETS {
-            for q in QUALITIES {
-                let all = items
-                    .iter()
-                    .map(|i| truth.of(&i.id, target, q) / (i.width as f64 * i.height as f64))
-                    .collect();
-                bpp.insert((target.to_owned(), q), median(all));
-            }
-        }
-        Flat(bpp)
+impl Sample {
+    pub fn pixels(&self) -> f64 {
+        self.item.width as f64 * self.item.height as f64
     }
-    fn bytes(&self, item: &Item, target: &str, quality: u8) -> f64 {
-        self.0[&(target.to_owned(), quality)] * item.width as f64 * item.height as f64
+    pub fn features(&self, step: f64) -> [f64; 4] {
+        self.features[fit::step_index(step)]
     }
 }
 
-pub fn cross_validate(name: &str, out: &str) -> Res<()> {
-    let rows = match name {
-        "flat" => predictions::<Flat>()?,
-        _ => return Err(format!("no model {name}").into()),
-    };
-    Ok(std::fs::write(
-        out,
-        format!("{}\n{}", crate::score::PREDICTIONS, rows),
-    )?)
+pub fn facts(item: &Item) -> Facts {
+    Facts {
+        width: item.width,
+        height: item.height,
+        bytes: item.bytes,
+        format: match item.format.as_str() {
+            "jpg" => ImageFormat::Jpeg,
+            "heic" => ImageFormat::Heic,
+            "webp" => ImageFormat::Webp,
+            "avif" => ImageFormat::Avif,
+            _ => ImageFormat::Png,
+        },
+    }
 }
 
-/// `cv`: each dev scene by a fit on the other dev scenes. `transfer`: dev by a
-/// fit on the study set. `study` and `locked`: by a fit on all of dev.
-fn predictions<M: Model>() -> Res<String> {
+fn target(to: Output) -> &'static str {
+    TARGETS[to as usize]
+}
+
+pub fn samples(dir: &str) -> Res<Vec<Sample>> {
     let items = corpus::read(Path::new(MANIFEST))?;
     let truth = Truth::read()?;
-    let of = |split: &str| -> Vec<&Item> { items.iter().filter(|i| i.split == split).collect() };
+    each(&items, |item| {
+        let content = Content::of_file(&std::fs::read(item.readable(Path::new(dir)))?)?;
+        let sizes = Output::ALL
+            .iter()
+            .map(|&to| {
+                QUALITIES
+                    .iter()
+                    .map(|&q| truth.of(&item.id, target(to), q))
+                    .collect()
+            })
+            .collect();
+        let mut s = Sample {
+            item: item.clone(),
+            facts: facts(item),
+            content,
+            sizes,
+            features: Vec::new(),
+        };
+        s.features = fit::features_at(&s);
+        Ok(s)
+    })
+}
+
+/// What a model says of an image.
+type Say<'a> = &'a dyn Fn(&Sample, Output, u8) -> f64;
+
+/// Writes out-of-sample predictions of `name` to `out`:
+/// - `cv`: each dev scene by a fit on the other dev scenes and the study set;
+/// - `transfer`: dev by a fit on the study set alone;
+/// - `study`: by a fit on dev alone;
+/// - `locked`: by a fit on dev and the study set;
+/// - `batch`, for `batch-N`: totals after looking at N images, by a fit on the
+///   study set alone, since a batch has images of every dev scene; the
+///   `distinct` ones by a fit on the other half of the scenes.
+pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
+    let samples = samples(dir)?;
+    let of = |split: &str| -> Vec<&Sample> {
+        samples.iter().filter(|s| s.item.split == split).collect()
+    };
     let (dev, study, locked) = (of("dev"), of("study"), of("locked"));
-    let mut rows = String::new();
-    let mut ask = |scope: &str, model: &M, items: &[&Item]| {
-        for i in items {
-            for target in TARGETS {
-                for q in QUALITIES {
-                    let bytes = model.bytes(i, target, q);
-                    rows += &format!("{scope},{},{target},{q},{bytes:.0}\n", i.id);
+    let mut rows = String::from(PREDICTIONS);
+    rows.push('\n');
+    if let Some(count) = name.strip_prefix("batch-") {
+        let count = count.parse()?;
+        rows += &batches(&samples, &study, "dev", count)?;
+        for half in 0..2 {
+            let other: Vec<&Sample> = dev
+                .iter()
+                .chain(&study)
+                .filter(|s| crate::score::half_of(&s.item.scene) != half)
+                .copied()
+                .collect();
+            rows += &batches(&samples, &other, &format!("distinct{half}"), count)?;
+        }
+        return Ok(std::fs::write(out, rows)?);
+    }
+    let mut ask = |scope: &str, taught: &[&Sample], asked: &[&Sample]| -> Res<()> {
+        let mut write = |say: Say| {
+            for s in asked {
+                for to in Output::ALL {
+                    for q in QUALITIES {
+                        let bytes = say(s, to, q);
+                        rows += &format!("{scope},{},{},{q},{bytes:.0}\n", s.item.id, target(to));
+                    }
                 }
             }
+        };
+        let numbers = fit::fit(taught);
+        let mut nodes = Vec::new();
+        let model = numbers.model(&mut nodes);
+        match name {
+            "flat" => {
+                // The middle bits per pixel, blind to the picture: a model that
+                // does not beat it learned nothing from content.
+                let mut middle = HashMap::new();
+                for to in Output::ALL {
+                    for (i, q) in QUALITIES.into_iter().enumerate() {
+                        let all = taught.iter().map(|s| s.sizes[to as usize][i] / s.pixels());
+                        middle.insert((to as usize, q), median(all.collect()));
+                    }
+                }
+                write(&|s, to, q| middle[&(to as usize, q)] * s.pixels());
+            }
+            "facts" => write(&|s, to, q| model.from_facts(&s.facts, to, q).expected as f64),
+            "content" => {
+                write(&|s, to, q| model.from_content(&s.content, &s.facts, to, q).expected as f64)
+            }
+            _ => return Err(format!("no model {name}").into()),
         }
+        Ok(())
     };
-    for scene in dev.iter().map(|i| &i.scene).collect::<BTreeSet<_>>() {
-        let (asked, taught): (Vec<&Item>, Vec<&Item>) = dev.iter().partition(|i| i.scene == *scene);
-        ask("cv", &M::fit(&taught, &truth), &asked);
+    for scene in dev.iter().map(|s| &s.item.scene).collect::<BTreeSet<_>>() {
+        let (asked, mut taught): (Vec<&Sample>, Vec<&Sample>) =
+            dev.iter().partition(|s| s.item.scene == *scene);
+        taught.extend(&study);
+        ask("cv", &taught, &asked)?;
     }
-    ask("transfer", &M::fit(&study, &truth), &dev);
-    let whole = M::fit(&dev, &truth);
-    ask("study", &whole, &study);
-    ask("locked", &whole, &locked);
+    ask("transfer", &study, &dev)?;
+    ask("study", &dev, &study)?;
+    let whole: Vec<&Sample> = dev.iter().chain(&study).copied().collect();
+    ask("locked", &whole, &locked)?;
+    Ok(std::fs::write(out, rows)?)
+}
+
+/// Totals of the simulated batches through [`Batch`] itself, and how often
+/// its range held the real one.
+fn batches(samples: &[Sample], taught: &[&Sample], set: &str, looks: usize) -> Res<String> {
+    let numbers = fit::fit_with_doubt(taught);
+    let mut nodes = Vec::new();
+    let model = numbers.model(&mut nodes);
+    let by: HashMap<&str, &Sample> = samples.iter().map(|s| (s.item.id.as_str(), s)).collect();
+    let mut rows = String::new();
+    let mut held: HashMap<&str, (u32, u32)> = HashMap::new();
+    for b in crate::score::read_batches()?
+        .into_iter()
+        .filter(|b| b.set == set)
+    {
+        let images: Vec<&Sample> = b.items.iter().map(|i| by[i.as_str()]).collect();
+        let mut batch = Batch::new(model as Model, images.iter().map(|s| s.facts).collect());
+        for at in batch.order(looks) {
+            batch.look(at, images[at].content.clone());
+        }
+        for to in Output::ALL {
+            for (i, q) in QUALITIES.into_iter().enumerate() {
+                let e = batch.total(to, q);
+                let real: f64 = images.iter().map(|s| s.sizes[to as usize][i]).sum();
+                let h = held.entry(target(to)).or_default();
+                h.0 += (e.low as f64 <= real && real <= e.high as f64) as u32;
+                h.1 += 1;
+                rows += &format!("batch,{},{},{q},{}\n", b.id, target(to), e.expected);
+            }
+        }
+    }
+    let mut held: Vec<_> = held.into_iter().collect();
+    held.sort();
+    let (yes, all) = held.iter().fold((0, 0), |s, (_, h)| (s.0 + h.0, s.1 + h.1));
+    print!(
+        "{set}: range held the total in {:.0}%:",
+        100.0 * yes as f64 / all as f64
+    );
+    for (to, (yes, all)) in held {
+        print!(" {to} {:.0}%", 100.0 * yes as f64 / all as f64);
+    }
+    println!();
     Ok(rows)
 }

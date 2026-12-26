@@ -107,7 +107,38 @@ pub fn batches(out: &str) -> Res<()> {
             }
         }
     }
+    // No image twice, as in a library: 100 of half the scenes, for a model
+    // fitted on the other half. Each batch leans to other classes.
+    for half in 0..2u64 {
+        let own: Vec<&Item> = items
+            .iter()
+            .filter(|i| i.split != "locked" && half_of(&i.scene) == half)
+            .collect();
+        let classes: BTreeSet<&str> = own.iter().map(|i| i.class.as_str()).collect();
+        for n in 0..60 {
+            let id = format!("distinct{half}-{n:02}");
+            let mut rng = Rng::new(crate::fnv(id.as_bytes()));
+            let lean: BTreeMap<&str, f32> = classes.iter().map(|c| (*c, rng.unit())).collect();
+            // The largest of weighted random keys (Efraimidis and Spirakis).
+            let mut keyed: Vec<(f32, &str)> = own
+                .iter()
+                .map(|i| {
+                    let real = if i.split == "dev" { 4.0 } else { 1.0 };
+                    let weight = lean[i.class.as_str()].powi(2) * real + 0.01;
+                    (rng.unit().max(1e-9).powf(1.0 / weight), i.id.as_str())
+                })
+                .collect();
+            keyed.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let ids: Vec<&str> = keyed[..100].iter().map(|k| k.1).collect();
+            text += &format!("{id},distinct{half},leaning,{}\n", ids.join(" "));
+        }
+    }
     Ok(std::fs::write(out, text)?)
+}
+
+/// Which half of the scenes, for the `distinct` batches.
+pub fn half_of(scene: &str) -> u64 {
+    crate::fnv(scene.as_bytes()) >> 7 & 1
 }
 
 pub fn read_batches() -> Res<Vec<Batch>> {
@@ -203,7 +234,10 @@ fn image_errors(p: &Predictions, items: &[Item], truth: &Truth, scope: &str) -> 
 
 fn batch_errors(p: &Predictions, truth: &Truth, set: &str) -> Res<Vec<Error>> {
     let mut out = Vec::new();
-    for b in read_batches()?.into_iter().filter(|b| b.set == set) {
+    for b in read_batches()?
+        .into_iter()
+        .filter(|b| b.set.starts_with(set))
+    {
         for t in TARGETS {
             for q in crate::QUALITIES {
                 let whole = p.get(&("batch".into(), b.id.clone(), t.into(), q)).copied();
@@ -330,7 +364,9 @@ pub fn score(files: &[&str], locked: bool) -> Res<()> {
                 image_errors(&p, &items, &truth, scope)?,
             ));
         }
-        all.push((format!("batches, {set}"), batch_errors(&p, &truth, set)?));
+        for set in [set, "distinct"] {
+            all.push((format!("batches, {set}"), batch_errors(&p, &truth, set)?));
+        }
         for (title, e) in &all {
             table(title, e);
         }
@@ -372,7 +408,8 @@ mod tests {
             .iter()
             .map(|i| (i.id.as_str(), i.scene.as_str()))
             .collect();
-        for b in read_batches().unwrap() {
+        let whole = |b: &Batch| !b.set.starts_with("distinct");
+        for b in read_batches().unwrap().into_iter().filter(whole) {
             let (probes, rest) = b.items.split_at(PROBES);
             let probes: BTreeSet<&str> = probes.iter().map(|i| scene[i.as_str()]).collect();
             assert_eq!(probes.len(), PROBES, "{}", b.id);

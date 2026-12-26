@@ -1,0 +1,210 @@
+//! The total of many images, known at once and better as some are looked at.
+//!
+//! Every image has an estimate from its facts. Those are wrong together: a
+//! library of screenshots from one phone is off in one direction. The images
+//! looked at tell by how much, and the rest are corrected by it.
+//!
+//! Which to look at first: heavy images decide the total, so they come up as
+//! often as they weigh. The images are laid end to end, each as long as its
+//! estimate, alike ones side by side, and [`Batch::order`] steps along that
+//! line by the golden ratio, which spreads any number of steps evenly. So the
+//! caller may stop whenever its time is up.
+//!
+//! The correction is the mean of (size from content ÷ size from facts) over
+//! the images looked at, which is right on average for images picked by weight
+//! (the Hansen–Hurwitz estimator). Its logarithm is shrunk by n / (n + 8),
+//! because a few images say little of the rest: images of one library are off
+//! together about an eighth, in variance, of what each is off alone.
+
+use super::content::Content;
+use super::model::{Estimate, Facts, Model, Output};
+
+/// How many images looked at weigh as much as knowing nothing: the variance of
+/// one image's error over the variance a whole library's errors share.
+const ALIKE: f64 = 4.0;
+
+/// The output and quality the order is made for. Encoders agree on which
+/// images are heavy, so it serves for all.
+const HEAVY: (Output, u8) = (Output::Avif8, 80);
+
+pub struct Batch<'a> {
+    model: Model<'a>,
+    images: Vec<(Facts, Option<Content>)>,
+}
+
+impl<'a> Batch<'a> {
+    pub fn new(model: Model<'a>, facts: Vec<Facts>) -> Self {
+        Batch {
+            model,
+            images: facts.into_iter().map(|f| (f, None)).collect(),
+        }
+    }
+
+    /// Notes what image `at` holds. Any order will do; [`Batch::order`]'s is
+    /// the one the total is best for.
+    pub fn look(&mut self, at: usize, content: Content) {
+        if let Some(image) = self.images.get_mut(at) {
+            image.1 = Some(content);
+        }
+    }
+
+    /// The first `count` images to look at.
+    pub fn order(&self, count: usize) -> Vec<usize> {
+        let (to, quality) = HEAVY;
+        let mut line: Vec<(usize, f64)> = self
+            .images
+            .iter()
+            .map(|(f, _)| self.model.guess(None, f, to, quality).0.exp())
+            .enumerate()
+            .collect();
+        let alike = |i: usize| {
+            let f = &self.images[i].0;
+            (f.row(), f.logs()[0])
+        };
+        line.sort_by(|a, b| alike(a.0).partial_cmp(&alike(b.0)).expect("finite"));
+        let mut end = 0.0;
+        for (_, length) in &mut line {
+            end += *length;
+            *length = end;
+        }
+        let count = count.min(line.len());
+        let mut taken = vec![false; line.len()];
+        let mut out = Vec::with_capacity(count);
+        let mut at = 0.5f64;
+        // Steps that land on an image already taken add nothing. After many of
+        // them only light images are left, and those are taken as they come.
+        for _ in 0..8 * count {
+            if out.len() == count {
+                break;
+            }
+            let i = line
+                .partition_point(|&(_, e)| e <= at * end)
+                .min(line.len() - 1);
+            if !std::mem::replace(&mut taken[i], true) {
+                out.push(line[i].0);
+            }
+            at = (at + 0.618_033_988_749_894_9).fract();
+        }
+        let left = (0..line.len()).filter(|&i| !taken[i]).map(|i| line[i].0);
+        let short = count - out.len();
+        out.extend(left.take(short));
+        out
+    }
+
+    /// The size of the whole batch as `to` at `quality`.
+    ///
+    /// Its doubt adds up three things: what each image is off alone, which
+    /// evens out over many; what those looked at are off together; and what
+    /// the correction of the rest may be off.
+    pub fn total(&self, to: Output, quality: u8) -> Estimate {
+        let (mut seen, mut seen_doubt, mut alone) = (0.0, 0.0, 0.0);
+        let (mut count, mut ratios) = (0.0, 0.0);
+        let (mut rest, mut rest_alone, mut rest_doubt) = (0.0, 0.0, 0.0);
+        for (facts, content) in &self.images {
+            let (guess, doubt) = self.model.guess(None, facts, to, quality);
+            let guess = guess.exp();
+            if let Some(content) = content {
+                let (size, doubt) = self.model.guess(Some(content), facts, to, quality);
+                let size = size.exp();
+                seen += size;
+                seen_doubt += size * doubt;
+                alone += (size * doubt).powi(2);
+                count += 1.0;
+                ratios += size / guess;
+            } else {
+                rest += guess;
+                rest_doubt += guess * doubt;
+                rest_alone += (guess * doubt).powi(2);
+            }
+        }
+        let correction = if count > 0.0 {
+            (ratios / count).powf(count / (count + ALIKE))
+        } else {
+            1.0
+        };
+        let together =
+            seen_doubt.powi(2) / ALIKE + (rest_doubt * correction).powi(2) / (count + ALIKE);
+        let total = seen + rest * correction;
+        if total <= 0.0 {
+            return Estimate::around(0.0, 0.0);
+        }
+        let doubt = (alone + rest_alone * correction.powi(2) + together).sqrt() / total;
+        Estimate::around(total, doubt)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::codec::Decoded;
+    use crate::engine::format::ImageFormat;
+
+    fn library() -> Vec<Facts> {
+        (0..200u32)
+            .map(|i| Facts {
+                width: 400 + i % 7 * 600,
+                height: 300 + i % 5 * 500,
+                bytes: 40_000 + (i as u64 * 7919) % 3_000_000,
+                format: [ImageFormat::Jpeg, ImageFormat::Heic, ImageFormat::Png][i as usize % 3],
+            })
+            .collect()
+    }
+
+    /// Two images, of no detail and of noise.
+    fn contents() -> [Content; 2] {
+        [0u32, 255].map(|noise| {
+            let mut s = 1u32;
+            let rgba = (0..64 * 64)
+                .flat_map(|_| {
+                    s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let v = (s >> 24 & noise) as u8;
+                    [v, v, v, 255]
+                })
+                .collect();
+            Content::of_pixels(&Decoded {
+                width: 64,
+                height: 64,
+                rgba,
+            })
+            .unwrap()
+        })
+    }
+
+    #[test]
+    fn the_order_has_each_image_once_and_heavy_ones_early() {
+        let batch = Batch::new(Model::SHIPPED, library());
+        let mut all = batch.order(1000);
+        let (to, q) = HEAVY;
+        let size = |i: &usize| Model::SHIPPED.from_facts(&library()[*i], to, q).expected;
+        let mean = |v: &[usize]| v.iter().map(size).sum::<u64>() / v.len() as u64;
+        assert!(mean(&all[..40]) > mean(&all[160..]) * 2);
+        assert_eq!(batch.order(20), all[..20]);
+        all.sort_unstable();
+        assert!(all.into_iter().eq(0..200));
+    }
+
+    #[test]
+    fn looking_corrects_the_images_not_looked_at() {
+        let [flat, noise] = contents();
+        let total = |content: &Content| {
+            let mut batch = Batch::new(Model::SHIPPED, library());
+            for at in batch.order(30) {
+                batch.look(at, content.clone());
+            }
+            batch.total(Output::Webp, 80)
+        };
+        let blind = Batch::new(Model::SHIPPED, library()).total(Output::Webp, 80);
+        assert!(total(&flat).high < blind.expected);
+        assert!(total(&noise).low > blind.expected);
+        let width = |e: Estimate| e.high as f64 / e.low as f64;
+        assert!(width(total(&noise)) < width(blind));
+    }
+
+    #[test]
+    fn an_empty_batch_is_nothing() {
+        let mut batch = Batch::new(Model::SHIPPED, Vec::new());
+        batch.look(3, contents()[0].clone());
+        assert!(batch.order(5).is_empty());
+        assert_eq!(batch.total(Output::Png, 80).high, 0);
+    }
+}
