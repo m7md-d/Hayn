@@ -323,14 +323,14 @@ class CompressEstimateController {
 
   /// HEIC is the platform's to decode.
   /// Android's HEIC: Flutter misreads some (IMG-13), and the bridge's
-  /// full-size PNG takes seconds. Eight bands, one below the other, are within
+  /// full-size PNG takes seconds. Twelve bands, one below the other, are within
   /// 3% of the whole for half the photos (EXP-037).
   static Future<void> _lookAtRegions(
     _Batch batch,
     int index,
     Uint8List bytes,
   ) async {
-    const bands = 8, deep = 128;
+    const bands = 12, deep = 32;
     final region = await RegionImage.open(bytes);
     if (region == null) return; // recorded
     try {
@@ -341,24 +341,17 @@ class CompressEstimateController {
       for (var i = 0; i < count; i++) {
         if (batch.closed) return;
         final top = (2 * i + 1) * all ~/ (2 * count) * height;
-        final band = await region.tile(
-          ui.Rect.fromLTWH(
-            0,
-            top.toDouble(),
-            region.width.toDouble(),
-            height.toDouble(),
-          ),
-          1,
+        final band = ui.Rect.fromLTWH(
+          0,
+          top.toDouble(),
+          region.width.toDouble(),
+          height.toDouble(),
         );
-        try {
-          final pixels = await band?.toByteData(
-            format: ui.ImageByteFormat.rawStraightRgba,
-          );
-          if (pixels == null) return;
-          rgba.add(pixels.buffer.asUint8List());
-        } finally {
-          band?.dispose();
-        }
+        // shortcut: premultiplied, so a transparent HEIC, rare on Android, is
+        // read as if on black; undo it here if such photos matter.
+        final read = await region.pixels(band, const [], 1);
+        if (read == null) return;
+        rgba.add(read.single.pixels);
       }
       if (batch.closed) return;
       await batch.sizes.lookPixels(

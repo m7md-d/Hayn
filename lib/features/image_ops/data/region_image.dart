@@ -27,6 +27,8 @@ import 'native_image_encoder.dart';
 // PQ) makes [RegionImage.open] return null with the reason recorded, and the
 // caller shows its bounded rendition instead.
 
+typedef RegionPixels = ({int width, int height, Uint8List pixels});
+
 abstract class RegionImage {
   RegionImage();
 
@@ -62,7 +64,14 @@ abstract class RegionImage {
   /// tiles, left to right: a JPEG region costs the compressed data before
   /// it whatever its width, and a grid cell serves its whole row, so a row
   /// of tiles costs about what one does.
-  Future<List<ui.Image>?> tiles(Rect row, List<double> cuts, int sample);
+  Future<List<ui.Image>?> tiles(Rect row, List<double> cuts, int sample) async {
+    final tiles = await pixels(row, cuts, sample);
+    return tiles == null ? null : _images(tiles);
+  }
+
+  /// [tiles] as they are read, premultiplied 8-bit RGBA: no image is made of
+  /// them, which holds the UI thread.
+  Future<List<RegionPixels>?> pixels(Rect row, List<double> cuts, int sample);
 
   Future<void> close();
 
@@ -81,9 +90,7 @@ abstract class RegionImage {
   }
 
   /// Premultiplied 8-bit RGBA tiles as images.
-  static Future<List<ui.Image>> _images(
-    Iterable<({int width, int height, Uint8List pixels})> tiles,
-  ) async {
+  static Future<List<ui.Image>> _images(Iterable<RegionPixels> tiles) async {
     final out = <ui.Image>[];
     try {
       for (final t in tiles) {
@@ -147,7 +154,11 @@ class _DarkLibRegion extends RegionImage {
   }
 
   @override
-  Future<List<ui.Image>?> tiles(Rect row, List<double> cuts, int sample) async {
+  Future<List<RegionPixels>?> pixels(
+    Rect row,
+    List<double> cuts,
+    int sample,
+  ) async {
     if (_closed) return null;
     final res = await DarkLibCore.regionTiles(
       _reader,
@@ -161,9 +172,9 @@ class _DarkLibRegion extends RegionImage {
       sample: sample,
     );
     if (_closed || res == null) return null;
-    return RegionImage._images(
-      res.map((t) => (width: t.width, height: t.height, pixels: t.rgba)),
-    );
+    return [
+      for (final t in res) (width: t.width, height: t.height, pixels: t.rgba),
+    ];
   }
 
   @override
@@ -241,7 +252,11 @@ class _PlatformRegion extends RegionImage {
   }
 
   @override
-  Future<List<ui.Image>?> tiles(Rect row, List<double> cuts, int sample) async {
+  Future<List<RegionPixels>?> pixels(
+    Rect row,
+    List<double> cuts,
+    int sample,
+  ) async {
     if (_closed) return null;
     List<Object?>? res;
     try {
@@ -260,14 +275,14 @@ class _PlatformRegion extends RegionImage {
       res = null;
     }
     if (_closed || res == null) return null;
-    final tiles = <({int width, int height, Uint8List pixels})>[];
+    final tiles = <RegionPixels>[];
     for (final t in res) {
       final m = t is Map ? t : null;
       final w = m?['width'], h = m?['height'], pixels = m?['pixels'];
       if (w is! int || h is! int || pixels is! Uint8List) return null;
       tiles.add((width: w, height: h, pixels: pixels));
     }
-    return RegionImage._images(tiles);
+    return tiles;
   }
 
   @override

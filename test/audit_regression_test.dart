@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -138,22 +137,16 @@ class _RecordingRegion extends RegionImage {
   final List<({Rect row, List<double> cuts, int sample})> requests = [];
 
   @override
-  Future<List<ui.Image>?> tiles(Rect row, List<double> cuts, int sample) async {
+  Future<List<RegionPixels>?> pixels(
+    Rect row,
+    List<double> cuts,
+    int sample,
+  ) async {
     requests.add((row: row, cuts: List<double>.from(cuts), sample: sample));
-    final count = cuts.length + 1;
-    final out = <ui.Image>[];
-    for (var i = 0; i < count; i++) {
-      final c = Completer<ui.Image>();
-      ui.decodeImageFromPixels(
-        Uint8List(4 * 4 * 4),
-        4,
-        4,
-        ui.PixelFormat.rgba8888,
-        c.complete,
-      );
-      out.add(await c.future);
-    }
-    return out;
+    return [
+      for (var i = 0; i <= cuts.length; i++)
+        (width: 4, height: 4, pixels: Uint8List(4 * 4 * 4)),
+    ];
   }
 
   @override

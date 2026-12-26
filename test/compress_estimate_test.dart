@@ -314,7 +314,7 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
     for (final (platform, size) in [
       (TargetPlatform.iOS, (40, 1024)), // of 40×3000
-      (TargetPlatform.android, (300, 1024)), // of 300×2000
+      (TargetPlatform.android, (300, 384)), // of 300×2000
     ]) {
       debugDefaultTargetPlatformOverride = platform;
       await library(tester, [('a', 'image/heic', 5000)], (ref, _) async {
@@ -335,9 +335,9 @@ void main() {
       }, height: 3000);
     }
     debugDefaultTargetPlatformOverride = null;
-    expect(asked, hasLength(8));
-    expect(asked.first, [0, 0, 300, 128]);
-    expect(asked.last, [0, 1792, 300, 1920]);
+    expect(asked, hasLength(12));
+    expect(asked.first, [0, 64, 300, 96]);
+    expect(asked.last, [0, 1888, 300, 1920]);
   });
 
   testWidgets('the photo on screen counts at its real size, and moving images '
