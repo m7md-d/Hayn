@@ -14,6 +14,7 @@ import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/features/image_ops/data/compress_estimate_controller.dart';
 import 'package:hayn/features/image_ops/data/gallery_saver.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
+import 'package:hayn/features/image_ops/data/region_image.dart';
 import 'package:hayn/features/image_ops/data/source_facts.dart';
 import 'package:hayn/features/library/presentation/providers/thumbnail_cache.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
@@ -136,6 +137,34 @@ void main() {
           expect(e.high / e.low, lessThan(first.size.high / first.size.low));
         }
         estimator.close();
+
+        if (source == DefaultFormat.heic) {
+          // Decoded at once or band by band, it is the same picture.
+          final read = <List<int>>[];
+          for (final atOnce in [false, true]) {
+            final region = (await RegionImage.open(
+              files.first,
+              atOnce: atOnce,
+            ))!;
+            final clock = Stopwatch()..start();
+            read.add([
+              for (var top = 40; top < 1200; top += 100)
+                ...(await region.pixels(
+                  Rect.fromLTWH(0, top.toDouble(), 1600, 32),
+                  const [],
+                  1,
+                ))!.single.pixels,
+            ]);
+            debugPrint('12 bands, at once $atOnce: ${clock.elapsed}');
+            await region.close();
+          }
+          var off = 0;
+          for (var i = 0; i < read[0].length; i++) {
+            off += (read[0][i] - read[1][i]).abs();
+          }
+          expect(read[1], hasLength(read[0].length));
+          expect(off / read[0].length, lessThan(.5));
+        }
 
         // The library's chip, by the thumbnails the platform makes.
         final chipWatch = Stopwatch()..start();

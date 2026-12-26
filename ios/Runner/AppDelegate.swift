@@ -560,7 +560,9 @@ import VideoToolbox
           }
           let orientation = (args?["orientation"] as? NSNumber)?.intValue ?? 0
           DispatchQueue.global(qos: .userInitiated).async {
-            let opened = RegionDecodersNative.open(path: path, orientation: orientation)
+            let opened = RegionDecodersNative.open(
+              path: path, orientation: orientation,
+              atOnce: args?["atOnce"] as? Bool ?? false)
             DispatchQueue.main.async { result(opened) }
           }
         case "tiles":
@@ -1627,6 +1629,7 @@ private enum RegionDecodersNative {
     let storedW: Int
     let storedH: Int
     let orientation: Int
+    let atOnce: Bool
     var width: Int { (5...8).contains(orientation) ? storedH : storedW }
     var height: Int { (5...8).contains(orientation) ? storedW : storedH }
 
@@ -1640,16 +1643,21 @@ private enum RegionDecodersNative {
     var drawing = 0
 
     init(path: String, source: CGImageSource, isHeic: Bool,
-         storedW: Int, storedH: Int, orientation: Int) {
+         storedW: Int, storedH: Int, orientation: Int, atOnce: Bool) {
       self.path = path
       self.source = source
       self.isHeic = isHeic
       self.storedW = storedW
       self.storedH = storedH
       self.orientation = orientation
+      self.atOnce = atOnce
     }
 
     func lazyFull() -> CGImage? {
+      if atOnce {
+        if fullImage == nil { fullImage = decoded() }
+        return fullImage
+      }
       if isHeic && fullDraws >= 16 {
         fullImage = nil
         fullDraws = 0
@@ -1663,6 +1671,22 @@ private enum RegionDecodersNative {
       }
       fullDraws += 1
       return fullImage
+    }
+
+    /// All its pixels, 4 bytes each. Each crop of a lazy image decodes its
+    /// tiles again, whatever ShouldCache says: 12 bands take 2 to 4 times as
+    /// long as this (EXP-052).
+    private func decoded() -> CGImage? {
+      let opts = [kCGImageSourceShouldCache: false] as CFDictionary
+      guard let image = CGImageSourceCreateImageAtIndex(source, 0, opts),
+            let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+            let ctx = CGContext(
+              data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+              bytesPerRow: image.width * 4, space: srgb,
+              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return nil }
+      ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+      return ctx.makeImage()
     }
 
     func lazySubsampled(_ factor: Int) -> CGImage? {
@@ -1703,7 +1727,7 @@ private enum RegionDecodersNative {
     }
   }
 
-  static func open(path: String, orientation: Int) -> [String: Any]? {
+  static func open(path: String, orientation: Int, atOnce: Bool) -> [String: Any]? {
     let url = URL(fileURLWithPath: path)
     let opts: [CFString: Any] = [kCGImageSourceShouldCache: false]
     guard let src = CGImageSourceCreateWithURL(url as CFURL, opts as CFDictionary),
@@ -1729,7 +1753,8 @@ private enum RegionDecodersNative {
     let ori = (1...8).contains(orientation) ? orientation : propsOri
     let entry = Entry(
       path: path, source: src, isHeic: isHeic,
-      storedW: pw, storedH: ph, orientation: ori)
+      storedW: pw, storedH: ph, orientation: ori,
+      atOnce: atOnce && isHeic && pw * ph <= 24 << 20)
 
     var stale: [Entry] = []
     let id: Int

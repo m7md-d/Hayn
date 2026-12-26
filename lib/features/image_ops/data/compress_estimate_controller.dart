@@ -353,7 +353,7 @@ class CompressEstimateController {
     Uint8List bytes,
   ) async {
     const bands = 12, deep = 32;
-    final region = await RegionImage.open(bytes);
+    final region = await RegionImage.open(bytes, atOnce: true);
     if (region == null) return; // recorded
     try {
       final height = math.min(deep, region.height);

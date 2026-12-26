@@ -47,11 +47,14 @@ abstract class RegionImage {
 
   /// A region reader over [bytes]; null when none reads it, recorded. The
   /// caller closes it.
-  static Future<RegionImage?> open(Uint8List bytes) {
+  ///
+  /// [atOnce]: for one read here and there and soon closed. iOS then decodes a
+  /// HEIC of up to 24 megapixels once and holds it, 4 bytes a pixel.
+  static Future<RegionImage?> open(Uint8List bytes, {bool atOnce = false}) {
     if (ImageProbe.sniff(bytes) == SniffedFormat.avif) {
       return _DarkLibRegion.open(bytes);
     }
-    return _PlatformRegion.open(bytes);
+    return _PlatformRegion.open(bytes, atOnce);
   }
 
   /// The upright rectangle [rect] (full-size pixels, right and bottom
@@ -198,7 +201,7 @@ class _PlatformRegion extends RegionImage {
 
   bool _closed = false;
 
-  static Future<RegionImage?> open(Uint8List bytes) async {
+  static Future<RegionImage?> open(Uint8List bytes, bool atOnce) async {
     File? file;
     try {
       final facts = await DarkLibCore.inspect(bytes);
@@ -217,6 +220,7 @@ class _PlatformRegion extends RegionImage {
         {
           'path': file.path,
           'orientation': facts.orientation,
+          'atOnce': atOnce,
           if (space != null)
             'space': Float32List.fromList([
               ...space.toXyzD50,

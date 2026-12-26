@@ -341,7 +341,10 @@ void main() {
   testWidgets('a HEIC is looked at by bands of its pixels', (tester) async {
     final asked = <Int32List>[];
     messenger.setMockMethodCallHandler(RegionImage.channel, (call) async {
-      if (call.method == 'open') return {'id': 1, 'width': 300, 'height': 2000};
+      if (call.method == 'open') {
+        expect((call.arguments as Map)['atOnce'], isTrue);
+        return {'id': 1, 'width': 300, 'height': 2000};
+      }
       if (call.method != 'tiles') return null;
       final [l, t, r, b] = (call.arguments as Map)['rect'] as Int32List;
       asked.add(Int32List.fromList([l, t, r, b]));
