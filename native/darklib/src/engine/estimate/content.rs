@@ -13,7 +13,8 @@ use crate::engine::error::{DarkError, Result};
 pub const BLOCKS: usize = 1024;
 
 /// The largest image decoded whole to be looked at. JPEG and PNG are read by
-/// rows, whatever their size.
+/// rows, whatever their size, but for progressive and interlaced ones. The app
+/// asks for memory by this number (`compress_estimate_controller.dart`).
 const WHOLE: u64 = 24 << 20;
 
 /// The widest image looked at: sixteen rows of it are held, and a header may

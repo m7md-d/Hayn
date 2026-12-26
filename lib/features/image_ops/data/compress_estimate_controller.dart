@@ -266,15 +266,12 @@ class CompressEstimateController {
     final pixels = ImageFormatPolicy.plannedPixels(photo.width, photo.height);
     try {
       await HeavyWork.instance.run(
-        // JPEG and PNG are read by rows. A HEIC's pixels are held by the
-        // decoder, Dart and DarkLib at once.
+        // Decoding whole takes up to 14.3 bytes a pixel, and no row says which
+        // JPEG or PNG is (progressive, interlaced). DarkLib refuses to past
+        // 24 megapixels (`WHOLE`): the others there are read by rows.
         estimateBytes:
             photo.sizeBytes * 3 +
-            switch (photo.family) {
-              SourceFamily.jpeg || SourceFamily.png => 0,
-              SourceFamily.heif => pixels * 16,
-              _ => pixels * 4,
-            },
+            (heic || pixels <= 24 << 20 ? pixels * 16 : 0),
         ticket: batch.ticket.child(),
         body: () async {
           final entity = await AssetEntity.fromId(photo.id);
@@ -293,12 +290,14 @@ class CompressEstimateController {
       );
     } on HeavyWorkWithdrawn {
       return;
-    } catch (_) {
+    } catch (e) {
       if (batch.closed) return;
       MediaDiagnostics.record(
         MediaBackend.darklib,
         MediaOperation.probe,
-        MediaDiagnosticCode.exception,
+        e is InsufficientMemory
+            ? MediaDiagnosticCode.insufficientMemory
+            : MediaDiagnosticCode.exception,
       );
     }
   }

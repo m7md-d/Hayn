@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/core/batch/batch_savings_estimator.dart';
 import 'package:hayn/core/capabilities/format_capabilities.dart';
+import 'package:hayn/core/isolates/heavy_work.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/features/image_ops/data/compress_estimate_controller.dart';
@@ -167,6 +168,36 @@ void main() {
       expect(await ask({'3', '4'}), 18 * 400 + 2 * 5000);
       expect(api.batches, hasLength(1));
       expect(read.length, inInclusiveRange(19, 20));
+      estimator.close();
+    });
+  });
+
+  // A progressive JPEG of 12 megapixels takes 118 MB to read, and the gate was
+  // told of its file alone.
+  testWidgets('a photo that memory does not hold is not read', (tester) async {
+    final before = HeavyWork.instance;
+    addTearDown(() => HeavyWork.instance = before);
+    HeavyWork.instance = HeavyWork(
+      memory: () async =>
+          const DeviceMemory(available: 100 << 20, reserve: 20 << 20),
+    );
+    const types = ['image/jpeg', 'image/webp', 'image/avif'];
+    await library(tester, [for (final t in types) (t, t, 5000)], (
+      ref,
+      read,
+    ) async {
+      final done = Completer<void>();
+      final estimator = CompressEstimateController(
+        ref,
+        onLooked: done.complete,
+      );
+      await estimator.estimate(
+        ids: types,
+        target: DefaultFormat.avif,
+        quality: 80,
+      );
+      await done.future;
+      expect(read, isEmpty);
       estimator.close();
     });
   });
