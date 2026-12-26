@@ -19,5 +19,9 @@ enum Output {
   avif8,
   avif10,
   heicImageIo,
+
+  /// The phone's own encoder at the fixed QPs of `HeicTiles.kt`, measured
+  /// on Qualcomm's (Galaxy S25 Edge).
+  heicAndroid,
   png,
 }

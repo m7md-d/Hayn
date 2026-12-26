@@ -285,7 +285,7 @@ pub fn calibrate(samples: &[Sample], out: &str) -> Res<()> {
     text += "const fn node(\n    step: f64,\n    weights: [f64; INPUTS],\n    see: f64,\n    \
              facts: [f64; 2],\n    doubt: [f64; 2],\n) -> Node {\n    \
              Node {\n        step,\n        weights,\n        see,\n        facts,\n        doubt,\n    }\n}\n\n\
-             #[rustfmt::skip]\npub const NODES: [&[Node]; 8] = [\n";
+             #[rustfmt::skip]\npub const NODES: [&[Node]; 9] = [\n";
     for (to, nodes) in Output::ALL.iter().zip(&n.nodes) {
         text += &format!("    // {to:?}\n    &[\n");
         for v in nodes {

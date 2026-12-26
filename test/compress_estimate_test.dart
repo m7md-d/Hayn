@@ -416,6 +416,7 @@ void main() {
       Output.avif10,
     );
     expect(of(SourceFamily.png, DefaultFormat.png), Output.png);
+    expect(of(SourceFamily.jpeg, DefaultFormat.heic), Output.heicAndroid);
   });
 
   test("the chip: a GIF by its bytes, one alone not at all, never a "

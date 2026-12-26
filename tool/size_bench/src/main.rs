@@ -38,8 +38,9 @@ pub const NODES: [u8; 10] = [1, 10, 30, 50, 57, 65, 80, 90, 95, 100];
 /// Qualities between those, to see what is lost there.
 pub const BETWEEN: [u8; 5] = [5, 20, 40, 61, 73];
 /// `jpeg` is DarkLib's libjpeg-turbo path (Android), `jpeg_ios` ImageIO's.
+/// `heic_android` comes from a phone (integration_test/heic_sizes_test.dart).
 /// `webp_lossless` is DarkLib's alone: the app does not offer it.
-pub const TARGETS: [&str; 8] = [
+pub const TARGETS: [&str; 9] = [
     "jpeg",
     "jpeg_ios",
     "webp",
@@ -47,6 +48,7 @@ pub const TARGETS: [&str; 8] = [
     "avif8",
     "avif10",
     "heic",
+    "heic_android",
     "png",
 ];
 
@@ -149,6 +151,7 @@ fn encoded(dir: &Path, item: &Item, target: &str, quality: u8) -> Res<u64> {
     };
     match target {
         "heic" => through_sips("heic"),
+        "heic_android" => Err("measured on a phone: see heic_sizes_test.dart".into()),
         "jpeg_ios" => through_sips("jpeg"),
         "jpeg" => {
             if item.format == "jpg" {
@@ -238,7 +241,8 @@ fn cost(dir: &str, encodes: bool) -> Res<()> {
     if !encodes {
         return Ok(());
     }
-    for target in TARGETS {
+    // The phone's encoder is not here.
+    for target in TARGETS.into_iter().filter(|t| *t != "heic_android") {
         let run = Command::new(&me)
             .args(["stage", dir, target, "1"])
             .output()?;

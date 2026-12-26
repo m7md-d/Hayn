@@ -114,7 +114,11 @@ void main() {
         final blindMs = watch.elapsedMilliseconds;
         await looked.future;
         final lookMs = watch.elapsedMilliseconds;
-        for (final to in [DefaultFormat.avif, DefaultFormat.webp]) {
+        for (final to in [
+          DefaultFormat.avif,
+          DefaultFormat.webp,
+          DefaultFormat.heic,
+        ]) {
           final real = [for (final f in files) await encoded(f, to)];
           final sum = real.fold(0, (a, b) => a + b);
           final e = (await ask(to)).size;

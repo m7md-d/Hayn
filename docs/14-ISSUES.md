@@ -3967,7 +3967,7 @@
 
 ### IMG-89 · P2 · تقدير حجم الدفعة بعيد عن الحقيقة · مفتوح
 
-- **الحالة (2026-12-26):** أُصلح في الكود، وبقي قياس الزمن على جوال (T-41). التقدير في DarkLib (`engine/estimate`)، وموصول بشاشة الضغط والشارة ([الحالة](size-estimation-research/STATE.md)، EXP-021). خطأ مجموع الدفعة على صور لم يتعلم منها 4.6٪ بعد النظر إلى 64 صورة، و2.3٪ في دفعات بلا تكرار، مقابل 36.7٪ قبله (EXP-036). الاختبارات: [compress_estimate_test](../test/compress_estimate_test.dart)، ومثله على محاكي iOS وAndroid ([integration_test](../integration_test/compress_estimate_test.dart)).
+- **الحالة (2026-12-26):** أُصلح في الكود، وقيس على Galaxy S25 Edge ‏(EXP-041)، وبقي الآيفون (T-41). التقدير في DarkLib (`engine/estimate`)، وموصول بشاشة الضغط والشارة ([الحالة](size-estimation-research/STATE.md)، EXP-021). خطأ مجموع الدفعة على صور لم يتعلم منها 4.6٪ بعد النظر إلى 64 صورة، و2.3٪ في دفعات بلا تكرار، مقابل 36.7٪ قبله (EXP-036). الاختبارات: [compress_estimate_test](../test/compress_estimate_test.dart)، ومثله على محاكي iOS وAndroid ([integration_test](../integration_test/compress_estimate_test.dart)).
 - **الموضع:** [compress_estimate_controller.dart](../lib/features/image_ops/data/compress_estimate_controller.dart) لشاشة ضغط أكثر من صورة، و[batch_savings_estimator.dart](../lib/core/batch/batch_savings_estimator.dart) لشارة التوفير في المكتبة.
 - **الدليل:** 30 صورة حقيقية رُمّزت بكل الصيغ، و180 دفعة مسحوبة منها: خطأ المجموع 34٪ في المتوسط، و37٪ بعد صورة المعاينة. والنطاق المعروض ±22٪ يضم المجموع الحقيقي في 42٪ من الدفعات ([BASELINE](size-estimation-research/BASELINE.md)).
 - **السبب:** ثوابت وُضعت باليد واختُبرت بمرمّز وهمي. منحنى الجودة أشد انحدارًا من الحقيقي، وPNG يُضرب به مع أنه بلا فقد.
@@ -3978,6 +3978,14 @@
 - **الحالة (2026-12-26):** مؤكد في الكود على ملف حقيقي (`av01` داخل حاوية بلا علامة `avif`، والمعيار يطلبها). الأثر في التطبيق لم يُختبر؛ ImageIO على الماك يفك الملف، ومسار المنصة يعمل بديلًا.
 - **الموضع:** [format.rs](../native/darklib/src/engine/format.rs) يقرر من العلامات وحدها.
 - **معيار الإغلاق:** النوع يُعرف من عنصر الصورة الأساسي (`av01` أو `hvc1`) حين لا تحسم العلامات، باختبار على ملف كهذا.
+
+### IMG-91 · P2 · AVIF كبير لا يتحول إلى HEIC على Android · مفتوح
+
+- **الحالة (2026-12-26):** مُعاد على Galaxy S25 Edge ‏(Android 17)، أثناء EXP-042. لم يُصلح.
+- **الدليل:** AVIF بمقاس 4920×4920، ‏10 بت 4:2:0، sRGB: ‏`ImageEncoder.encode` إلى HEIC فشل في الجودات الـ15 كلها (`No image encoder succeeded for heic`). السجل: مفكك العتاد `c2.qti.av1.decoder` ثم `codec->getAndroidPixels() failed` ثم `HeicTiles: no decoder`. والصورة نفسها من PNG نجحت، و11 ملف AVIF آخر أصغر نجحت.
+- **السبب المرجح، ولم يُثبت:** مفكك النظام يرفض المقاس أو العمق، و[HeicTiles.kt](../android/app/src/main/kotlin/app/naqaa/hayn/HeicTiles.kt) لا يرجع إلى مفكك DarkLib الذي يقرأ الملف.
+- **الأثر:** المستخدم يرى فشلًا، ولا يُحفظ شيء ناقص.
+- **معيار الإغلاق:** الملف نفسه يتحول إلى HEIC على الجوال، باختبار جهاز.
 
 ### BUILD-10 · P2 · عينة DarkVid ناقصة من المستودع، واختباراتها خارج CI · أُصلح
 

@@ -56,11 +56,14 @@ pub enum Output {
     Avif8,
     Avif10,
     HeicImageIo,
+    /// The phone's own encoder at the fixed QPs of `HeicTiles.kt`, measured
+    /// on Qualcomm's (Galaxy S25 Edge).
+    HeicAndroid,
     Png,
 }
 
 impl Output {
-    pub const ALL: [Output; 8] = [
+    pub const ALL: [Output; 9] = [
         Output::Jpeg,
         Output::JpegImageIo,
         Output::Webp,
@@ -68,6 +71,7 @@ impl Output {
         Output::Avif8,
         Output::Avif10,
         Output::HeicImageIo,
+        Output::HeicAndroid,
         Output::Png,
     ];
 

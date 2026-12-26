@@ -3088,7 +3088,8 @@ impl SseDecode for crate::engine::estimate::model::Output {
             4 => crate::engine::estimate::model::Output::Avif8,
             5 => crate::engine::estimate::model::Output::Avif10,
             6 => crate::engine::estimate::model::Output::HeicImageIo,
-            7 => crate::engine::estimate::model::Output::Png,
+            7 => crate::engine::estimate::model::Output::HeicAndroid,
+            8 => crate::engine::estimate::model::Output::Png,
             _ => unreachable!("Invalid variant for Output: {}", inner),
         };
     }
@@ -3917,7 +3918,8 @@ impl flutter_rust_bridge::IntoDart for crate::engine::estimate::model::Output {
             Self::Avif8 => 4.into_dart(),
             Self::Avif10 => 5.into_dart(),
             Self::HeicImageIo => 6.into_dart(),
-            Self::Png => 7.into_dart(),
+            Self::HeicAndroid => 7.into_dart(),
+            Self::Png => 8.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -4862,7 +4864,8 @@ impl SseEncode for crate::engine::estimate::model::Output {
                 crate::engine::estimate::model::Output::Avif8 => 4,
                 crate::engine::estimate::model::Output::Avif10 => 5,
                 crate::engine::estimate::model::Output::HeicImageIo => 6,
-                crate::engine::estimate::model::Output::Png => 7,
+                crate::engine::estimate::model::Output::HeicAndroid => 7,
+                crate::engine::estimate::model::Output::Png => 8,
                 _ => {
                     unimplemented!("");
                 }

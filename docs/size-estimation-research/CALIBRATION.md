@@ -90,6 +90,6 @@ flutter test --no-pub tool/size_bench/app_test.dart
 
 - البيانات المرافقة: EXIF وICC وخريطة HDR ‏(gain map). الرقم للصورة وحدها.
 - الصور المتحركة.
-- HEIC من مرمّز Android: لا أرقام له، ويأخذ التطبيق أرقام ImageIO إلى أن يُعايَر (T-41).
+- HEIC من مرمّز Android: أرقامه من جوال Qualcomm واحد (EXP-042). `size_bench truth` لا تعيدها: احذف صفوف `heic_android` وشغّل `integration_test/heic_sizes_test.dart` على جوال، وأسطر `SIZE` في السجل هي الصفوف.
 - صور HEIC يُنظر إلى شرائط منها على المنصتين (EXP-037).
 - الاحتفاظ بالأصل حين يخرج الناتج أكبر منه: على المستدعي.

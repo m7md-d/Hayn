@@ -101,9 +101,7 @@ abstract final class CompressEstimator {
     return switch (format) {
       DefaultFormat.avif ||
       DefaultFormat.auto => bitDepth == 10 ? Output.avif10 : Output.avif8,
-      // shortcut: Android's own encoder has no numbers, and gets ImageIO's;
-      // calibrate it on a phone (T-41).
-      DefaultFormat.heic => Output.heicImageIo,
+      DefaultFormat.heic => ios ? Output.heicImageIo : Output.heicAndroid,
       DefaultFormat.webp => Output.webp,
       DefaultFormat.jpeg => ios ? Output.jpegImageIo : Output.jpeg,
       DefaultFormat.png => Output.png,
