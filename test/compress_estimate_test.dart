@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/app/l10n/app_localizations.dart';
+import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/core/batch/batch_savings_estimator.dart';
 import 'package:hayn/core/capabilities/format_capabilities.dart';
 import 'package:hayn/core/isolates/heavy_work.dart';
@@ -16,9 +18,12 @@ import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/features/image_ops/data/compress_estimate_controller.dart';
 import 'package:hayn/features/image_ops/data/region_image.dart';
 import 'package:hayn/features/image_ops/domain/compress_estimator.dart';
+import 'package:hayn/features/image_ops/presentation/compress_screen.dart';
+import 'package:hayn/features/image_ops/presentation/widgets/compress_estimate_card.dart';
 import 'package:hayn/features/library/presentation/providers/asset_entity_cache.dart';
 import 'package:hayn/features/library/presentation/providers/thumbnail_cache.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
+import 'package:hayn/shared/widgets/advanced_settings_card.dart';
 import 'package:hayn/src/rust/engine/estimate/model.dart';
 import 'package:hayn/src/rust/frb_generated.dart';
 import 'package:image/image.dart' as img;
@@ -35,6 +40,11 @@ const _caps = FormatCapabilities(
   supportsHeif: true,
   supportsWebp: true,
 );
+
+class _JpegDefault extends DefaultFormatNotifier {
+  @override
+  DefaultFormat build() => DefaultFormat.jpeg;
+}
 
 void main() {
   final messenger =
@@ -296,6 +306,168 @@ void main() {
     // photo_manager asks only Apple's library.
     skip: !Platform.isMacOS,
   );
+
+  // iOS may fetch a thumbnail from iCloud, which may take for ever (IMG-92).
+  testWidgets('a thumbnail that never comes holds nothing up', (tester) async {
+    await library(tester, [('a', 'image/jpeg', 5000)], (ref, _) async {
+      messenger.setMockMethodCallHandler(photos, (call) async {
+        if (call.method == 'getThumb') return Completer<Uint8List>().future;
+        if (call.method != 'fetchEntityProperties') return null;
+        return {'id': 'a', 'type': 1, 'width': 4000, 'height': 3000};
+      });
+      final done = Completer<void>();
+      final estimator = CompressEstimateController(
+        ref,
+        onLooked: done.complete,
+        patience: const Duration(milliseconds: 100),
+      );
+      Future<EstimateResult?> ask() => estimator.estimate(
+        ids: ['a'],
+        target: DefaultFormat.avif,
+        quality: 80,
+      );
+      await ask();
+      await done.future.timeout(const Duration(seconds: 3));
+      expect((await ask())!.refining, isFalse);
+      estimator.close();
+    });
+  });
+
+  test('the chip does without a thumbnail that is late', () async {
+    final late = Completer<Uint8List?>();
+    final facts = BatchSavingsEstimator.factsFrom(
+      sizeBytes: 5000,
+      width: 4000,
+      height: 3000,
+      title: 'a.jpg',
+    );
+    final chip = await BatchSavingsEstimator.estimate(
+      facts: [facts, facts],
+      thumbnail: (i) async => i == 0 ? Uint8List(100) : await late.future,
+      format: DefaultFormat.avif,
+      quality: 80,
+      caps: _caps,
+    ).timeout(const Duration(seconds: 5));
+    expect(chip.estimatedNewBytes, 1400);
+    // It comes to a batch that is gone.
+    late.complete(Uint8List(100));
+    await pumpEventQueue();
+    expect(api.batches.single.looked, {0: 'thumbnail'});
+  });
+
+  // The photo on screen is encoded 350 ms after a change, and the total is
+  // asked after 250: it took the size of the settings before (IMG-92).
+  testWidgets('the size of a photo at other settings is not used', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final photo = Uint8List.fromList(
+      img.encodeJpg(img.Image(width: 48, height: 32)),
+    );
+    final dir = Directory.systemTemp.createTempSync('hayn_estimate');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/photo.jpg')..writeAsBytesSync(photo);
+    messenger.setMockMethodCallHandler(photos, (call) async {
+      return switch (call.method) {
+        'fetchEntityProperties' => {
+          'id': (call.arguments as Map)['id'],
+          'type': 1,
+          'width': 48,
+          'height': 32,
+        },
+        'getTitleAsync' => 'photo.jpg',
+        'getOriginBytes' => photo,
+        'getFullFile' => file.path,
+        'isLocallyAvailable' => true,
+        _ => null,
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(photos, null));
+    const metadata = MethodChannel('hayn/metadata');
+    final qualities = <Object?>[];
+    messenger.setMockMethodCallHandler(metadata, (call) async {
+      if (call.method != 'encodeImage') return null;
+      final quality = (call.arguments as Map)['quality'];
+      qualities.add(quality);
+      // Heavy at 80 alone.
+      return quality == 80
+          ? Uint8List.fromList([...photo, ...Uint8List(900000)])
+          : photo;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(metadata, null));
+    addTearDown(ThumbnailCache.clear);
+    addTearDown(AssetEntityCache.clear);
+    final index = MediaIndexDatabase(NativeDatabase.memory());
+    addTearDown(index.close);
+    await tester.runAsync(
+      () => index.upsertAll([
+        for (final id in ['a', 'b'])
+          MediaAssetsCompanion.insert(
+            id: id,
+            type: 1,
+            width: const Value(48),
+            height: const Value(32),
+            mimeType: const Value('image/jpeg'),
+            sizeBytes: const Value(5000),
+          ),
+      ]),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          mediaIndexDatabaseProvider.overrideWithValue(index),
+          defaultFormatProvider.overrideWith(_JpegDefault.new),
+          formatCapabilitiesProvider.overrideWithValue(
+            const FormatCapabilities(
+              supportsHeic: false,
+              supportsHeif: false,
+              supportsWebp: false,
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const CompressScreen(assetIds: ['a', 'b']),
+        ),
+      ),
+    );
+    Future<void> wait([int ms = 0]) async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(Duration(milliseconds: ms));
+    }
+
+    int? shown() => tester
+        .widget<CompressEstimateCard>(find.byType(CompressEstimateCard))
+        .estimate
+        ?.size
+        .expected;
+    for (var i = 0; i < 100 && (shown() ?? 0) < 900000; i++) {
+      await wait(100);
+    }
+    expect(shown(), greaterThan(900000));
+    await tester.tap(find.text('Advanced'));
+    await wait(400);
+    final card = tester.widget<HaynAdvancedSettingsCard>(
+      find.byType(HaynAdvancedSettingsCard),
+    );
+    card.onQualityChanged(40);
+    await tester.pump(const Duration(milliseconds: 260));
+    for (var i = 0; i < 5; i++) {
+      await wait();
+    }
+    expect(qualities, isNot(contains(40)));
+    expect(shown(), lessThan(900000));
+    await wait(400);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await wait(1000);
+  });
 
   testWidgets('thumbnails stand for the photos that cannot be read', (
     tester,

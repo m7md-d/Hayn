@@ -122,7 +122,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   Timer? _estimateDebounce;
   late final _estimator = CompressEstimateController(
     ref,
-    onLooked: () => unawaited(_runEstimate()),
+    // One that is due will ask with the settings the slider stops at.
+    onLooked: () {
+      if (!(_estimateDebounce?.isActive ?? false)) unawaited(_runEstimate());
+    },
   );
 
   // ── Single-image real encode ──────────────────────────────────────────
@@ -185,6 +188,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   EncodedImage? _encoded;
   double _encodeMs = 0; // active image's real encode time (anchors the ETA)
   bool _encoding = false;
+
+  /// Until the active image is encoded as the settings are now, [_encoded] is
+  /// of those before (IMG-92).
+  bool get _encodeDue => _encoding || (_debounce?.isActive ?? false);
   bool _encodeFailed = false; // the last preview encode failed (no result)
   bool _assetMissing = false; // AssetEntity lookup returned null
   Timer? _debounce;
@@ -901,7 +908,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
         bytes,
       _ => null,
     };
-    final anchored = _encoded != null && !_encoding || moving != null;
+    final anchored = _encoded != null && !_encodeDue || moving != null;
     final res = await _estimator.estimate(
       ids: _ids,
       target: _batchFormat,
@@ -918,7 +925,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     setState(
       () => _estimate = EstimateResult(
         size: res.size,
-        refining: res.refining || _encoding,
+        refining: res.refining || _encodeDue,
         etaSeconds: res.etaSeconds,
       ),
     );

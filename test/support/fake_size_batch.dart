@@ -51,7 +51,7 @@ class FakeSizeBatch extends Fake implements SizeBatch {
     required int height,
     required List<int> rgba,
   }) async {
-    expect(rgba, hasLength(width * height * 4));
+    expectSync(rgba, hasLength(width * height * 4));
     looked[index] = 'pixels';
     pixels = (width, height);
   }
@@ -67,7 +67,7 @@ class FakeSizeBatch extends Fake implements SizeBatch {
     required List<Output?> outputs,
     required int quality,
   }) async {
-    expect(outputs, hasLength(images.length));
+    expectSync(outputs, hasLength(images.length));
     this.outputs = outputs;
     return _around(
       [
@@ -99,4 +99,16 @@ class FakeSizeApi extends Fake implements DarkLibApi {
 class _Upright extends Fake implements Facts {
   @override
   int get orientation => 1;
+  @override
+  int get width => 0;
+  @override
+  int get height => 0;
+  @override
+  int get bitDepth => 0;
+  @override
+  Presence get alpha => Presence.unknown;
+  @override
+  Presence get gainMap => Presence.unknown;
+  @override
+  Transfer get transfer => Transfer.unknown;
 }

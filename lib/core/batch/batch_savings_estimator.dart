@@ -11,8 +11,8 @@ import '../diagnostics/media_diagnostics.dart';
 // BatchSavingsEstimator — predicts how many bytes compressing a selection will
 // save, for the library's savings chip. DarkLib's estimate from the photos'
 // dimensions and the gallery's thumbnails of some of them, without opening a
-// photo: how a photo was saved says nothing of what it will be. A format that would grow the whole shows 0%, not a
-// negative.
+// photo: how a photo was saved says nothing of what it will be. A format that
+// would grow the whole shows 0%, not a negative.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Minimal per-asset facts the estimate needs, from an index row.
@@ -53,6 +53,9 @@ abstract final class BatchSavingsEstimator {
   /// Thumbnails looked at: the total is within 7% to 10% on average after
   /// these many.
   static const _looks = 64;
+
+  /// iOS may wait for iCloud to send one: the number does without it (IMG-92).
+  static const _patience = Duration(seconds: 2);
 
   /// Build facts from an index row, classifying the source family from its
   /// mime/title.
@@ -110,7 +113,7 @@ abstract final class BatchSavingsEstimator {
       Future<void> look(int at) async {
         try {
           final bytes = await thumbnail(places[at]);
-          if (bytes != null) {
+          if (bytes != null && !batch.isDisposed) {
             await batch.lookThumbnail(index: at, bytes: bytes);
           }
         } catch (_) {
@@ -125,7 +128,7 @@ abstract final class BatchSavingsEstimator {
 
       await Future.wait([
         for (final at in await batch.order(count: _looks)) look(at),
-      ]);
+      ]).timeout(_patience, onTimeout: () => const []);
       final total = await batch.total(
         outputs: [
           for (final f in stills)

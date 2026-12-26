@@ -264,7 +264,9 @@ class CompressEstimateController {
       }
     }
 
-    await Future.wait([worker(), worker(), _glance(batch, order)]);
+    // iOS may wait for iCloud to send a thumbnail (IMG-92).
+    final glance = _glance(batch, order).timeout(patience, onTimeout: () {});
+    await Future.wait([worker(), worker(), glance]);
     if (batch.closed) return;
     batch.looking = false;
     onLooked?.call();
@@ -343,7 +345,6 @@ class CompressEstimateController {
     }
   }
 
-  /// HEIC is the platform's to decode.
   /// A HEIC is the platform's to decode, and whole it is 48 MB in each of
   /// three places for a 12-megapixel photo. Twelve bands, one below the other,
   /// are within 3% of it for half the photos (EXP-037).

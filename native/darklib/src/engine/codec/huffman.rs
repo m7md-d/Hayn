@@ -262,7 +262,7 @@ impl<'a> Reader<'a> {
         let p = self.peek(16) as i32;
         for l in FAST as usize + 1..=16 {
             let code = p >> (16 - l);
-            if code <= t.maxcode[l] {
+            if (t.base[l]..=t.maxcode[l]).contains(&code) {
                 self.n -= l as u32;
                 let k = t.index[l] + (code - t.base[l]) as usize;
                 return t.vals.get(k).copied().ok_or(BAD);

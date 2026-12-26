@@ -110,7 +110,8 @@ impl<'a> Batch<'a> {
     /// image that is `None` is left out.
     ///
     /// Its doubt adds up three things: what each image is off alone, which
-    /// evens out over many; what those looked at are off together; and what the correction of the rest may be off.
+    /// evens out over many; what those looked at are off together; and what the
+    /// correction of the rest may be off.
     pub fn total(&self, to: impl Fn(usize) -> Option<Output>, quality: u8) -> Estimate {
         let (mut seen, mut seen_doubt) = (0.0, 0.0);
         // Squares of what each is off alone.

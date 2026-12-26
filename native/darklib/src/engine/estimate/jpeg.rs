@@ -465,6 +465,17 @@ mod tests {
         }
     }
 
+    /// A damaged table may give one symbol two codes. The first is then in no
+    /// lookahead, and lies under the codes of every longer length.
+    #[test]
+    fn a_code_under_its_length_is_an_error() {
+        let mut bits = [0; 17];
+        (bits[10], bits[11]) = (1, 1);
+        let vals = vec![5, 5];
+        let table = Table { bits, vals }.look().unwrap();
+        assert!(Reader::new(&[0, 0x20, 0, 0]).symbol(&table).is_err());
+    }
+
     #[test]
     fn others_are_left_to_their_pixels() {
         assert!(look(b"\xFF\xD8\xFF\xD9").is_none());
