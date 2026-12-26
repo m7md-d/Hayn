@@ -18,6 +18,7 @@
 
 use super::content::Content;
 use super::model::{Estimate, Model, Output, SourceFacts};
+use std::collections::BTreeMap;
 
 /// How many images looked at weigh as much as knowing nothing: the variance of
 /// one image's error over the variance a whole library's errors share.
@@ -104,28 +105,33 @@ impl<'a> Batch<'a> {
     /// The size of the whole batch at `quality`, image `i` as `to(i)`.
     ///
     /// Its doubt adds up three things: what each image is off alone, which
-    /// evens out over many; what those looked at are off together; and what
-    /// the correction of the rest may be off.
+    /// evens out over many but not over copies of one; what those looked at
+    /// are off together; and what the correction of the rest may be off.
     pub fn total(&self, to: impl Fn(usize) -> Output, quality: u8) -> Estimate {
-        let (mut seen, mut seen_doubt, mut alone) = (0.0, 0.0, 0.0);
+        let (mut seen, mut seen_doubt) = (0.0, 0.0);
+        // Doubt of the images looked at, and of the others, for each file.
+        let mut alone: BTreeMap<(u32, u32, u64), [f64; 2]> = BTreeMap::new();
         let (mut count, mut ratios) = (0.0, 0.0);
-        let (mut rest, mut rest_alone, mut rest_doubt) = (0.0, 0.0, 0.0);
+        let (mut rest, mut rest_doubt) = (0.0, 0.0);
         for (at, (facts, content)) in self.images.iter().enumerate() {
             let to = to(at);
             let (guess, doubt) = self.model.guess(None, facts, to, quality);
             let guess = guess.exp();
+            let own = alone
+                .entry((facts.width, facts.height, facts.bytes))
+                .or_default();
             if let Some(content) = content {
                 let (size, doubt) = self.model.guess(Some(content), facts, to, quality);
                 let size = size.exp();
                 seen += size;
                 seen_doubt += size * doubt;
-                alone += (size * doubt).powi(2);
+                own[0] += size * doubt;
                 count += 1.0;
                 ratios += size / guess;
             } else {
                 rest += guess;
                 rest_doubt += guess * doubt;
-                rest_alone += (guess * doubt).powi(2);
+                own[1] += guess * doubt;
             }
         }
         let correction = if count > 0.0 {
@@ -139,7 +145,11 @@ impl<'a> Batch<'a> {
         if total <= 0.0 {
             return Estimate::around(0.0, 0.0);
         }
-        let doubt = (alone + rest_alone * correction.powi(2) + together).sqrt() / total;
+        let alone: f64 = alone
+            .values()
+            .map(|[seen, rest]| (seen + rest * correction).powi(2))
+            .sum();
+        let doubt = (alone + together).sqrt() / total;
         Estimate::around(total, doubt)
     }
 }
@@ -222,6 +232,23 @@ mod tests {
         let mixed = expected(&|i| if i == 7 { Output::Png } else { Output::Avif8 });
         let more = one(7, Output::Png) - one(7, Output::Avif8);
         assert!(mixed.abs_diff(expected(&|_| Output::Avif8) + more) <= 2);
+    }
+
+    /// Copies are off by as much, and in the same direction: many of them make
+    /// the total no surer, as as many different images do.
+    #[test]
+    fn copies_do_not_narrow_the_range() {
+        let width = |other: u64| {
+            let facts = (0..100).map(|i| SourceFacts {
+                bytes: 900_000 + i * other,
+                ..library()[0]
+            });
+            let mut batch = Batch::new(Model::SHIPPED, facts.collect());
+            (0..100).for_each(|i| batch.look(i, contents()[1].clone()));
+            let e = batch.total(|_| Output::Webp, 80);
+            e.high as f64 / e.low as f64
+        };
+        assert!(width(0) > width(1) * 1.05, "{} {}", width(0), width(1));
     }
 
     #[test]
