@@ -195,8 +195,8 @@ fn of_facts(samples: &[&Sample], lossless: bool, nodes: &mut [Vec<Node>]) -> Wei
 /// |ln(estimate ÷ real)| of an image, and its weight.
 type Miss = (f64, f64);
 
-/// [`fit`], and how far off it is on scenes it has not seen: the deviation
-/// whose 80% range held 80% of them.
+/// [`fit`], and how far off it is on scenes it has not seen, as
+/// [`Node::doubt`] says.
 pub fn fit_with_doubt(samples: &[&Sample]) -> Numbers {
     let mut out = fit(samples);
     let folds = 6;
@@ -233,6 +233,8 @@ pub fn fit_with_doubt(samples: &[&Sample]) -> Numbers {
     }
     for (nodes, off) in out.nodes.iter_mut().zip(off) {
         for (node, off) in nodes.iter_mut().zip(off) {
+            let all: f64 = off[1].iter().map(|e| e.1).sum();
+            let spread = (off[1].iter().map(|e| e.0 * e.0 * e.1).sum::<f64>() / all).sqrt();
             node.doubt = off.map(|mut e| {
                 e.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let all: f64 = e.iter().map(|e| e.1).sum();
@@ -243,6 +245,7 @@ pub fn fit_with_doubt(samples: &[&Sample]) -> Numbers {
                 });
                 at.map_or(0.0, |e| e.0 / 1.28)
             });
+            node.doubt[1] = spread;
         }
     }
     out

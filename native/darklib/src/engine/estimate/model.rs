@@ -155,7 +155,9 @@ pub struct Node {
     /// Level and pull of the facts' weight.
     pub facts: [f64; 2],
     /// Deviation of ln(size) from the content and from the facts, on scenes
-    /// the numbers were not fitted on.
+    /// the numbers were not fitted on. The content's holds 8 images in 10. The
+    /// facts' is the root mean square, wider: some images are far off, and
+    /// they decide how far a total is.
     pub doubt: [f64; 2],
 }
 
