@@ -22,12 +22,19 @@ import 'package:path_provider/path_provider.dart';
 // own is neither read nor written. Run in profile mode:
 //   HAYN_TEST_TARGET=integration_test/estimate_phone_test.dart \
 //   HAYN_EXTRA_FIXTURES=<folder>/estimate tool/test_android_device.sh <serial>
+// or, on an iPhone:
+//   HAYN_EXTRA_FIXTURES=<folder>/estimate tool/test_ios_device.sh \
+//   integration_test/estimate_phone_test.dart <udid>
 // The folder has photos by kind, listed in `estimate/list.csv`:
 // kind,file,width,height.
 
 const _base = String.fromEnvironment('HAYN_FIXTURES');
 
 Future<Uint8List> _fixture(String name) async {
+  if (Platform.isIOS) {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/estimate/$name').readAsBytes();
+  }
   final client = HttpClient();
   try {
     final request = await client.getUrl(Uri.parse('$_base/estimate/$name'));
@@ -45,6 +52,16 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  // iOS is asked first whether a photo was edited, and has none of these. The
+  // rest, the memory left too, is the phone's to answer.
+  const native = MethodChannel('hayn/metadata');
+  messenger.setMockMessageHandler(native.name, (message) async {
+    final call = native.codec.decodeMethodCall(message);
+    return call.method == 'readCurrentAssetBytes'
+        ? native.codec.encodeSuccessEnvelope(null)
+        : messenger.delegate.send(native.name, message);
+  });
 
   testWidgets('estimating 64 and 1000 photos of each kind', (tester) async {
     final report = <String, String>{};

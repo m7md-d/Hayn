@@ -7,6 +7,7 @@
 // these images: `size_bench cv` says how good it is on others.
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -21,6 +22,7 @@ import 'package:hayn/core/capabilities/format_capabilities.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/features/image_ops/data/compress_estimate_controller.dart';
+import 'package:hayn/features/image_ops/data/region_image.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/src/rust/frb_generated.dart';
 
@@ -80,6 +82,46 @@ void main() {
       ),
     ),
   );
+
+  // The phone's reader of HEIC regions, by the Mac's own decoder.
+  final open = <int, ({int width, ByteData pixels})>{};
+  final cache = Directory.systemTemp.createTempSync('hayn_size_bench');
+  tearDownAll(() => cache.deleteSync(recursive: true));
+  messenger.setMockMethodCallHandler(
+    const MethodChannel('plugins.flutter.io/path_provider'),
+    (_) async => cache.path,
+  );
+  messenger.setMockMethodCallHandler(RegionImage.channel, (call) async {
+    final args = call.arguments as Map;
+    switch (call.method) {
+      case 'open':
+        final file = File(args['path'] as String);
+        final codec = await ui.instantiateImageCodec(file.readAsBytesSync());
+        file.deleteSync();
+        final image = (await codec.getNextFrame()).image;
+        codec.dispose();
+        final id = open.length + 1;
+        open[id] = (width: image.width, pixels: (await image.toByteData())!);
+        final size = (image.width, image.height);
+        image.dispose();
+        return {'id': id, 'width': size.$1, 'height': size.$2};
+      case 'tiles':
+        final (:width, :pixels) = open[args['id']]!;
+        final [left, top, right, bottom] = args['rect'] as Int32List;
+        expect((left, right), (0, width), reason: 'whole rows');
+        return [
+          {
+            'width': width,
+            'height': bottom - top,
+            'pixels': pixels.buffer.asUint8List(
+              top * width * 4,
+              (bottom - top) * width * 4,
+            ),
+          },
+        ];
+    }
+    return null;
+  });
 
   /// A library of [ids], each asset named by its place among them.
   Future<void> library(

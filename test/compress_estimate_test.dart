@@ -52,12 +52,11 @@ void main() {
     Future<void> Function(WidgetRef ref, List<String> read) body, {
     Set<String> away = const {},
     Set<String> broken = const {},
-    int height = 30,
   }) async {
     final dir = Directory.systemTemp.createTempSync('hayn_estimate');
     addTearDown(() => dir.deleteSync(recursive: true));
     final whole = File('${dir.path}/whole.png')
-      ..writeAsBytesSync(img.encodePng(img.Image(width: 40, height: height)));
+      ..writeAsBytesSync(img.encodePng(img.Image(width: 40, height: 30)));
     final bad = File('${dir.path}/bad.png')..writeAsBytesSync([1, 2, 3]);
     final read = <String>[];
     messenger.setMockMethodCallHandler(photos, (call) async {
@@ -312,11 +311,9 @@ void main() {
     addTearDown(() => dir.deleteSync(recursive: true));
     messenger.setMockMethodCallHandler(paths, (_) async => dir.path);
     addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
-    for (final (platform, size) in [
-      (TargetPlatform.iOS, (40, 1024)), // of 40×3000
-      (TargetPlatform.android, (300, 384)), // of 300×2000
-    ]) {
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       debugDefaultTargetPlatformOverride = platform;
+      asked.clear();
       await library(tester, [('a', 'image/heic', 5000)], (ref, _) async {
         final done = Completer<void>();
         final estimator = CompressEstimateController(
@@ -330,14 +327,14 @@ void main() {
         );
         await done.future;
         expect(api.batches.last.looked, {0: 'pixels'});
-        expect(api.batches.last.pixels, size);
+        expect(api.batches.last.pixels, (300, 12 * 32));
+        expect(asked, hasLength(12));
+        expect(asked.first, [0, 64, 300, 96]);
+        expect(asked.last, [0, 1888, 300, 1920]);
         estimator.close();
-      }, height: 3000);
+      });
     }
     debugDefaultTargetPlatformOverride = null;
-    expect(asked, hasLength(12));
-    expect(asked.first, [0, 64, 300, 96]);
-    expect(asked.last, [0, 1888, 300, 1920]);
   });
 
   testWidgets('the photo on screen counts at its real size, and moving images '

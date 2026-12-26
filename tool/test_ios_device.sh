@@ -53,6 +53,9 @@ elif [[ "$TARGET" == *video_hdr_test.dart ]]; then
     --domain-type appDataContainer --domain-identifier "$BUNDLE_ID" \
     --source native/darkvid/tests/fixtures/hevc_pq_colr_unspecified.mp4 \
     --destination Documents/hevc_pq_colr_unspecified.mp4 >/dev/null
+elif [ -n "${HAYN_EXTRA_FIXTURES:-}" ]; then
+  # A folder of the test's own, by its name; left there for later runs.
+  copy_dir "$HAYN_EXTRA_FIXTURES" "$(basename "$HAYN_EXTRA_FIXTURES")"
 elif [ -n "${HAYN_VIDEO_FIXTURE_DIR:-}" ]; then
   copy_dir "$HAYN_VIDEO_FIXTURE_DIR" video-research
 else

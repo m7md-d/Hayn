@@ -3,8 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, VoidCallback, defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:photo_manager/photo_manager.dart';
 
@@ -298,10 +297,8 @@ class CompressEstimateController {
           }
           final bytes = await CurrentAssetBytes.tryRead(entity);
           if (bytes == null || batch.closed) return;
-          if (heic && defaultTargetPlatform == TargetPlatform.android) {
-            await _lookAtRegions(batch, index, bytes);
-          } else if (heic) {
-            await _lookAtPixels(batch, index, bytes);
+          if (heic) {
+            await _lookAtBands(batch, index, bytes);
           } else {
             await batch.sizes.lookFile(index: index, bytes: bytes);
           }
@@ -322,10 +319,10 @@ class CompressEstimateController {
   }
 
   /// HEIC is the platform's to decode.
-  /// Android's HEIC: Flutter misreads some (IMG-13), and the bridge's
-  /// full-size PNG takes seconds. Twelve bands, one below the other, are within
-  /// 3% of the whole for half the photos (EXP-037).
-  static Future<void> _lookAtRegions(
+  /// A HEIC is the platform's to decode, and whole it is 48 MB in each of
+  /// three places for a 12-megapixel photo. Twelve bands, one below the other,
+  /// are within 3% of it for half the photos (EXP-037).
+  static Future<void> _lookAtBands(
     _Batch batch,
     int index,
     Uint8List bytes,
@@ -347,7 +344,7 @@ class CompressEstimateController {
           region.width.toDouble(),
           height.toDouble(),
         );
-        // shortcut: premultiplied, so a transparent HEIC, rare on Android, is
+        // shortcut: premultiplied, so a transparent HEIC, which is rare, is
         // read as if on black; undo it here if such photos matter.
         final read = await region.pixels(band, const [], 1);
         if (read == null) return;
@@ -362,45 +359,6 @@ class CompressEstimateController {
       );
     } finally {
       await region.close();
-    }
-  }
-
-  static Future<void> _lookAtPixels(
-    _Batch batch,
-    int index,
-    Uint8List bytes,
-  ) async {
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    final codec = await ui.instantiateImageCodecFromBuffer(buffer);
-    ui.Image? image;
-    try {
-      image = (await codec.getNextFrame()).image;
-      final pixels = await image.toByteData(
-        format: ui.ImageByteFormat.rawStraightRgba,
-      );
-      if (pixels == null || batch.closed) return;
-      // The call copies the pixels on the UI thread: 48 MB of a 12-megapixel
-      // photo cost a frame. Bands of it say as much (EXP-037).
-      const bands = 32, deep = 32;
-      final whole = pixels.buffer.asUint8List();
-      final row = image.width * 4;
-      final all = image.height ~/ deep;
-      final part = BytesBuilder(copy: false);
-      if (all > bands) {
-        for (var i = 0; i < bands; i++) {
-          final from = (2 * i + 1) * all ~/ (2 * bands) * deep * row;
-          part.add(Uint8List.sublistView(whole, from, from + deep * row));
-        }
-      }
-      await batch.sizes.lookPixels(
-        index: index,
-        width: image.width,
-        height: all > bands ? bands * deep : image.height,
-        rgba: all > bands ? part.takeBytes() : whole,
-      );
-    } finally {
-      image?.dispose();
-      codec.dispose();
     }
   }
 }
