@@ -15,17 +15,23 @@
 //! (the Hansen–Hurwitz estimator), each counted by its chance of having been
 //! left: one so heavy that it is always looked at says nothing of the rest,
 //! which is lighter. Without that, looking at more made large batches worse.
-//! Its logarithm is shrunk by n / (n + 4), because a few images say little of
-//! the rest: images of one library are off together about a quarter, in
-//! variance, of what each is off alone.
+//! Its logarithm is shrunk by n / (n + 2), because a few images say little of
+//! the rest: images of one library are off together about half, in variance,
+//! of what each is off alone.
 
 use super::content::Content;
 use super::model::{Estimate, Model, Output, SourceFacts};
 use std::collections::BTreeMap;
 
-/// How many images looked at weigh as much as knowing nothing: the variance of
-/// one image's error over the variance a whole library's errors share.
-const ALIKE: f64 = 4.0;
+/// The variance of one image's error over the variance a whole library's
+/// errors share, from the facts: so many images looked at weigh as much as
+/// knowing nothing. It is 1.3 to 2.9 between the images' origins when one is
+/// left out of the fit (EXP-045).
+const ALIKE: f64 = 2.0;
+
+/// The same for errors from the content. At 2 the range held far more totals
+/// than the 8 in 10 it says.
+const ALIKE_SEEN: f64 = 4.0;
 
 /// The output and quality the order is made for. Encoders agree on which
 /// images are heavy, so it serves for all.
@@ -152,7 +158,7 @@ impl<'a> Batch<'a> {
             1.0
         };
         let together =
-            seen_doubt.powi(2) / ALIKE + (rest_doubt * correction).powi(2) / (count + ALIKE);
+            seen_doubt.powi(2) / ALIKE_SEEN + (rest_doubt * correction).powi(2) / (count + ALIKE);
         let total = seen + rest * correction;
         if total <= 0.0 {
             return Estimate::around(0.0, 0.0);
