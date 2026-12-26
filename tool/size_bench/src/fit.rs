@@ -3,7 +3,7 @@
 
 use crate::model::Sample;
 use crate::{Res, NODES};
-use darklib::engine::estimate::model::{alpha, features, Model, Node, Output, SourceFacts};
+use darklib::engine::estimate::model::{alpha, features, Model, Node, Output, SourceFacts, Weight};
 use darklib::engine::estimate::Content;
 use std::collections::BTreeSet;
 
@@ -59,8 +59,7 @@ fn solve<const N: usize>(rows: impl Iterator<Item = ([f64; N], f64, f64)>) -> [f
 
 /// A model with its numbers.
 pub struct Numbers {
-    pub formats: [[f64; 2]; 5],
-    pub size: f64,
+    pub weights: [Weight; 2],
     pub nodes: Vec<Vec<Node>>,
 }
 
@@ -69,8 +68,7 @@ impl Numbers {
         nodes.extend(self.nodes.iter().map(Vec::as_slice));
         Model {
             qualities: &NODES,
-            formats: &self.formats,
-            size: self.size,
+            weights: &self.weights,
             nodes,
         }
     }
@@ -90,12 +88,8 @@ pub fn fit(samples: &[&Sample]) -> Numbers {
             (0..count).map(|q| of_content(samples, to, q)).collect()
         })
         .collect();
-    let (formats, size) = of_facts(samples, &mut nodes);
-    Numbers {
-        formats,
-        size,
-        nodes,
-    }
+    let weights = [false, true].map(|lossless| of_facts(samples, lossless, &mut nodes));
+    Numbers { weights, nodes }
 }
 
 /// Whether the output writes alpha beside the colours at a cost of its own.
@@ -148,9 +142,10 @@ fn of_content(samples: &[&Sample], to: Output, q: usize) -> Node {
     }
 }
 
-/// One weight for each image that every output's sizes follow in a line of its
-/// own: fits the lines to the weight and the weight to the lines, in turns.
-fn of_facts(samples: &[&Sample], nodes: &mut [Vec<Node>]) -> ([[f64; 2]; 5], f64) {
+/// One weight for each image that the sizes of every lossy output, or of every
+/// lossless one, follow in a line of its own: fits the lines to the weight and
+/// the weight to the lines, in turns.
+fn of_facts(samples: &[&Sample], lossless: bool, nodes: &mut [Vec<Node>]) -> Weight {
     let inputs = |s: &Sample| -> [f64; 11] {
         let [bits, size] = s.facts.logs();
         let mut x = [0.0; 11];
@@ -159,14 +154,12 @@ fn of_facts(samples: &[&Sample], nodes: &mut [Vec<Node>]) -> ([[f64; 2]; 5], f64
         x[10] = size;
         x
     };
-    // Lossless sizes follow another order of images: they take a line on the
-    // weight, but do not decide it.
-    let lossy: Vec<(Output, usize)> = Output::ALL
+    let all: Vec<(Output, usize)> = Output::ALL
         .iter()
-        .filter(|o| !o.lossless())
-        .flat_map(|&o| (0..NODES.len()).map(move |q| (o, q)))
+        .filter(|o| o.lossless() == lossless)
+        .flat_map(|&o| (0..nodes[o as usize].len()).map(move |q| (o, q)))
         .collect();
-    let mut lines = vec![[0.0, 1.0]; lossy.len()];
+    let mut lines = vec![[0.0, 1.0]; all.len()];
     let mut w = [0.0; 11];
     let line = |w: &[f64; 11], to, q| {
         solve(samples.iter().map(|s| {
@@ -177,23 +170,24 @@ fn of_facts(samples: &[&Sample], nodes: &mut [Vec<Node>]) -> ([[f64; 2]; 5], f64
     for _ in 0..20 {
         let pull: f64 = lines.iter().map(|l| l[1] * l[1]).sum();
         w = solve(samples.iter().map(|s| {
-            let y: f64 = lossy
+            let y: f64 = all
                 .iter()
                 .zip(&lines)
                 .map(|(&(to, q), l)| (target(s, to, q) - l[0]) * l[1])
                 .sum();
             (inputs(s), y / pull, weight(s))
         }));
-        for (l, &(to, q)) in lines.iter_mut().zip(&lossy) {
+        for (l, &(to, q)) in lines.iter_mut().zip(&all) {
             *l = line(&w, to, q);
         }
     }
-    for (o, nodes) in nodes.iter_mut().enumerate() {
-        for (q, node) in nodes.iter_mut().enumerate() {
-            node.facts = line(&w, Output::ALL[o], q);
-        }
+    for (to, q) in all {
+        nodes[to as usize][q].facts = line(&w, to, q);
     }
-    (std::array::from_fn(|i| [w[i], w[5 + i]]), w[10])
+    Weight {
+        formats: std::array::from_fn(|i| [w[i], w[5 + i]]),
+        size: w[10],
+    }
 }
 
 /// |ln(estimate ÷ real)| of an image, and its weight.
@@ -266,19 +260,23 @@ pub fn calibrate(samples: &[Sample], out: &str) -> Res<()> {
     let mut text = format!(
         "//! Written by `size_bench calibrate` from {} images of {} scenes; do not edit.\n\n\
          #![allow(clippy::approx_constant)]\n\n\
-         use super::model::Node;\n\n\
+         use super::model::{{Node, Weight}};\n\n\
          pub const QUALITIES: [u8; {}] = {:?};\n\n\
-         /// JPEG, HEIC, WebP, AVIF, lossless.\n\
-         pub const FORMATS: [[f64; 2]; 5] = [\n",
+         /// Rows: JPEG, HEIC, WebP, AVIF, lossless.\n\
+         pub const WEIGHTS: [Weight; 2] = [\n",
         all.len(),
         scenes.len(),
         NODES.len(),
         NODES,
     );
-    for f in &n.formats {
-        text += &format!("    [{}],\n", list(f));
+    for w in &n.weights {
+        text += "    Weight {\n        formats: [\n";
+        for f in &w.formats {
+            text += &format!("            [{}],\n", list(f));
+        }
+        text += &format!("        ],\n        size: {:.4},\n    }},\n", w.size);
     }
-    text += &format!("];\npub const SIZE: f64 = {:.4};\n\n", n.size);
+    text += "];\n\n";
     text += "const fn node(step: f64, weights: [f64; 4], see: f64, facts: [f64; 2], doubt: [f64; 2]) -> Node {\n    \
              Node {\n        step,\n        weights,\n        see,\n        facts,\n        doubt,\n    }\n}\n\n\
              #[rustfmt::skip]\npub const NODES: [&[Node]; 8] = [\n";

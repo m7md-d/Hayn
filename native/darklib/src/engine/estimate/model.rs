@@ -151,11 +151,20 @@ pub struct Node {
 #[derive(Clone, Copy, Debug)]
 pub struct Model<'a> {
     pub qualities: &'a [u8],
-    /// Base and slope for each [`SourceFacts::row`], then the size's.
-    pub formats: &'a [[f64; 2]; 5],
-    pub size: f64,
+    /// For lossy outputs, then for lossless ones: these keep the noise that
+    /// the others drop, so they put images in another order.
+    pub weights: &'a [Weight; 2],
     /// `nodes[output][quality]`, outputs as in [`Output::ALL`].
     pub nodes: &'a [&'a [Node]],
+}
+
+/// How heavy an image is by its facts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Weight {
+    /// Base and slope for each [`SourceFacts::row`].
+    pub formats: [[f64; 2]; 5],
+    /// Slope of ln(megapixels).
+    pub size: f64,
 }
 
 /// ln(size) and its deviation.
@@ -164,8 +173,7 @@ type Guess = (f64, f64);
 impl Model<'static> {
     pub const SHIPPED: Model<'static> = Model {
         qualities: &table::QUALITIES,
-        formats: &table::FORMATS,
-        size: table::SIZE,
+        weights: &table::WEIGHTS,
         nodes: &table::NODES,
     };
 }
@@ -203,7 +211,7 @@ impl Model<'_> {
                 node.doubt[0],
             ),
             None => (
-                node.facts[0] + node.facts[1] * self.weight(facts),
+                node.facts[0] + node.facts[1] * self.weight(facts, to),
                 node.doubt[1],
             ),
         };
@@ -222,10 +230,11 @@ impl Model<'_> {
     }
 
     /// How heavy the facts say an image is.
-    pub fn weight(&self, facts: &SourceFacts) -> f64 {
-        let [base, slope] = self.formats[facts.row()];
+    pub fn weight(&self, facts: &SourceFacts, to: Output) -> f64 {
+        let weight = &self.weights[to.lossless() as usize];
+        let [base, slope] = weight.formats[facts.row()];
         let [bits, size] = facts.logs();
-        base + slope * bits + self.size * size
+        base + slope * bits + weight.size * size
     }
 }
 

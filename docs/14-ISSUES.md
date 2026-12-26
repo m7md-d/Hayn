@@ -3967,7 +3967,7 @@
 
 ### IMG-89 · P2 · تقدير حجم الدفعة بعيد عن الحقيقة · مفتوح
 
-- **الحالة (2026-12-26):** أُصلح في الكود، وبقي قياس الزمن على جوال (T-41). التقدير في DarkLib (`engine/estimate`)، وموصول بشاشة الضغط والشارة ([الحالة](size-estimation-research/STATE.md)، EXP-021). خطأ مجموع الدفعة على صور لم يتعلم منها 6.1٪ بعد النظر إلى 64 صورة، و3.5٪ في دفعات بلا تكرار، مقابل 36.7٪ قبله (EXP-022). الاختبارات: [compress_estimate_test](../test/compress_estimate_test.dart)، ومثله على محاكي iOS وAndroid ([integration_test](../integration_test/compress_estimate_test.dart)).
+- **الحالة (2026-12-26):** أُصلح في الكود، وبقي قياس الزمن على جوال (T-41). التقدير في DarkLib (`engine/estimate`)، وموصول بشاشة الضغط والشارة ([الحالة](size-estimation-research/STATE.md)، EXP-021). خطأ مجموع الدفعة على صور لم يتعلم منها 6.2٪ بعد النظر إلى 64 صورة، و3.3٪ في دفعات بلا تكرار، مقابل 36.7٪ قبله (EXP-024). الاختبارات: [compress_estimate_test](../test/compress_estimate_test.dart)، ومثله على محاكي iOS وAndroid ([integration_test](../integration_test/compress_estimate_test.dart)).
 - **الموضع:** [compress_estimate_controller.dart](../lib/features/image_ops/data/compress_estimate_controller.dart) لشاشة ضغط أكثر من صورة، و[batch_savings_estimator.dart](../lib/core/batch/batch_savings_estimator.dart) لشارة التوفير في المكتبة.
 - **الدليل:** 30 صورة حقيقية رُمّزت بكل الصيغ، و180 دفعة مسحوبة منها: خطأ المجموع 34٪ في المتوسط، و37٪ بعد صورة المعاينة. والنطاق المعروض ±22٪ يضم المجموع الحقيقي في 42٪ من الدفعات ([BASELINE](size-estimation-research/BASELINE.md)).
 - **السبب:** ثوابت وُضعت باليد واختُبرت بمرمّز وهمي. منحنى الجودة أشد انحدارًا من الحقيقي، وPNG يُضرب به مع أنه بلا فقد.
