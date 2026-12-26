@@ -3,7 +3,9 @@
 
 use crate::model::Sample;
 use crate::{Res, NODES};
-use darklib::engine::estimate::model::{alpha, features, Model, Node, Output, SourceFacts, Weight};
+use darklib::engine::estimate::model::{
+    alpha, features, Model, Node, Output, SourceFacts, Weight, INPUTS,
+};
 use darklib::engine::estimate::Content;
 use std::collections::BTreeSet;
 
@@ -102,7 +104,7 @@ fn of_content(samples: &[&Sample], to: Output, q: usize) -> Node {
     // The colours' numbers come from the opaque images, and what the others
     // take above them is their alpha's.
     let (clear, opaque): (Vec<&Sample>, Vec<&Sample>) = samples.iter().partition(|s| s.item.alpha);
-    let mut best = (f64::INFINITY, 0.0, [0.0; 4]);
+    let mut best = (f64::INFINITY, 0.0, [0.0; INPUTS]);
     for step in steps().take(if to.lossless() { 1 } else { usize::MAX }) {
         let rows = || {
             let row = move |s: &&Sample| (s.features(to, step), target(s, to, q), weight(s));
@@ -260,7 +262,7 @@ pub fn calibrate(samples: &[Sample], out: &str) -> Res<()> {
     let mut text = format!(
         "//! Written by `size_bench calibrate` from {} images of {} scenes; do not edit.\n\n\
          #![allow(clippy::approx_constant)]\n\n\
-         use super::model::{{Node, Weight}};\n\n\
+         use super::model::{{Node, Weight, INPUTS}};\n\n\
          pub const QUALITIES: [u8; {}] = {:?};\n\n\
          /// Rows: JPEG, HEIC, WebP, AVIF, lossless.\n\
          pub const WEIGHTS: [Weight; 2] = [\n",
@@ -277,7 +279,8 @@ pub fn calibrate(samples: &[Sample], out: &str) -> Res<()> {
         text += &format!("        ],\n        size: {:.4},\n    }},\n", w.size);
     }
     text += "];\n\n";
-    text += "const fn node(step: f64, weights: [f64; 4], see: f64, facts: [f64; 2], doubt: [f64; 2]) -> Node {\n    \
+    text += "const fn node(\n    step: f64,\n    weights: [f64; INPUTS],\n    see: f64,\n    \
+             facts: [f64; 2],\n    doubt: [f64; 2],\n) -> Node {\n    \
              Node {\n        step,\n        weights,\n        see,\n        facts,\n        doubt,\n    }\n}\n\n\
              #[rustfmt::skip]\npub const NODES: [&[Node]; 8] = [\n";
     for (to, nodes) in Output::ALL.iter().zip(&n.nodes) {
@@ -298,7 +301,7 @@ pub fn calibrate(samples: &[Sample], out: &str) -> Res<()> {
     Ok(std::fs::write(out, text)?)
 }
 
-pub fn features_at(content: &Content, facts: &SourceFacts) -> Vec<[f64; 4]> {
+pub fn features_at(content: &Content, facts: &SourceFacts) -> Vec<[f64; INPUTS]> {
     // The step tells the lossy outputs apart, and the features do not.
     steps()
         .map(|step| features(content, facts, Output::Jpeg, step))

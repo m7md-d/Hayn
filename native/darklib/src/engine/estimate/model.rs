@@ -7,20 +7,24 @@
 //! when the detail is everywhere and small when a few blocks hold it. Then
 //!
 //! ```text
-//! ln(bits per pixel) = w0 + w1·ln(rate + 0.03) + w2·ln(spread + 0.05) + w3·ln(megapixels)
+//! ln(bits per pixel) = w0 + w1·ln(rate(s) + 0.03) + w2·ln(spread(s) + 0.05) + w3·ln(megapixels)
+//!                    + w4·ln(rate(s/2) + 0.03) + w5·ln(error + 0.01)
 //! ```
+//!
+//! `rate(s/2)` tells how much lies just under the step, and `error`, of the
+//! pixels' [`Exact`], fine noise from detail of the same energy.
 //!
 //! The two constants stand for what a codec writes for an empty block. Each
 //! output and quality has its own `s` and `w`, fitted on real encodes.
 //!
-//! Lossless outputs are asked the pixels' [`Exact`] instead of the
+//! Lossless outputs are asked the [`Exact`] alone and no
 //! coefficients: `ln(error + 0.01)` and `ln(changed + 0.005)`.
 //!
 //! Alpha adds `see·rate` of its own plane: encoders write it at a quality of
 //! its own, near lossless, whatever the image's.
 //!
 //! **From its facts.** Encoders agree on which images are heavy, so one number
-//! says how heavy an image is. A file's own bits per pixel tell it, read
+//! says how heavy an image is; the lossless ones have another. A file's own bits per pixel tell it, read
 //! according to its format (a PNG's bytes mean something else than a HEIC's):
 //!
 //! ```text
@@ -131,12 +135,15 @@ impl Estimate {
     }
 }
 
+/// What [`features`] says of an image.
+pub const INPUTS: usize = 6;
+
 /// The numbers of one output at one quality.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Node {
     /// log₂ of the step; a lossless output has none.
     pub step: f64,
-    pub weights: [f64; 4],
+    pub weights: [f64; INPUTS],
     /// Bits per pixel for each unit of [`alpha`].
     pub see: f64,
     /// Level and pull of the facts' weight.
@@ -238,12 +245,12 @@ impl Model<'_> {
     }
 }
 
-fn dot(a: &[f64; 4], b: &[f64; 4]) -> f64 {
+fn dot(a: &[f64; INPUTS], b: &[f64; INPUTS]) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
 /// What [`Node::weights`] weigh, at a step of 2^`step` if `to` has one.
-pub fn features(content: &Content, facts: &SourceFacts, to: Output, step: f64) -> [f64; 4] {
+pub fn features(content: &Content, facts: &SourceFacts, to: Output, step: f64) -> [f64; INPUTS] {
     let megapixels = facts.logs()[1];
     if to.lossless() {
         let error = content.exact.error[(to == Output::WebpLossless) as usize];
@@ -252,19 +259,26 @@ pub fn features(content: &Content, facts: &SourceFacts, to: Output, step: f64) -
             (error as f64 + 0.01).ln(),
             (content.exact.changed as f64 + 0.005).ln(),
             megapixels,
+            0.0,
+            0.0,
         ];
     }
     // Colour is half as many coefficients as brightness, and codecs give it
     // a coarser step.
-    let both = |luma: &[f32; BINS], colour: &[f32; BINS]| {
+    let both = |luma: &[f32; BINS], colour: &[f32; BINS], step: f64| {
         rate(luma, step) + 0.5 * rate(colour, step + 0.4)
     };
     let (luma, colour) = (&content.luma, &content.colour);
     [
         1.0,
-        (both(&luma.coefficients, &colour.coefficients) + 0.03).ln(),
-        (both(&luma.blocks, &colour.blocks) + 0.05).ln(),
+        (both(&luma.coefficients, &colour.coefficients, step) + 0.03).ln(),
+        (both(&luma.blocks, &colour.blocks, step) + 0.05).ln(),
         megapixels,
+        // How much lies just under the step: an encoder's rounding and its
+        // masking let some of it through.
+        (both(&luma.coefficients, &colour.coefficients, step - 1.0) + 0.03).ln(),
+        // The noise between neighbouring pixels, which HEIC pays for the most.
+        (content.exact.error[0] as f64 + 0.01).ln(),
     ]
 }
 

@@ -3,7 +3,7 @@
 use crate::corpus::{self, Item, MANIFEST};
 use crate::score::{median, Truth, PREDICTIONS};
 use crate::{each, fit, Res, BETWEEN, NODES, QUALITIES, TARGETS};
-use darklib::engine::estimate::model::{features, Model, Output, SourceFacts};
+use darklib::engine::estimate::model::{features, Model, Output, SourceFacts, INPUTS};
 use darklib::engine::estimate::{Batch, Content};
 use darklib::engine::format::ImageFormat;
 use std::collections::{BTreeSet, HashMap};
@@ -16,7 +16,7 @@ pub struct Sample {
     pub content: Content,
     /// `sizes[output][&quality]`, outputs as in [`Output::ALL`].
     pub sizes: Vec<HashMap<u8, f64>>,
-    features: Vec<[f64; 4]>,
+    features: Vec<[f64; INPUTS]>,
 }
 
 impl Sample {
@@ -24,7 +24,7 @@ impl Sample {
         self.item.width as f64 * self.item.height as f64
     }
     /// The lossy ones are worked out once: the fit asks for them often.
-    pub fn features(&self, to: Output, step: f64) -> [f64; 4] {
+    pub fn features(&self, to: Output, step: f64) -> [f64; INPUTS] {
         if to.lossless() {
             return features(&self.content, &self.facts, to, step);
         }

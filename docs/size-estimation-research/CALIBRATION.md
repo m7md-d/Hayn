@@ -51,7 +51,7 @@ target/release/size_bench calibrate ../../test-data/size-bench ../../native/dark
 cargo test --manifest-path ../../native/darklib/Cargo.toml --locked --lib estimate::
 ```
 
-**المقبول:** `cv` قريب من 10.3٪ متوسطًا، و`camera` من 10.6٪، ودفعات dev من 4.5٪. إن ساءت صيغة واحدة فالعلة في ترميزها أو صفوفها.
+**المقبول:** `cv` قريب من 9.9٪ متوسطًا، و`camera` من 8.5٪، ودفعات dev من 3.4٪. إن ساءت صيغة واحدة فالعلة في ترميزها أو صفوفها.
 
 ## إضافة صيغة
 
