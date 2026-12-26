@@ -139,7 +139,7 @@ abstract class DarkLibApi extends BaseApi {
   Future<void> crateApiSizeSizeBatchLookFile({
     required SizeBatch that,
     required int index,
-    required String path,
+    required List<int> bytes,
   });
 
   Future<void> crateApiSizeSizeBatchLookPixels({
@@ -157,9 +157,9 @@ abstract class DarkLibApi extends BaseApi {
     required int count,
   });
 
-  SizeEstimate crateApiSizeSizeBatchTotal({
+  Future<SizeEstimate> crateApiSizeSizeBatchTotal({
     required SizeBatch that,
-    required Output output,
+    required List<Output> outputs,
     required int quality,
   });
 
@@ -719,7 +719,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   Future<void> crateApiSizeSizeBatchLookFile({
     required SizeBatch that,
     required int index,
-    required String path,
+    required List<int> bytes,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -730,7 +730,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
             serializer,
           );
           sse_encode_u_32(index, serializer);
-          sse_encode_String(path, serializer);
+          sse_encode_list_prim_u_8_loose(bytes, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -743,7 +743,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiSizeSizeBatchLookFileConstMeta,
-        argValues: [that, index, path],
+        argValues: [that, index, bytes],
         apiImpl: this,
       ),
     );
@@ -752,7 +752,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   TaskConstMeta get kCrateApiSizeSizeBatchLookFileConstMeta =>
       const TaskConstMeta(
         debugName: "SizeBatch_look_file",
-        argNames: ["that", "index", "path"],
+        argNames: ["that", "index", "bytes"],
       );
 
   @override
@@ -861,29 +861,34 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   );
 
   @override
-  SizeEstimate crateApiSizeSizeBatchTotal({
+  Future<SizeEstimate> crateApiSizeSizeBatchTotal({
     required SizeBatch that,
-    required Output output,
+    required List<Output> outputs,
     required int quality,
   }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
             that,
             serializer,
           );
-          sse_encode_output(output, serializer);
+          sse_encode_list_output(outputs, serializer);
           sse_encode_u_32(quality, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_size_estimate,
-          decodeErrorData: null,
+          decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiSizeSizeBatchTotalConstMeta,
-        argValues: [that, output, quality],
+        argValues: [that, outputs, quality],
         apiImpl: this,
       ),
     );
@@ -891,7 +896,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
 
   TaskConstMeta get kCrateApiSizeSizeBatchTotalConstMeta => const TaskConstMeta(
     debugName: "SizeBatch_total",
-    argNames: ["that", "output", "quality"],
+    argNames: ["that", "outputs", "quality"],
   );
 
   @override
@@ -2830,6 +2835,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  List<Output> dco_decode_list_output(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_output).toList();
+  }
+
+  @protected
   Float32List dco_decode_list_prim_f_32_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Float32List;
@@ -3617,6 +3628,18 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     var ans_ = <MetaKind>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_meta_kind(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Output> sse_decode_list_output(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Output>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_output(deserializer));
     }
     return ans_;
   }
@@ -4502,6 +4525,15 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_list_output(List<Output> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_output(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_prim_f_32_strict(
     Float32List self,
     SseSerializer serializer,
@@ -5091,13 +5123,15 @@ class SizeBatchImpl extends RustOpaque implements SizeBatch {
     quality: quality,
   );
 
-  /// Looks at image `index` in the file at `path`. Several may run at once.
+  /// Looks at image `index` in its file's `bytes`. Several may run at once.
   /// Throws for a file DarkLib does not read, HEIC first of all: hand its
   /// pixels to [`SizeBatch::look_pixels`]. The estimate then stays as it was.
-  Future<void> lookFile({required int index, required String path}) => DarkLib
-      .instance
-      .api
-      .crateApiSizeSizeBatchLookFile(that: this, index: index, path: path);
+  Future<void> lookFile({required int index, required List<int> bytes}) =>
+      DarkLib.instance.api.crateApiSizeSizeBatchLookFile(
+        that: this,
+        index: index,
+        bytes: bytes,
+      );
 
   /// Looks at image `index` by its pixels at the source's size, 8-bit RGBA
   /// and not premultiplied. A thumbnail will not do: its details are others.
@@ -5119,9 +5153,14 @@ class SizeBatchImpl extends RustOpaque implements SizeBatch {
   Future<Uint32List> order({required int count}) =>
       DarkLib.instance.api.crateApiSizeSizeBatchOrder(that: this, count: count);
 
-  /// The size of all of them as `output` at `quality` (1..=100).
-  SizeEstimate total({required Output output, required int quality}) => DarkLib
-      .instance
-      .api
-      .crateApiSizeSizeBatchTotal(that: this, output: output, quality: quality);
+  /// The size of all of them at `quality` (1..=100), each as its own of
+  /// `outputs`: one for each image, in their order.
+  Future<SizeEstimate> total({
+    required List<Output> outputs,
+    required int quality,
+  }) => DarkLib.instance.api.crateApiSizeSizeBatchTotal(
+    that: this,
+    outputs: outputs,
+    quality: quality,
+  );
 }

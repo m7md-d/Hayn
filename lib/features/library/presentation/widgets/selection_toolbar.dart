@@ -5,6 +5,7 @@ import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
 import '../../../../core/batch/batch_savings_estimator.dart';
+import '../../../../core/capabilities/format_capabilities.dart';
 import '../../../../data/index/index_providers.dart';
 import '../../../settings/providers/preferences_providers.dart';
 import '../../../../shared/widgets/bar_tray.dart';
@@ -272,6 +273,7 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
       facts: [for (final id in ids) ?_facts[id]],
       format: format,
       quality: quality,
+      caps: ref.read(formatCapabilitiesProvider),
     );
   }
 

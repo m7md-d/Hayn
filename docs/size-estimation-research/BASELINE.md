@@ -47,11 +47,7 @@ target/release/size_bench corpus ../../test-data/size-bench
 target/release/size_bench batches batches.csv
 ```
 
-ثم من جذر المشروع، تقديرات التطبيق نفسه (الكود الحقيقي لا نسخة منه):
-
-```bash
-flutter test --no-pub tool/size_bench/app_baseline_test.dart
-```
+تقديرات التطبيق هنا من كوده قبل الربط، وقد حُذف (EXP-021). ملفاتها `app_*.csv` محفوظة محليًا.
 
 ثم من `tool/size_bench`:
 

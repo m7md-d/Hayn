@@ -101,16 +101,17 @@ impl<'a> Batch<'a> {
         out
     }
 
-    /// The size of the whole batch as `to` at `quality`.
+    /// The size of the whole batch at `quality`, image `i` as `to(i)`.
     ///
     /// Its doubt adds up three things: what each image is off alone, which
     /// evens out over many; what those looked at are off together; and what
     /// the correction of the rest may be off.
-    pub fn total(&self, to: Output, quality: u8) -> Estimate {
+    pub fn total(&self, to: impl Fn(usize) -> Output, quality: u8) -> Estimate {
         let (mut seen, mut seen_doubt, mut alone) = (0.0, 0.0, 0.0);
         let (mut count, mut ratios) = (0.0, 0.0);
         let (mut rest, mut rest_alone, mut rest_doubt) = (0.0, 0.0, 0.0);
-        for (facts, content) in &self.images {
+        for (at, (facts, content)) in self.images.iter().enumerate() {
+            let to = to(at);
             let (guess, doubt) = self.model.guess(None, facts, to, quality);
             let guess = guess.exp();
             if let Some(content) = content {
@@ -204,9 +205,9 @@ mod tests {
             for at in batch.order(30) {
                 batch.look(at, content.clone());
             }
-            batch.total(Output::Webp, 80)
+            batch.total(|_| Output::Webp, 80)
         };
-        let blind = Batch::new(Model::SHIPPED, library()).total(Output::Webp, 80);
+        let blind = Batch::new(Model::SHIPPED, library()).total(|_| Output::Webp, 80);
         assert!(total(&flat).high < blind.expected);
         assert!(total(&noise).low > blind.expected);
         let width = |e: Estimate| e.high as f64 / e.low as f64;
@@ -214,10 +215,20 @@ mod tests {
     }
 
     #[test]
+    fn each_image_is_counted_as_its_own_output() {
+        let batch = Batch::new(Model::SHIPPED, library());
+        let expected = |to: &dyn Fn(usize) -> Output| batch.total(to, 80).expected;
+        let one = |i, to| batch.image(i, to, 80).unwrap().expected;
+        let mixed = expected(&|i| if i == 7 { Output::Png } else { Output::Avif8 });
+        let more = one(7, Output::Png) - one(7, Output::Avif8);
+        assert!(mixed.abs_diff(expected(&|_| Output::Avif8) + more) <= 2);
+    }
+
+    #[test]
     fn an_empty_batch_is_nothing() {
         let mut batch = Batch::new(Model::SHIPPED, Vec::new());
         batch.look(3, contents()[0].clone());
         assert!(batch.order(5).is_empty());
-        assert_eq!(batch.total(Output::Png, 80).high, 0);
+        assert_eq!(batch.total(|_| Output::Png, 80).high, 0);
     }
 }

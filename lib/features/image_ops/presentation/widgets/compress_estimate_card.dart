@@ -9,9 +9,9 @@ import '../../data/compress_estimate_controller.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CompressEstimateCard — predicted total size for a multi-image selection, from
-// the live CompressEstimator (metadata prior, refined by tiny-proxy samples).
-// Shows original → expected with a low–high band + savings, a refining spinner
-// while sampling, and a rough compress-time ETA.
+// CompressEstimateController. Shows original → expected with a low–high band +
+// savings, a refining spinner while it looks at photos, and a rough
+// compress-time ETA.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class CompressEstimateCard extends StatelessWidget {

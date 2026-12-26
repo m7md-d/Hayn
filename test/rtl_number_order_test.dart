@@ -8,7 +8,7 @@ import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/features/image_ops/data/compress_estimate_controller.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
-import 'package:hayn/features/image_ops/domain/compress_estimator.dart';
+import 'package:hayn/src/rust/api/size.dart';
 import 'package:hayn/features/image_ops/presentation/compress_screen.dart';
 import 'package:hayn/features/image_ops/presentation/widgets/compress_estimate_card.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
@@ -110,12 +110,7 @@ void main() {
       const CompressEstimateCard(
         originalBytes: 6920000,
         estimate: EstimateResult(
-          size: SizeEstimate(
-            low: 518554,
-            expected: 518554,
-            high: 518554,
-            confidence: 1,
-          ),
+          size: SizeEstimate(low: 518554, expected: 518554, high: 518554),
           refining: false,
         ),
       ),

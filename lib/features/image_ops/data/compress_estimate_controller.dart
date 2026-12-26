@@ -1,23 +1,37 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, VoidCallback, defaultTargetPlatform;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:photo_manager/photo_manager.dart';
+
+import '../../../core/capabilities/format_capabilities.dart';
+import '../../../core/darklib/darklib.dart';
+import '../../../core/diagnostics/media_diagnostics.dart';
+import '../../../core/isolates/heavy_work.dart';
 import '../../../data/index/index_providers.dart';
+import '../../../src/rust/api/size.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../domain/compress_estimator.dart';
+import '../domain/image_format_policy.dart';
+import 'current_asset_bytes.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CompressEstimateController — a FAST, memory-safe size/time estimate for a
-// multi-image selection.
+// CompressEstimateController — the size and time of compressing a selection of
+// several photos, without encoding them (docs/size-estimation-research).
 //
-// It does NO encoding of its own. (A sampling loop that encoded many full-res
-// images — PNG outputs are huge — is what OOM-killed a select-all run.) Instead:
-//   • the instant metadata PRIOR is computed from the index (pixels + source
-//     bytes + format) for the whole selection — zero IO, fine for 10k;
-//   • it's calibrated by ONE real data point: the active image the screen ALdy
-//     compresses for the preview. That single anchor pins the model to this
-//     batch + codec + device, and its encode time gives a per-format ETA.
+// DarkLib's `SizeBatch` gives a number from the index at once, then up to
+// [_looks] photos are read, the ones that decide the total first, and
+// the number gets better: [onLooked] says to ask again. Another format or
+// quality needs no new look. The photo on screen is really encoded for its
+// preview, so its own size is used as it is, and its time gives the ETA.
 //
-// One real encode (the preview the user is looking at anyway) → close-to-real
-// number, instantly, with no extra memory.
+// Reading goes through the heavy-work gate, two at a time at most, and never
+// from iCloud: a photo that is not on the phone keeps its number from the
+// index.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class EstimateResult {
@@ -31,109 +45,279 @@ class EstimateResult {
   final double? etaSeconds;
 }
 
+typedef _Photo = ({
+  String id,
+  int width,
+  int height,
+  int sizeBytes,
+  SourceFamily family,
+});
+
+/// A selection as DarkLib knows it, at one scale.
+class _Batch {
+  _Batch(this.sizes, this.stills, this.others);
+
+  final SizeBatch sizes;
+
+  /// The photos in [sizes], in its order.
+  final List<_Photo> stills;
+
+  /// The moving images, which it does not read.
+  final List<_Photo> others;
+  final ticket = HeavyWorkTicket();
+  bool looking = true;
+
+  bool get closed => ticket.withdrawn;
+
+  void close() {
+    if (closed) return;
+    ticket.withdraw();
+    sizes.dispose();
+  }
+}
+
 class CompressEstimateController {
-  CompressEstimateController(this.ref);
+  CompressEstimateController(this.ref, {this.onLooked});
   final WidgetRef ref;
 
-  /// Compute the estimate. [anchorId]/[anchorRealBytes]/[anchorMs] are the real
-  /// result of compressing the active preview image (when available) — used to
-  /// calibrate the whole-batch prior + derive the ETA. [moving] are the ids
-  /// known to move. With no anchor it returns
-  /// the instant prior. Never encodes; never throws.
-  Future<EstimateResult> estimate({
+  /// Photos were looked at: [estimate] has a better number now.
+  final VoidCallback? onLooked;
+
+  /// The total is within 8% on average after these many, and 5% after all of
+  /// a thousand, for fifteen times the reading.
+  static const _looks = 64;
+
+  /// Looking stops here on a slow phone: the first ones matter the most.
+  static const _patience = Duration(seconds: 5);
+
+  Future<_Batch?>? _batch;
+  Object? _batchKey;
+
+  /// The sizes and time of [ids] as [target]; null when DarkLib does not load.
+  /// [anchorId], [anchorRealBytes] and [anchorMs] are the photo on screen, its
+  /// real size and the time it took, when there is one. [moving] are the ids
+  /// known to move. [bitDepth] is the user's choice: 0 for the photo's own.
+  Future<EstimateResult?> estimate({
     required List<String> ids,
     required DefaultFormat target,
     required int quality,
     double scale = 1,
+    int bitDepth = 0,
     Set<String> moving = const {},
     String? anchorId,
     int? anchorRealBytes,
     double? anchorMs,
   }) async {
-    final all = await ref
-        .read(mediaIndexDatabaseProvider)
-        .estimateFactsFor(ids);
-    if (all.isEmpty) {
-      return const EstimateResult(
-        size: SizeEstimate(low: 0, expected: 0, high: 0, confidence: 0),
-        refining: false,
-      );
+    // Before any wait: the screen may be gone after it.
+    final caps = ref.read(formatCapabilitiesProvider);
+    final key = Object.hash(Object.hashAll(ids), scale, moving.length);
+    if (key != _batchKey) {
+      close();
+      _batchKey = key;
+      _batch = _open(ids, scale, {...moving});
     }
+    final batch = await _batch;
+    if (batch == null || batch.closed) return null;
 
-    // The model reads a moving WebP or AVIF as a still: they are counted at
-    // their own size instead (AUD-57).
-    final facts = [
-      for (final f in all)
-        if (!moving.contains(f.id) ||
-            _family(f.mimeType, f.title) == SourceFamily.gif)
-          f,
-    ];
-    final kept =
-        all.fold<int>(0, (sum, f) => sum + f.sizeBytes) -
-        facts.fold<int>(0, (sum, f) => sum + f.sizeBytes);
-
-    final items = [
-      for (final f in facts)
-        EstimateItem(
-          // A smaller photo is encoded as one that was always that size.
-          pixels: (f.width * f.height * scale * scale).round(),
-          sourceBytes: (f.sizeBytes * scale * scale).round(),
-          family: _family(f.mimeType, f.title),
+    // A smaller photo is encoded as one that was always that size.
+    int side(int v) => (v * scale).round();
+    final outputs = [
+      for (final p in batch.stills)
+        CompressEstimator.outputFor(
+          p.family,
+          target,
+          width: side(p.width),
+          height: side(p.height),
+          caps: caps,
+          bitDepth: bitDepth,
         ),
     ];
-
-    EstimateItem? anchorItem;
-    BppSample? anchor;
-    if (anchorId != null && anchorRealBytes != null && anchorRealBytes > 0) {
-      final idx = facts.indexWhere((f) => f.id == anchorId);
-      if (idx >= 0) {
-        anchorItem = items[idx];
-        anchor = BppSample(
-          item: anchorItem,
-          predicted: CompressEstimator.predictItemBytes(
-            anchorItem,
+    // A moving WebP or AVIF is counted at its own size (AUD-57).
+    int other(_Photo p) => p.family == SourceFamily.gif
+        ? CompressEstimator.gifBytes(
+            (p.sizeBytes * scale * scale).round(),
             target,
             quality,
-          ),
-          actual: anchorRealBytes,
+          )
+        : p.sizeBytes;
+
+    // What the real size of the photo on screen adds to its estimate.
+    var known = 0;
+    _Photo? anchor;
+    if (anchorId != null && anchorRealBytes != null && anchorRealBytes > 0) {
+      final at = batch.stills.indexWhere((p) => p.id == anchorId);
+      if (at >= 0) {
+        anchor = batch.stills[at];
+        final guess = batch.sizes.image(
+          index: at,
+          output: outputs[at],
+          quality: quality,
         );
+        known = anchorRealBytes - (guess?.expected ?? 0);
+      }
+      for (final p in batch.others) {
+        if (p.id == anchorId) known = anchorRealBytes - other(p);
       }
     }
-
-    // A single anchor (the previewed image) is de-biased: it strongly corrects
-    // content like itself, weakly the rest — so the total doesn't swing as the
-    // user flips between preview images.
-    final size = anchor != null
-        ? CompressEstimator.calibrateWithAnchor(items, target, quality, anchor)
-        : CompressEstimator.prior(items, target, quality);
+    final total = await batch.sizes.total(outputs: outputs, quality: quality);
+    final add = batch.others.fold(known, (sum, p) => sum + other(p));
 
     double? eta;
-    if (anchorMs != null && anchorMs > 0 && anchorItem != null) {
-      final anchorMp = anchorItem.pixels / 1e6;
-      if (anchorMp > 0) {
-        final batchMp = items.fold<double>(0, (s, it) => s + it.pixels / 1e6);
-        eta = (batchMp * (anchorMs / anchorMp)) / 1000.0;
-      }
+    if (anchorMs != null && anchorMs > 0 && anchor != null) {
+      int pixels(_Photo p) => p.width * p.height;
+      final all = batch.stills.fold(0, (sum, p) => sum + pixels(p));
+      if (pixels(anchor) > 0) eta = all / pixels(anchor) * anchorMs / 1000;
     }
 
     return EstimateResult(
       size: SizeEstimate(
-        low: size.low + kept,
-        expected: size.expected + kept,
-        high: size.high + kept,
-        confidence: size.confidence,
+        low: math.max(total.low + add, anchorRealBytes ?? 0),
+        expected: total.expected + add,
+        high: total.high + add,
       ),
-      refining: false,
+      refining: batch.looking,
       etaSeconds: eta,
     );
   }
 
-  static SourceFamily _family(String? mime, String? title) =>
-      SourceFamilyFromMime.of(mime, ext: _ext(title));
+  /// Stops looking. An [estimate] after it starts over.
+  void close() {
+    final batch = _batch;
+    _batch = _batchKey = null;
+    if (batch != null) unawaited(batch.then((b) => b?.close()));
+  }
 
-  static String _ext(String? title) {
-    final t = title ?? '';
-    final dot = t.lastIndexOf('.');
-    return (dot >= 0 && dot < t.length - 1) ? t.substring(dot + 1) : '';
+  Future<_Batch?> _open(
+    List<String> ids,
+    double scale,
+    Set<String> moving,
+  ) async {
+    final index = ref.read(mediaIndexDatabaseProvider);
+    if (!await DarkLibCore.ensureReady()) return null;
+    final rows = await index.estimateFactsFor(ids);
+    final stills = <_Photo>[];
+    final others = <_Photo>[];
+    for (final r in rows) {
+      final photo = (
+        id: r.id,
+        width: r.width,
+        height: r.height,
+        sizeBytes: r.sizeBytes,
+        family: SourceFamilyFromMime.ofRow(r.mimeType, r.title),
+      );
+      final moves = moving.contains(r.id) || photo.family == SourceFamily.gif;
+      (moves ? others : stills).add(photo);
+    }
+    final batch = _Batch(
+      SizeBatch(
+        images: [
+          for (final p in stills)
+            SizeSource(
+              width: p.width,
+              height: p.height,
+              bytes: p.sizeBytes,
+              format: p.family.format,
+              scale: scale,
+            ),
+        ],
+      ),
+      stills,
+      others,
+    );
+    unawaited(_look(batch));
+    return batch;
+  }
+
+  Future<void> _look(_Batch batch) async {
+    final order = await batch.sizes.order(count: _looks);
+    final left = order.iterator;
+    final watch = Stopwatch()..start();
+    var looked = 0;
+    Future<void> worker() async {
+      while (!batch.closed && watch.elapsed < _patience && left.moveNext()) {
+        await _lookAt(batch, left.current);
+        // Eight halve the doubt: worth showing before the rest.
+        if (++looked == 8 && !batch.closed) onLooked?.call();
+      }
+    }
+
+    await Future.wait([worker(), worker()]);
+    if (batch.closed) return;
+    batch.looking = false;
+    onLooked?.call();
+  }
+
+  /// One that cannot be looked at keeps its number from the index.
+  Future<void> _lookAt(_Batch batch, int index) async {
+    final photo = batch.stills[index];
+    final heic = photo.family == SourceFamily.heif;
+    // shortcut: Flutter misreads Android's HEIC (IMG-13), and the bridge's
+    // full-size PNG takes seconds; read it by regions if such photos matter.
+    if (heic && defaultTargetPlatform == TargetPlatform.android) return;
+    final pixels = ImageFormatPolicy.plannedPixels(photo.width, photo.height);
+    try {
+      await HeavyWork.instance.run(
+        // JPEG and PNG are read by rows. A HEIC's pixels are held by the
+        // decoder, Dart and DarkLib at once.
+        estimateBytes:
+            photo.sizeBytes * 3 +
+            switch (photo.family) {
+              SourceFamily.jpeg || SourceFamily.png => 0,
+              SourceFamily.heif => pixels * 16,
+              _ => pixels * 4,
+            },
+        ticket: batch.ticket.child(),
+        body: () async {
+          final entity = await AssetEntity.fromId(photo.id);
+          if (entity == null ||
+              !await entity.isLocallyAvailable(isOrigin: true)) {
+            return;
+          }
+          final bytes = await CurrentAssetBytes.tryRead(entity);
+          if (bytes == null || batch.closed) return;
+          if (heic) {
+            await _lookAtPixels(batch, index, bytes);
+          } else {
+            await batch.sizes.lookFile(index: index, bytes: bytes);
+          }
+        },
+      );
+    } on HeavyWorkWithdrawn {
+      return;
+    } catch (_) {
+      if (batch.closed) return;
+      MediaDiagnostics.record(
+        MediaBackend.darklib,
+        MediaOperation.probe,
+        MediaDiagnosticCode.exception,
+      );
+    }
+  }
+
+  /// HEIC is the platform's to decode.
+  static Future<void> _lookAtPixels(
+    _Batch batch,
+    int index,
+    Uint8List bytes,
+  ) async {
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    final codec = await ui.instantiateImageCodecFromBuffer(buffer);
+    ui.Image? image;
+    try {
+      image = (await codec.getNextFrame()).image;
+      final pixels = await image.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      );
+      if (pixels == null || batch.closed) return;
+      await batch.sizes.lookPixels(
+        index: index,
+        width: image.width,
+        height: image.height,
+        rgba: pixels.buffer.asUint8List(),
+      );
+    } finally {
+      image?.dispose();
+      codec.dispose();
+    }
   }
 }

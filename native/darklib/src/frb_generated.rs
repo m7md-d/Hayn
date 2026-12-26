@@ -520,7 +520,7 @@ fn wire__crate__api__size__SizeBatch_look_file_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>,
             >>::sse_decode(&mut deserializer);
             let api_index = <u32>::sse_decode(&mut deserializer);
-            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -541,7 +541,7 @@ fn wire__crate__api__size__SizeBatch_look_file_impl(
                     let output_ok = crate::api::size::SizeBatch::look_file(
                         &*api_that_guard,
                         api_index,
-                        api_path,
+                        api_bytes,
                     )?;
                     Ok(output_ok)
                 })())
@@ -692,15 +692,16 @@ fn wire__crate__api__size__SizeBatch_order_impl(
     )
 }
 fn wire__crate__api__size__SizeBatch_total_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
             debug_name: "SizeBatch_total",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
         move || {
             let message = unsafe {
@@ -715,32 +716,34 @@ fn wire__crate__api__size__SizeBatch_total_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>,
             >>::sse_decode(&mut deserializer);
-            let api_output =
-                <crate::engine::estimate::model::Output>::sse_decode(&mut deserializer);
+            let api_outputs =
+                <Vec<crate::engine::estimate::model::Output>>::sse_decode(&mut deserializer);
             let api_quality = <u32>::sse_decode(&mut deserializer);
             deserializer.end();
-            transform_result_sse::<_, ()>((move || {
-                let mut api_that_guard = None;
-                let decode_indices_ =
-                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
-                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                            &api_that, 0, false,
-                        ),
-                    ]);
-                for i in decode_indices_ {
-                    match i {
-                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
-                        _ => unreachable!(),
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
                     }
-                }
-                let api_that_guard = api_that_guard.unwrap();
-                let output_ok = Result::<_, ()>::Ok(crate::api::size::SizeBatch::total(
-                    &*api_that_guard,
-                    api_output,
-                    api_quality,
-                ))?;
-                Ok(output_ok)
-            })())
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::size::SizeBatch::total(
+                        &*api_that_guard,
+                        api_outputs,
+                        api_quality,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -2807,6 +2810,20 @@ impl SseDecode for Vec<crate::engine::metadata::MetaKind> {
     }
 }
 
+impl SseDecode for Vec<crate::engine::estimate::model::Output> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::engine::estimate::model::Output>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<f32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3439,6 +3456,7 @@ fn pde_ffi_dispatcher_primary_impl(
         10 => wire__crate__api__size__SizeBatch_look_file_impl(port, ptr, rust_vec_len, data_len),
         11 => wire__crate__api__size__SizeBatch_look_pixels_impl(port, ptr, rust_vec_len, data_len),
         13 => wire__crate__api__size__SizeBatch_order_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__size__SizeBatch_total_impl(port, ptr, rust_vec_len, data_len),
         15 => wire__crate__api__verify__alpha_kept_impl(port, ptr, rust_vec_len, data_len),
         16 => wire__crate__api__verify__avif_damaged_impl(port, ptr, rust_vec_len, data_len),
         18 => {
@@ -3529,7 +3547,6 @@ fn pde_ffi_dispatcher_sync_impl(
         8 => wire__crate__api__region__RegionReader_width_impl(ptr, rust_vec_len, data_len),
         9 => wire__crate__api__size__SizeBatch_image_impl(ptr, rust_vec_len, data_len),
         12 => wire__crate__api__size__SizeBatch_new_impl(ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__size__SizeBatch_total_impl(ptr, rust_vec_len, data_len),
         17 => wire__crate__api__metadata__can_strip_lossless_impl(ptr, rust_vec_len, data_len),
         19 => wire__crate__api__simple__darklib_version_impl(ptr, rust_vec_len, data_len),
         20 => wire__crate__api__metadata__describe_format_impl(ptr, rust_vec_len, data_len),
@@ -4595,6 +4612,16 @@ impl SseEncode for Vec<crate::engine::metadata::MetaKind> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::engine::metadata::MetaKind>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::engine::estimate::model::Output> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::engine::estimate::model::Output>::sse_encode(item, serializer);
         }
     }
 }

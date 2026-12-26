@@ -1,0 +1,349 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/core/batch/batch_savings_estimator.dart';
+import 'package:hayn/core/capabilities/format_capabilities.dart';
+import 'package:hayn/data/index/index_providers.dart';
+import 'package:hayn/data/index/media_index_database.dart';
+import 'package:hayn/features/image_ops/data/compress_estimate_controller.dart';
+import 'package:hayn/features/image_ops/domain/compress_estimator.dart';
+import 'package:hayn/features/settings/providers/preferences_providers.dart';
+import 'package:hayn/src/rust/engine/estimate/model.dart';
+import 'package:hayn/src/rust/engine/format.dart';
+import 'package:hayn/src/rust/frb_generated.dart';
+import 'package:image/image.dart' as img;
+
+import 'support/fake_size_batch.dart';
+
+// IMG-89: how the compress screen and the library's chip use DarkLib's size
+// estimator. The library itself is not loaded: a photo is 1000 bytes by its
+// index row and 400 once looked at, whatever the output. The real one runs in
+// tool/size_bench/app_test.dart.
+
+const _caps = FormatCapabilities(
+  supportsHeic: true,
+  supportsHeif: true,
+  supportsWebp: true,
+);
+
+void main() {
+  final messenger =
+      TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+  const photos = MethodChannel('com.fluttercandies/photo_manager');
+  final api = FakeSizeApi();
+  setUpAll(() => DarkLib.initMock(api: api));
+  setUp(api.batches.clear);
+  tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+  /// Runs [body] on a library of [rows]: id, type, bytes in the index. A photo
+  /// in [away] is in iCloud alone, and one in [broken] is no image.
+  Future<void> library(
+    WidgetTester tester,
+    List<(String, String, int)> rows,
+    Future<void> Function(WidgetRef ref, List<String> read) body, {
+    Set<String> away = const {},
+    Set<String> broken = const {},
+  }) async {
+    final dir = Directory.systemTemp.createTempSync('hayn_estimate');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final whole = File('${dir.path}/whole.png')
+      ..writeAsBytesSync(img.encodePng(img.Image(width: 40, height: 30)));
+    final bad = File('${dir.path}/bad.png')..writeAsBytesSync([1, 2, 3]);
+    final read = <String>[];
+    messenger.setMockMethodCallHandler(photos, (call) async {
+      final id = (call.arguments as Map)['id'] as String;
+      switch (call.method) {
+        case 'fetchEntityProperties':
+          return {'id': id, 'type': 1, 'width': 4000, 'height': 3000};
+        case 'isLocallyAvailable':
+          return !away.contains(id);
+        case 'getFullFile':
+          read.add(id);
+          return (broken.contains(id) ? bad : whole).path;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(photos, null));
+    final index = MediaIndexDatabase(NativeDatabase.memory());
+    late WidgetRef ref;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          mediaIndexDatabaseProvider.overrideWithValue(index),
+          formatCapabilitiesProvider.overrideWithValue(_caps),
+        ],
+        child: Consumer(
+          builder: (_, r, _) {
+            ref = r;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      await index.upsertAll([
+        for (final (id, mime, bytes) in rows)
+          MediaAssetsCompanion.insert(
+            id: id,
+            type: 1,
+            width: const Value(4000),
+            height: const Value(3000),
+            mimeType: Value(mime),
+            sizeBytes: Value(bytes),
+          ),
+      ]);
+      await body(ref, read);
+      await index.close();
+    });
+  }
+
+  testWidgets('a number at once, a better one after looking, and another '
+      'format without looking again', (tester) async {
+    final rows = [for (var i = 0; i < 100; i++) ('$i', 'image/jpeg', 5000)];
+    await library(tester, rows, (ref, read) async {
+      final done = Completer<void>();
+      var calls = 0;
+      final estimator = CompressEstimateController(
+        ref,
+        onLooked: () {
+          if (++calls == 2) done.complete();
+        },
+      );
+      Future<EstimateResult> ask(DefaultFormat to, {double scale = 1}) async =>
+          (await estimator.estimate(
+            ids: [for (final r in rows) r.$1],
+            target: to,
+            quality: 80,
+            scale: scale,
+          ))!;
+      final first = await ask(DefaultFormat.avif);
+      expect(first.refining, isTrue);
+      expect(first.size.expected, greaterThan(90 * 1000));
+      await done.future;
+      final then = await ask(DefaultFormat.avif);
+      expect(then.refining, isFalse);
+      expect(then.size.expected, 64 * 400 + 36 * 1000);
+      await ask(DefaultFormat.webp);
+      expect(api.batches.single.outputs.toSet(), {Output.webp});
+      expect(read, hasLength(64));
+
+      await ask(DefaultFormat.webp, scale: .5);
+      expect(api.batches, hasLength(2));
+      expect(api.batches.first.isDisposed, isTrue);
+      expect(api.batches.last.images.first.scale, .5);
+      estimator.close();
+    });
+  });
+
+  testWidgets('leaving stops the looking', (tester) async {
+    final rows = [for (var i = 0; i < 60; i++) ('$i', 'image/jpeg', 5000)];
+    await library(tester, rows, (ref, read) async {
+      var calls = 0;
+      final estimator = CompressEstimateController(
+        ref,
+        onLooked: () => calls++,
+      );
+      await estimator.estimate(
+        ids: [for (final r in rows) r.$1],
+        target: DefaultFormat.avif,
+        quality: 80,
+      );
+      estimator.close();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(read.length, lessThan(10));
+      expect(calls, lessThan(2));
+      expect(api.batches.single.isDisposed, isTrue);
+    });
+  });
+
+  testWidgets(
+    'nothing is fetched from iCloud, and an unreadable photo stops nothing',
+    (tester) async {
+      await library(
+        tester,
+        away: {'b'},
+        broken: {'a'},
+        [
+          for (final id in ['a', 'b', 'c']) (id, 'image/jpeg', 5000),
+        ],
+        (ref, read) async {
+          final done = Completer<void>();
+          final estimator = CompressEstimateController(
+            ref,
+            onLooked: done.complete,
+          );
+          Future<int> ask() async => (await estimator.estimate(
+            ids: ['a', 'b', 'c'],
+            target: DefaultFormat.avif,
+            quality: 80,
+          ))!.size.expected;
+          await ask();
+          await done.future;
+          expect(read, unorderedEquals(['a', 'c']));
+          expect(await ask(), 1000 + 1000 + 400);
+          estimator.close();
+        },
+      );
+    },
+    // photo_manager asks only Apple's library.
+    skip: !Platform.isMacOS,
+  );
+
+  testWidgets('a HEIC is looked at by the pixels of iOS, and not on Android', (
+    tester,
+  ) async {
+    for (final (platform, looked) in [
+      (TargetPlatform.iOS, {0: 'pixels'}),
+      (TargetPlatform.android, <int, String>{}),
+    ]) {
+      debugDefaultTargetPlatformOverride = platform;
+      await library(tester, [('a', 'image/heic', 5000)], (ref, _) async {
+        final done = Completer<void>();
+        final estimator = CompressEstimateController(
+          ref,
+          onLooked: done.complete,
+        );
+        await estimator.estimate(
+          ids: ['a'],
+          target: DefaultFormat.auto,
+          quality: 80,
+        );
+        await done.future;
+        expect(api.batches.last.looked, looked);
+        estimator.close();
+      });
+    }
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  // AUD-56: a GIF was read as one photo of its frame size: 4.7 MB of them were
+  // promised as 4.7 KB. AUD-57: a moving WebP or AVIF counts at its own size.
+  testWidgets('the photo on screen counts at its real size, and moving images '
+      'apart from photos', (tester) async {
+    const gif = 4 << 20;
+    await library(
+      tester,
+      [
+        ('gif', 'image/gif', gif),
+        ('photo', 'image/jpeg', 5000),
+        ('webp', 'image/webp', 3000000),
+      ],
+      (ref, _) async {
+        Future<EstimateResult> ask({
+          Set<String> moving = const {},
+          String? on,
+          int? real,
+        }) async {
+          final estimator = CompressEstimateController(ref);
+          final result = await estimator.estimate(
+            ids: ['gif', 'photo', 'webp'],
+            target: DefaultFormat.avif,
+            quality: 80,
+            moving: moving,
+            anchorId: on,
+            anchorRealBytes: real,
+            anchorMs: real == null ? null : 500,
+          );
+          estimator.close();
+          return result!;
+        }
+
+        final all = (await ask()).size.expected;
+        expect(all, 2000 + gif ~/ 4);
+        final moving = await ask(moving: {'webp'});
+        expect(moving.size.expected, 1000 + gif ~/ 4 + 3000000);
+        final photo = await ask(on: 'photo', real: 700);
+        expect(photo.size.expected, all - 300);
+        expect(photo.etaSeconds, 1); // two photos as large, half a second each
+        final real = await ask(on: 'gif', real: 900000);
+        expect(real.size.expected, 2000 + 900000);
+        expect(real.size.low, greaterThanOrEqualTo(900000));
+      },
+    );
+  });
+
+  test('each photo is counted as the encoder that will write it', () {
+    Output of(
+      SourceFamily family,
+      DefaultFormat choice, {
+      int width = 4000,
+      int bitDepth = 0,
+    }) => CompressEstimator.outputFor(
+      family,
+      choice,
+      width: width,
+      height: 3000,
+      caps: _caps,
+      bitDepth: bitDepth,
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    // An iPhone's HEIC stays HEIC on Auto, to keep its gain map (AUD-48).
+    expect(of(SourceFamily.heif, DefaultFormat.auto), Output.heicImageIo);
+    expect(of(SourceFamily.jpeg, DefaultFormat.auto), Output.avif8);
+    expect(of(SourceFamily.jpeg, DefaultFormat.jpeg), Output.jpegImageIo);
+    // A giant photo gets no software AVIF (RUN-01).
+    expect(
+      of(SourceFamily.jpeg, DefaultFormat.avif, width: 40000),
+      Output.heicImageIo,
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    expect(of(SourceFamily.heif, DefaultFormat.auto), Output.avif8);
+    expect(of(SourceFamily.jpeg, DefaultFormat.jpeg), Output.jpeg);
+    expect(
+      of(SourceFamily.png, DefaultFormat.avif, bitDepth: 10),
+      Output.avif10,
+    );
+    expect(of(SourceFamily.png, DefaultFormat.png), Output.png);
+  });
+
+  test("the chip: a GIF by its bytes, one alone not at all, never a "
+      'growth', () async {
+    AssetSizeFacts facts(String title, int bytes) =>
+        BatchSavingsEstimator.factsFrom(
+          sizeBytes: bytes,
+          width: 4000,
+          height: 3000,
+          title: title,
+        );
+    Future<BatchSavingsEstimate> chip(List<AssetSizeFacts> facts) =>
+        BatchSavingsEstimator.estimate(
+          facts: facts,
+          format: DefaultFormat.avif,
+          quality: 80,
+          caps: _caps,
+        );
+    final both = await chip([facts('a.jpg', 5000), facts('b.GIF', 40000)]);
+    expect(both.totalOriginalBytes, 45000);
+    expect(both.estimatedNewBytes, 11000);
+    expect(both.savedPercent, 76);
+    expect(api.batches.single.images.single.format, ImageFormat.jpeg);
+    expect(api.batches.single.isDisposed, isTrue);
+    expect((await chip([facts('b.gif', 40000)])).totalOriginalBytes, 0);
+    expect((await chip([])).assetCount, 0);
+    final small = await chip([facts('a.jpg', 600)]);
+    expect(small.estimatedNewBytes, 600);
+    expect(small.savedPercent, 0);
+  });
+
+  test('a format is known by its type, or else its name', () {
+    for (final (mime, title, family) in [
+      ('image/jpeg', null, SourceFamily.jpeg),
+      ('image/png', null, SourceFamily.png),
+      ('image/heic', 'a.jpg', SourceFamily.heif),
+      ('image/avif', null, SourceFamily.avif),
+      (null, 'a.b.webp', SourceFamily.webp),
+      (null, 'IMG_1.GIF', SourceFamily.gif),
+      (null, 'IMG_1', SourceFamily.other),
+      (null, null, SourceFamily.other),
+    ]) {
+      expect(SourceFamilyFromMime.ofRow(mime, title), family);
+    }
+  });
+}

@@ -62,10 +62,11 @@ cargo test --manifest-path ../../native/darklib/Cargo.toml --locked --lib estima
 
 ```dart
 final batch = SizeBatch(images: sources); // من الفهرس، بلا فتح ملف
-batch.total(output: Output.avif8, quality: 80); // رقم فوري ونطاقه
+final outputs = [for (final _ in sources) Output.avif8]; // صيغة لكل صورة
+await batch.total(outputs: outputs, quality: 80); // رقم فوري ونطاقه
 for (final i in await batch.order(count: 64)) { // توقف متى شئت
-  await batch.lookFile(index: i, path: paths[i]);
-  batch.total(output: Output.avif8, quality: 80); // أدق بعد كل صورة
+  await batch.lookFile(index: i, bytes: await read(i));
+  await batch.total(outputs: outputs, quality: 80); // أدق بعد كل صورة
 }
 batch.dispose();
 ```
@@ -75,16 +76,18 @@ batch.dispose();
 - صورة واحدة: دفعة من واحدة، أو `batch.image` لأي صورة في الدفعة.
 - تغيير الصيغة أو الجودة لا يعيد قراءة شيء. تغيير الأبعاد يحتاج دفعة جديدة بـ`scale` جديد.
 - `lookFile` تعمل خارج خيط الواجهة، وأربع معًا مناسبة. الذروة نحو 120 MB على الماك.
+- المستدعي في التطبيق: [compress_estimate_controller](../../lib/features/image_ops/data/compress_estimate_controller.dart) (64 صورة، اثنتان معًا، عبر بوابة الذاكرة)، و[batch_savings_estimator](../../lib/core/batch/batch_savings_estimator.dart) (الفهرس وحده). وصيغة كل صورة من `CompressEstimator.outputFor`.
 - `lookFile` ترمي على ما لا تقرؤه DarkLib، وHEIC أوله: أعطِ `lookPixels` بكسلات المنصة بمقاس الأصل. المصغّرة لا تصلح، تفاصيلها غير تفاصيل الأصل (EXP-010). والتقدير يبقى كما كان.
-- الفحص على المكتبة الحقيقية، بعد `cargo build --release` في `native/darklib`:
+- الفحص بكود التطبيق نفسه على المكتبة والصور الحقيقية، بعد `cargo build --release` في `native/darklib`:
 
 ```bash
-flutter test --no-pub tool/size_bench/api_test.dart
+flutter test --no-pub tool/size_bench/app_test.dart
 ```
 
 ## ما لا يشمله الرقم
 
 - البيانات المرافقة: EXIF وICC وخريطة HDR ‏(gain map). الرقم للصورة وحدها.
 - الصور المتحركة.
-- HEIC من مرمّز Android: لا أرقام له. أرقام ImageIO ليست له.
+- HEIC من مرمّز Android: لا أرقام له، ويأخذ التطبيق أرقام ImageIO إلى أن يُعايَر (T-41).
+- صور HEIC على Android لا يُنظر إليها: رقمها من الفهرس.
 - الاحتفاظ بالأصل حين يخرج الناتج أكبر منه: على المستدعي.

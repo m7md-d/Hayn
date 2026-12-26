@@ -1,0 +1,75 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/src/rust/api/size.dart';
+import 'package:hayn/src/rust/engine/estimate/model.dart';
+import 'package:hayn/src/rust/frb_generated.dart';
+
+/// DarkLib's size estimator for tests without the library: a photo is 1000
+/// bytes by its index row and 400 once looked at, whatever the output.
+class FakeSizeBatch extends Fake implements SizeBatch {
+  FakeSizeBatch(this.images);
+  final List<SizeSource> images;
+  final looked = <int, String>{};
+  List<Output> outputs = [];
+  bool _disposed = false;
+
+  @override
+  bool get isDisposed => _disposed;
+  @override
+  void dispose() => _disposed = true;
+
+  int _size(int i) => looked.containsKey(i) ? 400 : 1000;
+  SizeEstimate _around(int v) =>
+      SizeEstimate(low: v ~/ 2, expected: v, high: v * 2);
+
+  @override
+  Future<Uint32List> order({required int count}) async => Uint32List.fromList([
+    for (var i = 0; i < images.length && i < count; i++) i,
+  ]);
+  @override
+  Future<void> lookFile({required int index, required List<int> bytes}) async {
+    if (bytes.length < 10) throw 'not an image';
+    looked[index] = 'file';
+  }
+
+  @override
+  Future<void> lookPixels({
+    required int index,
+    required int width,
+    required int height,
+    required List<int> rgba,
+  }) async {
+    expect(rgba, hasLength(width * height * 4));
+    looked[index] = 'pixels';
+  }
+
+  @override
+  SizeEstimate? image({
+    required int index,
+    required Output output,
+    required int quality,
+  }) => _around(_size(index));
+  @override
+  Future<SizeEstimate> total({
+    required List<Output> outputs,
+    required int quality,
+  }) async {
+    expect(outputs, hasLength(images.length));
+    this.outputs = outputs;
+    return _around([for (var i = 0; i < images.length; i++) _size(i)].sum);
+  }
+}
+
+extension on List<int> {
+  int get sum => fold(0, (a, b) => a + b);
+}
+
+class FakeSizeApi extends Fake implements DarkLibApi {
+  final batches = <FakeSizeBatch>[];
+  @override
+  SizeBatch crateApiSizeSizeBatchNew({required List<SizeSource> images}) {
+    batches.add(FakeSizeBatch(images));
+    return batches.last;
+  }
+}

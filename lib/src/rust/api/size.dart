@@ -20,10 +20,10 @@ abstract class SizeBatch implements RustOpaqueInterface {
     required int quality,
   });
 
-  /// Looks at image `index` in the file at `path`. Several may run at once.
+  /// Looks at image `index` in its file's `bytes`. Several may run at once.
   /// Throws for a file DarkLib does not read, HEIC first of all: hand its
   /// pixels to [`SizeBatch::look_pixels`]. The estimate then stays as it was.
-  Future<void> lookFile({required int index, required String path});
+  Future<void> lookFile({required int index, required List<int> bytes});
 
   /// Looks at image `index` by its pixels at the source's size, 8-bit RGBA
   /// and not premultiplied. A thumbnail will not do: its details are others.
@@ -41,8 +41,12 @@ abstract class SizeBatch implements RustOpaqueInterface {
   /// after any number.
   Future<Uint32List> order({required int count});
 
-  /// The size of all of them as `output` at `quality` (1..=100).
-  SizeEstimate total({required Output output, required int quality});
+  /// The size of all of them at `quality` (1..=100), each as its own of
+  /// `outputs`: one for each image, in their order.
+  Future<SizeEstimate> total({
+    required List<Output> outputs,
+    required int quality,
+  });
 }
 
 /// Bytes, and the range that should hold the true size 8 times in 10. The

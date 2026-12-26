@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/features/image_ops/data/compress_estimate_controller.dart';
-import 'package:hayn/features/image_ops/domain/compress_estimator.dart';
+import 'package:hayn/src/rust/api/size.dart';
 import 'package:hayn/features/image_ops/presentation/widgets/compress_estimate_card.dart';
 import 'package:hayn/features/tasks/presentation/tasks_screen.dart';
 
@@ -47,7 +47,6 @@ void main() {
                   low: 1000000,
                   expected: 2000000,
                   high: 3000000,
-                  confidence: .8,
                 ),
                 refining: false,
                 etaSeconds: seconds,

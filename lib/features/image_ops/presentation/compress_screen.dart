@@ -120,6 +120,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   // ── Multi-image live size estimate ─────────────────────────────────────
   EstimateResult? _estimate;
   Timer? _estimateDebounce;
+  late final _estimator = CompressEstimateController(
+    ref,
+    onLooked: () => unawaited(_runEstimate()),
+  );
 
   // ── Single-image real encode ──────────────────────────────────────────
   Uint8List? _originBytes;
@@ -244,6 +248,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     _debounce?.cancel();
     _previews.invalidate();
     _estimateDebounce?.cancel();
+    if (!_isSingle) _estimator.close();
     _upscaleTicket?.withdraw();
     _upscaler?.cancel();
     unawaited(_upscaledFile?.delete());
@@ -260,7 +265,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final facts = await ref.read(mediaIndexDatabaseProvider).factsFor(_ids);
     final sum = facts.fold<int>(0, (s, f) => s + f.sizeBytes);
     if (mounted) setState(() => _originalBytes = sum);
-    _scheduleEstimate(); // instant metadata prior; refines after the encode
+    _scheduleEstimate();
   }
 
   /// Which of the selection move, for the formats to offer: GIFs by name, and
@@ -272,10 +277,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     final unsure = <String>[];
     final moving = <String>{};
     for (final f in facts) {
-      final family = SourceFamilyFromMime.of(
-        f.mimeType,
-        ext: f.title?.split('.').last,
-      );
+      final family = SourceFamilyFromMime.ofRow(f.mimeType, f.title);
       if (family == SourceFamily.gif) moving.add(f.id);
       if (family == SourceFamily.webp || family == SourceFamily.avif) {
         unsure.add(f.id);
@@ -728,7 +730,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
 
   /// Debounced real encode of the ACTIVE image — re-runs when format / quality /
   /// metadata change, without thrashing on every slider tick. Runs for both
-  /// single and multi (multi uses it as the preview + the estimate anchor).
+  /// single and multi (multi uses it as the preview and in the estimate).
   /// A photo just loaded has no slider to [wait] for (AUD-49).
   void _scheduleEncode({Duration wait = const Duration(milliseconds: 350)}) {
     if (_originBytes == null) return;
@@ -768,7 +770,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
         _encoding = true;
         _encodeFailed = false;
       });
-      // Show the prior and a spinner while encoding.
+      // Show the estimate without it and a spinner while encoding.
       if (!_isSingle) _scheduleEstimate();
       try {
         final sw = Stopwatch()..start();
@@ -858,7 +860,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
           _encoding = false;
         });
         if (!_isSingle) {
-          _runEstimate(); // refine the batch estimate with the anchor
+          _runEstimate(); // with this photo's real size and time
         }
       } catch (_) {
         if (!mounted || !_previews.isCurrent(job)) return;
@@ -881,8 +883,7 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
     }
   }
 
-  /// Debounced batch estimate (multi only). Light: metadata prior calibrated by
-  /// the active image's real encode (the anchor) — no per-image sampling.
+  /// Debounced batch estimate (multi only), see [CompressEstimateController].
   void _scheduleEstimate() {
     if (_isSingle || _ids.isEmpty) return;
     _estimateDebounce?.cancel();
@@ -890,11 +891,10 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
   }
 
   Future<void> _runEstimate() async {
-    if (_isSingle) return;
+    if (_isSingle || !mounted) return;
     final gen = ++_estimateGen;
-    final ctrl = CompressEstimateController(ref);
     final q = _quality.round();
-    // Anchor on the active image once its real encode is in.
+    // The active image's real encode, once it is in.
     final moving = switch (_movingEncode) {
       (final format, final quality, final scale, final bytes)
           when format == _movingFormat && quality == q && scale == _scale =>
@@ -902,22 +902,23 @@ class _CompressScreenState extends ConsumerState<CompressScreen> {
       _ => null,
     };
     final anchored = _encoded != null && !_encoding || moving != null;
-    final res = await ctrl.estimate(
+    final res = await _estimator.estimate(
       ids: _ids,
       target: _batchFormat,
       quality: q,
       scale: _scale,
+      bitDepth: _bitDepth,
       moving: _moving,
       anchorId: anchored ? _ids[_activeAssetIndex] : null,
       anchorRealBytes: anchored ? moving ?? _encoded!.bytes.length : null,
       anchorMs: anchored && moving == null ? _encodeMs : null,
     );
     // A newer estimate (other settings) runs or ran: this one is stale.
-    if (!mounted || gen != _estimateGen) return;
+    if (!mounted || gen != _estimateGen || res == null) return;
     setState(
       () => _estimate = EstimateResult(
         size: res.size,
-        refining: _encoding, // still computing the anchor
+        refining: res.refining || _encoding,
         etaSeconds: res.etaSeconds,
       ),
     );

@@ -79,12 +79,11 @@ impl SizeBatch {
         order.into_iter().map(|i| i as u32).collect()
     }
 
-    /// Looks at image `index` in the file at `path`. Several may run at once.
+    /// Looks at image `index` in its file's `bytes`. Several may run at once.
     /// Throws for a file DarkLib does not read, HEIC first of all: hand its
     /// pixels to [`SizeBatch::look_pixels`]. The estimate then stays as it was.
-    pub fn look_file(&self, index: u32, path: String) -> Result<(), String> {
+    pub fn look_file(&self, index: u32, bytes: Vec<u8>) -> Result<(), String> {
         let scale = self.scale(index)?;
-        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         self.note(index, Content::of_file(&bytes, scale))
     }
 
@@ -121,10 +120,13 @@ impl SizeBatch {
         Ok(())
     }
 
-    /// The size of all of them as `output` at `quality` (1..=100).
-    #[flutter_rust_bridge::frb(sync)]
-    pub fn total(&self, output: Output, quality: u32) -> SizeEstimate {
-        self.lock().total(output, percent(quality)).into()
+    /// The size of all of them at `quality` (1..=100), each as its own of
+    /// `outputs`: one for each image, in their order.
+    pub fn total(&self, outputs: Vec<Output>, quality: u32) -> Result<SizeEstimate, String> {
+        if outputs.len() != self.scales.len() {
+            return Err("an output for each image".to_owned());
+        }
+        Ok(self.lock().total(|i| outputs[i], percent(quality)).into())
     }
 
     /// The size of image `index`; `None` past the last.
@@ -146,6 +148,15 @@ mod tests {
 
     const PHOTO: &str = "tests/fixtures/paris_icc_exif_xmp.png";
 
+    fn file() -> Vec<u8> {
+        std::fs::read(PHOTO).unwrap()
+    }
+
+    fn total(batch: &SizeBatch, to: Output, quality: u32) -> SizeEstimate {
+        let outputs = vec![to; batch.scales.len()];
+        batch.total(outputs, quality).unwrap()
+    }
+
     fn sources(scale: f64) -> Vec<SizeSource> {
         let image = || SizeSource {
             width: 403,
@@ -161,10 +172,10 @@ mod tests {
     fn a_look_narrows_the_image_and_moves_the_total() {
         let batch = SizeBatch::new(sources(1.0));
         let width = |e: SizeEstimate| e.high as f64 / e.low as f64;
-        let before = batch.total(Output::Webp, 80);
+        let before = total(&batch, Output::Webp, 80);
         let first = batch.order(1)[0];
-        batch.look_file(first, PHOTO.into()).unwrap();
-        let after = batch.total(Output::Webp, 80);
+        batch.look_file(first, file()).unwrap();
+        let after = total(&batch, Output::Webp, 80);
         assert_ne!(before.expected, after.expected);
         assert!(width(after) < width(before));
         let real = codec_size(PHOTO) as f64;
@@ -186,8 +197,8 @@ mod tests {
     fn a_smaller_output_is_smaller_by_file_and_by_pixels() {
         let whole = SizeBatch::new(sources(1.0));
         let half = SizeBatch::new(sources(0.5));
-        whole.look_file(0, PHOTO.into()).unwrap();
-        half.look_file(0, PHOTO.into()).unwrap();
+        whole.look_file(0, file()).unwrap();
+        half.look_file(0, file()).unwrap();
         let of = |b: &SizeBatch, i| b.image(i, Output::Avif8, 80).unwrap().expected;
         assert!(of(&half, 0) < of(&whole, 0));
         let image = crate::engine::codec::decode(&std::fs::read(PHOTO).unwrap(), None).unwrap();
@@ -200,13 +211,14 @@ mod tests {
     #[test]
     fn a_bad_look_leaves_the_estimate() {
         let batch = SizeBatch::new(sources(f64::NAN));
-        let before = batch.total(Output::Jpeg, 0).expected;
-        assert!(batch.look_file(0, "no such file".into()).is_err());
-        assert!(batch.look_file(9, PHOTO.into()).is_err());
+        let before = total(&batch, Output::Jpeg, 0).expected;
+        assert!(batch.look_file(0, vec![1, 2, 3]).is_err());
+        assert!(batch.look_file(9, file()).is_err());
         assert!(batch.look_pixels(0, 40, 40, vec![0; 7]).is_err());
         assert!(batch.look_pixels(0, u32::MAX, u32::MAX, vec![]).is_err());
-        assert_eq!(batch.total(Output::Jpeg, 1).expected, before);
+        assert_eq!(total(&batch, Output::Jpeg, 1).expected, before);
+        assert!(batch.total(vec![Output::Jpeg], 80).is_err());
         assert!(batch.image(3, Output::Jpeg, 80).is_none());
-        assert_eq!(SizeBatch::new(vec![]).total(Output::Png, 80).high, 0);
+        assert_eq!(total(&SizeBatch::new(vec![]), Output::Png, 80).high, 0);
     }
 }

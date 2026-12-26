@@ -17,8 +17,11 @@ import 'package:hayn/features/library/presentation/widgets/selection_toolbar.dar
 import 'package:hayn/features/video_ops/data/video_batch.dart';
 import 'package:hayn/features/video_ops/presentation/video_batch_screen.dart';
 import 'package:hayn/src/rust/api/video.dart' as rust;
+import 'package:hayn/src/rust/frb_generated.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_size_batch.dart';
 
 class _Library extends LibraryNotifier {
   @override
@@ -88,6 +91,8 @@ void main() {
   testWidgets('a tap in a selection reads its own photo only (AUD-52)', (
     tester,
   ) async {
+    DarkLib.initMock(api: FakeSizeApi());
+    addTearDown(DarkLib.dispose);
     final index = _Index();
     final state = ProviderContainer(
       overrides: [
