@@ -8,14 +8,14 @@
 //! nothing of a codec or a quality, so one look at an image answers for every
 //! target, and moving a quality slider costs no more reading.
 //!
-//! [`Model`] turns facts into bytes in two ways:
-//! - from the image's [`Content`] ([`Model::from_content`]): a few percent off
-//!   over a batch;
-//! - from its size on disk and its dimensions alone ([`Model::from_facts`]):
-//!   no file is opened, and it is some 20% off over a batch.
+//! [`Model::estimate`] turns the output's codec, quality and [`Size`] and that
+//! content into bytes. The content is the image's own, a few percent off over a
+//! batch, or that of a [`Look::of_thumbnail`], which opens no photo. The
+//! source's format and its size on disk are never asked: they tell how it was
+//! saved, not what it holds.
 //!
 //! [`batch::Batch`] joins them for thousands of images: the total is known at
-//! once from the facts, and each image looked at corrects it.
+//! once from the dimensions, and each image looked at corrects it.
 //!
 //! The numbers of the model are in `table.rs`, written by `size_bench
 //! calibrate` from real encodes. Run it again whenever an encoder or its
@@ -29,4 +29,4 @@ mod table;
 
 pub use batch::Batch;
 pub use content::Content;
-pub use model::{Estimate, Model, Output, SourceFacts};
+pub use model::{Estimate, Look, Model, Output, Size};

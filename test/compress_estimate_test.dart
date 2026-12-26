@@ -18,7 +18,6 @@ import 'package:hayn/features/image_ops/data/region_image.dart';
 import 'package:hayn/features/image_ops/domain/compress_estimator.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/src/rust/engine/estimate/model.dart';
-import 'package:hayn/src/rust/engine/format.dart';
 import 'package:hayn/src/rust/frb_generated.dart';
 import 'package:image/image.dart' as img;
 
@@ -26,7 +25,7 @@ import 'support/fake_size_batch.dart';
 
 // IMG-89: how the compress screen and the library's chip use DarkLib's size
 // estimator. The library itself is not loaded: a photo is 1000 bytes by its
-// index row and 400 once looked at, whatever the output. The real one runs in
+// dimensions and 400 once looked at, whatever the output. The real one runs in
 // tool/size_bench/app_test.dart.
 
 const _caps = FormatCapabilities(
@@ -425,8 +424,15 @@ void main() {
           height: 3000,
           title: title,
         );
+    // The JPEG's thumbnail is there or not.
+    Uint8List? thumbnail;
+    final asked = <int>[];
     Future<BatchSavingsEstimate> chip(List<AssetSizeFacts> facts) =>
         BatchSavingsEstimator.estimate(
+          thumbnail: (i) async {
+            asked.add(i);
+            return thumbnail;
+          },
           facts: facts,
           format: DefaultFormat.avif,
           quality: 80,
@@ -436,8 +442,21 @@ void main() {
     expect(both.totalOriginalBytes, 45000);
     expect(both.estimatedNewBytes, 11000);
     expect(both.savedPercent, 76);
-    expect(api.batches.single.images.single.format, ImageFormat.jpeg);
+    expect(api.batches.single.looked, isEmpty);
     expect(api.batches.single.isDisposed, isTrue);
+    // By its place in the selection, not among the stills.
+    thumbnail = Uint8List(100);
+    asked.clear();
+    final seen = await chip([facts('b.GIF', 40000), facts('a.jpg', 5000)]);
+    expect(asked, [1]);
+    expect(api.batches.last.looked, {0: 'thumbnail'});
+    expect(seen.estimatedNewBytes, 10400);
+    // One that does not open keeps the number of its dimensions.
+    thumbnail = Uint8List(3);
+    final bad = await chip([facts('b.GIF', 40000), facts('a.jpg', 5000)]);
+    expect(bad.estimatedNewBytes, 11000);
+    expect(api.batches.last.isDisposed, isTrue);
+    thumbnail = null;
     expect((await chip([facts('b.gif', 40000)])).totalOriginalBytes, 0);
     expect((await chip([])).assetCount, 0);
     final small = await chip([facts('a.jpg', 600)]);

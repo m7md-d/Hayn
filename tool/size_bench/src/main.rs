@@ -4,7 +4,8 @@
 //!   size_bench truth <dir> <out.csv>      encode them all: the real sizes
 //!   size_bench batches <out.csv>          draw the simulated batches
 //!   size_bench cv <model> <dir> <out.csv> out-of-sample predictions of `flat`,
-//!                                         `facts`, `content` or `batch-<looks>`
+//!                                         `size`, `thumbnail`, `content`,
+//!                                         `batch-<looks>` or `thumbnails-<looks>`
 //!   size_bench calibrate <dir> <table.rs> write DarkLib's numbers
 //!   size_bench score [--locked] <predictions.csv> [<other.csv>]
 //!                                         errors; with two files, the change

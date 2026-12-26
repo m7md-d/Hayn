@@ -4,11 +4,10 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../engine/estimate/model.dart';
-import '../engine/format.dart';
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `lock`, `note`, `percent`, `scale`
+// These functions are ignored because they are not marked as `pub`: `lock`, `note`, `percent`, `scale`, `whole`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>>
@@ -26,13 +25,17 @@ abstract class SizeBatch implements RustOpaqueInterface {
   Future<void> lookFile({required int index, required List<int> bytes});
 
   /// Looks at image `index` by its pixels at the source's size, 8-bit RGBA
-  /// and not premultiplied. A thumbnail will not do: its details are others.
+  /// and not premultiplied.
   Future<void> lookPixels({
     required int index,
     required int width,
     required int height,
     required List<int> rgba,
   });
+
+  /// Looks at image `index` by a thumbnail of it in `bytes`, whole and not
+  /// cut: much faster than its file, and less sure.
+  Future<void> lookThumbnail({required int index, required List<int> bytes});
 
   factory SizeBatch({required List<SizeSource> images}) =>
       DarkLib.instance.api.crateApiSizeSizeBatchNew(images: images);
@@ -76,12 +79,11 @@ class SizeEstimate {
           high == other.high;
 }
 
-/// What the library's index knows of an image, without opening it.
+/// The dimensions of an image and of its output. Its format and its size on
+/// disk say nothing of the output, and are not asked.
 class SizeSource {
   final int width;
   final int height;
-  final PlatformInt64 bytes;
-  final ImageFormat format;
 
   /// Sides of the output over the source's: 1, or less when made smaller.
   final double scale;
@@ -89,18 +91,11 @@ class SizeSource {
   const SizeSource({
     required this.width,
     required this.height,
-    required this.bytes,
-    required this.format,
     required this.scale,
   });
 
   @override
-  int get hashCode =>
-      width.hashCode ^
-      height.hashCode ^
-      bytes.hashCode ^
-      format.hashCode ^
-      scale.hashCode;
+  int get hashCode => width.hashCode ^ height.hashCode ^ scale.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -109,7 +104,5 @@ class SizeSource {
           runtimeType == other.runtimeType &&
           width == other.width &&
           height == other.height &&
-          bytes == other.bytes &&
-          format == other.format &&
           scale == other.scale;
 }

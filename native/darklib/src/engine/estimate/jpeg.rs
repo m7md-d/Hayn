@@ -374,8 +374,7 @@ fn block(reader: &mut Reader, scan: &Scan, kind: usize) -> Option<Block> {
 mod tests {
     use super::*;
     use crate::engine::codec::{self, jpeg_stream, png_rows::PngRows, Decoded};
-    use crate::engine::estimate::{Model, Output, SourceFacts};
-    use crate::engine::format::ImageFormat;
+    use crate::engine::estimate::{Look, Model, Output, Size};
 
     /// A picture with a flat part, a slope and grain: `side`² pixels.
     fn picture(side: u32) -> Decoded {
@@ -418,13 +417,15 @@ mod tests {
     }
 
     fn sizes(content: &Content, side: u32) -> Vec<f64> {
-        let facts = SourceFacts {
+        let size = Size {
             width: side,
             height: side,
-            bytes: 1,
-            format: ImageFormat::Jpeg,
         };
-        let size = |to, q| Model::SHIPPED.from_content(content, &facts, to, q).expected as f64;
+        let look = Look {
+            content: content.clone(),
+            scale: 1.0,
+        };
+        let size = |to, q| Model::SHIPPED.estimate(Some(&look), &size, to, q).expected as f64;
         [
             Output::Jpeg,
             Output::Avif8,

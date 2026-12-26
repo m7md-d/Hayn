@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart'
 
 import '../../../core/capabilities/format_capabilities.dart';
 import '../../../src/rust/engine/estimate/model.dart' show Output;
-import '../../../src/rust/engine/format.dart' show ImageFormat;
 import '../../settings/providers/preferences_providers.dart';
 import 'image_format_policy.dart';
 
@@ -29,17 +28,7 @@ enum SourceFamily {
   /// shortcut: a one-frame GIF looks the same in the index, and a moving WebP
   /// or AVIF looks still; store the motion there if they matter.
   gif,
-  other;
-
-  ImageFormat get format => switch (this) {
-    SourceFamily.jpeg => ImageFormat.jpeg,
-    SourceFamily.heif => ImageFormat.heic,
-    SourceFamily.avif => ImageFormat.avif,
-    SourceFamily.webp => ImageFormat.webp,
-    SourceFamily.png => ImageFormat.png,
-    SourceFamily.gif => ImageFormat.gif,
-    SourceFamily.other => ImageFormat.unknown,
-  };
+  other,
 }
 
 extension SourceFamilyFromMime on SourceFamily {

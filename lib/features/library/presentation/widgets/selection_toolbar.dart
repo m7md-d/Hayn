@@ -9,7 +9,9 @@ import '../../../../core/capabilities/format_capabilities.dart';
 import '../../../../data/index/index_providers.dart';
 import '../../../settings/providers/preferences_providers.dart';
 import '../../../../shared/widgets/bar_tray.dart';
+import '../providers/asset_entity_cache.dart';
 import '../providers/library_provider.dart';
+import '../providers/thumbnail_cache.dart';
 import 'bar_slots.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -248,10 +250,20 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
   // selection again (AUD-52).
   final _facts = <String, AssetSizeFacts>{};
 
+  /// The grid's own, which it mostly holds already. None once another
+  /// selection has taken over.
+  static Future<Uint8List?> _thumbnail(String id, bool Function() stale) async {
+    final held = ThumbnailCache.get(id);
+    if (held != null || stale()) return held;
+    final asset = await AssetEntityCache.load(id, cancelled: stale);
+    return asset == null ? null : ThumbnailCache.load(asset, cancelled: stale);
+  }
+
   Future<BatchSavingsEstimate> _estimate(
     List<String> ids,
     DefaultFormat format,
     int quality,
+    int key,
   ) async {
     // Mime-aware facts from the index, so the chip classifies each source the
     // SAME way the compress screen does — spanning the WHOLE selection (even
@@ -269,8 +281,13 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
         title: r.title,
       );
     }
+    final known = [
+      for (final id in ids)
+        if (_facts.containsKey(id)) id,
+    ];
     return BatchSavingsEstimator.estimate(
-      facts: [for (final id in ids) ?_facts[id]],
+      facts: [for (final id in known) _facts[id]!],
+      thumbnail: (i) => _thumbnail(known[i], () => !mounted || key != _lastKey),
       format: format,
       quality: quality,
       caps: ref.read(formatCapabilitiesProvider),
@@ -285,7 +302,7 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
     final key = Object.hash(Object.hashAllUnordered(ids), format, quality);
     if (key != _lastKey) {
       _lastKey = key;
-      _future = _estimate(ids.toList(), format, quality);
+      _future = _estimate(ids.toList(), format, quality, key);
     }
 
     return FutureBuilder<BatchSavingsEstimate>(

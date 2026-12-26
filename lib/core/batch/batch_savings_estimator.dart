@@ -1,14 +1,17 @@
+import 'dart:typed_data';
+
 import '../../features/image_ops/domain/compress_estimator.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 import '../../src/rust/api/size.dart';
 import '../capabilities/format_capabilities.dart';
 import '../darklib/darklib.dart';
+import '../diagnostics/media_diagnostics.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // BatchSavingsEstimator — predicts how many bytes compressing a selection will
-// save, for the library's savings chip. DarkLib's estimate from the index
-// alone, without opening a photo: the number the compress screen starts from
-// before it looks at any. A format that would grow the whole shows 0%, not a
+// save, for the library's savings chip. DarkLib's estimate from the photos'
+// dimensions and the gallery's thumbnails of some of them, without opening a
+// photo: how a photo was saved says nothing of what it will be. A format that would grow the whole shows 0%, not a
 // negative.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -47,6 +50,10 @@ class BatchSavingsEstimate {
 }
 
 abstract final class BatchSavingsEstimator {
+  /// Thumbnails looked at: the total is within 9% to 14% on average after
+  /// these many.
+  static const _looks = 64;
+
   /// Build facts from an index row, classifying the source family from its
   /// mime/title.
   static AssetSizeFacts factsFrom({
@@ -64,11 +71,13 @@ abstract final class BatchSavingsEstimator {
 
   /// [format] may be `auto`: each photo counts as what its family gets
   /// ([CompressEstimator.autoFor]). Empty when DarkLib does not load.
+  /// [thumbnail] gives that of `facts[index]`, whole, or null.
   static Future<BatchSavingsEstimate> estimate({
     required List<AssetSizeFacts> facts,
     required DefaultFormat format,
     required int quality,
     required FormatCapabilities caps,
+    required Future<Uint8List?> Function(int index) thumbnail,
   }) async {
     // One GIF opens its own screen, which keeps it a GIF unless told
     // otherwise: nothing to promise (AUD-56).
@@ -81,27 +90,42 @@ abstract final class BatchSavingsEstimator {
     var original = 0;
     var output = 0;
     final stills = <AssetSizeFacts>[];
-    for (final f in facts) {
+    final places = <int>[];
+    for (final (i, f) in facts.indexed) {
       original += f.sizeBytes;
       if (f.family == SourceFamily.gif) {
         output += CompressEstimator.gifBytes(f.sizeBytes, format, quality);
       } else {
         stills.add(f);
+        places.add(i);
       }
     }
     final batch = SizeBatch(
       images: [
         for (final f in stills)
-          SizeSource(
-            width: f.width,
-            height: f.height,
-            bytes: f.sizeBytes,
-            format: f.family.format,
-            scale: 1,
-          ),
+          SizeSource(width: f.width, height: f.height, scale: 1),
       ],
     );
     try {
+      Future<void> look(int at) async {
+        try {
+          final bytes = await thumbnail(places[at]);
+          if (bytes != null) {
+            await batch.lookThumbnail(index: at, bytes: bytes);
+          }
+        } catch (_) {
+          // It keeps the number of its dimensions.
+          MediaDiagnostics.record(
+            MediaBackend.darklib,
+            MediaOperation.thumbnail,
+            MediaDiagnosticCode.exception,
+          );
+        }
+      }
+
+      await Future.wait([
+        for (final at in await batch.order(count: _looks)) look(at),
+      ]);
       final total = await batch.total(
         outputs: [
           for (final f in stills)

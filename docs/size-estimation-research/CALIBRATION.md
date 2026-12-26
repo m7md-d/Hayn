@@ -31,7 +31,7 @@ target/release/size_bench corpus ../../test-data/size-bench
 target/release/size_bench truth ../../test-data/size-bench truth.csv
 ```
 
-الدقة على صور لم يتعلم منها، قبل كتابة الجدول:
+الدقة على صور لم يتعلم منها، قبل كتابة الجدول. `cv` تصنع مصغّرات الصور أول مرة في `test-data/size-bench/thumbnails`، و`thumbnail` و`size` بدل `content` تقيسان المصغّرة والأبعاد:
 
 ```bash
 target/release/size_bench cv content ../../test-data/size-bench ../../test-data/size-bench/content.csv
@@ -71,11 +71,11 @@ cargo test --manifest-path ../../native/darklib/Cargo.toml --locked --lib estima
 من Dart ‏([size.dart](../../lib/src/rust/api/size.dart)، مولَّد):
 
 ```dart
-final batch = SizeBatch(images: sources); // من الفهرس، بلا فتح ملف
+final batch = SizeBatch(images: sources); // الأبعاد فقط، بلا فتح ملف
 final outputs = <Output?>[for (final _ in sources) Output.avif8]; // صيغة لكل صورة، وnull لما لا يُحسب
 await batch.total(outputs: outputs, quality: 80); // رقم فوري ونطاقه
 for (final i in await batch.order(count: 64)) { // توقف متى شئت
-  await batch.lookFile(index: i, bytes: await read(i));
+  await batch.lookFile(index: i, bytes: await read(i)); // أو lookThumbnail بمصغّرة كاملة غير مقصوصة
   await batch.total(outputs: outputs, quality: 80); // أدق بعد كل صورة
 }
 batch.dispose();
@@ -86,8 +86,8 @@ batch.dispose();
 - صورة واحدة: دفعة من واحدة، أو `batch.image` لأي صورة في الدفعة.
 - تغيير الصيغة أو الجودة لا يعيد قراءة شيء. تغيير الأبعاد يحتاج دفعة جديدة بـ`scale` جديد.
 - `lookFile` تعمل خارج خيط الواجهة، وأربع معًا مناسبة. الذروة نحو 120 MB على الماك.
-- المستدعي في التطبيق: [compress_estimate_controller](../../lib/features/image_ops/data/compress_estimate_controller.dart) (64 صورة، اثنتان معًا، عبر بوابة الذاكرة)، و[batch_savings_estimator](../../lib/core/batch/batch_savings_estimator.dart) (الفهرس وحده). وصيغة كل صورة من `CompressEstimator.outputFor`.
-- `lookFile` ترمي على ما لا تقرؤه DarkLib، وHEIC أوله: أعطِ `lookPixels` بكسلات المنصة بمقاس الأصل. المصغّرة لا تصلح، تفاصيلها غير تفاصيل الأصل (EXP-010). والتقدير يبقى كما كان.
+- المستدعي في التطبيق: [compress_estimate_controller](../../lib/features/image_ops/data/compress_estimate_controller.dart) (64 صورة، اثنتان معًا، عبر بوابة الذاكرة)، و[batch_savings_estimator](../../lib/core/batch/batch_savings_estimator.dart) (64 من مصغّرات الشبكة). وصيغة كل صورة من `CompressEstimator.outputFor`.
+- `lookFile` ترمي على ما لا تقرؤه DarkLib، وHEIC أوله: أعطِ `lookPixels` بكسلات المنصة بمقاس الأصل. المصغّرة لها `lookThumbnail`، بأوزانها وشكها (EXP-047). والتقدير يبقى كما كان.
 - الفحص بكود التطبيق نفسه على المكتبة والصور الحقيقية، بعد `cargo build --release` في `native/darklib`:
 
 ```bash

@@ -45,6 +45,12 @@ const _targets = [
   ('heic', DefaultFormat.heic, TargetPlatform.iOS),
 ];
 
+/// What the grid holds of an image, made by `size_bench cv`.
+Future<Uint8List?> _thumbnail(String id) async {
+  final file = File('test-data/size-bench/thumbnails/360/$id.jpg');
+  return file.existsSync() ? file.readAsBytes() : null;
+}
+
 typedef _Image = ({int width, int height, int bytes, String path});
 
 Iterable<List<String>> _rows(String name) => File(
@@ -234,6 +240,37 @@ void main() {
     debugPrintSynchronously('the range held the real total in $held of $asked');
   });
 
+  testWidgets("the chip's number of batches of 50", (tester) async {
+    final off = <double>[];
+    for (final MapEntry(key: name, value: ids) in batches.entries) {
+      if (!name.contains('-50-') || !name.startsWith('d')) continue;
+      final chip = await tester.runAsync(
+        () => BatchSavingsEstimator.estimate(
+          facts: [
+            for (final id in ids)
+              BatchSavingsEstimator.factsFrom(
+                // Large enough that no output is held to it.
+                sizeBytes: 1 << 40,
+                width: images[id]!.width,
+                height: images[id]!.height,
+                title: images[id]!.path.split('/').last,
+              ),
+          ],
+          format: DefaultFormat.webp,
+          quality: 80,
+          caps: _caps,
+          thumbnail: (i) => _thumbnail(ids[i]),
+        ),
+      );
+      final real = ids.fold(0, (s, i) => s + truth[(i, 'webp', 80)]!);
+      off.add((chip!.estimatedNewBytes / real - 1).abs() * 100);
+    }
+    debugPrintSynchronously(
+      'the chip, webp: median error ${_median(off).toStringAsFixed(1)}%',
+    );
+    expect(_median(off), lessThan(15));
+  });
+
   testWidgets('times a selection of 10000', (tester) async {
     final thousand = batches['dev-even-1000-00']!;
     final ids = [for (var i = 0; i < 10; i++) ...thousand];
@@ -278,6 +315,7 @@ void main() {
             format: DefaultFormat.avif,
             quality: 80,
             caps: _caps,
+            thumbnail: (i) => _thumbnail(ids[i]),
           ),
         );
       }

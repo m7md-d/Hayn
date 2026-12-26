@@ -4,15 +4,13 @@
 use std::sync::{Mutex, MutexGuard};
 
 use crate::engine::codec::Decoded;
-use crate::engine::estimate::{Batch, Content, Estimate, Model, Output, SourceFacts};
-use crate::engine::format::ImageFormat;
+use crate::engine::estimate::{Batch, Content, Estimate, Look, Model, Output, Size};
 
-/// What the library's index knows of an image, without opening it.
+/// The dimensions of an image and of its output. Its format and its size on
+/// disk say nothing of the output, and are not asked.
 pub struct SizeSource {
     pub width: u32,
     pub height: u32,
-    pub bytes: i64,
-    pub format: ImageFormat,
     /// Sides of the output over the source's: 1, or less when made smaller.
     pub scale: f64,
 }
@@ -43,6 +41,7 @@ impl From<Estimate> for SizeEstimate {
 pub struct SizeBatch {
     batch: Mutex<Batch<'static>>,
     scales: Vec<f64>,
+    sizes: Vec<Size>,
 }
 
 impl SizeBatch {
@@ -51,18 +50,18 @@ impl SizeBatch {
         // Not above 1, and not nothing: also for a NaN.
         let scale = |s: f64| if s > 0.0 { s.min(1.0) } else { 1.0 };
         let scales: Vec<f64> = images.iter().map(|i| scale(i.scale)).collect();
-        let facts = images.into_iter().zip(&scales).map(|(i, s)| {
+        let sizes = images.into_iter().zip(&scales).map(|(i, s)| {
             let side = |v: u32| ((v as f64 * s).round() as u32).max(1);
-            SourceFacts {
+            Size {
                 width: side(i.width),
                 height: side(i.height),
-                bytes: (i.bytes.max(0) as f64 * s * s) as u64,
-                format: i.format,
             }
         });
+        let sizes: Vec<Size> = sizes.collect();
         SizeBatch {
-            batch: Mutex::new(Batch::new(Model::SHIPPED, facts.collect())),
+            batch: Mutex::new(Batch::new(Model::SHIPPED, sizes.clone())),
             scales,
+            sizes,
         }
     }
 
@@ -84,11 +83,18 @@ impl SizeBatch {
     /// pixels to [`SizeBatch::look_pixels`]. The estimate then stays as it was.
     pub fn look_file(&self, index: u32, bytes: Vec<u8>) -> Result<(), String> {
         let scale = self.scale(index)?;
-        self.note(index, Content::of_file(&bytes, scale))
+        self.note(index, Content::of_file(&bytes, scale).map(whole))
+    }
+
+    /// Looks at image `index` by a thumbnail of it in `bytes`, whole and not
+    /// cut: much faster than its file, and less sure.
+    pub fn look_thumbnail(&self, index: u32, bytes: Vec<u8>) -> Result<(), String> {
+        let size = self.sizes.get(index as usize).ok_or("no such image")?;
+        self.note(index, Look::of_thumbnail(&bytes, size))
     }
 
     /// Looks at image `index` by its pixels at the source's size, 8-bit RGBA
-    /// and not premultiplied. A thumbnail will not do: its details are others.
+    /// and not premultiplied.
     pub fn look_pixels(
         &self,
         index: u32,
@@ -102,7 +108,7 @@ impl SizeBatch {
             height,
             rgba,
         };
-        self.note(index, Content::of_pixels(&image, scale))
+        self.note(index, Content::of_pixels(&image, scale).map(whole))
     }
 
     fn scale(&self, index: u32) -> Result<f64, String> {
@@ -110,13 +116,9 @@ impl SizeBatch {
         scale.ok_or_else(|| "no such image".to_owned())
     }
 
-    fn note(
-        &self,
-        index: u32,
-        content: crate::engine::error::Result<Content>,
-    ) -> Result<(), String> {
-        let content = content.map_err(|e| e.to_string())?;
-        self.lock().look(index as usize, content);
+    fn note(&self, index: u32, look: crate::engine::error::Result<Look>) -> Result<(), String> {
+        let look = look.map_err(|e| e.to_string())?;
+        self.lock().look(index as usize, look);
         Ok(())
     }
 
@@ -143,6 +145,14 @@ impl SizeBatch {
     }
 }
 
+/// All of an image was seen, at the output's size.
+fn whole(content: Content) -> Look {
+    Look {
+        content,
+        scale: 1.0,
+    }
+}
+
 fn percent(quality: u32) -> u8 {
     quality.clamp(1, 100) as u8
 }
@@ -166,8 +176,6 @@ mod tests {
         let image = || SizeSource {
             width: 403,
             height: 302,
-            bytes: 150_000,
-            format: ImageFormat::Png,
             scale,
         };
         vec![image(), image(), image()]
@@ -186,6 +194,24 @@ mod tests {
         let real = codec_size(PHOTO) as f64;
         let e = batch.image(first, Output::Webp, 80).unwrap();
         assert!((e.expected as f64 / real - 1.0).abs() < 0.3, "{real}");
+    }
+
+    /// A thumbnail says less than the image, and more than its dimensions.
+    #[test]
+    fn a_thumbnail_tells_the_picture() {
+        let batch = SizeBatch::new(sources(1.0));
+        let width = |e: SizeEstimate| e.high as f64 / e.low as f64;
+        let of = |i| batch.image(i, Output::Webp, 80).unwrap();
+        let blind = width(of(0));
+        let image = crate::engine::codec::decode(&file(), Some(200)).unwrap();
+        let small = crate::engine::codec::encode(&image, crate::engine::codec::Target::Png);
+        batch.look_thumbnail(0, small.unwrap()).unwrap();
+        batch.look_file(1, file()).unwrap();
+        assert!(width(of(0)) < blind && width(of(1)) < width(of(0)));
+        let off = of(0).expected as f64 / codec_size(PHOTO) as f64;
+        assert!((0.6..1.7).contains(&off), "{off}");
+        assert!(batch.look_thumbnail(0, vec![1, 2, 3]).is_err());
+        assert!(batch.look_thumbnail(9, file()).is_err());
     }
 
     fn codec_size(path: &str) -> usize {

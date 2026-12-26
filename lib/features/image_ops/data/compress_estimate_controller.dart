@@ -23,7 +23,7 @@ import 'region_image.dart';
 // CompressEstimateController — the size and time of compressing a selection of
 // several photos, without encoding them (docs/size-estimation-research).
 //
-// DarkLib's `SizeBatch` gives a number from the index at once, then up to
+// DarkLib's `SizeBatch` gives a number from the dimensions at once, then up to
 // [_looks] photos are read, the ones that decide the total first, and
 // the number gets better: [onLooked] says to ask again. Another format or
 // quality needs no new look. The photo on screen is really encoded for its
@@ -238,13 +238,7 @@ class CompressEstimateController {
       SizeBatch(
         images: [
           for (final p in photos)
-            SizeSource(
-              width: p.width,
-              height: p.height,
-              bytes: p.sizeBytes,
-              format: p.family.format,
-              scale: scale,
-            ),
+            SizeSource(width: p.width, height: p.height, scale: scale),
         ],
       ),
       photos,

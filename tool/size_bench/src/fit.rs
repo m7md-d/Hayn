@@ -1,12 +1,11 @@
 //! Fits DarkLib's estimate model to real sizes. Least squares on ln(size), so
 //! being twice too large and twice too small count the same.
 
-use crate::model::Sample;
+use crate::model::{Sample, Seen};
 use crate::{Res, NODES};
 use darklib::engine::estimate::model::{
-    alpha, features, Model, Node, Output, SourceFacts, Weight, INPUTS,
+    alpha, features, Look, Model, Node, Output, Reading, Size, INPUTS,
 };
-use darklib::engine::estimate::Content;
 use std::collections::BTreeSet;
 
 /// log₂ of the steps tried for each output and quality.
@@ -61,7 +60,6 @@ fn solve<const N: usize>(rows: impl Iterator<Item = ([f64; N], f64, f64)>) -> [f
 
 /// A model with its numbers.
 pub struct Numbers {
-    pub weights: [Weight; 2],
     pub nodes: Vec<Vec<Node>>,
 }
 
@@ -70,7 +68,6 @@ impl Numbers {
         nodes.extend(self.nodes.iter().map(Vec::as_slice));
         Model {
             qualities: &NODES,
-            weights: &self.weights,
             nodes,
         }
     }
@@ -82,16 +79,23 @@ fn target(s: &Sample, to: Output, q: usize) -> f64 {
 }
 
 pub fn fit(samples: &[&Sample]) -> Numbers {
-    let mut nodes: Vec<Vec<Node>> = Output::ALL
+    let nodes = Output::ALL
         .iter()
         .map(|&to| {
             // A lossless output has one size, written once.
             let count = if to.lossless() { 1 } else { NODES.len() };
-            (0..count).map(|q| of_content(samples, to, q)).collect()
+            let node = |q| Node {
+                looks: [false, true].map(|small| of_looks(samples, small, to, q)),
+                size: solve(samples.iter().map(|s| {
+                    let x = [1.0, s.size.megapixels().ln()];
+                    (x, target(s, to, q), weight(s))
+                })),
+                doubt: [0.0; 3],
+            };
+            (0..count).map(node).collect()
         })
         .collect();
-    let weights = [false, true].map(|lossless| of_facts(samples, lossless, &mut nodes));
-    Numbers { weights, nodes }
+    Numbers { nodes }
 }
 
 /// Whether the output writes alpha beside the colours at a cost of its own.
@@ -99,21 +103,33 @@ fn adds_alpha(to: Output) -> bool {
     !to.lossless() && !matches!(to, Output::Jpeg | Output::JpegImageIo)
 }
 
-/// The step that explains the sizes best, and its weights.
-fn of_content(samples: &[&Sample], to: Output, q: usize) -> Node {
+/// The step that explains the sizes best, and its weights: of the images, or
+/// of their thumbnails, which count together as one image.
+fn of_looks(samples: &[&Sample], small: bool, to: Output, q: usize) -> Reading {
     // The colours' numbers come from the opaque images, and what the others
     // take above them is their alpha's.
     let (clear, opaque): (Vec<&Sample>, Vec<&Sample>) = samples.iter().partition(|s| s.item.alpha);
+    let opaque: Vec<(&Sample, &Seen, f64)> = opaque
+        .into_iter()
+        .flat_map(|s| {
+            let looks = if small {
+                &s.thumbnails[..]
+            } else {
+                std::slice::from_ref(&s.whole)
+            };
+            let share = weight(s) / looks.len().max(1) as f64;
+            looks.iter().map(move |seen| (s, seen, share))
+        })
+        .collect();
     let mut best = (f64::INFINITY, 0.0, [0.0; INPUTS]);
     for step in steps().take(if to.lossless() { 1 } else { usize::MAX }) {
         let rows = || {
-            let row = move |s: &&Sample| (s.features(to, step), target(s, to, q), weight(s));
-            opaque.iter().map(row)
+            opaque
+                .iter()
+                .map(|(s, seen, w)| (seen.features(&s.size, to, step), target(s, to, q), *w))
         };
         let w = solve(rows());
-        let off: f64 = rows()
-            .map(|(x, y, k)| k * (x.iter().zip(w).map(|(x, w)| x * w).sum::<f64>() - y).powi(2))
-            .sum();
+        let off: f64 = rows().map(|(x, y, k)| k * (dot(&x, &w) - y).powi(2)).sum();
         if off < best.0 {
             best = (off, step, w);
         }
@@ -121,75 +137,25 @@ fn of_content(samples: &[&Sample], to: Output, q: usize) -> Node {
     let (_, step, weights) = best;
     let mut see: Vec<f64> = clear
         .iter()
-        // A JPEG has none, and a lossless file is not this regular.
-        .filter(|s| adds_alpha(to) && alpha(&s.content) > 0.0)
+        // A JPEG has none, a thumbnail shows none, and a lossless file is not
+        // this regular.
+        .filter(|s| !small && adds_alpha(to) && alpha(&s.whole.look.content) > 0.0)
         .map(|s| {
-            let colours: f64 = s
-                .features(to, step)
-                .iter()
-                .zip(weights)
-                .map(|(x, w)| x * w)
-                .sum();
-            (target(s, to, q).exp() - colours.exp()) / alpha(&s.content)
+            let colours = dot(&s.whole.features(&s.size, to, step), &weights);
+            (target(s, to, q).exp() - colours.exp()) / alpha(&s.whole.look.content)
         })
         .collect();
     // The middle: a file that keeps the colours its alpha hides is far off.
     see.sort_by(f64::total_cmp);
-    Node {
+    Reading {
         step,
         weights,
         see: see.get(see.len() / 2).map_or(0.0, |v| v.max(0.0)),
-        facts: [0.0; 2],
-        doubt: [0.0; 2],
     }
 }
 
-/// One weight for each image that the sizes of every lossy output, or of every
-/// lossless one, follow in a line of its own: fits the lines to the weight and
-/// the weight to the lines, in turns.
-fn of_facts(samples: &[&Sample], lossless: bool, nodes: &mut [Vec<Node>]) -> Weight {
-    let inputs = |s: &Sample| -> [f64; 11] {
-        let [bits, size] = s.facts.logs();
-        let mut x = [0.0; 11];
-        x[s.facts.row()] = 1.0;
-        x[5 + s.facts.row()] = bits;
-        x[10] = size;
-        x
-    };
-    let all: Vec<(Output, usize)> = Output::ALL
-        .iter()
-        .filter(|o| o.lossless() == lossless)
-        .flat_map(|&o| (0..nodes[o as usize].len()).map(move |q| (o, q)))
-        .collect();
-    let mut lines = vec![[0.0, 1.0]; all.len()];
-    let mut w = [0.0; 11];
-    let line = |w: &[f64; 11], to, q| {
-        solve(samples.iter().map(|s| {
-            let z: f64 = inputs(s).iter().zip(w).map(|(x, w)| x * w).sum();
-            ([1.0, z], target(s, to, q), weight(s))
-        }))
-    };
-    for _ in 0..20 {
-        let pull: f64 = lines.iter().map(|l| l[1] * l[1]).sum();
-        w = solve(samples.iter().map(|s| {
-            let y: f64 = all
-                .iter()
-                .zip(&lines)
-                .map(|(&(to, q), l)| (target(s, to, q) - l[0]) * l[1])
-                .sum();
-            (inputs(s), y / pull, weight(s))
-        }));
-        for (l, &(to, q)) in lines.iter_mut().zip(&all) {
-            *l = line(&w, to, q);
-        }
-    }
-    for (to, q) in all {
-        nodes[to as usize][q].facts = line(&w, to, q);
-    }
-    Weight {
-        formats: std::array::from_fn(|i| [w[i], w[5 + i]]),
-        size: w[10],
-    }
+fn dot(a: &[f64; INPUTS], b: &[f64; INPUTS]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
 /// |ln(estimate ÷ real)| of an image, and its weight.
@@ -201,7 +167,7 @@ pub fn fit_with_doubt(samples: &[&Sample]) -> Numbers {
     let mut out = fit(samples);
     let folds = 6;
     let fold = |s: &Sample| crate::fnv(s.item.scene.as_bytes()) % folds;
-    let mut off: Vec<Vec<[Vec<Miss>; 2]>> = out
+    let mut off: Vec<Vec<[Vec<Miss>; 3]>> = out
         .nodes
         .iter()
         .map(|n| vec![Default::default(); n.len()])
@@ -220,32 +186,36 @@ pub fn fit_with_doubt(samples: &[&Sample]) -> Numbers {
                 for (q, per) in per.iter_mut().enumerate() {
                     let to = Output::ALL[o];
                     let real = s.sizes[o][&NODES[q]];
-                    let guesses = [
-                        model.from_content(&s.content, &s.facts, to, NODES[q]),
-                        model.from_facts(&s.facts, to, NODES[q]),
-                    ];
-                    for (per, g) in per.iter_mut().zip(guesses) {
-                        per.push(((g.expected.max(1) as f64 / real).ln().abs(), weight(s)));
+                    let mut miss = |kind: usize, look: Option<&Look>, w: f64| {
+                        let e = model.estimate(look, &s.size, to, NODES[q]).expected;
+                        per[kind].push(((e.max(1) as f64 / real).ln().abs(), w));
+                    };
+                    miss(0, Some(&s.whole.look), weight(s));
+                    for seen in &s.thumbnails {
+                        let share = weight(s) / s.thumbnails.len() as f64;
+                        miss(1, Some(&seen.look), share);
                     }
+                    miss(2, None, weight(s));
                 }
             }
         }
     }
+    let sum = |e: &[Miss], of: fn(f64) -> f64| e.iter().map(|e| of(e.0) * e.1).sum::<f64>();
     for (nodes, off) in out.nodes.iter_mut().zip(off) {
-        for (node, off) in nodes.iter_mut().zip(off) {
-            let all: f64 = off[1].iter().map(|e| e.1).sum();
-            let spread = (off[1].iter().map(|e| e.0 * e.0 * e.1).sum::<f64>() / all).sqrt();
-            node.doubt = off.map(|mut e| {
-                e.sort_by(|a, b| a.0.total_cmp(&b.0));
-                let all: f64 = e.iter().map(|e| e.1).sum();
-                let mut sum = 0.0;
-                let at = e.iter().find(|e| {
-                    sum += e.1;
-                    sum >= 0.8 * all
-                });
-                at.map_or(0.0, |e| e.0 / 1.28)
+        for (node, [mut whole, small, size]) in nodes.iter_mut().zip(off) {
+            let spread = |e: &[Miss]| (sum(e, |v| v * v) / sum(e, |_| 1.0)).sqrt();
+            whole.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let all = sum(&whole, |_| 1.0);
+            let mut within = 0.0;
+            let at = whole.iter().find(|e| {
+                within += e.1;
+                within >= 0.8 * all
             });
-            node.doubt[1] = spread;
+            node.doubt = [
+                at.map_or(0.0, |e| e.0 / 1.28),
+                spread(&small),
+                spread(&size),
+            ];
         }
     }
     out
@@ -265,36 +235,34 @@ pub fn calibrate(samples: &[Sample], out: &str) -> Res<()> {
     let mut text = format!(
         "//! Written by `size_bench calibrate` from {} images of {} scenes; do not edit.\n\n\
          #![allow(clippy::approx_constant)]\n\n\
-         use super::model::{{Node, Weight, INPUTS}};\n\n\
-         pub const QUALITIES: [u8; {}] = {:?};\n\n\
-         /// Rows: JPEG, HEIC, WebP, AVIF, lossless.\n\
-         pub const WEIGHTS: [Weight; 2] = [\n",
+         use super::model::{{Node, Reading, INPUTS}};\n\n\
+         pub const QUALITIES: [u8; {}] = {:?};\n\n",
         all.len(),
         scenes.len(),
         NODES.len(),
         NODES,
     );
-    for w in &n.weights {
-        text += "    Weight {\n        formats: [\n";
-        for f in &w.formats {
-            text += &format!("            [{}],\n", list(f));
-        }
-        text += &format!("        ],\n        size: {:.4},\n    }},\n", w.size);
-    }
-    text += "];\n\n";
-    text += "const fn node(\n    step: f64,\n    weights: [f64; INPUTS],\n    see: f64,\n    \
-             facts: [f64; 2],\n    doubt: [f64; 2],\n) -> Node {\n    \
-             Node {\n        step,\n        weights,\n        see,\n        facts,\n        doubt,\n    }\n}\n\n\
+    text += "const fn reading(step: f64, weights: [f64; INPUTS], see: f64) -> Reading {\n    \
+             Reading { step, weights, see }\n}\n\n\
+             const fn node(looks: [Reading; 2], size: [f64; 2], doubt: [f64; 3]) -> Node {\n    \
+             Node { looks, size, doubt }\n}\n\n\
              #[rustfmt::skip]\npub const NODES: [&[Node]; 9] = [\n";
     for (to, nodes) in Output::ALL.iter().zip(&n.nodes) {
         text += &format!("    // {to:?}\n    &[\n");
         for v in nodes {
+            let looks = v.looks.map(|r| {
+                format!(
+                    "reading({:.1}, [{}], {:.4})",
+                    r.step,
+                    list(&r.weights),
+                    r.see
+                )
+            });
             text += &format!(
-                "        node({:.1}, [{}], {:.4}, [{}], [{}]),\n",
-                v.step,
-                list(&v.weights),
-                v.see,
-                list(&v.facts),
+                "        node([\n            {},\n            {},\n        ], [{}], [{}]),\n",
+                looks[0],
+                looks[1],
+                list(&v.size),
                 list(&v.doubt)
             );
         }
@@ -304,10 +272,10 @@ pub fn calibrate(samples: &[Sample], out: &str) -> Res<()> {
     Ok(std::fs::write(out, text)?)
 }
 
-pub fn features_at(content: &Content, facts: &SourceFacts) -> Vec<[f64; INPUTS]> {
+pub fn features_at(look: &Look, size: &Size) -> Vec<[f64; INPUTS]> {
     // The step tells the lossy outputs apart, and the features do not.
     steps()
-        .map(|step| features(content, facts, Output::Jpeg, step))
+        .map(|step| features(look, size, Output::Jpeg, step))
         .collect()
 }
 

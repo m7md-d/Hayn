@@ -1,5 +1,10 @@
 //! From what is known of an image to the size it will have.
 //!
+//! What counts is the file that will be written: its codec and quality, its
+//! dimensions, and what the picture holds. Never the source's format or its
+//! size on disk: they tell how it was saved before, and a flat page saved at
+//! the highest quality weighs as much as a busy photo.
+//!
 //! **From its content.** With `c` a coefficient and `s` the codec's step, a
 //! coefficient costs about ½·log₂(1 + (c/s)²) bits: nothing when it is far
 //! below the step, one bit more for each doubling above it. Its mean over the
@@ -9,6 +14,7 @@
 //! ```text
 //! ln(bits per pixel) = w0 + w1·ln(rate(s) + 0.03) + w2·ln(spread(s) + 0.05) + w3·ln(megapixels)
 //!                    + w4·ln(rate(s/2) + 0.03) + w5·ln(error + 0.01) + w6·ln(some + 0.02)
+//!                    + w7·ln(scale)
 //! ```
 //!
 //! `rate(s/2)` tells how much lies just under the step, `error`, of the
@@ -22,26 +28,22 @@
 //! Lossless outputs are asked the [`Exact`] alone: `ln(error + 0.01)` and
 //! `ln(changed + 0.005)`.
 //!
+//! **From its thumbnail.** The same, with weights of their own. A thumbnail
+//! tells a page from a face from foliage, but not the fine noise that was
+//! averaged out of it. `scale` is its side over the output's.
+//!
 //! Alpha adds `see·rate` of its own plane: encoders write it at a quality of
 //! its own, near lossless, whatever the image's.
 //!
-//! **From its facts.** Encoders agree on which images are heavy, so one number
-//! says how heavy an image is; the lossless ones have another. A file's own
-//! bits per pixel tell it, read according to its format (a PNG's bytes mean
-//! something else than a HEIC's):
-//!
-//! ```text
-//! weight = base(format) + slope(format)·ln(source bits per pixel) + size·ln(megapixels)
-//! ln(bits per pixel) = level + pull·weight
-//! ```
-//!
-//! with `level` and `pull` of each output and quality.
+//! **From its dimensions alone**, for an image not looked at yet:
+//! `ln(bits per pixel) = level + slope·ln(megapixels)`, a middling picture.
 
 #[cfg(doc)]
 use super::content::Exact;
 use super::content::{energies, Content, BINS};
 use super::table;
-use crate::engine::format::ImageFormat;
+use crate::engine::codec::header_dimensions;
+use crate::engine::error::{DarkError, Result};
 
 /// What writes the file. An encoder of its own has numbers of its own: iOS's
 /// JPEG and HEIC are ImageIO's.
@@ -81,41 +83,42 @@ impl Output {
     }
 }
 
-/// What a library's index knows of an image without opening it. The size is
-/// the output's: for an image made smaller, scale `bytes` as the pixels.
-/// Moving images are not for this model.
+/// Of the image that will be written.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SourceFacts {
+pub struct Size {
     pub width: u32,
     pub height: u32,
-    /// Of the source file.
-    pub bytes: u64,
-    /// Of the source file.
-    pub format: ImageFormat,
 }
 
-impl SourceFacts {
+impl Size {
     pub(super) fn pixels(&self) -> f64 {
         (self.width as f64 * self.height as f64).max(1.0)
     }
 
-    /// The model's row for the source format. What is not known is read as
-    /// lossless: BMP and TIFF are.
-    pub fn row(&self) -> usize {
-        match self.format {
-            ImageFormat::Jpeg => 0,
-            ImageFormat::Heic => 1,
-            ImageFormat::Webp => 2,
-            ImageFormat::Avif => 3,
-            _ => 4,
-        }
+    pub fn megapixels(&self) -> f64 {
+        self.pixels() / 1e6
     }
+}
 
-    /// ln(source bits per pixel) and ln(megapixels).
-    pub fn logs(&self) -> [f64; 2] {
-        let pixels = self.pixels();
-        let bits = (self.bytes.max(1) as f64 * 8.0 / pixels).clamp(0.01, 64.0);
-        [bits.ln(), (pixels / 1e6).ln()]
+/// What was seen of an image: all of it, or a thumbnail.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    pub content: Content,
+    /// A side of what was looked at over the output's: under 1 for a
+    /// thumbnail.
+    pub scale: f64,
+}
+
+impl Look {
+    /// Of an image made `size`, by a smaller copy of it, in any format DarkLib
+    /// reads. A copy larger than the output is first made as small.
+    pub fn of_thumbnail(bytes: &[u8], size: &Size) -> Result<Look> {
+        let (w, h) = header_dimensions(bytes).ok_or(DarkError::UnsupportedFormat)?;
+        let scale = (w as f64 * h as f64 / size.pixels()).sqrt();
+        Ok(Look {
+            content: Content::of_file(bytes, (1.0 / scale).min(1.0))?,
+            scale: scale.min(1.0),
+        })
     }
 }
 
@@ -146,23 +149,30 @@ impl Estimate {
 const NOTHING: usize = 14;
 
 /// What [`features`] says of an image.
-pub const INPUTS: usize = 7;
+pub const INPUTS: usize = 8;
 
-/// The numbers of one output at one quality.
+/// How a look is read, for one output at one quality.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Node {
+pub struct Reading {
     /// log₂ of the step; a lossless output has none.
     pub step: f64,
     pub weights: [f64; INPUTS],
     /// Bits per pixel for each unit of [`alpha`].
     pub see: f64,
-    /// Level and pull of the facts' weight.
-    pub facts: [f64; 2],
-    /// Deviation of ln(size) from the content and from the facts, on scenes
-    /// the numbers were not fitted on. The content's holds 8 images in 10. The
-    /// facts' is the root mean square, wider: some images are far off, and
-    /// they decide how far a total is.
-    pub doubt: [f64; 2],
+}
+
+/// The numbers of one output at one quality.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Node {
+    /// Of the image itself, and of a thumbnail.
+    pub looks: [Reading; 2],
+    /// Level and slope of ln(megapixels), for an image not looked at.
+    pub size: [f64; 2],
+    /// Deviation of ln(size) by the image, by a thumbnail, and by the
+    /// dimensions, on scenes the numbers were not fitted on. The first holds 8
+    /// images in 10. The others' are the root mean square, wider: some images
+    /// are far off, and they decide how far a total is.
+    pub doubt: [f64; 3],
 }
 
 /// Numbers for every output at [`Model::qualities`]; between two of those,
@@ -170,20 +180,8 @@ pub struct Node {
 #[derive(Clone, Copy, Debug)]
 pub struct Model<'a> {
     pub qualities: &'a [u8],
-    /// For lossy outputs, then for lossless ones: these keep the noise that
-    /// the others drop, so they put images in another order.
-    pub weights: &'a [Weight; 2],
     /// `nodes[output][quality]`, outputs as in [`Output::ALL`].
     pub nodes: &'a [&'a [Node]],
-}
-
-/// How heavy an image is by its facts.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Weight {
-    /// Base and slope for each [`SourceFacts::row`].
-    pub formats: [[f64; 2]; 5],
-    /// Slope of ln(megapixels).
-    pub size: f64,
 }
 
 /// ln(size) and its deviation.
@@ -192,58 +190,42 @@ type Guess = (f64, f64);
 impl Model<'static> {
     pub const SHIPPED: Model<'static> = Model {
         qualities: &table::QUALITIES,
-        weights: &table::WEIGHTS,
         nodes: &table::NODES,
     };
 }
 
 impl Model<'_> {
-    pub fn from_content(
-        &self,
-        content: &Content,
-        facts: &SourceFacts,
-        to: Output,
-        quality: u8,
-    ) -> Estimate {
-        let (size, doubt) = self.guess(Some(content), facts, to, quality);
-        Estimate::around(size.exp(), doubt)
+    /// The size of an image by what was seen of it, or `None` for nothing.
+    pub fn estimate(&self, look: Option<&Look>, size: &Size, to: Output, quality: u8) -> Estimate {
+        let (bytes, doubt) = self.guess(look, size, to, quality);
+        Estimate::around(bytes.exp(), doubt)
     }
 
-    pub fn from_facts(&self, facts: &SourceFacts, to: Output, quality: u8) -> Estimate {
-        let (size, doubt) = self.guess(None, facts, to, quality);
-        Estimate::around(size.exp(), doubt)
-    }
-
-    pub(super) fn guess(
-        &self,
-        content: Option<&Content>,
-        facts: &SourceFacts,
-        to: Output,
-        quality: u8,
-    ) -> Guess {
+    pub(super) fn guess(&self, look: Option<&Look>, size: &Size, to: Output, quality: u8) -> Guess {
         let nodes = self.nodes[to as usize];
-        let at = |node: &Node| match content {
-            Some(c) => (
-                (dot(&node.weights, &features(c, facts, to, node.step)).exp()
-                    + node.see * alpha(c))
-                .ln(),
-                node.doubt[0],
-            ),
+        let at = |node: &Node| match look {
+            Some(look) => {
+                let kind = (look.scale < 1.0) as usize;
+                let by = &node.looks[kind];
+                let bits = dot(&by.weights, &features(look, size, to, by.step)).exp()
+                    + by.see * alpha(&look.content);
+                (bits.ln(), node.doubt[kind])
+            }
             None => (
-                node.facts[0] + node.facts[1] * self.weight(facts, to),
-                node.doubt[1],
+                node.size[0] + node.size[1] * size.megapixels().ln(),
+                node.doubt[2],
             ),
         };
         // No higher quality is smaller, though each has numbers of its own:
         // one counts for at least as much as those below it.
         let mut least = f64::NEG_INFINITY;
         let mut next = |i: usize| {
-            let (size, doubt) = at(&nodes[i]);
-            least = least.max(size);
+            let (bits, doubt) = at(&nodes[i]);
+            least = least.max(bits);
             (least, doubt)
         };
         let above = self.qualities.partition_point(|&q| q < quality);
-        let (size, doubt) = if above == 0 || to.lossless() {
+        let (bits, doubt) = if above == 0 || to.lossless() {
             next(0)
         } else {
             let a = (0..above).map(&mut next).last().expect("above 0");
@@ -256,15 +238,7 @@ impl Model<'_> {
                 (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
             }
         };
-        (size + (facts.pixels() / 8.0).ln(), doubt)
-    }
-
-    /// How heavy the facts say an image is.
-    pub fn weight(&self, facts: &SourceFacts, to: Output) -> f64 {
-        let weight = &self.weights[to.lossless() as usize];
-        let [base, slope] = weight.formats[facts.row()];
-        let [bits, size] = facts.logs();
-        base + slope * bits + weight.size * size
+        (bits + (size.pixels() / 8.0).ln(), doubt)
     }
 }
 
@@ -272,9 +246,11 @@ fn dot(a: &[f64; INPUTS], b: &[f64; INPUTS]) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
-/// What [`Node::weights`] weigh, at a step of 2^`step` if `to` has one.
-pub fn features(content: &Content, facts: &SourceFacts, to: Output, step: f64) -> [f64; INPUTS] {
-    let megapixels = facts.logs()[1];
+/// What [`Reading::weights`] weigh, at a step of 2^`step` if `to` has one.
+pub fn features(look: &Look, size: &Size, to: Output, step: f64) -> [f64; INPUTS] {
+    let content = &look.content;
+    let megapixels = size.megapixels().ln();
+    let scale = look.scale.ln();
     if to.lossless() {
         let error = content.exact.error[(to == Output::WebpLossless) as usize];
         return [
@@ -285,6 +261,7 @@ pub fn features(content: &Content, facts: &SourceFacts, to: Output, step: f64) -
             0.0,
             0.0,
             0.0,
+            scale,
         ];
     }
     // Colour is half as many coefficients as brightness, and codecs give it
@@ -305,10 +282,11 @@ pub fn features(content: &Content, facts: &SourceFacts, to: Output, step: f64) -
         // The noise between neighbouring pixels, which HEIC pays for the most.
         (content.exact.error[0] as f64 + 0.01).ln(),
         (1.0 - none as f64 + 0.02).ln(),
+        scale,
     ]
 }
 
-/// What [`Node::see`] weighs: 0 for an opaque image.
+/// What [`Reading::see`] weighs: 0 for an opaque image.
 pub fn alpha(content: &Content) -> f64 {
     rate(&content.alpha.coefficients, -1.0)
 }
@@ -336,12 +314,13 @@ mod tests {
     fn the_table_is_of_the_encoders_that_ship() {
         for file in PHOTOS {
             let image = codec::decode(file, None).unwrap();
-            let content = Content::of_pixels(&image, 1.0).unwrap();
-            let facts = SourceFacts {
+            let look = Look {
+                content: Content::of_pixels(&image, 1.0).unwrap(),
+                scale: 1.0,
+            };
+            let size = Size {
                 width: image.width,
                 height: image.height,
-                bytes: file.len() as u64,
-                format: crate::engine::format::detect(file),
             };
             let avif = |depth| {
                 move |quality| Target::Avif {
@@ -361,7 +340,7 @@ mod tests {
             for (to, target) in targets {
                 for quality in [50, 80, 95] {
                     let real = codec::encode(&image, target(quality)).unwrap().len();
-                    let e = Model::SHIPPED.from_content(&content, &facts, to, quality);
+                    let e = Model::SHIPPED.estimate(Some(&look), &size, to, quality);
                     let off = e.expected as f64 / real as f64;
                     eprintln!("{to:?} {quality} {off:.2}");
                     assert!((0.7..1.4).contains(&off), "{to:?} at {quality}: {off:.2}");
@@ -373,23 +352,23 @@ mod tests {
     #[test]
     fn a_higher_quality_is_never_smaller() {
         let image = codec::decode(PHOTOS[0], None).unwrap();
-        let content = Content::of_pixels(&image, 1.0).unwrap();
-        let facts = SourceFacts {
+        let size = Size {
             width: 403,
             height: 302,
-            bytes: 150_000,
-            format: ImageFormat::Png,
         };
+        let look = |scale| Look {
+            content: Content::of_pixels(&image, 1.0).unwrap(),
+            scale,
+        };
+        let looks = [None, Some(look(1.0)), Some(look(0.3))];
         for to in Output::ALL {
-            let mut last = [0, 0];
+            let mut last = [0; 3];
             for q in 1..=100 {
-                let now = [
-                    Model::SHIPPED
-                        .from_content(&content, &facts, to, q)
-                        .expected,
-                    Model::SHIPPED.from_facts(&facts, to, q).expected,
-                ];
-                assert!(now[0] >= last[0] && now[1] >= last[1], "{to:?} at {q}");
+                let now = [0, 1, 2].map(|i| {
+                    let e = Model::SHIPPED.estimate(looks[i].as_ref(), &size, to, q);
+                    e.expected
+                });
+                assert!((0..3).all(|i| now[i] >= last[i]), "{to:?} at {q}");
                 last = now;
             }
         }

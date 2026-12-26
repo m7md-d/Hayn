@@ -7,7 +7,7 @@ import 'package:hayn/src/rust/engine/estimate/model.dart';
 import 'package:hayn/src/rust/frb_generated.dart';
 
 /// DarkLib's size estimator for tests without the library: a photo is 1000
-/// bytes by its index row and 400 once looked at, whatever the output.
+/// bytes by its dimensions and 400 once looked at, whatever the output.
 class FakeSizeBatch extends Fake implements SizeBatch {
   FakeSizeBatch(this.images);
   final List<SizeSource> images;
@@ -33,6 +33,15 @@ class FakeSizeBatch extends Fake implements SizeBatch {
   Future<void> lookFile({required int index, required List<int> bytes}) async {
     if (bytes.length < 10) throw 'not an image';
     looked[index] = 'file';
+  }
+
+  @override
+  Future<void> lookThumbnail({
+    required int index,
+    required List<int> bytes,
+  }) async {
+    if (bytes.length < 10) throw 'not an image';
+    looked[index] = 'thumbnail';
   }
 
   @override

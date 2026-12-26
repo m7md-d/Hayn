@@ -3,48 +3,68 @@
 use crate::corpus::{self, Item, MANIFEST};
 use crate::score::{median, Truth, PREDICTIONS};
 use crate::{each, fit, Res, BETWEEN, NODES, QUALITIES, TARGETS};
-use darklib::engine::estimate::model::{features, Model, Output, SourceFacts, INPUTS};
-use darklib::engine::estimate::{Batch, Content};
-use darklib::engine::format::ImageFormat;
+use darklib::engine::estimate::model::{features, Model, Output, INPUTS};
+use darklib::engine::estimate::{Batch, Content, Look, Size};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
+
+/// Long sides of the thumbnails a model learns from: a gallery gives what it
+/// has. The first is the app's own.
+const THUMBNAILS: [u32; 3] = [360, 180, 720];
+
+/// A look, and what the lossy outputs weigh of it at each step: the fit asks
+/// for that often.
+pub struct Seen {
+    pub look: Look,
+    features: Vec<[f64; INPUTS]>,
+}
+
+impl Seen {
+    fn new(look: Look, size: &Size) -> Seen {
+        Seen {
+            features: fit::features_at(&look, size),
+            look,
+        }
+    }
+
+    pub fn features(&self, size: &Size, to: Output, step: f64) -> [f64; INPUTS] {
+        if to.lossless() {
+            return features(&self.look, size, to, step);
+        }
+        self.features[fit::step_index(step)]
+    }
+}
 
 /// An image, what a model may know of it, and its real sizes.
 pub struct Sample {
     pub item: Item,
-    pub facts: SourceFacts,
-    pub content: Content,
+    pub size: Size,
+    pub whole: Seen,
+    /// None for an image no larger than they are.
+    pub thumbnails: Vec<Seen>,
     /// `sizes[output][&quality]`, outputs as in [`Output::ALL`].
     pub sizes: Vec<HashMap<u8, f64>>,
-    features: Vec<[f64; INPUTS]>,
 }
 
 impl Sample {
     pub fn pixels(&self) -> f64 {
         self.item.width as f64 * self.item.height as f64
     }
-    /// The lossy ones are worked out once: the fit asks for them often.
-    pub fn features(&self, to: Output, step: f64) -> [f64; INPUTS] {
-        if to.lossless() {
-            return features(&self.content, &self.facts, to, step);
-        }
-        self.features[fit::step_index(step)]
+
+    /// What the app sees in the gallery's thumbnail.
+    fn glance(&self) -> &Look {
+        &self.thumbnails.first().unwrap_or(&self.whole).look
     }
 }
 
-pub fn facts(item: &Item) -> SourceFacts {
-    SourceFacts {
-        width: item.width,
-        height: item.height,
-        bytes: item.bytes,
-        format: match item.format.as_str() {
-            "jpg" => ImageFormat::Jpeg,
-            "heic" => ImageFormat::Heic,
-            "webp" => ImageFormat::Webp,
-            "avif" => ImageFormat::Avif,
-            _ => ImageFormat::Png,
-        },
+/// Of `item` with a long side of `edge`, as a gallery makes them.
+fn thumbnail(dir: &Path, item: &Item, edge: u32) -> Res<Vec<u8>> {
+    let to = dir.join(format!("thumbnails/{edge}/{}.jpg", item.id));
+    if !to.exists() {
+        std::fs::create_dir_all(to.parent().ok_or("no folder")?)?;
+        crate::sips(&item.readable(dir), "jpeg", Some(90), Some(edge), &to)?;
     }
+    Ok(std::fs::read(to)?)
 }
 
 fn target(to: Output) -> &'static str {
@@ -55,7 +75,20 @@ pub fn samples(dir: &str) -> Res<Vec<Sample>> {
     let items = corpus::read(Path::new(MANIFEST))?;
     let truth = Truth::read()?;
     each(&items, |item| {
-        let content = Content::of_file(&std::fs::read(item.readable(Path::new(dir)))?, 1.0)?;
+        let dir = Path::new(dir);
+        let size = Size {
+            width: item.width,
+            height: item.height,
+        };
+        let content = Content::of_file(&std::fs::read(item.readable(dir))?, 1.0)?;
+        let thumbnails = THUMBNAILS
+            .into_iter()
+            .filter(|edge| *edge < item.width.max(item.height))
+            .map(|edge| {
+                let look = Look::of_thumbnail(&thumbnail(dir, item, edge)?, &size)?;
+                Ok(Seen::new(look, &size))
+            })
+            .collect::<Res<_>>()?;
         let sizes = Output::ALL
             .iter()
             .map(|&to| {
@@ -66,12 +99,17 @@ pub fn samples(dir: &str) -> Res<Vec<Sample>> {
                     .collect()
             })
             .collect();
-        let facts = facts(item);
         Ok(Sample {
             item: item.clone(),
-            features: fit::features_at(&content, &facts),
-            facts,
-            content,
+            whole: Seen::new(
+                Look {
+                    content,
+                    scale: 1.0,
+                },
+                &size,
+            ),
+            size,
+            thumbnails,
             sizes,
         })
     })
@@ -91,7 +129,8 @@ type Say<'a> = &'a dyn Fn(&Sample, Output, u8) -> f64;
 /// - `new`: each scene of the `new` images as `cv`, and
 ///   `fresh`: these images, which came after the model was made, by a fit
 ///   on all that was there before but `locked`;
-/// - `batch`, for `batch-N`: totals after looking at N images, by a fit on the
+/// - `batch`, for `batch-N`: totals after looking at N images, or for
+///   `thumbnails-N` at N thumbnails, by a fit on the
 ///   study set alone, since a batch has images of every dev scene; the
 ///   `distinct` ones by a fit on the other half of the scenes, and those of
 ///   `new` as `fresh`.
@@ -109,8 +148,10 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
     study.extend(&new);
     let mut rows = String::from(PREDICTIONS);
     rows.push('\n');
-    if let Some(count) = name.strip_prefix("batch-") {
-        let count = count.parse()?;
+    let looks = name.strip_prefix("batch-").map(|n| (n, false));
+    let looks = looks.or(name.strip_prefix("thumbnails-").map(|n| (n, true)));
+    if let Some((count, small)) = looks {
+        let count = (count.parse()?, small);
         rows += &batches(&samples, &study, "dev", count)?;
         for half in 0..2 {
             let other: Vec<&Sample> = dev
@@ -152,10 +193,14 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
                 }
                 write(&|s, to, q| middle[&(to as usize, q)] * s.pixels());
             }
-            "facts" => write(&|s, to, q| model.from_facts(&s.facts, to, q).expected as f64),
-            "content" => {
-                write(&|s, to, q| model.from_content(&s.content, &s.facts, to, q).expected as f64)
-            }
+            "size" | "thumbnail" | "content" => write(&|s, to, q| {
+                let look = match name {
+                    "size" => None,
+                    "thumbnail" => Some(s.glance()),
+                    _ => Some(&s.whole.look),
+                };
+                model.estimate(look, &s.size, to, q).expected as f64
+            }),
             _ => return Err(format!("no model {name}").into()),
         }
         Ok(())
@@ -204,7 +249,7 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
 
 /// Totals of the simulated batches through [`Batch`] itself, and how often
 /// its range held the real one.
-fn batches(samples: &[Sample], taught: &[&Sample], set: &str, looks: usize) -> Res<String> {
+fn batches(samples: &[Sample], taught: &[&Sample], set: &str, looks: (usize, bool)) -> Res<String> {
     let numbers = fit::fit_with_doubt(taught);
     let mut nodes = Vec::new();
     let model = numbers.model(&mut nodes);
@@ -216,9 +261,15 @@ fn batches(samples: &[Sample], taught: &[&Sample], set: &str, looks: usize) -> R
         .filter(|b| b.set == set)
     {
         let images: Vec<&Sample> = b.items.iter().map(|i| by[i.as_str()]).collect();
-        let mut batch = Batch::new(model as Model, images.iter().map(|s| s.facts).collect());
-        for at in batch.order(looks) {
-            batch.look(at, images[at].content.clone());
+        let mut batch = Batch::new(model as Model, images.iter().map(|s| s.size).collect());
+        for at in batch.order(looks.0) {
+            let image = images[at];
+            let look = if looks.1 {
+                image.glance()
+            } else {
+                &image.whole.look
+            };
+            batch.look(at, look.clone());
         }
         for to in Output::ALL {
             for q in QUALITIES {
