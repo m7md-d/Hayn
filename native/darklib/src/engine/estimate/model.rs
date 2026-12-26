@@ -8,24 +8,27 @@
 //!
 //! ```text
 //! ln(bits per pixel) = w0 + w1·ln(rate(s) + 0.03) + w2·ln(spread(s) + 0.05) + w3·ln(megapixels)
-//!                    + w4·ln(rate(s/2) + 0.03) + w5·ln(error + 0.01)
+//!                    + w4·ln(rate(s/2) + 0.03) + w5·ln(error + 0.01) + w6·ln(some + 0.02)
 //! ```
 //!
-//! `rate(s/2)` tells how much lies just under the step, and `error`, of the
-//! pixels' [`Exact`], fine noise from detail of the same energy.
+//! `rate(s/2)` tells how much lies just under the step, `error`, of the
+//! pixels' [`Exact`], fine noise from detail of the same energy, and `some`,
+//! the share of coefficients that are not next to nothing, a page with a few
+//! sharp marks from a picture with a little detail everywhere.
 //!
 //! The two constants stand for what a codec writes for an empty block. Each
 //! output and quality has its own `s` and `w`, fitted on real encodes.
 //!
-//! Lossless outputs are asked the [`Exact`] alone and no
-//! coefficients: `ln(error + 0.01)` and `ln(changed + 0.005)`.
+//! Lossless outputs are asked the [`Exact`] alone: `ln(error + 0.01)` and
+//! `ln(changed + 0.005)`.
 //!
 //! Alpha adds `see·rate` of its own plane: encoders write it at a quality of
 //! its own, near lossless, whatever the image's.
 //!
 //! **From its facts.** Encoders agree on which images are heavy, so one number
-//! says how heavy an image is; the lossless ones have another. A file's own bits per pixel tell it, read
-//! according to its format (a PNG's bytes mean something else than a HEIC's):
+//! says how heavy an image is; the lossless ones have another. A file's own
+//! bits per pixel tell it, read according to its format (a PNG's bytes mean
+//! something else than a HEIC's):
 //!
 //! ```text
 //! weight = base(format) + slope(format)·ln(source bits per pixel) + size·ln(megapixels)
@@ -135,8 +138,11 @@ impl Estimate {
     }
 }
 
+/// Bins of the coefficients under half a level: no detail at all.
+const NOTHING: usize = 14;
+
 /// What [`features`] says of an image.
-pub const INPUTS: usize = 6;
+pub const INPUTS: usize = 7;
 
 /// The numbers of one output at one quality.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -222,16 +228,27 @@ impl Model<'_> {
                 node.doubt[1],
             ),
         };
+        // No higher quality is smaller, though each has numbers of its own:
+        // one counts for at least as much as those below it.
+        let mut least = f64::NEG_INFINITY;
+        let mut next = |i: usize| {
+            let (size, doubt) = at(&nodes[i]);
+            least = least.max(size);
+            (least, doubt)
+        };
         let above = self.qualities.partition_point(|&q| q < quality);
         let (size, doubt) = if above == 0 || to.lossless() {
-            at(&nodes[0])
-        } else if above == self.qualities.len() {
-            at(&nodes[above - 1])
+            next(0)
         } else {
-            let [from, until] = [above - 1, above].map(|i| self.qualities[i] as f64);
-            let t = (quality as f64 - from) / (until - from);
-            let (a, b) = (at(&nodes[above - 1]), at(&nodes[above]));
-            (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+            let a = (0..above).map(&mut next).last().expect("above 0");
+            if above == self.qualities.len() {
+                a
+            } else {
+                let b = next(above);
+                let [from, until] = [above - 1, above].map(|i| self.qualities[i] as f64);
+                let t = (quality as f64 - from) / (until - from);
+                (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+            }
         };
         (size + (facts.pixels() / 8.0).ln(), doubt)
     }
@@ -261,6 +278,7 @@ pub fn features(content: &Content, facts: &SourceFacts, to: Output, step: f64) -
             megapixels,
             0.0,
             0.0,
+            0.0,
         ];
     }
     // Colour is half as many coefficients as brightness, and codecs give it
@@ -269,6 +287,7 @@ pub fn features(content: &Content, facts: &SourceFacts, to: Output, step: f64) -
         rate(luma, step) + 0.5 * rate(colour, step + 0.4)
     };
     let (luma, colour) = (&content.luma, &content.colour);
+    let none: f32 = luma.coefficients[..NOTHING].iter().sum();
     [
         1.0,
         (both(&luma.coefficients, &colour.coefficients, step) + 0.03).ln(),
@@ -279,6 +298,7 @@ pub fn features(content: &Content, facts: &SourceFacts, to: Output, step: f64) -
         (both(&luma.coefficients, &colour.coefficients, step - 1.0) + 0.03).ln(),
         // The noise between neighbouring pixels, which HEIC pays for the most.
         (content.exact.error[0] as f64 + 0.01).ln(),
+        (1.0 - none as f64 + 0.02).ln(),
     ]
 }
 
