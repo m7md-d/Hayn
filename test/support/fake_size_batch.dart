@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/src/rust/engine/inspect.dart';
 import 'package:hayn/src/rust/api/size.dart';
 import 'package:hayn/src/rust/engine/estimate/model.dart';
 import 'package:hayn/src/rust/frb_generated.dart';
@@ -11,6 +12,7 @@ class FakeSizeBatch extends Fake implements SizeBatch {
   FakeSizeBatch(this.images);
   final List<SizeSource> images;
   final looked = <int, String>{};
+  (int, int)? pixels;
   List<Output?> outputs = [];
   bool _disposed = false;
 
@@ -42,6 +44,7 @@ class FakeSizeBatch extends Fake implements SizeBatch {
   }) async {
     expect(rgba, hasLength(width * height * 4));
     looked[index] = 'pixels';
+    pixels = (width, height);
   }
 
   @override
@@ -77,4 +80,14 @@ class FakeSizeApi extends Fake implements DarkLibApi {
     batches.add(FakeSizeBatch(images));
     return batches.last;
   }
+
+  /// Of any image: stored upright.
+  @override
+  Future<Facts> crateApiInspectInspectImage({required List<int> bytes}) async =>
+      _Upright();
+}
+
+class _Upright extends Fake implements Facts {
+  @override
+  int get orientation => 1;
 }

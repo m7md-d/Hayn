@@ -14,6 +14,7 @@ import 'package:hayn/core/isolates/heavy_work.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/features/image_ops/data/compress_estimate_controller.dart';
+import 'package:hayn/features/image_ops/data/region_image.dart';
 import 'package:hayn/features/image_ops/domain/compress_estimator.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:hayn/src/rust/engine/estimate/model.dart';
@@ -51,11 +52,12 @@ void main() {
     Future<void> Function(WidgetRef ref, List<String> read) body, {
     Set<String> away = const {},
     Set<String> broken = const {},
+    int height = 30,
   }) async {
     final dir = Directory.systemTemp.createTempSync('hayn_estimate');
     addTearDown(() => dir.deleteSync(recursive: true));
     final whole = File('${dir.path}/whole.png')
-      ..writeAsBytesSync(img.encodePng(img.Image(width: 40, height: 30)));
+      ..writeAsBytesSync(img.encodePng(img.Image(width: 40, height: height)));
     final bad = File('${dir.path}/bad.png')..writeAsBytesSync([1, 2, 3]);
     final read = <String>[];
     messenger.setMockMethodCallHandler(photos, (call) async {
@@ -256,12 +258,29 @@ void main() {
     skip: !Platform.isMacOS,
   );
 
-  testWidgets('a HEIC is looked at by the pixels of iOS, and not on Android', (
-    tester,
-  ) async {
-    for (final (platform, looked) in [
-      (TargetPlatform.iOS, {0: 'pixels'}),
-      (TargetPlatform.android, <int, String>{}),
+  testWidgets('a HEIC is looked at by bands of its pixels', (tester) async {
+    final asked = <Int32List>[];
+    messenger.setMockMethodCallHandler(RegionImage.channel, (call) async {
+      if (call.method == 'open') return {'id': 1, 'width': 300, 'height': 2000};
+      if (call.method != 'tiles') return null;
+      final [l, t, r, b] = (call.arguments as Map)['rect'] as Int32List;
+      asked.add(Int32List.fromList([l, t, r, b]));
+      final (w, h) = (r - l, b - t);
+      return [
+        {'width': w, 'height': h, 'pixels': Uint8List(w * h * 4)},
+      ];
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(RegionImage.channel, null),
+    );
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    final dir = Directory.systemTemp.createTempSync('hayn_estimate');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    messenger.setMockMethodCallHandler(paths, (_) async => dir.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+    for (final (platform, size) in [
+      (TargetPlatform.iOS, (40, 1024)), // of 40×3000
+      (TargetPlatform.android, (300, 1024)), // of 300×2000
     ]) {
       debugDefaultTargetPlatformOverride = platform;
       await library(tester, [('a', 'image/heic', 5000)], (ref, _) async {
@@ -276,15 +295,17 @@ void main() {
           quality: 80,
         );
         await done.future;
-        expect(api.batches.last.looked, looked);
+        expect(api.batches.last.looked, {0: 'pixels'});
+        expect(api.batches.last.pixels, size);
         estimator.close();
-      });
+      }, height: 3000);
     }
     debugDefaultTargetPlatformOverride = null;
+    expect(asked, hasLength(8));
+    expect(asked.first, [0, 0, 300, 128]);
+    expect(asked.last, [0, 1792, 300, 1920]);
   });
 
-  // AUD-56: a GIF was read as one photo of its frame size: 4.7 MB of them were
-  // promised as 4.7 KB. AUD-57: a moving WebP or AVIF counts at its own size.
   testWidgets('the photo on screen counts at its real size, and moving images '
       'apart from photos', (tester) async {
     const gif = 4 << 20;

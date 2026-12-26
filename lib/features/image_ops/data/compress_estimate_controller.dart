@@ -18,6 +18,7 @@ import '../../settings/providers/preferences_providers.dart';
 import '../domain/compress_estimator.dart';
 import '../domain/image_format_policy.dart';
 import 'current_asset_bytes.dart';
+import 'region_image.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CompressEstimateController — the size and time of compressing a selection of
@@ -260,9 +261,6 @@ class CompressEstimateController {
     final photo = batch.photos[index];
     if (_moving.contains(photo.id)) return;
     final heic = photo.family == SourceFamily.heif;
-    // shortcut: Flutter misreads Android's HEIC (IMG-13), and the bridge's
-    // full-size PNG takes seconds; read it by regions if such photos matter.
-    if (heic && defaultTargetPlatform == TargetPlatform.android) return;
     final pixels = ImageFormatPolicy.plannedPixels(photo.width, photo.height);
     try {
       await HeavyWork.instance.run(
@@ -281,7 +279,9 @@ class CompressEstimateController {
           }
           final bytes = await CurrentAssetBytes.tryRead(entity);
           if (bytes == null || batch.closed) return;
-          if (heic) {
+          if (heic && defaultTargetPlatform == TargetPlatform.android) {
+            await _lookAtRegions(batch, index, bytes);
+          } else if (heic) {
             await _lookAtPixels(batch, index, bytes);
           } else {
             await batch.sizes.lookFile(index: index, bytes: bytes);
@@ -303,6 +303,56 @@ class CompressEstimateController {
   }
 
   /// HEIC is the platform's to decode.
+  /// Android's HEIC: Flutter misreads some (IMG-13), and the bridge's
+  /// full-size PNG takes seconds. Eight bands, one below the other, are within
+  /// 3% of the whole for half the photos (EXP-037).
+  static Future<void> _lookAtRegions(
+    _Batch batch,
+    int index,
+    Uint8List bytes,
+  ) async {
+    const bands = 8, deep = 128;
+    final region = await RegionImage.open(bytes);
+    if (region == null) return; // recorded
+    try {
+      final height = math.min(deep, region.height);
+      final all = region.height ~/ height;
+      final count = math.min(bands, all);
+      final rgba = BytesBuilder(copy: false);
+      for (var i = 0; i < count; i++) {
+        if (batch.closed) return;
+        final top = (2 * i + 1) * all ~/ (2 * count) * height;
+        final band = await region.tile(
+          ui.Rect.fromLTWH(
+            0,
+            top.toDouble(),
+            region.width.toDouble(),
+            height.toDouble(),
+          ),
+          1,
+        );
+        try {
+          final pixels = await band?.toByteData(
+            format: ui.ImageByteFormat.rawStraightRgba,
+          );
+          if (pixels == null) return;
+          rgba.add(pixels.buffer.asUint8List());
+        } finally {
+          band?.dispose();
+        }
+      }
+      if (batch.closed) return;
+      await batch.sizes.lookPixels(
+        index: index,
+        width: region.width,
+        height: height * count,
+        rgba: rgba.takeBytes(),
+      );
+    } finally {
+      await region.close();
+    }
+  }
+
   static Future<void> _lookAtPixels(
     _Batch batch,
     int index,
@@ -317,11 +367,24 @@ class CompressEstimateController {
         format: ui.ImageByteFormat.rawStraightRgba,
       );
       if (pixels == null || batch.closed) return;
+      // The call copies the pixels on the UI thread: 48 MB of a 12-megapixel
+      // photo cost a frame. Bands of it say as much (EXP-037).
+      const bands = 32, deep = 32;
+      final whole = pixels.buffer.asUint8List();
+      final row = image.width * 4;
+      final all = image.height ~/ deep;
+      final part = BytesBuilder(copy: false);
+      if (all > bands) {
+        for (var i = 0; i < bands; i++) {
+          final from = (2 * i + 1) * all ~/ (2 * bands) * deep * row;
+          part.add(Uint8List.sublistView(whole, from, from + deep * row));
+        }
+      }
       await batch.sizes.lookPixels(
         index: index,
         width: image.width,
-        height: image.height,
-        rgba: pixels.buffer.asUint8List(),
+        height: all > bands ? bands * deep : image.height,
+        rgba: all > bands ? part.takeBytes() : whole,
       );
     } finally {
       image?.dispose();

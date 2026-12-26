@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -21,7 +20,7 @@ import 'package:photo_manager/photo_manager.dart';
 
 // IMG-89: the size of a selection before and after the app looks at it, on the
 // device's own gallery and decoders, held to real encodes. A HEIC is read by
-// the platform on iOS, which no host test covers. It adds photos of its own to
+// the platform, which no host test covers. It adds photos of its own to
 // the gallery: for a simulator or an emulator.
 
 /// A picture with soft and busy parts, and some noise.
@@ -69,10 +68,7 @@ void main() {
             keepMetadata: false,
           )).bytes.length;
 
-      for (final source in [
-        DefaultFormat.jpeg,
-        if (Platform.isIOS) DefaultFormat.heic,
-      ]) {
+      for (final source in [DefaultFormat.jpeg, DefaultFormat.heic]) {
         final ids = <String>[];
         final files = <Uint8List>[];
         for (var i = 0; i < 4; i++) {
