@@ -10,6 +10,7 @@ import 'api/inspect.dart';
 import 'api/metadata.dart';
 import 'api/region.dart';
 import 'api/simple.dart';
+import 'api/size.dart';
 import 'api/upscale.dart';
 import 'api/verify.dart';
 import 'api/video.dart';
@@ -19,6 +20,7 @@ import 'dart:ffi' as ffi;
 import 'engine/codec.dart';
 import 'engine/codec/heif_alpha.dart';
 import 'engine/codec/heif_hlg.dart';
+import 'engine/estimate/model.dart';
 import 'engine/format.dart';
 import 'engine/inspect.dart';
 import 'engine/metadata.dart';
@@ -42,6 +44,10 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   get rust_arc_decrement_strong_count_RegionReaderPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReaderPtr;
 
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_SizeBatchPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatchPtr;
+
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
@@ -58,6 +64,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  SizeBatch
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    dynamic raw,
+  );
+
+  @protected
   ImageUpscaleJob
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     dynamic raw,
@@ -70,6 +82,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  SizeBatch
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    dynamic raw,
+  );
+
+  @protected
   ImageUpscaleJob
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     dynamic raw,
@@ -78,6 +96,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   @protected
   RegionReader
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader(
+    dynamic raw,
+  );
+
+  @protected
+  SizeBatch
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
     dynamic raw,
   );
 
@@ -108,6 +132,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   ProfileSpace dco_decode_box_autoadd_profile_space(dynamic raw);
+
+  @protected
+  SizeEstimate dco_decode_box_autoadd_size_estimate(dynamic raw);
 
   @protected
   VideoCompressRegion dco_decode_box_autoadd_video_compress_region(dynamic raw);
@@ -190,6 +217,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   List<RegionTile> dco_decode_list_region_tile(dynamic raw);
 
   @protected
+  List<SizeSource> dco_decode_list_size_source(dynamic raw);
+
+  @protected
   List<VideoCodec> dco_decode_list_video_codec(dynamic raw);
 
   @protected
@@ -211,6 +241,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   ProfileSpace? dco_decode_opt_box_autoadd_profile_space(dynamic raw);
 
   @protected
+  SizeEstimate? dco_decode_opt_box_autoadd_size_estimate(dynamic raw);
+
+  @protected
   VideoCompressRegion? dco_decode_opt_box_autoadd_video_compress_region(
     dynamic raw,
   );
@@ -222,6 +255,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  Output dco_decode_output(dynamic raw);
+
+  @protected
   Presence dco_decode_presence(dynamic raw);
 
   @protected
@@ -229,6 +265,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   RegionTile dco_decode_region_tile(dynamic raw);
+
+  @protected
+  SizeEstimate dco_decode_size_estimate(dynamic raw);
+
+  @protected
+  SizeSource dco_decode_size_source(dynamic raw);
 
   @protected
   Transcoded dco_decode_transcoded(dynamic raw);
@@ -303,6 +345,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  SizeBatch
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ImageUpscaleJob
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     SseDeserializer deserializer,
@@ -315,6 +363,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  SizeBatch
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ImageUpscaleJob
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     SseDeserializer deserializer,
@@ -323,6 +377,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   @protected
   RegionReader
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SizeBatch
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
     SseDeserializer deserializer,
   );
 
@@ -357,6 +417,11 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   ProfileSpace sse_decode_box_autoadd_profile_space(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SizeEstimate sse_decode_box_autoadd_size_estimate(
     SseDeserializer deserializer,
   );
 
@@ -445,6 +510,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   List<RegionTile> sse_decode_list_region_tile(SseDeserializer deserializer);
 
   @protected
+  List<SizeSource> sse_decode_list_size_source(SseDeserializer deserializer);
+
+  @protected
   List<VideoCodec> sse_decode_list_video_codec(SseDeserializer deserializer);
 
   @protected
@@ -470,6 +538,11 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  SizeEstimate? sse_decode_opt_box_autoadd_size_estimate(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   VideoCompressRegion? sse_decode_opt_box_autoadd_video_compress_region(
     SseDeserializer deserializer,
   );
@@ -481,6 +554,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  Output sse_decode_output(SseDeserializer deserializer);
+
+  @protected
   Presence sse_decode_presence(SseDeserializer deserializer);
 
   @protected
@@ -488,6 +564,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   RegionTile sse_decode_region_tile(SseDeserializer deserializer);
+
+  @protected
+  SizeEstimate sse_decode_size_estimate(SseDeserializer deserializer);
+
+  @protected
+  SizeSource sse_decode_size_source(SseDeserializer deserializer);
 
   @protected
   Transcoded sse_decode_transcoded(SseDeserializer deserializer);
@@ -578,6 +660,13 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    SizeBatch self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     ImageUpscaleJob self,
     SseSerializer serializer,
@@ -592,6 +681,13 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    SizeBatch self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     ImageUpscaleJob self,
     SseSerializer serializer,
@@ -601,6 +697,13 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader(
     RegionReader self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    SizeBatch self,
     SseSerializer serializer,
   );
 
@@ -640,6 +743,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   @protected
   void sse_encode_box_autoadd_profile_space(
     ProfileSpace self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_size_estimate(
+    SizeEstimate self,
     SseSerializer serializer,
   );
 
@@ -761,6 +870,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  void sse_encode_list_size_source(
+    List<SizeSource> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_video_codec(
     List<VideoCodec> self,
     SseSerializer serializer,
@@ -794,6 +909,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_size_estimate(
+    SizeEstimate? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_video_compress_region(
     VideoCompressRegion? self,
     SseSerializer serializer,
@@ -812,6 +933,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  void sse_encode_output(Output self, SseSerializer serializer);
+
+  @protected
   void sse_encode_presence(Presence self, SseSerializer serializer);
 
   @protected
@@ -819,6 +943,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   void sse_encode_region_tile(RegionTile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_size_estimate(SizeEstimate self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_size_source(SizeSource self, SseSerializer serializer);
 
   @protected
   void sse_encode_transcoded(Transcoded self, SseSerializer serializer);
@@ -976,5 +1106,39 @@ class DarkLibWire implements BaseWire {
       );
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReaderPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatchPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_hayn_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatchPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatchPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_hayn_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatchPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 }

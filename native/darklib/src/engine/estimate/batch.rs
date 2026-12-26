@@ -17,7 +17,7 @@
 //! together about a quarter, in variance, of what each is off alone.
 
 use super::content::Content;
-use super::model::{Estimate, Facts, Model, Output};
+use super::model::{Estimate, Model, Output, SourceFacts};
 
 /// How many images looked at weigh as much as knowing nothing: the variance of
 /// one image's error over the variance a whole library's errors share.
@@ -29,11 +29,11 @@ const HEAVY: (Output, u8) = (Output::Avif8, 80);
 
 pub struct Batch<'a> {
     model: Model<'a>,
-    images: Vec<(Facts, Option<Content>)>,
+    images: Vec<(SourceFacts, Option<Content>)>,
 }
 
 impl<'a> Batch<'a> {
-    pub fn new(model: Model<'a>, facts: Vec<Facts>) -> Self {
+    pub fn new(model: Model<'a>, facts: Vec<SourceFacts>) -> Self {
         Batch {
             model,
             images: facts.into_iter().map(|f| (f, None)).collect(),
@@ -46,6 +46,16 @@ impl<'a> Batch<'a> {
         if let Some(image) = self.images.get_mut(at) {
             image.1 = Some(content);
         }
+    }
+
+    /// The size of image `at` alone, by what it holds once looked at. `None`
+    /// past the last.
+    pub fn image(&self, at: usize, to: Output, quality: u8) -> Option<Estimate> {
+        let (facts, content) = self.images.get(at)?;
+        Some(match content {
+            Some(content) => self.model.from_content(content, facts, to, quality),
+            None => self.model.from_facts(facts, to, quality),
+        })
     }
 
     /// The first `count` images to look at.
@@ -139,9 +149,9 @@ mod tests {
     use crate::engine::codec::Decoded;
     use crate::engine::format::ImageFormat;
 
-    fn library() -> Vec<Facts> {
+    fn library() -> Vec<SourceFacts> {
         (0..200u32)
-            .map(|i| Facts {
+            .map(|i| SourceFacts {
                 width: 400 + i % 7 * 600,
                 height: 300 + i % 5 * 500,
                 bytes: 40_000 + (i as u64 * 7919) % 3_000_000,

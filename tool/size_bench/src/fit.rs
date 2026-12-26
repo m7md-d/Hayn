@@ -3,7 +3,7 @@
 
 use crate::model::Sample;
 use crate::{Res, NODES};
-use darklib::engine::estimate::model::{alpha, features, Facts, Model, Node, Output};
+use darklib::engine::estimate::model::{alpha, features, Model, Node, Output, SourceFacts};
 use darklib::engine::estimate::Content;
 use std::collections::BTreeSet;
 
@@ -300,7 +300,7 @@ pub fn calibrate(samples: &[Sample], out: &str) -> Res<()> {
     Ok(std::fs::write(out, text)?)
 }
 
-pub fn features_at(content: &Content, facts: &Facts) -> Vec<[f64; 4]> {
+pub fn features_at(content: &Content, facts: &SourceFacts) -> Vec<[f64; 4]> {
     // The step tells the lossy outputs apart, and the features do not.
     steps()
         .map(|step| features(content, facts, Output::Jpeg, step))

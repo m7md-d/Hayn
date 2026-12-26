@@ -29,4 +29,4 @@ mod table;
 
 pub use batch::Batch;
 pub use content::Content;
-pub use model::{Estimate, Facts, Model, Output};
+pub use model::{Estimate, Model, Output, SourceFacts};

@@ -58,19 +58,29 @@ cargo test --manifest-path ../../native/darklib/Cargo.toml --locked --lib estima
 
 ## الاستدعاء
 
-```rust
-let mut batch = Batch::new(Model::SHIPPED, facts); // من الفهرس، بلا فتح ملف
-batch.total(Output::Avif8, 80);                    // رقم فوري ونطاقه
-for at in batch.order(64) {                        // توقف متى شئت
-    batch.look(at, Content::of_file(&bytes(at), 1.0)?);
-    batch.total(Output::Avif8, 80);                // أدق بعد كل صورة
+من Dart ‏([size.dart](../../lib/src/rust/api/size.dart)، مولَّد):
+
+```dart
+final batch = SizeBatch(images: sources); // من الفهرس، بلا فتح ملف
+batch.total(output: Output.avif8, quality: 80); // رقم فوري ونطاقه
+for (final i in await batch.order(count: 64)) { // توقف متى شئت
+  await batch.lookFile(index: i, path: paths[i]);
+  batch.total(output: Output.avif8, quality: 80); // أدق بعد كل صورة
 }
+batch.dispose();
 ```
 
-- تغيير الصيغة أو الجودة لا يعيد قراءة شيء. تغيير الأبعاد يعيدها: مرّر المقاس الجديد في `Facts` والنسبة إلى `of_file`.
-- صورة واحدة: `Model::SHIPPED.from_content`.
-- `of_file` خارج خيط الواجهة. أربعة خيوط: 2 ms للصورة، والذروة نحو 120 MB على الماك.
-- HEIC لا تفكه DarkLib: أعطِ `of_pixels` بكسلات المنصة بمقاس الناتج. المصغّرة لا تصلح، تفاصيلها غير تفاصيل الأصل (EXP-010).
+ومن Rust: ‏`Batch` و`Model::SHIPPED.from_content` ‏([estimate](../../native/darklib/src/engine/estimate/mod.rs)).
+
+- صورة واحدة: دفعة من واحدة، أو `batch.image` لأي صورة في الدفعة.
+- تغيير الصيغة أو الجودة لا يعيد قراءة شيء. تغيير الأبعاد يحتاج دفعة جديدة بـ`scale` جديد.
+- `lookFile` تعمل خارج خيط الواجهة، وأربع معًا مناسبة. الذروة نحو 120 MB على الماك.
+- `lookFile` ترمي على ما لا تقرؤه DarkLib، وHEIC أوله: أعطِ `lookPixels` بكسلات المنصة بمقاس الأصل. المصغّرة لا تصلح، تفاصيلها غير تفاصيل الأصل (EXP-010). والتقدير يبقى كما كان.
+- الفحص على المكتبة الحقيقية، بعد `cargo build --release` في `native/darklib`:
+
+```bash
+flutter test --no-pub tool/size_bench/api_test.dart
+```
 
 ## ما لا يشمله الرقم
 

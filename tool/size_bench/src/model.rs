@@ -3,7 +3,7 @@
 use crate::corpus::{self, Item, MANIFEST};
 use crate::score::{median, Truth, PREDICTIONS};
 use crate::{each, fit, Res, BETWEEN, NODES, QUALITIES, TARGETS};
-use darklib::engine::estimate::model::{features, Facts, Model, Output};
+use darklib::engine::estimate::model::{features, Model, Output, SourceFacts};
 use darklib::engine::estimate::{Batch, Content};
 use darklib::engine::format::ImageFormat;
 use std::collections::{BTreeSet, HashMap};
@@ -12,7 +12,7 @@ use std::path::Path;
 /// An image, what a model may know of it, and its real sizes.
 pub struct Sample {
     pub item: Item,
-    pub facts: Facts,
+    pub facts: SourceFacts,
     pub content: Content,
     /// `sizes[output][&quality]`, outputs as in [`Output::ALL`].
     pub sizes: Vec<HashMap<u8, f64>>,
@@ -32,8 +32,8 @@ impl Sample {
     }
 }
 
-pub fn facts(item: &Item) -> Facts {
-    Facts {
+pub fn facts(item: &Item) -> SourceFacts {
+    SourceFacts {
         width: item.width,
         height: item.height,
         bytes: item.bytes,

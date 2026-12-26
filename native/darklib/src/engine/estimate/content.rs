@@ -16,6 +16,10 @@ pub const BLOCKS: usize = 1024;
 /// rows, whatever their size.
 const WHOLE: u64 = 24 << 20;
 
+/// The widest image looked at: sixteen rows of it are held, and a header may
+/// say any width. No encoder here takes one as wide.
+const WIDEST: u32 = 1 << 17;
+
 /// Bins of a histogram: half octaves of energy (a coefficient squared).
 pub(super) const BINS: usize = 48;
 
@@ -120,6 +124,10 @@ impl Content {
     }
 
     pub fn of_pixels(image: &Decoded, scale: f64) -> Result<Content> {
+        let (pixels, over) = image.rgba.as_chunks::<4>();
+        if pixels.len() as u64 != image.width as u64 * image.height as u64 || !over.is_empty() {
+            return Err(DarkError::Malformed("rgba buffer size mismatch"));
+        }
         let mut rest = &image.rgba[..];
         look(image.width, image.height, 4, scale, |band| {
             let (now, later) = rest
@@ -140,6 +148,9 @@ fn look(
     scale: f64,
     next: impl FnMut(&mut [u8]) -> Result<()>,
 ) -> Result<Content> {
+    if width > WIDEST {
+        return Err(DarkError::TooLarge);
+    }
     let from = (width as usize, height as usize);
     if scale >= 1.0 {
         return tally(from, channels, next);
@@ -478,6 +489,12 @@ mod tests {
 
     #[test]
     fn what_is_not_an_image_is_an_error() {
+        // As wide as a header can say, with no pixels behind it.
+        let mut png =
+            crate::engine::codec::encode(image(8, 8, |_, _| 0), crate::engine::codec::Target::Png)
+                .unwrap();
+        png[16..20].copy_from_slice(&0x7FFF_FFFFu32.to_be_bytes());
+        assert!(Content::of_file(&png, 1.0).is_err());
         assert!(Content::of_file(b"", 1.0).is_err());
         assert!(Content::of_file(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0], 1.0).is_err());
         let short = Decoded {

@@ -27,6 +27,7 @@
 // Section: imports
 
 use crate::api::region::*;
+use crate::api::size::*;
 use crate::api::upscale::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
 use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
@@ -40,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1329138029;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -856567383;
 
 // Section: executor
 
@@ -433,6 +434,311 @@ fn wire__crate__api__region__RegionReader_width_impl(
                 let api_that_guard = api_that_guard.unwrap();
                 let output_ok =
                     Result::<_, ()>::Ok(crate::api::region::RegionReader::width(&*api_that_guard))?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__size__SizeBatch_image_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SizeBatch_image",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>,
+            >>::sse_decode(&mut deserializer);
+            let api_index = <u32>::sse_decode(&mut deserializer);
+            let api_output =
+                <crate::engine::estimate::model::Output>::sse_decode(&mut deserializer);
+            let api_quality = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Result::<_, ()>::Ok(crate::api::size::SizeBatch::image(
+                    &*api_that_guard,
+                    api_index,
+                    api_output,
+                    api_quality,
+                ))?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__size__SizeBatch_look_file_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SizeBatch_look_file",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>,
+            >>::sse_decode(&mut deserializer);
+            let api_index = <u32>::sse_decode(&mut deserializer);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::size::SizeBatch::look_file(
+                        &*api_that_guard,
+                        api_index,
+                        api_path,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__size__SizeBatch_look_pixels_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SizeBatch_look_pixels",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>,
+            >>::sse_decode(&mut deserializer);
+            let api_index = <u32>::sse_decode(&mut deserializer);
+            let api_width = <u32>::sse_decode(&mut deserializer);
+            let api_height = <u32>::sse_decode(&mut deserializer);
+            let api_rgba = <Vec<u8>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::size::SizeBatch::look_pixels(
+                        &*api_that_guard,
+                        api_index,
+                        api_width,
+                        api_height,
+                        api_rgba,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__size__SizeBatch_new_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SizeBatch_new",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_images = <Vec<crate::api::size::SizeSource>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Result::<_, ()>::Ok(crate::api::size::SizeBatch::new(api_images))?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__size__SizeBatch_order_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SizeBatch_order",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>,
+            >>::sse_decode(&mut deserializer);
+            let api_count = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = Result::<_, ()>::Ok(crate::api::size::SizeBatch::order(
+                        &*api_that_guard,
+                        api_count,
+                    ))?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__size__SizeBatch_total_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SizeBatch_total",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>,
+            >>::sse_decode(&mut deserializer);
+            let api_output =
+                <crate::engine::estimate::model::Output>::sse_decode(&mut deserializer);
+            let api_quality = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Result::<_, ()>::Ok(crate::api::size::SizeBatch::total(
+                    &*api_that_guard,
+                    api_output,
+                    api_quality,
+                ))?;
                 Ok(output_ok)
             })())
         },
@@ -2181,6 +2487,9 @@ flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
 flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
     flutter_rust_bridge::for_generated::RustAutoOpaqueInner<RegionReader>
 );
+flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
+    flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>
+);
 
 // Section: dart2rust
 
@@ -2212,6 +2521,16 @@ impl SseDecode for RegionReader {
     }
 }
 
+impl SseDecode for SizeBatch {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <RustOpaqueMoi<
+            flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>,
+        >>::sse_decode(deserializer);
+        return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
+    }
+}
+
 impl SseDecode
     for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ImageUpscaleJob>>
 {
@@ -2224,6 +2543,16 @@ impl SseDecode
 
 impl SseDecode
     for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<RegionReader>>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <usize>::sse_decode(deserializer);
+        return decode_rust_opaque_moi(inner);
+    }
+}
+
+impl SseDecode
+    for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2562,6 +2891,18 @@ impl SseDecode for Vec<crate::api::region::RegionTile> {
     }
 }
 
+impl SseDecode for Vec<crate::api::size::SizeSource> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::size::SizeSource>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::video::VideoCodec> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2660,6 +3001,17 @@ impl SseDecode for Option<crate::api::inspect::ProfileSpace> {
     }
 }
 
+impl SseDecode for Option<crate::api::size::SizeEstimate> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::size::SizeEstimate>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::video::VideoCompressRegion> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2692,6 +3044,24 @@ impl SseDecode for Option<Vec<u8>> {
         } else {
             return None;
         }
+    }
+}
+
+impl SseDecode for crate::engine::estimate::model::Output {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::engine::estimate::model::Output::Jpeg,
+            1 => crate::engine::estimate::model::Output::JpegImageIo,
+            2 => crate::engine::estimate::model::Output::Webp,
+            3 => crate::engine::estimate::model::Output::WebpLossless,
+            4 => crate::engine::estimate::model::Output::Avif8,
+            5 => crate::engine::estimate::model::Output::Avif10,
+            6 => crate::engine::estimate::model::Output::HeicImageIo,
+            7 => crate::engine::estimate::model::Output::Png,
+            _ => unreachable!("Invalid variant for Output: {}", inner),
+        };
     }
 }
 
@@ -2730,6 +3100,38 @@ impl SseDecode for crate::api::region::RegionTile {
             width: var_width,
             height: var_height,
             rgba: var_rgba,
+        };
+    }
+}
+
+impl SseDecode for crate::api::size::SizeEstimate {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_low = <i64>::sse_decode(deserializer);
+        let mut var_expected = <i64>::sse_decode(deserializer);
+        let mut var_high = <i64>::sse_decode(deserializer);
+        return crate::api::size::SizeEstimate {
+            low: var_low,
+            expected: var_expected,
+            high: var_high,
+        };
+    }
+}
+
+impl SseDecode for crate::api::size::SizeSource {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_width = <u32>::sse_decode(deserializer);
+        let mut var_height = <u32>::sse_decode(deserializer);
+        let mut var_bytes = <i64>::sse_decode(deserializer);
+        let mut var_format = <crate::engine::format::ImageFormat>::sse_decode(deserializer);
+        let mut var_scale = <f64>::sse_decode(deserializer);
+        return crate::api::size::SizeSource {
+            width: var_width,
+            height: var_height,
+            bytes: var_bytes,
+            format: var_format,
+            scale: var_scale,
         };
     }
 }
@@ -3034,77 +3436,80 @@ fn pde_ffi_dispatcher_primary_impl(
         }
         6 => wire__crate__api__region__RegionReader_open_impl(port, ptr, rust_vec_len, data_len),
         7 => wire__crate__api__region__RegionReader_tiles_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__verify__alpha_kept_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__verify__avif_damaged_impl(port, ptr, rust_vec_len, data_len),
-        12 => {
+        10 => wire__crate__api__size__SizeBatch_look_file_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__size__SizeBatch_look_pixels_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__size__SizeBatch_order_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__verify__alpha_kept_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__verify__avif_damaged_impl(port, ptr, rust_vec_len, data_len),
+        18 => {
             wire__crate__api__metadata__carry_capture_date_impl(port, ptr, rust_vec_len, data_len)
         }
-        16 => wire__crate__api__avif_sequence__encode_avif_sequence_impl(
+        22 => wire__crate__api__avif_sequence__encode_avif_sequence_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        17 => wire__crate__api__avif_sequence__encode_avif_sequence_pipe_impl(
+        23 => wire__crate__api__avif_sequence__encode_avif_sequence_pipe_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        18 => wire__crate__api__codec__flatten_on_white_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__metadata__has_motion_video_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__codec__heif_alpha_stream_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__codec__heif_assemble_sdr_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__codec__heif_attach_alpha_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__metadata__heif_exif_little_endian_impl(
+        24 => wire__crate__api__codec__flatten_on_white_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__metadata__has_motion_video_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__codec__heif_alpha_stream_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__codec__heif_assemble_sdr_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__codec__heif_attach_alpha_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__metadata__heif_exif_little_endian_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        25 => wire__crate__api__metadata__heif_exif_offset_zero_impl(
+        31 => wire__crate__api__metadata__heif_exif_offset_zero_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        26 => wire__crate__api__codec__heif_hlg_stream_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__codec__heif_join_alpha_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__inspect__inspect_image_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__codec__jpeg_from_png_file_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__codec__jpeg_reencode_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__codec__jpeg_reencode_at_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__animation__mux_photo_webp_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__upscale__open_image_upscale_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__upscale__plan_image_upscale_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__inspect__profile_space_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__avif_sequence__release_pipe_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__codec__resize_to_png_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__metadata__strip_dates_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__metadata__strip_metadata_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__codec__tone_map_pq_avif_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__codec__transcode_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__metadata__transplant_descriptive_metadata_impl(
+        32 => wire__crate__api__codec__heif_hlg_stream_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__codec__heif_join_alpha_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__inspect__inspect_image_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__codec__jpeg_from_png_file_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__codec__jpeg_reencode_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__codec__jpeg_reencode_at_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__animation__mux_photo_webp_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__upscale__open_image_upscale_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__upscale__plan_image_upscale_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__inspect__profile_space_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__avif_sequence__release_pipe_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__codec__resize_to_png_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__metadata__strip_dates_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__metadata__strip_metadata_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__codec__tone_map_pq_avif_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__codec__transcode_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__metadata__transplant_descriptive_metadata_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        46 => {
+        52 => {
             wire__crate__api__metadata__transplant_metadata_impl(port, ptr, rust_vec_len, data_len)
         }
-        47 => {
+        53 => {
             wire__crate__api__video__video_compress_options_impl(port, ptr, rust_vec_len, data_len)
         }
-        48 => wire__crate__api__video__video_compress_plan_impl(port, ptr, rust_vec_len, data_len),
-        49 => {
+        54 => wire__crate__api__video__video_compress_plan_impl(port, ptr, rust_vec_len, data_len),
+        55 => {
             wire__crate__api__video__video_crop_encode_plan_impl(port, ptr, rust_vec_len, data_len)
         }
-        50 => wire__crate__api__video__video_edit_impl(port, ptr, rust_vec_len, data_len),
-        54 => wire__crate__api__video__video_facts_impl(port, ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__video__video_frame_times_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__video__video_unsaid_bt709_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__video__video_edit_impl(port, ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__video__video_facts_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__video__video_frame_times_impl(port, ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__video__video_unsaid_bt709_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3122,16 +3527,19 @@ fn pde_ffi_dispatcher_sync_impl(
         }
         5 => wire__crate__api__region__RegionReader_height_impl(ptr, rust_vec_len, data_len),
         8 => wire__crate__api__region__RegionReader_width_impl(ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__metadata__can_strip_lossless_impl(ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__simple__darklib_version_impl(ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__metadata__describe_format_impl(ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__metadata__detect_format_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__upscale__image_upscale_tile_side_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__metadata__read_metadata_summary_impl(ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__video__video_edit_cancel_impl(ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__video__video_edit_progress_impl(ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__video__video_edit_register_impl(ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__size__SizeBatch_image_impl(ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__size__SizeBatch_new_impl(ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__size__SizeBatch_total_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__metadata__can_strip_lossless_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__simple__darklib_version_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__metadata__describe_format_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__metadata__detect_format_impl(ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__upscale__image_upscale_tile_side_impl(ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__metadata__read_metadata_summary_impl(ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__video__video_edit_cancel_impl(ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__video__video_edit_progress_impl(ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__video__video_edit_register_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3164,6 +3572,21 @@ impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<
 
 impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<RegionReader>> for RegionReader {
     fn into_into_dart(self) -> FrbWrapper<RegionReader> {
+        self.into()
+    }
+}
+
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<SizeBatch> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self.0)
+            .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<SizeBatch> {}
+
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<SizeBatch>> for SizeBatch {
+    fn into_into_dart(self) -> FrbWrapper<SizeBatch> {
         self.into()
     }
 }
@@ -3455,6 +3878,33 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::metadata::MetadataSummary>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::engine::estimate::model::Output {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Jpeg => 0.into_dart(),
+            Self::JpegImageIo => 1.into_dart(),
+            Self::Webp => 2.into_dart(),
+            Self::WebpLossless => 3.into_dart(),
+            Self::Avif8 => 4.into_dart(),
+            Self::Avif10 => 5.into_dart(),
+            Self::HeicImageIo => 6.into_dart(),
+            Self::Png => 7.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::engine::estimate::model::Output
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::engine::estimate::model::Output>
+    for crate::engine::estimate::model::Output
+{
+    fn into_into_dart(self) -> crate::engine::estimate::model::Output {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::engine::inspect::Presence {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -3516,6 +3966,49 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::region::RegionTile>
     for crate::api::region::RegionTile
 {
     fn into_into_dart(self) -> crate::api::region::RegionTile {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::size::SizeEstimate {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.low.into_into_dart().into_dart(),
+            self.expected.into_into_dart().into_dart(),
+            self.high.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::size::SizeEstimate
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::size::SizeEstimate>
+    for crate::api::size::SizeEstimate
+{
+    fn into_into_dart(self) -> crate::api::size::SizeEstimate {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::size::SizeSource {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+            self.bytes.into_into_dart().into_dart(),
+            self.format.into_into_dart().into_dart(),
+            self.scale.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::size::SizeSource {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::size::SizeSource>
+    for crate::api::size::SizeSource
+{
+    fn into_into_dart(self) -> crate::api::size::SizeSource {
         self
     }
 }
@@ -3851,6 +4344,13 @@ impl SseEncode for RegionReader {
     }
 }
 
+impl SseEncode for SizeBatch {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>>>::sse_encode(flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self), serializer);
+    }
+}
+
 impl SseEncode
     for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ImageUpscaleJob>>
 {
@@ -3864,6 +4364,17 @@ impl SseEncode
 
 impl SseEncode
     for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<RegionReader>>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        let (ptr, size) = self.sse_encode_raw();
+        <usize>::sse_encode(ptr, serializer);
+        <i32>::sse_encode(size, serializer);
+    }
+}
+
+impl SseEncode
+    for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4158,6 +4669,16 @@ impl SseEncode for Vec<crate::api::region::RegionTile> {
     }
 }
 
+impl SseEncode for Vec<crate::api::size::SizeSource> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::size::SizeSource>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::video::VideoCodec> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4240,6 +4761,16 @@ impl SseEncode for Option<crate::api::inspect::ProfileSpace> {
     }
 }
 
+impl SseEncode for Option<crate::api::size::SizeEstimate> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::size::SizeEstimate>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::video::VideoCompressRegion> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4267,6 +4798,28 @@ impl SseEncode for Option<Vec<u8>> {
         if let Some(value) = self {
             <Vec<u8>>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::engine::estimate::model::Output {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::engine::estimate::model::Output::Jpeg => 0,
+                crate::engine::estimate::model::Output::JpegImageIo => 1,
+                crate::engine::estimate::model::Output::Webp => 2,
+                crate::engine::estimate::model::Output::WebpLossless => 3,
+                crate::engine::estimate::model::Output::Avif8 => 4,
+                crate::engine::estimate::model::Output::Avif10 => 5,
+                crate::engine::estimate::model::Output::HeicImageIo => 6,
+                crate::engine::estimate::model::Output::Png => 7,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
@@ -4301,6 +4854,26 @@ impl SseEncode for crate::api::region::RegionTile {
         <u32>::sse_encode(self.width, serializer);
         <u32>::sse_encode(self.height, serializer);
         <Vec<u8>>::sse_encode(self.rgba, serializer);
+    }
+}
+
+impl SseEncode for crate::api::size::SizeEstimate {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.low, serializer);
+        <i64>::sse_encode(self.expected, serializer);
+        <i64>::sse_encode(self.high, serializer);
+    }
+}
+
+impl SseEncode for crate::api::size::SizeSource {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.height, serializer);
+        <i64>::sse_encode(self.bytes, serializer);
+        <crate::engine::format::ImageFormat>::sse_encode(self.format, serializer);
+        <f64>::sse_encode(self.scale, serializer);
     }
 }
 
@@ -4527,6 +5100,7 @@ mod io {
 
     use super::*;
     use crate::api::region::*;
+    use crate::api::size::*;
     use crate::api::upscale::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
@@ -4565,6 +5139,20 @@ mod io {
     ) {
         MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<RegionReader>>::decrement_strong_count(ptr as _);
     }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_hayn_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>>::increment_strong_count(ptr as _);
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_hayn_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>>::decrement_strong_count(ptr as _);
+    }
 }
 #[cfg(not(target_family = "wasm"))]
 pub use io::*;
@@ -4579,6 +5167,7 @@ mod web {
 
     use super::*;
     use crate::api::region::*;
+    use crate::api::size::*;
     use crate::api::upscale::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
@@ -4618,6 +5207,20 @@ mod web {
         ptr: *const std::ffi::c_void,
     ) {
         MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<RegionReader>>::decrement_strong_count(ptr as _);
+    }
+
+    #[wasm_bindgen]
+    pub fn rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>>::increment_strong_count(ptr as _);
+    }
+
+    #[wasm_bindgen]
+    pub fn rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>>::decrement_strong_count(ptr as _);
     }
 }
 #[cfg(target_family = "wasm")]

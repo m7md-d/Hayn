@@ -74,7 +74,7 @@ impl Output {
 /// the output's: for an image made smaller, scale `bytes` as the pixels.
 /// Moving images are not for this model.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Facts {
+pub struct SourceFacts {
     pub width: u32,
     pub height: u32,
     /// Of the source file.
@@ -83,7 +83,7 @@ pub struct Facts {
     pub format: ImageFormat,
 }
 
-impl Facts {
+impl SourceFacts {
     pub(super) fn pixels(&self) -> f64 {
         (self.width as f64 * self.height as f64).max(1.0)
     }
@@ -151,7 +151,7 @@ pub struct Node {
 #[derive(Clone, Copy, Debug)]
 pub struct Model<'a> {
     pub qualities: &'a [u8],
-    /// Base and slope for each [`Facts::row`], then the size's.
+    /// Base and slope for each [`SourceFacts::row`], then the size's.
     pub formats: &'a [[f64; 2]; 5],
     pub size: f64,
     /// `nodes[output][quality]`, outputs as in [`Output::ALL`].
@@ -174,7 +174,7 @@ impl Model<'_> {
     pub fn from_content(
         &self,
         content: &Content,
-        facts: &Facts,
+        facts: &SourceFacts,
         to: Output,
         quality: u8,
     ) -> Estimate {
@@ -182,7 +182,7 @@ impl Model<'_> {
         Estimate::around(size.exp(), doubt)
     }
 
-    pub fn from_facts(&self, facts: &Facts, to: Output, quality: u8) -> Estimate {
+    pub fn from_facts(&self, facts: &SourceFacts, to: Output, quality: u8) -> Estimate {
         let (size, doubt) = self.guess(None, facts, to, quality);
         Estimate::around(size.exp(), doubt)
     }
@@ -190,7 +190,7 @@ impl Model<'_> {
     pub(super) fn guess(
         &self,
         content: Option<&Content>,
-        facts: &Facts,
+        facts: &SourceFacts,
         to: Output,
         quality: u8,
     ) -> Guess {
@@ -222,7 +222,7 @@ impl Model<'_> {
     }
 
     /// How heavy the facts say an image is.
-    pub fn weight(&self, facts: &Facts) -> f64 {
+    pub fn weight(&self, facts: &SourceFacts) -> f64 {
         let [base, slope] = self.formats[facts.row()];
         let [bits, size] = facts.logs();
         base + slope * bits + self.size * size
@@ -234,7 +234,7 @@ fn dot(a: &[f64; 4], b: &[f64; 4]) -> f64 {
 }
 
 /// What [`Node::weights`] weigh, at a step of 2^`step` if `to` has one.
-pub fn features(content: &Content, facts: &Facts, to: Output, step: f64) -> [f64; 4] {
+pub fn features(content: &Content, facts: &SourceFacts, to: Output, step: f64) -> [f64; 4] {
     let megapixels = facts.logs()[1];
     if to.lossless() {
         let error = content.exact.error[(to == Output::WebpLossless) as usize];
@@ -288,7 +288,7 @@ mod tests {
         for file in PHOTOS {
             let image = codec::decode(file, None).unwrap();
             let content = Content::of_pixels(&image, 1.0).unwrap();
-            let facts = Facts {
+            let facts = SourceFacts {
                 width: image.width,
                 height: image.height,
                 bytes: file.len() as u64,
@@ -325,7 +325,7 @@ mod tests {
     fn a_higher_quality_is_never_smaller() {
         let image = codec::decode(PHOTOS[0], None).unwrap();
         let content = Content::of_pixels(&image, 1.0).unwrap();
-        let facts = Facts {
+        let facts = SourceFacts {
             width: 403,
             height: 302,
             bytes: 150_000,
