@@ -174,6 +174,40 @@ void main() {
     });
   });
 
+  // The photo on screen is encoded at the same time, and takes its turn.
+  testWidgets('waiting for memory does not use up the time to look', (
+    tester,
+  ) async {
+    final before = HeavyWork.instance;
+    addTearDown(() => HeavyWork.instance = before);
+    HeavyWork.instance = HeavyWork(maxConcurrent: 1);
+    final rows = [for (var i = 0; i < 20; i++) ('$i', 'image/jpeg', 5000)];
+    await library(tester, rows, (ref, read) async {
+      final encode = Completer<void>();
+      unawaited(
+        HeavyWork.instance.run(estimateBytes: 0, body: () => encode.future),
+      );
+      final done = Completer<void>();
+      var calls = 0;
+      final estimator = CompressEstimateController(
+        ref,
+        onLooked: () => ++calls == 2 ? done.complete() : null,
+        patience: const Duration(milliseconds: 500),
+      );
+      await estimator.estimate(
+        ids: [for (final r in rows) r.$1],
+        target: DefaultFormat.avif,
+        quality: 80,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(read, isEmpty);
+      encode.complete();
+      await done.future.timeout(const Duration(seconds: 5), onTimeout: () {});
+      expect(read, hasLength(20));
+      estimator.close();
+    });
+  });
+
   // A progressive JPEG of 12 megapixels takes 118 MB to read, and the gate was
   // told of its file alone.
   testWidgets('a photo that memory does not hold is not read', (tester) async {

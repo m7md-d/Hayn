@@ -68,6 +68,19 @@ class _Batch {
   final ticket = HeavyWorkTicket();
   bool looking = true;
 
+  /// Runs while a photo is read, and not while all wait at the gate.
+  final reading = Stopwatch();
+  int _readers = 0;
+
+  Future<void> read(Future<void> Function() body) async {
+    if (++_readers == 1) reading.start();
+    try {
+      await body();
+    } finally {
+      if (--_readers == 0) reading.stop();
+    }
+  }
+
   bool get closed => ticket.withdrawn;
 
   void close() {
@@ -78,7 +91,11 @@ class _Batch {
 }
 
 class CompressEstimateController {
-  CompressEstimateController(this.ref, {this.onLooked});
+  CompressEstimateController(
+    this.ref, {
+    this.onLooked,
+    this.patience = const Duration(seconds: 5),
+  });
   final WidgetRef ref;
 
   /// Photos were looked at: [estimate] has a better number now.
@@ -88,8 +105,9 @@ class CompressEstimateController {
   /// a thousand, for fifteen times the reading.
   static const _looks = 64;
 
-  /// Looking stops here on a slow phone: the first ones matter the most.
-  static const _patience = Duration(seconds: 5);
+  /// Looking stops after this much reading on a slow phone: the first ones
+  /// matter the most.
+  final Duration patience;
 
   Future<_Batch?>? _batch;
   Object? _batchKey;
@@ -240,10 +258,11 @@ class CompressEstimateController {
   Future<void> _look(_Batch batch) async {
     final order = await batch.sizes.order(count: _looks);
     final left = order.iterator;
-    final watch = Stopwatch()..start();
     var looked = 0;
     Future<void> worker() async {
-      while (!batch.closed && watch.elapsed < _patience && left.moveNext()) {
+      while (!batch.closed &&
+          batch.reading.elapsed < patience &&
+          left.moveNext()) {
         await _lookAt(batch, left.current);
         // Eight halve the doubt: worth showing before the rest.
         if (++looked == 8 && !batch.closed) onLooked?.call();
@@ -271,7 +290,7 @@ class CompressEstimateController {
             photo.sizeBytes * 3 +
             (heic || pixels <= 24 << 20 ? pixels * 16 : 0),
         ticket: batch.ticket.child(),
-        body: () async {
+        body: () => batch.read(() async {
           final entity = await AssetEntity.fromId(photo.id);
           if (entity == null ||
               !await entity.isLocallyAvailable(isOrigin: true)) {
@@ -286,7 +305,7 @@ class CompressEstimateController {
           } else {
             await batch.sizes.lookFile(index: index, bytes: bytes);
           }
-        },
+        }),
       );
     } on HeavyWorkWithdrawn {
       return;
