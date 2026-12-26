@@ -140,10 +140,11 @@ type Say<'a> = &'a dyn Fn(&Sample, Output, u8) -> f64;
 ///   `fresh`: these images, which came after the model was made, by a fit
 ///   on all that was there before but `locked`;
 /// - `batch`, for `batch-N`: totals after looking at N images, or for
-///   `thumbnails-N` at N thumbnails, by a fit on the
+///   `thumbnails-N` at N thumbnails, or for `app-N` at 64 thumbnails and N of
+///   those images, as the compress screen does, by a fit on the
 ///   study set alone, since a batch has images of every dev scene; the
 ///   `distinct` ones by a fit on the other half of the scenes, and those of
-///   `new` as `fresh`.
+///   `new` as `fresh`; those of `camera` by a fit on no camera scene.
 pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
     let samples = samples(dir)?;
     let of = |split: &str| -> Vec<&Sample> {
@@ -158,10 +159,12 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
     study.extend(&new);
     let mut rows = String::from(PREDICTIONS);
     rows.push('\n');
-    let looks = name.strip_prefix("batch-").map(|n| (n, false));
-    let looks = looks.or(name.strip_prefix("thumbnails-").map(|n| (n, true)));
-    if let Some((count, small)) = looks {
-        let count = (count.parse()?, small);
+    // How many are looked at, and how many of those whole.
+    let counts = |prefix: &str| -> Option<usize> { name.strip_prefix(prefix)?.parse().ok() };
+    let looks = (counts("batch-").map(|n| (n, n)))
+        .or(counts("thumbnails-").map(|n| (n, 0)))
+        .or(counts("app-").map(|n| (64, n)));
+    if let Some(count) = looks {
         rows += &batches(&samples, &study, "dev", count)?;
         for half in 0..2 {
             let other: Vec<&Sample> = dev
@@ -174,6 +177,8 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
             rows += &batches(&samples, &other, &format!("mine{half}"), count)?;
         }
         rows += &batches(&samples, &before, "new", count)?;
+        let none: Vec<&Sample> = dev.iter().chain(&without).copied().collect();
+        rows += &batches(&samples, &none, "camera", count)?;
         return Ok(std::fs::write(out, rows)?);
     }
     let mut ask = |scope: &str, taught: &[&Sample], asked: &[&Sample]| -> Res<()> {
@@ -259,7 +264,12 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
 
 /// Totals of the simulated batches through [`Batch`] itself, and how often
 /// its range held the real one.
-fn batches(samples: &[Sample], taught: &[&Sample], set: &str, looks: (usize, bool)) -> Res<String> {
+fn batches(
+    samples: &[Sample],
+    taught: &[&Sample],
+    set: &str,
+    looks: (usize, usize),
+) -> Res<String> {
     let numbers = fit::fit_with_doubt(taught);
     let mut nodes = Vec::new();
     let model = numbers.model(&mut nodes);
@@ -272,12 +282,13 @@ fn batches(samples: &[Sample], taught: &[&Sample], set: &str, looks: (usize, boo
     {
         let images: Vec<&Sample> = b.items.iter().map(|i| by[i.as_str()]).collect();
         let mut batch = Batch::new(model as Model, images.iter().map(|s| s.size).collect());
-        for at in batch.order(looks.0) {
+        let (count, whole) = looks;
+        for (n, at) in batch.order(count).into_iter().enumerate() {
             let image = images[at];
-            let look = if looks.1 {
-                image.glance()
-            } else {
+            let look = if n < whole {
                 &image.whole.look
+            } else {
+                image.glance()
             };
             batch.look(at, look.clone());
         }

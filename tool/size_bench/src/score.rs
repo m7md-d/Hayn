@@ -149,6 +149,16 @@ pub fn batches(out: &str) -> Res<()> {
             text += &format!("{id},mine{half},any,{}\n", ids.join(" "));
         }
     }
+    // Photos as cameras write them: 15 of the 19.
+    let camera: Vec<&Item> = items.iter().filter(|i| i.split == "camera").collect();
+    for n in 0..60 {
+        let id = format!("camera-{n:02}");
+        let mut rng = Rng::new(crate::fnv(id.as_bytes()));
+        let mut keyed: Vec<(f32, &str)> = camera.iter().map(|i| (rng.unit(), &*i.id)).collect();
+        keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let ids: Vec<&str> = keyed.iter().take(15).map(|k| k.1).collect();
+        text += &format!("{id},camera,any,{}\n", ids.join(" "));
+    }
     // The images that came later, 40 at a time.
     let new: Vec<&Item> = items.iter().filter(|i| i.split == "new").collect();
     for n in 0..60 {
@@ -411,7 +421,7 @@ pub fn score(files: &[&str], locked: bool) -> Res<()> {
             "images, cv, other qualities".into(),
             image_errors(&p, &items, &truth, "cv", &others)?,
         ));
-        for set in [set, "distinct", "new", "mine"] {
+        for set in [set, "distinct", "new", "mine", "camera"] {
             all.push((format!("batches, {set}"), batch_errors(&p, &truth, set)?));
         }
         for (title, e) in &all {
