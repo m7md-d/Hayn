@@ -50,7 +50,7 @@ class BatchSavingsEstimate {
 }
 
 abstract final class BatchSavingsEstimator {
-  /// Thumbnails looked at: the total is within 9% to 14% on average after
+  /// Thumbnails looked at: the total is within 7% to 10% on average after
   /// these many.
   static const _looks = 64;
 

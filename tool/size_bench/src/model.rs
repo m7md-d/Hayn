@@ -3,12 +3,13 @@
 use crate::corpus::{self, Item, MANIFEST};
 use crate::score::{median, Truth, PREDICTIONS};
 use crate::{each, fit, Res, BETWEEN, NODES, QUALITIES, TARGETS};
+use darklib::engine::codec;
 use darklib::engine::estimate::model::{features, Model, Output, INPUTS};
 use darklib::engine::estimate::{Batch, Content, Look, Size};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
-/// Long sides of the thumbnails a model learns from: a gallery gives what it
+/// Short sides of the thumbnails a model learns from: a gallery gives what it
 /// has. The first is the app's own.
 const THUMBNAILS: [u32; 3] = [360, 180, 720];
 
@@ -57,12 +58,21 @@ impl Sample {
     }
 }
 
-/// Of `item` with a long side of `edge`, as a gallery makes them.
+/// Of `item` with a short side of `edge`, as Android's and iOS's galleries make
+/// them for the app: a JPEG at quality 100, colours halved (EXP-048).
 fn thumbnail(dir: &Path, item: &Item, edge: u32) -> Res<Vec<u8>> {
     let to = dir.join(format!("thumbnails/{edge}/{}.jpg", item.id));
     if !to.exists() {
         std::fs::create_dir_all(to.parent().ok_or("no folder")?)?;
-        crate::sips(&item.readable(dir), "jpeg", Some(90), Some(edge), &to)?;
+        let (short, long) = (item.width.min(item.height), item.width.max(item.height));
+        let long = (edge as f64 * long as f64 / short as f64).round() as u32;
+        let small = codec::decode(&std::fs::read(item.readable(dir))?, Some(long))?;
+        let flat = crate::temp("png");
+        let png = codec::encode(small, codec::Target::Png)?;
+        std::fs::write(&flat, codec::flatten_on_white(&png)?)?;
+        let jpeg = codec::png_file_to_jpeg(&flat, 100);
+        std::fs::remove_file(&flat)?;
+        std::fs::write(&to, jpeg?)?;
     }
     Ok(std::fs::read(to)?)
 }
@@ -83,7 +93,7 @@ pub fn samples(dir: &str) -> Res<Vec<Sample>> {
         let content = Content::of_file(&std::fs::read(item.readable(dir))?, 1.0)?;
         let thumbnails = THUMBNAILS
             .into_iter()
-            .filter(|edge| *edge < item.width.max(item.height))
+            .filter(|edge| *edge < item.width.min(item.height))
             .map(|edge| {
                 let look = Look::of_thumbnail(&thumbnail(dir, item, edge)?, &size)?;
                 Ok(Seen::new(look, &size))
