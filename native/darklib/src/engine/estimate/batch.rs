@@ -12,9 +12,12 @@
 //!
 //! The correction is the mean of (size from content ÷ size from facts) over
 //! the images looked at, which is right on average for images picked by weight
-//! (the Hansen–Hurwitz estimator). Its logarithm is shrunk by n / (n + 4),
-//! because a few images say little of the rest: images of one library are off
-//! together about a quarter, in variance, of what each is off alone.
+//! (the Hansen–Hurwitz estimator), each counted by its chance of having been
+//! left: one so heavy that it is always looked at says nothing of the rest,
+//! which is lighter. Without that, looking at more made large batches worse.
+//! Its logarithm is shrunk by n / (n + 4), because a few images say little of
+//! the rest: images of one library are off together about a quarter, in
+//! variance, of what each is off alone.
 
 use super::content::Content;
 use super::model::{Estimate, Model, Output, SourceFacts};
@@ -112,7 +115,9 @@ impl<'a> Batch<'a> {
         let (mut seen, mut seen_doubt) = (0.0, 0.0);
         // Doubt of the images looked at, and of the others, for each file.
         let mut alone: BTreeMap<(u32, u32, u64), [f64; 2]> = BTreeMap::new();
-        let (mut count, mut ratios) = (0.0, 0.0);
+        // Of each image looked at: its size by the facts, and by how much the
+        // content differs.
+        let mut ratios: Vec<(f64, f64)> = Vec::new();
         let (mut rest, mut rest_doubt) = (0.0, 0.0);
         for (at, (facts, content)) in self.images.iter().enumerate() {
             let Some(to) = to(at) else { continue };
@@ -127,16 +132,22 @@ impl<'a> Batch<'a> {
                 seen += size;
                 seen_doubt += size * doubt;
                 own[0] += size * doubt;
-                count += 1.0;
-                ratios += size / guess;
+                ratios.push((guess, size / guess));
             } else {
                 rest += guess;
                 rest_doubt += guess * doubt;
                 own[1] += guess * doubt;
             }
         }
+        let sure = always_from(&ratios, rest);
+        let (mut count, mut sum) = (0.0, 0.0);
+        for (guess, ratio) in &ratios {
+            let left = (1.0 - guess / sure).max(0.0);
+            count += left;
+            sum += left * ratio;
+        }
         let correction = if count > 0.0 {
-            (ratios / count).powf(count / (count + ALIKE))
+            (sum / count).powf(count / (count + ALIKE))
         } else {
             1.0
         };
@@ -153,6 +164,20 @@ impl<'a> Batch<'a> {
         let doubt = (alone + together).sqrt() / total;
         Estimate::around(total, doubt)
     }
+}
+
+/// The size from which an image is looked at whatever happens, when as many
+/// as `looked` (sizes first) are picked by weight and `rest` is left: a line
+/// cut in that many steps, once the images longer than a step are off it.
+fn always_from(looked: &[(f64, f64)], rest: f64) -> f64 {
+    let mut step = f64::INFINITY;
+    // Each round takes more off; few are ever needed.
+    for _ in 0..8 {
+        let on = looked.iter().filter(|(size, _)| *size < step);
+        let (count, sum) = on.fold((0.0, rest), |s, (size, _)| (s.0 + 1.0, s.1 + size));
+        step = sum / f64::max(count, 1.0);
+    }
+    step
 }
 
 #[cfg(test)]
@@ -253,6 +278,28 @@ mod tests {
             e.high as f64 / e.low as f64
         };
         assert!(width(0) > width(1) * 1.05, "{} {}", width(0), width(1));
+    }
+
+    /// Heavy images that are all looked at do not speak for the light ones.
+    #[test]
+    fn heavy_images_do_not_correct_light_ones() {
+        let facts = |i: u64| SourceFacts {
+            width: if i < 10 { 8000 } else { 800 },
+            height: if i < 10 { 6000 } else { 600 },
+            bytes: if i < 10 { 20_000_000 + i } else { 200_000 + i },
+            format: ImageFormat::Jpeg,
+        };
+        let mut batch = Batch::new(Model::SHIPPED, (0..400).map(facts).collect());
+        let [flat, noise] = contents();
+        let holds = |i: usize| if i < 10 { &noise } else { &flat };
+        for i in batch.order(40) {
+            batch.look(i, holds(i).clone());
+        }
+        let total = |b: &Batch| b.total(|_| Some(Output::Webp), 80).expected as f64;
+        let few = total(&batch);
+        (0..400).for_each(|i| batch.look(i, holds(i).clone()));
+        let off = few / total(&batch);
+        assert!((0.95..1.05).contains(&off), "{off}");
     }
 
     #[test]
