@@ -85,7 +85,9 @@ type Say<'a> = &'a dyn Fn(&Sample, Output, u8) -> f64;
 /// - `clear`: each transparent study scene by a fit on all the others;
 /// - `transfer`: dev by a fit on the study set alone;
 /// - `study`: by a fit on dev alone;
-/// - `locked`: by a fit on dev and the study set;
+/// - `locked`: by a fit on dev, the study set and the camera's;
+/// - `camera`: each camera scene by a fit on all the others but `locked`, and
+///   `unseen` by one on no camera scene at all;
 /// - `batch`, for `batch-N`: totals after looking at N images, by a fit on the
 ///   study set alone, since a batch has images of every dev scene; the
 ///   `distinct` ones by a fit on the other half of the scenes.
@@ -94,7 +96,10 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
     let of = |split: &str| -> Vec<&Sample> {
         samples.iter().filter(|s| s.item.split == split).collect()
     };
-    let (dev, study, locked) = (of("dev"), of("study"), of("locked"));
+    let (dev, mut study, locked) = (of("dev"), of("study"), of("locked"));
+    let camera = of("camera");
+    let without = study.clone();
+    study.extend(&camera);
     let mut rows = String::from(PREDICTIONS);
     rows.push('\n');
     if let Some(count) = name.strip_prefix("batch-") {
@@ -153,7 +158,7 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
         ask("cv", &taught, &asked)?;
     }
     // No photo of the user's is transparent.
-    let clear = study.iter().filter(|s| s.item.alpha);
+    let clear = without.iter().filter(|s| s.item.alpha);
     for scene in clear.map(|s| &s.item.scene).collect::<BTreeSet<_>>() {
         let (asked, taught): (Vec<&Sample>, Vec<&Sample>) =
             (dev.iter().chain(&study).copied()).partition(|s| s.item.scene == *scene);
@@ -161,9 +166,20 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
         ask("clear", &taught, &asked)?;
     }
     ask("transfer", &study, &dev)?;
-    ask("study", &dev, &study)?;
+    ask("study", &dev, &without)?;
     let whole: Vec<&Sample> = dev.iter().chain(&study).copied().collect();
     ask("locked", &whole, &locked)?;
+    for scene in camera
+        .iter()
+        .map(|s| &s.item.scene)
+        .collect::<BTreeSet<_>>()
+    {
+        let (asked, taught): (Vec<&Sample>, Vec<&Sample>) =
+            whole.iter().partition(|s| s.item.scene == *scene);
+        ask("camera", &taught, &asked)?;
+    }
+    let blind: Vec<&Sample> = dev.iter().chain(&without).copied().collect();
+    ask("unseen", &blind, &camera)?;
     Ok(std::fs::write(out, rows)?)
 }
 

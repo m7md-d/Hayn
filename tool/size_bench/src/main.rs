@@ -34,9 +34,9 @@ pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 /// The app's presets (50, 80, 95), its slider's lowest, and one between.
 pub const QUALITIES: [u8; 5] = [30, 50, 65, 80, 95];
 /// Qualities the model has numbers for.
-pub const NODES: [u8; 9] = [1, 10, 30, 50, 65, 80, 90, 95, 100];
+pub const NODES: [u8; 10] = [1, 10, 30, 50, 57, 65, 80, 90, 95, 100];
 /// Qualities between those, to see what is lost there.
-pub const BETWEEN: [u8; 4] = [5, 20, 40, 73];
+pub const BETWEEN: [u8; 5] = [5, 20, 40, 61, 73];
 /// `jpeg` is DarkLib's libjpeg-turbo path (Android), `jpeg_ios` ImageIO's.
 /// `webp_lossless` is DarkLib's alone: the app does not offer it.
 pub const TARGETS: [&str; 8] = [

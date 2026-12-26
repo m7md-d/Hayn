@@ -205,6 +205,7 @@ fn image_errors(
     let asked = |i: &&Item| match scope {
         "cv" | "transfer" => i.split == "dev",
         "clear" => i.split == "study" && i.alpha,
+        "unseen" => i.split == "camera",
         _ => i.split == scope,
     };
     let mut out = Vec::new();
@@ -350,7 +351,7 @@ fn change(title: &str, old: &[Error], new: &[Error]) -> Res<()> {
 pub fn score(files: &[&str], locked: bool) -> Res<()> {
     let items = corpus::read(Path::new(MANIFEST))?;
     let truth = Truth::read()?;
-    let mut scopes = vec!["cv", "clear", "transfer", "study"];
+    let mut scopes = vec!["cv", "clear", "transfer", "study", "camera", "unseen"];
     if locked {
         scopes.push("locked");
     }

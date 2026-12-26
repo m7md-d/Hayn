@@ -17,6 +17,8 @@
 cargo build --release --locked
 ```
 
+صور الكاميرا في `test-data/camera` محليًا بالأسماء `c01` إلى `c11`: ‏`c01` إلى `c06` هي `IMG_0001` إلى `IMG_0006` من عينات محاكي iOS 26 (داخل الـruntime: ‏`Contents/Resources/SampleContent/Media/DCIM/100APPLE`)، و`c07` صورة آيفون من `test-data/live-photo`، و`c08` إلى `c11` من `Hayn-App`. `fnv` في [manifest.csv](../../tool/size_bench/manifest.csv) يكشف أي اختلاف.
+
 الصور ومطابقتها للمثبت:
 
 ```bash
@@ -49,7 +51,7 @@ target/release/size_bench calibrate ../../test-data/size-bench ../../native/dark
 cargo test --manifest-path ../../native/darklib/Cargo.toml --locked --lib estimate::
 ```
 
-**المقبول:** `cv` قريب من 10.6٪ متوسطًا، ودفعات dev من 4.5٪. إن ساءت صيغة واحدة فالعلة في ترميزها أو صفوفها.
+**المقبول:** `cv` قريب من 10.3٪ متوسطًا، و`camera` من 10.6٪، ودفعات dev من 4.5٪. إن ساءت صيغة واحدة فالعلة في ترميزها أو صفوفها.
 
 ## إضافة صيغة
 

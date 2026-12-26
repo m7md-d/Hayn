@@ -83,7 +83,7 @@ class CompressEstimateController {
   /// Photos were looked at: [estimate] has a better number now.
   final VoidCallback? onLooked;
 
-  /// The total is within 8% on average after these many, and 5% after all of
+  /// The total is within 6% on average after these many, and 5% after all of
   /// a thousand, for fifteen times the reading.
   static const _looks = 64;
 

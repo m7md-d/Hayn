@@ -20,7 +20,8 @@ pub struct Item {
     pub kind: String,
     /// Images of one scene are never on both sides of a fit.
     pub scene: String,
-    /// `dev` and `locked` are the real images, `study` the rest.
+    /// `dev` and `locked` are the real images, `camera` photos as cameras
+    /// write them, and `study` the rest.
     pub split: String,
     pub format: String,
     pub width: u32,
@@ -377,6 +378,29 @@ fn plans() -> Res<Vec<Plan>> {
             Box::new(move || Ok(draw::vector(100 + i, 512 + 256 * i as u32, 1024, true))),
         );
     }
+    // Photos at a camera's full size (CALIBRATION.md says where from), as they
+    // are, and a JPEG as the HEIC an iPhone would have made of it.
+    let camera = root.join("test-data/camera");
+    for ext in ["jpg", "heic", "avif"] {
+        for (name, path) in images_in(&camera, ext)? {
+            let plan = |id: &str, format, quality, file| Plan {
+                id: id.into(),
+                class: "photo",
+                kind: "camera",
+                scene: name.clone(),
+                formats: vec![(format, quality)],
+                make: Box::new({
+                    let path = path.clone();
+                    move || decoded(&path)
+                }),
+                file,
+            };
+            out.push(plan(&name, ext, 0, Some(path.clone())));
+            if ext == "jpg" {
+                out.push(plan(&format!("{name}-phone"), "heic", 80, None));
+            }
+        }
+    }
     // Real camera files, copied as they are.
     for (name, file, format) in [
         ("mill-camera", "photo-12mp.jpg", "jpg"),
@@ -466,7 +490,12 @@ fn store(dir: &Path, plan: &Plan) -> Res<Vec<Item>> {
             class: plan.class.into(),
             kind: plan.kind.into(),
             scene: plan.scene.clone(),
-            split: "study".into(),
+            split: if plan.kind == "camera" {
+                "camera"
+            } else {
+                "study"
+            }
+            .into(),
             format: format.into(),
             width: 0,
             height: 0,
