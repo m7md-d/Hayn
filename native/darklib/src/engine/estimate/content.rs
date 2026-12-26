@@ -444,6 +444,26 @@ mod tests {
         );
     }
 
+    /// What is hidden counts for nothing, and an alpha channel that hides
+    /// nothing is no alpha.
+    #[test]
+    fn a_transparent_image_is_what_shows_and_its_alpha() {
+        let look = |hidden: u8, alpha: u8| {
+            let mut img = image(160, 160, |x, y| (x * 7919 + y * 104729) as u8);
+            for (i, p) in img.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                if i % 160 < 75 {
+                    *p = [hidden.wrapping_mul(i as u8), hidden, 0, alpha];
+                }
+            }
+            Content::of_pixels(&img, 1.0).unwrap()
+        };
+        let clear = look(0, 0);
+        assert_eq!(clear.luma, look(91, 0).luma);
+        assert_eq!(clear.colour, look(91, 0).colour);
+        assert!(clear.alpha.blocks[0] < 1.0);
+        assert_eq!(look(0, 255).alpha, Shares::NONE);
+    }
+
     /// A smaller output is looked at as the file DarkLib would make of it.
     #[test]
     fn a_smaller_image_is_what_resizing_makes() {

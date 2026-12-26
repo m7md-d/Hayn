@@ -12,7 +12,7 @@
 //! - from the image's [`Content`] ([`Model::from_content`]): a few percent off
 //!   over a batch;
 //! - from its size on disk and its dimensions alone ([`Model::from_facts`]):
-//!   no file is opened, and it is some 15% off over a batch.
+//!   no file is opened, and it is some 20% off over a batch.
 //!
 //! [`batch::Batch`] joins them for thousands of images: the total is known at
 //! once from the facts, and each image looked at corrects it.
