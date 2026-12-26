@@ -2,7 +2,7 @@
 
 use crate::corpus::{self, Item, MANIFEST};
 use crate::score::{median, Truth, PREDICTIONS};
-use crate::{each, fit, Res, QUALITIES, TARGETS};
+use crate::{each, fit, Res, BETWEEN, NODES, QUALITIES, TARGETS};
 use darklib::engine::estimate::model::{Facts, Model, Output};
 use darklib::engine::estimate::{Batch, Content};
 use darklib::engine::format::ImageFormat;
@@ -14,8 +14,8 @@ pub struct Sample {
     pub item: Item,
     pub facts: Facts,
     pub content: Content,
-    /// `sizes[output][quality]`, outputs as in [`Output::ALL`].
-    pub sizes: Vec<Vec<f64>>,
+    /// `sizes[output][&quality]`, outputs as in [`Output::ALL`].
+    pub sizes: Vec<HashMap<u8, f64>>,
     features: Vec<[f64; 4]>,
 }
 
@@ -51,13 +51,14 @@ pub fn samples(dir: &str) -> Res<Vec<Sample>> {
     let items = corpus::read(Path::new(MANIFEST))?;
     let truth = Truth::read()?;
     each(&items, |item| {
-        let content = Content::of_file(&std::fs::read(item.readable(Path::new(dir)))?)?;
+        let content = Content::of_file(&std::fs::read(item.readable(Path::new(dir)))?, 1.0)?;
         let sizes = Output::ALL
             .iter()
             .map(|&to| {
-                QUALITIES
-                    .iter()
-                    .map(|&q| truth.of(&item.id, target(to), q))
+                NODES
+                    .into_iter()
+                    .chain(BETWEEN)
+                    .map(|q| (q, truth.of(&item.id, target(to), q)))
                     .collect()
             })
             .collect();
@@ -110,7 +111,7 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
         let mut write = |say: Say| {
             for s in asked {
                 for to in Output::ALL {
-                    for q in QUALITIES {
+                    for q in NODES.into_iter().chain(BETWEEN) {
                         let bytes = say(s, to, q);
                         rows += &format!("{scope},{},{},{q},{bytes:.0}\n", s.item.id, target(to));
                     }
@@ -126,8 +127,8 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
                 // does not beat it learned nothing from content.
                 let mut middle = HashMap::new();
                 for to in Output::ALL {
-                    for (i, q) in QUALITIES.into_iter().enumerate() {
-                        let all = taught.iter().map(|s| s.sizes[to as usize][i] / s.pixels());
+                    for q in NODES.into_iter().chain(BETWEEN) {
+                        let all = taught.iter().map(|s| s.sizes[to as usize][&q] / s.pixels());
                         middle.insert((to as usize, q), median(all.collect()));
                     }
                 }
@@ -173,9 +174,9 @@ fn batches(samples: &[Sample], taught: &[&Sample], set: &str, looks: usize) -> R
             batch.look(at, images[at].content.clone());
         }
         for to in Output::ALL {
-            for (i, q) in QUALITIES.into_iter().enumerate() {
+            for q in QUALITIES {
                 let e = batch.total(to, q);
-                let real: f64 = images.iter().map(|s| s.sizes[to as usize][i]).sum();
+                let real: f64 = images.iter().map(|s| s.sizes[to as usize][&q]).sum();
                 let h = held.entry(target(to)).or_default();
                 h.0 += (e.low as f64 <= real && real <= e.high as f64) as u32;
                 h.1 += 1;

@@ -195,7 +195,13 @@ struct Error {
     key: String,
 }
 
-fn image_errors(p: &Predictions, items: &[Item], truth: &Truth, scope: &str) -> Res<Vec<Error>> {
+fn image_errors(
+    p: &Predictions,
+    items: &[Item],
+    truth: &Truth,
+    scope: &str,
+    qualities: &[u8],
+) -> Res<Vec<Error>> {
     let split = if matches!(scope, "cv" | "transfer") {
         "dev"
     } else {
@@ -204,7 +210,7 @@ fn image_errors(p: &Predictions, items: &[Item], truth: &Truth, scope: &str) -> 
     let mut out = Vec::new();
     for i in items.iter().filter(|i| i.split == split) {
         for t in TARGETS {
-            for q in crate::QUALITIES {
+            for &q in qualities {
                 let key = (scope.to_owned(), i.id.clone(), t.to_owned(), q);
                 if let Some(&bytes) = p.get(&key) {
                     out.push(Error {
@@ -226,7 +232,9 @@ fn image_errors(p: &Predictions, items: &[Item], truth: &Truth, scope: &str) -> 
         .collect();
     let targets: BTreeSet<&str> = out.iter().map(|e| e.target.as_str()).collect();
     let whole = items.iter().filter(|i| i.split == split).count();
-    if !out.is_empty() && (ids.len() != whole || out.len() != whole * targets.len() * 5) {
+    if !out.is_empty()
+        && (ids.len() != whole || out.len() != whole * targets.len() * qualities.len())
+    {
         return Err(format!("{scope}: predictions are missing for some images").into());
     }
     Ok(out)
@@ -361,9 +369,18 @@ pub fn score(files: &[&str], locked: bool) -> Res<()> {
         for scope in &scopes {
             all.push((
                 format!("images, {scope}"),
-                image_errors(&p, &items, &truth, scope)?,
+                image_errors(&p, &items, &truth, scope, &crate::QUALITIES)?,
             ));
         }
+        let others: Vec<u8> = crate::NODES.into_iter().chain(crate::BETWEEN).collect();
+        let others: Vec<u8> = others
+            .into_iter()
+            .filter(|q| !crate::QUALITIES.contains(q))
+            .collect();
+        all.push((
+            "images, cv, other qualities".into(),
+            image_errors(&p, &items, &truth, "cv", &others)?,
+        ));
         for set in [set, "distinct"] {
             all.push((format!("batches, {set}"), batch_errors(&p, &truth, set)?));
         }

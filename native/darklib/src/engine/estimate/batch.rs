@@ -161,11 +161,14 @@ mod tests {
                     [v, v, v, 255]
                 })
                 .collect();
-            Content::of_pixels(&Decoded {
-                width: 64,
-                height: 64,
-                rgba,
-            })
+            Content::of_pixels(
+                &Decoded {
+                    width: 64,
+                    height: 64,
+                    rgba,
+                },
+                1.0,
+            )
             .unwrap()
         })
     }

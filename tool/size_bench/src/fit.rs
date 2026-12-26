@@ -2,7 +2,7 @@
 //! being twice too large and twice too small count the same.
 
 use crate::model::Sample;
-use crate::{Res, QUALITIES};
+use crate::{Res, NODES};
 use darklib::engine::estimate::model::{features, Model, Node, Output};
 use std::collections::BTreeSet;
 
@@ -67,7 +67,7 @@ impl Numbers {
     pub fn model<'a>(&'a self, nodes: &'a mut Vec<&'a [Node]>) -> Model<'a> {
         nodes.extend(self.nodes.iter().map(Vec::as_slice));
         Model {
-            qualities: &QUALITIES,
+            qualities: &NODES,
             formats: &self.formats,
             size: self.size,
             nodes,
@@ -77,7 +77,7 @@ impl Numbers {
 
 /// Bits per pixel, as a logarithm.
 fn target(s: &Sample, to: Output, q: usize) -> f64 {
-    (s.sizes[to as usize][q] * 8.0 / s.pixels()).ln()
+    (s.sizes[to as usize][&NODES[q]] * 8.0 / s.pixels()).ln()
 }
 
 pub fn fit(samples: &[&Sample]) -> Numbers {
@@ -85,7 +85,7 @@ pub fn fit(samples: &[&Sample]) -> Numbers {
         .iter()
         .map(|&to| {
             // A lossless output has one size, written once.
-            let count = if to.lossless() { 1 } else { QUALITIES.len() };
+            let count = if to.lossless() { 1 } else { NODES.len() };
             (0..count).map(|q| of_content(samples, to, q)).collect()
         })
         .collect();
@@ -138,7 +138,7 @@ fn of_facts(samples: &[&Sample], nodes: &mut [Vec<Node>]) -> ([[f64; 2]; 5], f64
     let lossy: Vec<(Output, usize)> = Output::ALL
         .iter()
         .filter(|o| !o.lossless())
-        .flat_map(|&o| (0..QUALITIES.len()).map(move |q| (o, q)))
+        .flat_map(|&o| (0..NODES.len()).map(move |q| (o, q)))
         .collect();
     let mut lines = vec![[0.0, 1.0]; lossy.len()];
     let mut w = [0.0; 11];
@@ -197,10 +197,10 @@ pub fn fit_with_doubt(samples: &[&Sample]) -> Numbers {
             for (o, per) in off.iter_mut().enumerate() {
                 for (q, per) in per.iter_mut().enumerate() {
                     let to = Output::ALL[o];
-                    let real = s.sizes[o][q];
+                    let real = s.sizes[o][&NODES[q]];
                     let guesses = [
-                        model.from_content(&s.content, &s.facts, to, QUALITIES[q]),
-                        model.from_facts(&s.facts, to, QUALITIES[q]),
+                        model.from_content(&s.content, &s.facts, to, NODES[q]),
+                        model.from_facts(&s.facts, to, NODES[q]),
                     ];
                     for (per, g) in per.iter_mut().zip(guesses) {
                         per.push(((g.expected.max(1) as f64 / real).ln().abs(), weight(s)));
@@ -246,8 +246,8 @@ pub fn calibrate(samples: &[Sample], out: &str) -> Res<()> {
          pub const FORMATS: [[f64; 2]; 5] = [\n",
         all.len(),
         scenes.len(),
-        QUALITIES.len(),
-        QUALITIES,
+        NODES.len(),
+        NODES,
     );
     for f in &n.formats {
         text += &format!("    [{}],\n", list(f));

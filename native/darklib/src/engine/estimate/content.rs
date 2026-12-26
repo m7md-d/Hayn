@@ -4,6 +4,7 @@ use std::io::Cursor;
 
 use crate::engine::codec::jpeg_stream::JpegRows;
 use crate::engine::codec::png_rows::PngRows;
+use crate::engine::codec::shrink::Shrink;
 use crate::engine::codec::{decode, header_dimensions, Decoded};
 use crate::engine::error::{DarkError, Result};
 
@@ -55,36 +56,39 @@ impl Shares {
 }
 
 impl Content {
-    /// Looks at an image file. HEIC is the platform's to decode: give its
-    /// pixels to [`Content::of_pixels`].
-    pub fn of_file(bytes: &[u8]) -> Result<Content> {
-        if let Some(content) = super::jpeg::look(bytes) {
-            return Ok(content);
+    /// Looks at an image file as it is once made `scale` times its size: 1, or
+    /// less when the output is smaller, since details then come closer. HEIC is
+    /// the platform's to decode: give its pixels to [`Content::of_pixels`].
+    pub fn of_file(bytes: &[u8], scale: f64) -> Result<Content> {
+        if scale >= 1.0 {
+            if let Some(content) = super::jpeg::look(bytes) {
+                return Ok(content);
+            }
         }
-        Self::of_file_pixels(bytes)
+        Self::of_file_pixels(bytes, scale)
     }
 
     /// [`Content::of_file`] by its pixels, whatever the format.
-    pub fn of_file_pixels(bytes: &[u8]) -> Result<Content> {
+    pub(super) fn of_file_pixels(bytes: &[u8], scale: f64) -> Result<Content> {
         if JpegRows::takes(bytes) {
             let mut rows = JpegRows::open(bytes.to_vec())?;
-            return look(rows.width, rows.height, 3, |band| rows.read(band));
+            return look(rows.width, rows.height, 3, scale, |band| rows.read(band));
         }
         // A transparent PNG is seen by its colours, whatever shows of them:
         // the codecs keep them too.
         if let Ok(mut rows) = PngRows::open(Cursor::new(bytes)) {
-            return look(rows.width, rows.height, 3, |band| rows.read(band));
+            return look(rows.width, rows.height, 3, scale, |band| rows.read(band));
         }
         let (w, h) = header_dimensions(bytes).ok_or(DarkError::UnsupportedFormat)?;
         if w as u64 * h as u64 > WHOLE {
             return Err(DarkError::TooLarge);
         }
-        Self::of_pixels(&decode(bytes, None)?)
+        Self::of_pixels(&decode(bytes, None)?, scale)
     }
 
-    pub fn of_pixels(image: &Decoded) -> Result<Content> {
+    pub fn of_pixels(image: &Decoded, scale: f64) -> Result<Content> {
         let mut rest = &image.rgba[..];
-        look(image.width, image.height, 4, |band| {
+        look(image.width, image.height, 4, scale, |band| {
             let (now, later) = rest
                 .split_at_checked(band.len())
                 .ok_or(DarkError::Malformed("rgba buffer size mismatch"))?;
@@ -95,17 +99,33 @@ impl Content {
     }
 }
 
-pub(super) type Block = [[f32; 8]; 8];
-
-/// Reads the image 16 rows at a time and transforms the macroblocks picked:
-/// evenly spaced along the raster, so they fall on every part of the image.
+/// [`tally`], over the rows as they are or resampled as DarkLib resizes them.
 fn look(
     width: u32,
     height: u32,
     channels: usize,
+    scale: f64,
+    next: impl FnMut(&mut [u8]) -> Result<()>,
+) -> Result<Content> {
+    let from = (width as usize, height as usize);
+    if scale >= 1.0 {
+        return tally(from, channels, next);
+    }
+    let side = |v: usize| ((v as f64 * scale).round() as usize).max(1);
+    let to = (side(from.0), side(from.1));
+    let mut small = Shrink::new(from, channels, to, next)?;
+    tally(to, channels, |band| small.read(band))
+}
+
+pub(super) type Block = [[f32; 8]; 8];
+
+/// Reads the image 16 rows at a time and transforms the macroblocks picked:
+/// evenly spaced along the raster, so they fall on every part of the image.
+fn tally(
+    (width, height): (usize, usize),
+    channels: usize,
     mut next: impl FnMut(&mut [u8]) -> Result<()>,
 ) -> Result<Content> {
-    let (width, height) = (width as usize, height as usize);
     if width == 0 || height == 0 {
         return Err(DarkError::Malformed("estimate: empty image"));
     }
@@ -285,9 +305,9 @@ mod tests {
 
     #[test]
     fn a_flat_image_has_no_detail_and_noise_has_it_everywhere() {
-        let flat = Content::of_pixels(&image(100, 70, |_, _| 90)).unwrap();
+        let flat = Content::of_pixels(&image(100, 70, |_, _| 90), 1.0).unwrap();
         assert!(flat.luma.blocks[0] > 0.999 && flat.colour.blocks[0] > 0.999);
-        let noise = Content::of_pixels(&image(100, 70, |x, y| (x * 7919 + y * 104729) as u8));
+        let noise = Content::of_pixels(&image(100, 70, |x, y| (x * 7919 + y * 104729) as u8), 1.0);
         assert!(noise.unwrap().luma.blocks[0] < 0.01);
     }
 
@@ -297,20 +317,32 @@ mod tests {
         let img = image(333, 129, |x, y| (x * x / 9 + y * 3) as u8);
         let png = crate::engine::codec::encode(&img, crate::engine::codec::Target::Png).unwrap();
         assert_eq!(
-            Content::of_file(&png).unwrap(),
-            Content::of_pixels(&img).unwrap()
+            Content::of_file(&png, 1.0).unwrap(),
+            Content::of_pixels(&img, 1.0).unwrap()
+        );
+    }
+
+    /// A smaller output is looked at as the file DarkLib would make of it.
+    #[test]
+    fn a_smaller_image_is_what_resizing_makes() {
+        let img = image(400, 200, |x, y| (x * x / 9 + y * 3) as u8);
+        let png = crate::engine::codec::encode(&img, crate::engine::codec::Target::Png).unwrap();
+        let small = crate::engine::codec::shrink::resize_to_png(&png, 100, 50, true).unwrap();
+        assert_eq!(
+            Content::of_file(&png, 0.25).unwrap(),
+            Content::of_file(&small, 1.0).unwrap()
         );
     }
 
     #[test]
     fn what_is_not_an_image_is_an_error() {
-        assert!(Content::of_file(b"").is_err());
-        assert!(Content::of_file(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0]).is_err());
+        assert!(Content::of_file(b"", 1.0).is_err());
+        assert!(Content::of_file(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0], 1.0).is_err());
         let short = Decoded {
             width: 64,
             height: 64,
             rgba: vec![0; 100],
         };
-        assert!(Content::of_pixels(&short).is_err());
+        assert!(Content::of_pixels(&short, 1.0).is_err());
     }
 }

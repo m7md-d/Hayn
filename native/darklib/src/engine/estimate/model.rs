@@ -260,7 +260,7 @@ mod tests {
     fn the_table_is_of_the_encoders_that_ship() {
         for file in PHOTOS {
             let image = codec::decode(file, None).unwrap();
-            let content = Content::of_pixels(&image).unwrap();
+            let content = Content::of_pixels(&image, 1.0).unwrap();
             let facts = Facts {
                 width: image.width,
                 height: image.height,
@@ -297,7 +297,7 @@ mod tests {
     #[test]
     fn a_higher_quality_is_never_smaller() {
         let image = codec::decode(PHOTOS[0], None).unwrap();
-        let content = Content::of_pixels(&image).unwrap();
+        let content = Content::of_pixels(&image, 1.0).unwrap();
         let facts = Facts {
             width: 403,
             height: 302,

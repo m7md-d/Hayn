@@ -389,7 +389,7 @@ mod tests {
         for (side, restarts) in [(300, true), (300, false), (1800, true), (1800, false)] {
             let file = jpeg(&picture(side), restarts);
             let data = sizes(&look(&file).expect("taken"), side);
-            let pixels = sizes(&Content::of_file_pixels(&file).unwrap(), side);
+            let pixels = sizes(&Content::of_file_pixels(&file, 1.0).unwrap(), side);
             for (a, b) in data.iter().zip(&pixels) {
                 assert!((a / b - 1.0).abs() < 0.12, "{side} {restarts}: {a} for {b}");
             }

@@ -33,6 +33,10 @@ pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// The app's presets (50, 80, 95), its slider's lowest, and one between.
 pub const QUALITIES: [u8; 5] = [30, 50, 65, 80, 95];
+/// Qualities the model has numbers for.
+pub const NODES: [u8; 9] = [1, 10, 30, 50, 65, 80, 90, 95, 100];
+/// Qualities between those, to see what is lost there.
+pub const BETWEEN: [u8; 4] = [5, 20, 40, 73];
 /// `jpeg` is DarkLib's libjpeg-turbo path (Android), `jpeg_ios` ImageIO's.
 /// `webp_lossless` is DarkLib's alone: the app does not offer it.
 pub const TARGETS: [&str; 8] = [
@@ -176,27 +180,32 @@ fn encoded(dir: &Path, item: &Item, target: &str, quality: u8) -> Res<u64> {
     }
 }
 
+/// Encodes what `out` does not have yet. After an encoder changed, delete the
+/// file, or its rows.
 fn truth(dir: &Path, out: &str) -> Res<()> {
     let items = corpus::read(&dir.join("manifest.csv"))?;
+    let known = std::fs::read_to_string(out).unwrap_or_default();
+    let known: std::collections::HashMap<&str, &str> = known
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.rsplit_once(','))
+        .collect();
+    let qualities: std::collections::BTreeSet<u8> =
+        NODES.into_iter().chain(BETWEEN).chain(QUALITIES).collect();
     let rows = each(&items, |item| {
         let mut rows = String::new();
         for target in TARGETS {
-            // One size whatever the quality: written once, and read as all.
-            let lossless = matches!(target, "png" | "webp_lossless");
-            for quality in if lossless {
-                &QUALITIES[..1]
-            } else {
-                &QUALITIES[..]
-            } {
-                let bytes = encoded(dir, item, target, *quality)
-                    .map_err(|e| format!("{} {target} {quality}: {e}", item.id))?;
-                for q in if lossless {
-                    &QUALITIES[..]
-                } else {
-                    std::slice::from_ref(quality)
-                } {
-                    rows += &format!("{},{target},{q},{bytes}\n", item.id);
-                }
+            let mut last = None;
+            for &quality in &qualities {
+                let key = format!("{},{target},{quality}", item.id);
+                let bytes = match (known.get(key.as_str()), last) {
+                    (Some(b), _) => b.parse()?,
+                    // One size whatever the quality.
+                    (_, Some(b)) if matches!(target, "png" | "webp_lossless") => b,
+                    _ => encoded(dir, item, target, quality).map_err(|e| format!("{key}: {e}"))?,
+                };
+                last = Some(bytes);
+                rows += &format!("{key},{bytes}\n");
             }
         }
         Ok(rows)
@@ -321,7 +330,7 @@ fn one(dir: &Path, item: &Item, stage: &str) -> Res<()> {
             std::hint::black_box(codec::decode(&std::fs::read(&path)?, None)?);
         }
         "look" => {
-            std::hint::black_box(Content::of_file(&std::fs::read(&path)?)?);
+            std::hint::black_box(Content::of_file(&std::fs::read(&path)?, 1.0)?);
         }
         target => {
             encoded(dir, item, target, 80)?;
