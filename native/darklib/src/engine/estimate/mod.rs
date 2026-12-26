@@ -23,6 +23,7 @@
 
 pub mod batch;
 pub mod content;
+mod jpeg;
 pub mod model;
 mod table;
 

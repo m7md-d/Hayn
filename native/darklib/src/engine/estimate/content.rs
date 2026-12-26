@@ -41,10 +41,31 @@ pub(super) struct Shares {
     pub blocks: [f32; BINS],
 }
 
+impl Shares {
+    /// With `by` times as much that is not nothing.
+    pub fn scaled(mut self, by: f32) -> Shares {
+        for shares in [&mut self.coefficients, &mut self.blocks] {
+            let some: f32 = shares[1..].iter().sum();
+            let by = by.min(1.0 / some.max(f32::MIN_POSITIVE));
+            shares[1..].iter_mut().for_each(|v| *v *= by);
+            shares[0] = 1.0 - some * by;
+        }
+        self
+    }
+}
+
 impl Content {
     /// Looks at an image file. HEIC is the platform's to decode: give its
     /// pixels to [`Content::of_pixels`].
     pub fn of_file(bytes: &[u8]) -> Result<Content> {
+        if let Some(content) = super::jpeg::look(bytes) {
+            return Ok(content);
+        }
+        Self::of_file_pixels(bytes)
+    }
+
+    /// [`Content::of_file`] by its pixels, whatever the format.
+    pub fn of_file_pixels(bytes: &[u8]) -> Result<Content> {
         if JpegRows::takes(bytes) {
             let mut rows = JpegRows::open(bytes.to_vec())?;
             return look(rows.width, rows.height, 3, |band| rows.read(band));
@@ -74,7 +95,7 @@ impl Content {
     }
 }
 
-type Block = [[f32; 8]; 8];
+pub(super) type Block = [[f32; 8]; 8];
 
 /// Reads the image 16 rows at a time and transforms the macroblocks picked:
 /// evenly spaced along the raster, so they fall on every part of the image.
@@ -165,7 +186,7 @@ fn transform(block: &mut Block, basis: &Block) {
     }
 }
 
-struct Tally {
+pub(super) struct Tally {
     coefficients: [u32; BINS],
     blocks: [u32; BINS],
 }
@@ -200,7 +221,7 @@ pub(super) fn energies() -> [f64; BINS] {
 }
 
 impl Tally {
-    fn add(&mut self, block: &Block) {
+    pub fn add(&mut self, block: &Block) {
         let mut whole = 0.0;
         for (y, row) in block.iter().enumerate() {
             for (x, v) in row.iter().enumerate() {
@@ -213,7 +234,7 @@ impl Tally {
         self.blocks[bin(whole)] += 1;
     }
 
-    fn shares(&self) -> Shares {
+    pub fn shares(&self) -> Shares {
         let share = |counts: &[u32; BINS]| {
             let all = counts.iter().sum::<u32>().max(1) as f32;
             counts.map(|n| n as f32 / all)
