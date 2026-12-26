@@ -88,18 +88,25 @@ type Say<'a> = &'a dyn Fn(&Sample, Output, u8) -> f64;
 /// - `locked`: by a fit on dev, the study set and the camera's;
 /// - `camera`: each camera scene by a fit on all the others but `locked`, and
 ///   `unseen` by one on no camera scene at all;
+/// - `new`: each scene of the `new` images as `cv`, and
+///   `fresh`: these images, which came after the model was made, by a fit
+///   on all that was there before but `locked`;
 /// - `batch`, for `batch-N`: totals after looking at N images, by a fit on the
 ///   study set alone, since a batch has images of every dev scene; the
-///   `distinct` ones by a fit on the other half of the scenes.
+///   `distinct` ones by a fit on the other half of the scenes, and those of
+///   `new` as `fresh`.
 pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
     let samples = samples(dir)?;
     let of = |split: &str| -> Vec<&Sample> {
         samples.iter().filter(|s| s.item.split == split).collect()
     };
     let (dev, mut study, locked) = (of("dev"), of("study"), of("locked"));
+    let new = of("new");
     let camera = of("camera");
     let without = study.clone();
     study.extend(&camera);
+    let before: Vec<&Sample> = dev.iter().chain(&study).copied().collect();
+    study.extend(&new);
     let mut rows = String::from(PREDICTIONS);
     rows.push('\n');
     if let Some(count) = name.strip_prefix("batch-") {
@@ -113,7 +120,9 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
                 .copied()
                 .collect();
             rows += &batches(&samples, &other, &format!("distinct{half}"), count)?;
+            rows += &batches(&samples, &other, &format!("mine{half}"), count)?;
         }
+        rows += &batches(&samples, &before, "new", count)?;
         return Ok(std::fs::write(out, rows)?);
     }
     let mut ask = |scope: &str, taught: &[&Sample], asked: &[&Sample]| -> Res<()> {
@@ -169,6 +178,16 @@ pub fn cross_validate(name: &str, dir: &str, out: &str) -> Res<()> {
     ask("study", &dev, &without)?;
     let whole: Vec<&Sample> = dev.iter().chain(&study).copied().collect();
     ask("locked", &whole, &locked)?;
+    ask("fresh", &before, &new)?;
+    for scene in new.iter().map(|s| &s.item.scene).collect::<BTreeSet<_>>() {
+        let (asked, taught): (Vec<&Sample>, Vec<&Sample>) =
+            whole.iter().partition(|s| s.item.scene == *scene);
+        // The scene `game` has images of `dev` too.
+        let asked: Vec<&Sample> = (asked.into_iter())
+            .filter(|s| s.item.split == "new")
+            .collect();
+        ask("new", &taught, &asked)?;
+    }
     for scene in camera
         .iter()
         .map(|s| &s.item.scene)

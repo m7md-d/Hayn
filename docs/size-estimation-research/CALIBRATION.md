@@ -51,7 +51,15 @@ target/release/size_bench calibrate ../../test-data/size-bench ../../native/dark
 cargo test --manifest-path ../../native/darklib/Cargo.toml --locked --lib estimate::
 ```
 
-**المقبول:** `cv` قريب من 9.3٪ متوسطًا، و`camera` من 8.6٪، ودفعات dev من 3.5٪. إن ساءت صيغة واحدة فالعلة في ترميزها أو صفوفها.
+**المقبول:** `cv` قريب من 8.7٪ متوسطًا، و`camera` من 8.9٪، ودفعات dev من 3.1٪. إن ساءت صيغة واحدة فالعلة في ترميزها أو صفوفها.
+
+## إضافة صور
+
+1. الملفات في `per_images/`، ولكل ملف سطر في [real.csv](../../tool/size_bench/real.csv): رمز، و`fnv`، ونوع، ومشهد (المتشابه في مشهد واحد)، و`new`.
+2. `corpus` يتوقف لأن الصور غير المثبتة. إن كان الفرق صورك الجديدة وحدها فانسخ `manifest.csv` الناتج فوق المثبت. ثم `truth`، ثم `size_bench batches batches.csv`.
+3. HEIC أندرويد من جوال: `heic_sizes_test.dart`، وأسطر `SIZE`.
+4. **قبل كتابة الجدول** اقرأ `fresh` في `score`: خطأ النموذج على صور لم يرها. ثم `new` و`mine` بعد التعلّم.
+5. دفعة تالية: غيّر `new` القديمة إلى `dev`، وإلا دخلت في `fresh`.
 
 ## إضافة صيغة
 

@@ -151,7 +151,6 @@ fn encoded(dir: &Path, item: &Item, target: &str, quality: u8) -> Res<u64> {
     };
     match target {
         "heic" => through_sips("heic"),
-        "heic_android" => Err("measured on a phone: see heic_sizes_test.dart".into()),
         "jpeg_ios" => through_sips("jpeg"),
         "jpeg" => {
             if item.format == "jpg" {
@@ -205,6 +204,8 @@ fn truth(dir: &Path, out: &str) -> Res<()> {
                     (Some(b), _) => b.parse()?,
                     // One size whatever the quality.
                     (_, Some(b)) if matches!(target, "png" | "webp_lossless") => b,
+                    // The phone's row, still to come.
+                    _ if target == "heic_android" => continue,
                     _ => encoded(dir, item, target, quality).map_err(|e| format!("{key}: {e}"))?,
                 };
                 last = Some(bytes);

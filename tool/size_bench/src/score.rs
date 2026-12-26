@@ -112,7 +112,7 @@ pub fn batches(out: &str) -> Res<()> {
     for half in 0..2u64 {
         let own: Vec<&Item> = items
             .iter()
-            .filter(|i| i.split != "locked" && half_of(&i.scene) == half)
+            .filter(|i| !["locked", "new"].contains(&i.split.as_str()) && half_of(&i.scene) == half)
             .collect();
         let classes: BTreeSet<&str> = own.iter().map(|i| i.class.as_str()).collect();
         for n in 0..60 {
@@ -132,6 +132,32 @@ pub fn batches(out: &str) -> Res<()> {
             let ids: Vec<&str> = keyed[..100].iter().map(|k| k.1).collect();
             text += &format!("{id},distinct{half},leaning,{}\n", ids.join(" "));
         }
+    }
+    // The user's own, whenever they came: 25 of half the scenes, for a model
+    // fitted on the other half.
+    for half in 0..2u64 {
+        let own: Vec<&Item> = items
+            .iter()
+            .filter(|i| ["dev", "new"].contains(&i.split.as_str()) && half_of(&i.scene) == half)
+            .collect();
+        for n in 0..60 {
+            let id = format!("mine{half}-{n:02}");
+            let mut rng = Rng::new(crate::fnv(id.as_bytes()));
+            let mut keyed: Vec<(f32, &str)> = own.iter().map(|i| (rng.unit(), &*i.id)).collect();
+            keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let ids: Vec<&str> = keyed.iter().take(25).map(|k| k.1).collect();
+            text += &format!("{id},mine{half},any,{}\n", ids.join(" "));
+        }
+    }
+    // The images that came later, 40 at a time.
+    let new: Vec<&Item> = items.iter().filter(|i| i.split == "new").collect();
+    for n in 0..60 {
+        let id = format!("new-{n:02}");
+        let mut rng = Rng::new(crate::fnv(id.as_bytes()));
+        let mut keyed: Vec<(f32, &str)> = new.iter().map(|i| (rng.unit(), &*i.id)).collect();
+        keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let ids: Vec<&str> = keyed.iter().take(40).map(|k| k.1).collect();
+        text += &format!("{id},new,any,{}\n", ids.join(" "));
     }
     Ok(std::fs::write(out, text)?)
 }
@@ -206,6 +232,7 @@ fn image_errors(
         "cv" | "transfer" => i.split == "dev",
         "clear" => i.split == "study" && i.alpha,
         "unseen" => i.split == "camera",
+        "fresh" => i.split == "new",
         _ => i.split == scope,
     };
     let mut out = Vec::new();
@@ -351,7 +378,9 @@ fn change(title: &str, old: &[Error], new: &[Error]) -> Res<()> {
 pub fn score(files: &[&str], locked: bool) -> Res<()> {
     let items = corpus::read(Path::new(MANIFEST))?;
     let truth = Truth::read()?;
-    let mut scopes = vec!["cv", "clear", "transfer", "study", "camera", "unseen"];
+    let mut scopes = vec![
+        "cv", "clear", "transfer", "study", "camera", "unseen", "fresh", "new",
+    ];
     if locked {
         scopes.push("locked");
     }
@@ -382,7 +411,7 @@ pub fn score(files: &[&str], locked: bool) -> Res<()> {
             "images, cv, other qualities".into(),
             image_errors(&p, &items, &truth, "cv", &others)?,
         ));
-        for set in [set, "distinct"] {
+        for set in [set, "distinct", "new", "mine"] {
             all.push((format!("batches, {set}"), batch_errors(&p, &truth, set)?));
         }
         for (title, e) in &all {
@@ -422,12 +451,19 @@ mod tests {
                 .collect()
         };
         assert!(of("dev").is_disjoint(&of("locked")));
+        assert!(of("new").is_disjoint(&of("locked")));
         let scene: HashMap<&str, &str> = items
             .iter()
             .map(|i| (i.id.as_str(), i.scene.as_str()))
             .collect();
-        let whole = |b: &Batch| !b.set.starts_with("distinct");
-        for b in read_batches().unwrap().into_iter().filter(whole) {
+        for b in read_batches().unwrap() {
+            if let Some(half) = b.set.strip_prefix("mine") {
+                let own = |i: &String| half_of(scene[i.as_str()]).to_string() == half;
+                assert!(b.items.iter().all(own), "{}", b.id);
+            }
+            if !["dev", "all"].contains(&&*b.set) {
+                continue;
+            }
             let (probes, rest) = b.items.split_at(PROBES);
             let probes: BTreeSet<&str> = probes.iter().map(|i| scene[i.as_str()]).collect();
             assert_eq!(probes.len(), PROBES, "{}", b.id);
