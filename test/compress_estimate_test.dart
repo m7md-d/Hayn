@@ -142,6 +142,35 @@ void main() {
     });
   });
 
+  // They are found a hundred at a time: each find threw away what was read.
+  testWidgets('a photo found to move is left out without looking again', (
+    tester,
+  ) async {
+    final rows = [for (var i = 0; i < 20; i++) ('$i', 'image/webp', 5000)];
+    await library(tester, rows, (ref, read) async {
+      final done = Completer<void>();
+      var calls = 0;
+      final estimator = CompressEstimateController(
+        ref,
+        onLooked: () => ++calls == 2 ? done.complete() : null,
+      );
+      Future<int> ask(Set<String> moving) async => (await estimator.estimate(
+        ids: [for (final r in rows) r.$1],
+        target: DefaultFormat.avif,
+        quality: 80,
+        moving: moving,
+      ))!.size.expected;
+      await ask({});
+      await ask({'3'});
+      await done.future;
+      expect(await ask({'3'}), 19 * 400 + 5000);
+      expect(await ask({'3', '4'}), 18 * 400 + 2 * 5000);
+      expect(api.batches, hasLength(1));
+      expect(read.length, inInclusiveRange(19, 20));
+      estimator.close();
+    });
+  });
+
   testWidgets('leaving stops the looking', (tester) async {
     final rows = [for (var i = 0; i < 60; i++) ('$i', 'image/jpeg', 5000)];
     await library(tester, rows, (ref, read) async {

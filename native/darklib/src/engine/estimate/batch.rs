@@ -102,19 +102,20 @@ impl<'a> Batch<'a> {
         out
     }
 
-    /// The size of the whole batch at `quality`, image `i` as `to(i)`.
+    /// The size of the whole batch at `quality`, image `i` as `to(i)`: an
+    /// image that is `None` is left out.
     ///
     /// Its doubt adds up three things: what each image is off alone, which
     /// evens out over many but not over copies of one; what those looked at
     /// are off together; and what the correction of the rest may be off.
-    pub fn total(&self, to: impl Fn(usize) -> Output, quality: u8) -> Estimate {
+    pub fn total(&self, to: impl Fn(usize) -> Option<Output>, quality: u8) -> Estimate {
         let (mut seen, mut seen_doubt) = (0.0, 0.0);
         // Doubt of the images looked at, and of the others, for each file.
         let mut alone: BTreeMap<(u32, u32, u64), [f64; 2]> = BTreeMap::new();
         let (mut count, mut ratios) = (0.0, 0.0);
         let (mut rest, mut rest_doubt) = (0.0, 0.0);
         for (at, (facts, content)) in self.images.iter().enumerate() {
-            let to = to(at);
+            let Some(to) = to(at) else { continue };
             let (guess, doubt) = self.model.guess(None, facts, to, quality);
             let guess = guess.exp();
             let own = alone
@@ -215,9 +216,9 @@ mod tests {
             for at in batch.order(30) {
                 batch.look(at, content.clone());
             }
-            batch.total(|_| Output::Webp, 80)
+            batch.total(|_| Some(Output::Webp), 80)
         };
-        let blind = Batch::new(Model::SHIPPED, library()).total(|_| Output::Webp, 80);
+        let blind = Batch::new(Model::SHIPPED, library()).total(|_| Some(Output::Webp), 80);
         assert!(total(&flat).high < blind.expected);
         assert!(total(&noise).low > blind.expected);
         let width = |e: Estimate| e.high as f64 / e.low as f64;
@@ -227,11 +228,14 @@ mod tests {
     #[test]
     fn each_image_is_counted_as_its_own_output() {
         let batch = Batch::new(Model::SHIPPED, library());
-        let expected = |to: &dyn Fn(usize) -> Output| batch.total(to, 80).expected;
+        let expected = |to: &dyn Fn(usize) -> Output| batch.total(|i| Some(to(i)), 80).expected;
         let one = |i, to| batch.image(i, to, 80).unwrap().expected;
         let mixed = expected(&|i| if i == 7 { Output::Png } else { Output::Avif8 });
         let more = one(7, Output::Png) - one(7, Output::Avif8);
-        assert!(mixed.abs_diff(expected(&|_| Output::Avif8) + more) <= 2);
+        let all = expected(&|_| Output::Avif8);
+        assert!(mixed.abs_diff(all + more) <= 2);
+        let but_one = batch.total(|i| (i != 7).then_some(Output::Avif8), 80);
+        assert!(but_one.expected.abs_diff(all - one(7, Output::Avif8)) <= 2);
     }
 
     /// Copies are off by as much, and in the same direction: many of them make
@@ -245,7 +249,7 @@ mod tests {
             });
             let mut batch = Batch::new(Model::SHIPPED, facts.collect());
             (0..100).for_each(|i| batch.look(i, contents()[1].clone()));
-            let e = batch.total(|_| Output::Webp, 80);
+            let e = batch.total(|_| Some(Output::Webp), 80);
             e.high as f64 / e.low as f64
         };
         assert!(width(0) > width(1) * 1.05, "{} {}", width(0), width(1));
@@ -256,6 +260,6 @@ mod tests {
         let mut batch = Batch::new(Model::SHIPPED, Vec::new());
         batch.look(3, contents()[0].clone());
         assert!(batch.order(5).is_empty());
-        assert_eq!(batch.total(|_| Output::Png, 80).high, 0);
+        assert_eq!(batch.total(|_| Some(Output::Png), 80).high, 0);
     }
 }

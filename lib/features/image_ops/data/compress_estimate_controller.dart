@@ -55,15 +55,15 @@ typedef _Photo = ({
 
 /// A selection as DarkLib knows it, at one scale.
 class _Batch {
-  _Batch(this.sizes, this.stills, this.others);
+  _Batch(this.sizes, this.photos, this.gifs);
 
   final SizeBatch sizes;
 
   /// The photos in [sizes], in its order.
-  final List<_Photo> stills;
+  final List<_Photo> photos;
 
-  /// The moving images, which it does not read.
-  final List<_Photo> others;
+  /// It does not read them.
+  final List<_Photo> gifs;
   final ticket = HeavyWorkTicket();
   bool looking = true;
 
@@ -92,6 +92,7 @@ class CompressEstimateController {
 
   Future<_Batch?>? _batch;
   Object? _batchKey;
+  Set<String> _moving = const {};
 
   /// The sizes and time of [ids] as [target]; null when DarkLib does not load.
   /// [anchorId], [anchorRealBytes] and [anchorMs] are the photo on screen, its
@@ -110,11 +111,12 @@ class CompressEstimateController {
   }) async {
     // Before any wait: the screen may be gone after it.
     final caps = ref.read(formatCapabilitiesProvider);
-    final key = Object.hash(Object.hashAll(ids), scale, moving.length);
+    _moving = moving;
+    final key = Object.hash(Object.hashAll(ids), scale);
     if (key != _batchKey) {
       close();
       _batchKey = key;
-      _batch = _open(ids, scale, {...moving});
+      _batch = _open(ids, scale);
     }
     final batch = await _batch;
     if (batch == null || batch.closed) return null;
@@ -122,15 +124,17 @@ class CompressEstimateController {
     // A smaller photo is encoded as one that was always that size.
     int side(int v) => (v * scale).round();
     final outputs = [
-      for (final p in batch.stills)
-        CompressEstimator.outputFor(
-          p.family,
-          target,
-          width: side(p.width),
-          height: side(p.height),
-          caps: caps,
-          bitDepth: bitDepth,
-        ),
+      for (final p in batch.photos)
+        moving.contains(p.id)
+            ? null
+            : CompressEstimator.outputFor(
+                p.family,
+                target,
+                width: side(p.width),
+                height: side(p.height),
+                caps: caps,
+                bitDepth: bitDepth,
+              ),
     ];
     // A moving WebP or AVIF is counted at its own size (AUD-57).
     int other(_Photo p) => p.family == SourceFamily.gif
@@ -141,31 +145,40 @@ class CompressEstimateController {
           )
         : p.sizeBytes;
 
+    final others = [
+      ...batch.gifs,
+      for (final p in batch.photos)
+        if (moving.contains(p.id)) p,
+    ];
+
     // What the real size of the photo on screen adds to its estimate.
     var known = 0;
     _Photo? anchor;
     if (anchorId != null && anchorRealBytes != null && anchorRealBytes > 0) {
-      final at = batch.stills.indexWhere((p) => p.id == anchorId);
-      if (at >= 0) {
-        anchor = batch.stills[at];
+      final at = batch.photos.indexWhere((p) => p.id == anchorId);
+      if (at >= 0 && outputs[at] != null) {
+        anchor = batch.photos[at];
         final guess = batch.sizes.image(
           index: at,
-          output: outputs[at],
+          output: outputs[at]!,
           quality: quality,
         );
         known = anchorRealBytes - (guess?.expected ?? 0);
       }
-      for (final p in batch.others) {
+      for (final p in others) {
         if (p.id == anchorId) known = anchorRealBytes - other(p);
       }
     }
     final total = await batch.sizes.total(outputs: outputs, quality: quality);
-    final add = batch.others.fold(known, (sum, p) => sum + other(p));
+    final add = others.fold(known, (sum, p) => sum + other(p));
 
     double? eta;
     if (anchorMs != null && anchorMs > 0 && anchor != null) {
       int pixels(_Photo p) => p.width * p.height;
-      final all = batch.stills.fold(0, (sum, p) => sum + pixels(p));
+      final all = [
+        for (final p in batch.photos)
+          if (!moving.contains(p.id)) pixels(p),
+      ].fold(0, (a, b) => a + b);
       if (pixels(anchor) > 0) eta = all / pixels(anchor) * anchorMs / 1000;
     }
 
@@ -187,16 +200,12 @@ class CompressEstimateController {
     if (batch != null) unawaited(batch.then((b) => b?.close()));
   }
 
-  Future<_Batch?> _open(
-    List<String> ids,
-    double scale,
-    Set<String> moving,
-  ) async {
+  Future<_Batch?> _open(List<String> ids, double scale) async {
     final index = ref.read(mediaIndexDatabaseProvider);
     if (!await DarkLibCore.ensureReady()) return null;
     final rows = await index.estimateFactsFor(ids);
-    final stills = <_Photo>[];
-    final others = <_Photo>[];
+    final photos = <_Photo>[];
+    final gifs = <_Photo>[];
     for (final r in rows) {
       final photo = (
         id: r.id,
@@ -205,13 +214,12 @@ class CompressEstimateController {
         sizeBytes: r.sizeBytes,
         family: SourceFamilyFromMime.ofRow(r.mimeType, r.title),
       );
-      final moves = moving.contains(r.id) || photo.family == SourceFamily.gif;
-      (moves ? others : stills).add(photo);
+      (photo.family == SourceFamily.gif ? gifs : photos).add(photo);
     }
     final batch = _Batch(
       SizeBatch(
         images: [
-          for (final p in stills)
+          for (final p in photos)
             SizeSource(
               width: p.width,
               height: p.height,
@@ -221,8 +229,8 @@ class CompressEstimateController {
             ),
         ],
       ),
-      stills,
-      others,
+      photos,
+      gifs,
     );
     unawaited(_look(batch));
     return batch;
@@ -249,7 +257,8 @@ class CompressEstimateController {
 
   /// One that cannot be looked at keeps its number from the index.
   Future<void> _lookAt(_Batch batch, int index) async {
-    final photo = batch.stills[index];
+    final photo = batch.photos[index];
+    if (_moving.contains(photo.id)) return;
     final heic = photo.family == SourceFamily.heif;
     // shortcut: Flutter misreads Android's HEIC (IMG-13), and the bridge's
     // full-size PNG takes seconds; read it by regions if such photos matter.

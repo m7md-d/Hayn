@@ -121,8 +121,13 @@ impl SizeBatch {
     }
 
     /// The size of all of them at `quality` (1..=100), each as its own of
-    /// `outputs`: one for each image, in their order.
-    pub fn total(&self, outputs: Vec<Output>, quality: u32) -> Result<SizeEstimate, String> {
+    /// `outputs`: one for each image, in their order, `None` for one that is
+    /// not to be counted.
+    pub fn total(
+        &self,
+        outputs: Vec<Option<Output>>,
+        quality: u32,
+    ) -> Result<SizeEstimate, String> {
         if outputs.len() != self.scales.len() {
             return Err("an output for each image".to_owned());
         }
@@ -153,7 +158,7 @@ mod tests {
     }
 
     fn total(batch: &SizeBatch, to: Output, quality: u32) -> SizeEstimate {
-        let outputs = vec![to; batch.scales.len()];
+        let outputs = vec![Some(to); batch.scales.len()];
         batch.total(outputs, quality).unwrap()
     }
 
@@ -217,7 +222,7 @@ mod tests {
         assert!(batch.look_pixels(0, 40, 40, vec![0; 7]).is_err());
         assert!(batch.look_pixels(0, u32::MAX, u32::MAX, vec![]).is_err());
         assert_eq!(total(&batch, Output::Jpeg, 1).expected, before);
-        assert!(batch.total(vec![Output::Jpeg], 80).is_err());
+        assert!(batch.total(vec![Some(Output::Jpeg)], 80).is_err());
         assert!(batch.image(3, Output::Jpeg, 80).is_none());
         assert_eq!(total(&SizeBatch::new(vec![]), Output::Png, 80).high, 0);
     }

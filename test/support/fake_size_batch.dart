@@ -11,7 +11,7 @@ class FakeSizeBatch extends Fake implements SizeBatch {
   FakeSizeBatch(this.images);
   final List<SizeSource> images;
   final looked = <int, String>{};
-  List<Output> outputs = [];
+  List<Output?> outputs = [];
   bool _disposed = false;
 
   @override
@@ -52,12 +52,17 @@ class FakeSizeBatch extends Fake implements SizeBatch {
   }) => _around(_size(index));
   @override
   Future<SizeEstimate> total({
-    required List<Output> outputs,
+    required List<Output?> outputs,
     required int quality,
   }) async {
     expect(outputs, hasLength(images.length));
     this.outputs = outputs;
-    return _around([for (var i = 0; i < images.length; i++) _size(i)].sum);
+    return _around(
+      [
+        for (var i = 0; i < images.length; i++)
+          outputs[i] == null ? 0 : _size(i),
+      ].sum,
+    );
   }
 }
 

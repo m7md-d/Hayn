@@ -64,7 +64,7 @@ cargo test --manifest-path ../../native/darklib/Cargo.toml --locked --lib estima
 
 ```dart
 final batch = SizeBatch(images: sources); // من الفهرس، بلا فتح ملف
-final outputs = [for (final _ in sources) Output.avif8]; // صيغة لكل صورة
+final outputs = <Output?>[for (final _ in sources) Output.avif8]; // صيغة لكل صورة، وnull لما لا يُحسب
 await batch.total(outputs: outputs, quality: 80); // رقم فوري ونطاقه
 for (final i in await batch.order(count: 64)) { // توقف متى شئت
   await batch.lookFile(index: i, bytes: await read(i));

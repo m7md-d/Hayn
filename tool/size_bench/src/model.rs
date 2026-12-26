@@ -203,7 +203,7 @@ fn batches(samples: &[Sample], taught: &[&Sample], set: &str, looks: usize) -> R
         }
         for to in Output::ALL {
             for q in QUALITIES {
-                let e = batch.total(|_| to, q);
+                let e = batch.total(|_| Some(to), q);
                 let real: f64 = images.iter().map(|s| s.sizes[to as usize][&q]).sum();
                 let h = held.entry(target(to)).or_default();
                 h.0 += (e.low as f64 <= real && real <= e.high as f64) as u32;

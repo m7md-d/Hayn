@@ -131,6 +131,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   bool dco_decode_box_autoadd_bool(dynamic raw);
 
   @protected
+  Output dco_decode_box_autoadd_output(dynamic raw);
+
+  @protected
   ProfileSpace dco_decode_box_autoadd_profile_space(dynamic raw);
 
   @protected
@@ -187,7 +190,7 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   List<MetaKind> dco_decode_list_meta_kind(dynamic raw);
 
   @protected
-  List<Output> dco_decode_list_output(dynamic raw);
+  List<Output?> dco_decode_list_opt_box_autoadd_output(dynamic raw);
 
   @protected
   Float32List dco_decode_list_prim_f_32_strict(dynamic raw);
@@ -239,6 +242,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
+  Output? dco_decode_opt_box_autoadd_output(dynamic raw);
 
   @protected
   ProfileSpace? dco_decode_opt_box_autoadd_profile_space(dynamic raw);
@@ -419,6 +425,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
+  Output sse_decode_box_autoadd_output(SseDeserializer deserializer);
+
+  @protected
   ProfileSpace sse_decode_box_autoadd_profile_space(
     SseDeserializer deserializer,
   );
@@ -483,7 +492,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   List<MetaKind> sse_decode_list_meta_kind(SseDeserializer deserializer);
 
   @protected
-  List<Output> sse_decode_list_output(SseDeserializer deserializer);
+  List<Output?> sse_decode_list_opt_box_autoadd_output(
+    SseDeserializer deserializer,
+  );
 
   @protected
   Float32List sse_decode_list_prim_f_32_strict(SseDeserializer deserializer);
@@ -537,6 +548,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  Output? sse_decode_opt_box_autoadd_output(SseDeserializer deserializer);
 
   @protected
   ProfileSpace? sse_decode_opt_box_autoadd_profile_space(
@@ -747,6 +761,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_output(Output self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_profile_space(
     ProfileSpace self,
     SseSerializer serializer,
@@ -819,7 +836,10 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   void sse_encode_list_meta_kind(List<MetaKind> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_output(List<Output> self, SseSerializer serializer);
+  void sse_encode_list_opt_box_autoadd_output(
+    List<Output?> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_prim_f_32_strict(
@@ -910,6 +930,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_output(
+    Output? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_profile_space(

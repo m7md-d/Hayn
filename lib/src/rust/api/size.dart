@@ -42,9 +42,10 @@ abstract class SizeBatch implements RustOpaqueInterface {
   Future<Uint32List> order({required int count});
 
   /// The size of all of them at `quality` (1..=100), each as its own of
-  /// `outputs`: one for each image, in their order.
+  /// `outputs`: one for each image, in their order, `None` for one that is
+  /// not to be counted.
   Future<SizeEstimate> total({
-    required List<Output> outputs,
+    required List<Output?> outputs,
     required int quality,
   });
 }

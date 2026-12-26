@@ -716,8 +716,9 @@ fn wire__crate__api__size__SizeBatch_total_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>,
             >>::sse_decode(&mut deserializer);
-            let api_outputs =
-                <Vec<crate::engine::estimate::model::Output>>::sse_decode(&mut deserializer);
+            let api_outputs = <Vec<Option<crate::engine::estimate::model::Output>>>::sse_decode(
+                &mut deserializer,
+            );
             let api_quality = <u32>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
@@ -2810,15 +2811,13 @@ impl SseDecode for Vec<crate::engine::metadata::MetaKind> {
     }
 }
 
-impl SseDecode for Vec<crate::engine::estimate::model::Output> {
+impl SseDecode for Vec<Option<crate::engine::estimate::model::Output>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::engine::estimate::model::Output>::sse_decode(
-                deserializer,
-            ));
+            ans_.push(<Option<crate::engine::estimate::model::Output>>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -2999,6 +2998,19 @@ impl SseDecode for Option<bool> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<bool>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::engine::estimate::model::Output> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::engine::estimate::model::Output>::sse_decode(
+                deserializer,
+            ));
         } else {
             return None;
         }
@@ -4616,12 +4628,12 @@ impl SseEncode for Vec<crate::engine::metadata::MetaKind> {
     }
 }
 
-impl SseEncode for Vec<crate::engine::estimate::model::Output> {
+impl SseEncode for Vec<Option<crate::engine::estimate::model::Output>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::engine::estimate::model::Output>::sse_encode(item, serializer);
+            <Option<crate::engine::estimate::model::Output>>::sse_encode(item, serializer);
         }
     }
 }
@@ -4774,6 +4786,16 @@ impl SseEncode for Option<bool> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <bool>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::engine::estimate::model::Output> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::engine::estimate::model::Output>::sse_encode(value, serializer);
         }
     }
 }

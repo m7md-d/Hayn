@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/core/batch/batch_savings_estimator.dart';
 import 'package:hayn/core/capabilities/format_capabilities.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
@@ -189,6 +190,72 @@ void main() {
       expect(_median(seen[target]!), lessThan(15), reason: target);
     }
     debugPrintSynchronously('the range held the real total in $held of $asked');
+  });
+
+  testWidgets('times a selection of 10000', (tester) async {
+    final thousand = batches['dev-even-1000-00']!;
+    final ids = [for (var i = 0; i < 10; i++) ...thousand];
+    await library(tester, ids, (ref, assets) async {
+      Future<void> timed(String what, Future<void> Function() body) async {
+        // The longest the UI thread is held: a timer meant to fire each ms.
+        var worst = 0, last = 0;
+        final watch = Stopwatch()..start();
+        final beat = Timer.periodic(const Duration(milliseconds: 1), (_) {
+          final now = watch.elapsedMicroseconds;
+          worst = now - last > worst ? now - last : worst;
+          last = now;
+        });
+        await body();
+        final whole = watch.elapsedMicroseconds;
+        worst = whole - last > worst ? whole - last : worst;
+        beat.cancel();
+        debugPrintSynchronously(
+          '$what: ${whole / 1000} ms, UI held ${worst / 1000} ms',
+        );
+      }
+
+      final index = ref.read(mediaIndexDatabaseProvider);
+      late List<AssetSizeFacts> facts;
+      await timed('the index', () async {
+        facts = [
+          for (final r in await index.estimateFactsFor(assets))
+            BatchSavingsEstimator.factsFrom(
+              sizeBytes: r.sizeBytes,
+              width: r.width,
+              height: r.height,
+              mimeType: r.mimeType,
+              title: r.title,
+            ),
+        ];
+      });
+      for (var i = 0; i < 3; i++) {
+        await timed(
+          'the chip, on a tap',
+          () => BatchSavingsEstimator.estimate(
+            facts: facts,
+            format: DefaultFormat.avif,
+            quality: 80,
+            caps: _caps,
+          ),
+        );
+      }
+      final done = Completer<void>();
+      var calls = 0;
+      final estimator = CompressEstimateController(
+        ref,
+        onLooked: () => ++calls == 2 ? done.complete() : null,
+      );
+      Future<void> ask(int quality) => estimator.estimate(
+        ids: assets,
+        target: DefaultFormat.avif,
+        quality: quality,
+      );
+      await timed('the screen\'s first number', () => ask(80));
+      await timed('its looks', () => done.future);
+      await timed('another quality', () => ask(60));
+      await timed('another quality', () => ask(70));
+      estimator.close();
+    });
   });
 
   testWidgets('times a batch of 1000', (tester) async {

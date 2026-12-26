@@ -159,7 +159,7 @@ abstract class DarkLibApi extends BaseApi {
 
   Future<SizeEstimate> crateApiSizeSizeBatchTotal({
     required SizeBatch that,
-    required List<Output> outputs,
+    required List<Output?> outputs,
     required int quality,
   });
 
@@ -863,7 +863,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   @override
   Future<SizeEstimate> crateApiSizeSizeBatchTotal({
     required SizeBatch that,
-    required List<Output> outputs,
+    required List<Output?> outputs,
     required int quality,
   }) {
     return handler.executeNormal(
@@ -874,7 +874,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
             that,
             serializer,
           );
-          sse_encode_list_output(outputs, serializer);
+          sse_encode_list_opt_box_autoadd_output(outputs, serializer);
           sse_encode_u_32(quality, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2687,6 +2687,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  Output dco_decode_box_autoadd_output(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_output(raw);
+  }
+
+  @protected
   ProfileSpace dco_decode_box_autoadd_profile_space(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_profile_space(raw);
@@ -2835,9 +2841,11 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
-  List<Output> dco_decode_list_output(dynamic raw) {
+  List<Output?> dco_decode_list_opt_box_autoadd_output(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_output).toList();
+    return (raw as List<dynamic>)
+        .map(dco_decode_opt_box_autoadd_output)
+        .toList();
   }
 
   @protected
@@ -2952,6 +2960,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_bool(raw);
+  }
+
+  @protected
+  Output? dco_decode_opt_box_autoadd_output(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_output(raw);
   }
 
   @protected
@@ -3456,6 +3470,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  Output sse_decode_box_autoadd_output(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_output(deserializer));
+  }
+
+  @protected
   ProfileSpace sse_decode_box_autoadd_profile_space(
     SseDeserializer deserializer,
   ) {
@@ -3633,13 +3653,15 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
-  List<Output> sse_decode_list_output(SseDeserializer deserializer) {
+  List<Output?> sse_decode_list_opt_box_autoadd_output(
+    SseDeserializer deserializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <Output>[];
+    var ans_ = <Output?>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_output(deserializer));
+      ans_.add(sse_decode_opt_box_autoadd_output(deserializer));
     }
     return ans_;
   }
@@ -3803,6 +3825,17 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_bool(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  Output? sse_decode_opt_box_autoadd_output(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_output(deserializer));
     } else {
       return null;
     }
@@ -4374,6 +4407,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_output(Output self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_output(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_profile_space(
     ProfileSpace self,
     SseSerializer serializer,
@@ -4525,11 +4564,14 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
-  void sse_encode_list_output(List<Output> self, SseSerializer serializer) {
+  void sse_encode_list_opt_box_autoadd_output(
+    List<Output?> self,
+    SseSerializer serializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
-      sse_encode_output(item, serializer);
+      sse_encode_opt_box_autoadd_output(item, serializer);
     }
   }
 
@@ -4717,6 +4759,19 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_bool(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_output(
+    Output? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_output(self, serializer);
     }
   }
 
@@ -5154,9 +5209,10 @@ class SizeBatchImpl extends RustOpaque implements SizeBatch {
       DarkLib.instance.api.crateApiSizeSizeBatchOrder(that: this, count: count);
 
   /// The size of all of them at `quality` (1..=100), each as its own of
-  /// `outputs`: one for each image, in their order.
+  /// `outputs`: one for each image, in their order, `None` for one that is
+  /// not to be counted.
   Future<SizeEstimate> total({
-    required List<Output> outputs,
+    required List<Output?> outputs,
     required int quality,
   }) => DarkLib.instance.api.crateApiSizeSizeBatchTotal(
     that: this,
