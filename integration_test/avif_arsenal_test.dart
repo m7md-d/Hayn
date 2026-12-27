@@ -53,8 +53,21 @@ class _Library extends LibraryNotifier {
 }
 
 class _Asset extends AssetEntity {
-  _Asset(String id, this.origin)
-    : super(id: id, typeInt: 1, width: 320, height: 240);
+  _Asset(String id, this.origin, {required super.width, required super.height})
+    : super(id: id, typeInt: 1);
+
+  /// Listed at its own size: iOS takes a file under the listed one for the
+  /// small copy iCloud leaves, and asks Photos for the whole (AUD-11).
+  static Future<_Asset> of(String id, Uint8List origin) async {
+    final facts = await DarkLibCore.inspect(origin);
+    final known = facts != null && facts.width > 0 && facts.height > 0;
+    return _Asset(
+      id,
+      origin,
+      width: known ? facts.width : 320,
+      height: known ? facts.height : 240,
+    );
+  }
 
   final Uint8List origin;
 
@@ -187,7 +200,7 @@ void _answerEditedNone(WidgetTester tester) {
 /// Opens [bytes] in the crop screen: its Continue button comes on once the
 /// picture is loaded.
 Future<_Seen> _crop(WidgetTester tester, String name, Uint8List bytes) async {
-  AssetEntityCache.put(name, _Asset(name, bytes));
+  AssetEntityCache.put(name, await _Asset.of(name, bytes));
   await tester.pumpWidget(
     ProviderScope(
       key: UniqueKey(),
@@ -224,7 +237,7 @@ enum _Seen { picture, refused, black, spinning }
 
 /// Opens [bytes] in the viewer and waits for a picture or the message.
 Future<_Seen> _open(WidgetTester tester, String name, Uint8List bytes) async {
-  AssetEntityCache.put(name, _Asset(name, bytes));
+  AssetEntityCache.put(name, await _Asset.of(name, bytes));
   final page = GlobalKey();
   await tester.pumpWidget(
     ProviderScope(

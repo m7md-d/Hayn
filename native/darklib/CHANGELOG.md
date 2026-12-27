@@ -30,6 +30,9 @@ the engine API may change between minor versions.
   than the grid, are refused. `isobmff::items` lists a file's items.
 
 ### Changed
+- Opaque AVIFs with a side past 4096 are written in the fewest cells that fit
+  it (Hayn IMG-94): Android's decoder refuses one larger picture. The region
+  reader decodes such a grid once, on open, as it does one item.
 - `rav1e` 0.6.6 → 0.8.1, whose arm64 assembly covers the forward transforms and
   SATD (Hayn ANIM-20). `ravif` 0.11.3 is vendored to use it, and still images
   keep their bytes. 42 fewer crates in the lock file.

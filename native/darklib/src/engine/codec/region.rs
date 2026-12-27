@@ -7,7 +7,8 @@
 //! - **Grid** (an ImageGrid of `av01` cells, as DarkLib writes past 16 MP):
 //!   only the cells under a request are decoded, in parallel, one decoder
 //!   thread each, and the last few stay in a small cache.
-//! - **One item:** decoded once on open, its rows straight into a pyramid of
+//! - **One item**, or an opaque grid of a few cells too large for that cache
+//!   (as DarkLib writes for a side past 4096): decoded once on open, its rows straight into a pyramid of
 //!   raw files (full size, then halves down to a few hundred pixels) in the
 //!   caller's cache directory, so the decoded image never stays in memory. A
 //!   tile is then a read of its rows from the level it needs. The files go
@@ -36,6 +37,11 @@ use crate::engine::metadata::isobmff::{self, GridInfo, PrimaryAlpha};
 
 /// Decoded grid cells kept between requests, in bytes (eight 1024² cells).
 const CELL_CACHE_BYTES: usize = 32 << 20;
+
+/// A grid with larger cells than this, in pixels, is read as one item, if its
+/// canvas is no larger than one DarkLib writes: every request would decode a
+/// large part of the image again (Hayn IMG-94).
+const LARGE_CELL: u64 = 1024 * 1024;
 
 /// The pyramid stops at the first level whose long edge is at most this.
 const PYRAMID_FLOOR: u32 = 256;
@@ -114,10 +120,18 @@ impl AvifRegion {
             source: Source::Whole(Pyramid::default()),
         };
         match isobmff::read_grid(&region.bytes, primary) {
-            Some(grid) => region.open_grid(grid)?,
-            None => region.open_whole(primary, cache_dir)?,
+            Some(grid) if !region.few_large_cells(&grid) => region.open_grid(grid)?,
+            _ => region.open_whole(primary, cache_dir)?,
         }
         Ok(region)
+    }
+
+    fn few_large_cells(&self, grid: &GridInfo) -> bool {
+        let first = grid.tiles.first();
+        let cell = first.and_then(|&id| isobmff::item_extent(&self.bytes, id));
+        cell.is_some_and(|(w, h)| u64::from(w) * u64::from(h) > LARGE_CELL)
+            && u64::from(grid.width) * u64::from(grid.height) <= super::AVIF_GRID_THRESHOLD_PX
+            && isobmff::primary_alpha(&self.bytes) == Some(PrimaryAlpha::None)
     }
 
     fn open_grid(&mut self, grid: GridInfo) -> Result<()> {
@@ -179,31 +193,33 @@ impl AvifRegion {
         };
         let mut writer = PyramidWriter::create(cache_dir, w, h)?;
         let to_srgb = &self.to_srgb;
-        let (dw, dh) = avif_dav1d::decode_item_rows(
-            &self.bytes,
-            primary,
-            decoder_threads(),
-            &mut |y0, band| {
-                let mut band = band.to_vec();
-                if let Some(a) = &alpha {
-                    let pixels = band.len() / 4;
-                    let start = y0
-                        .checked_mul(w as usize)
-                        .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
-                    let end = start
-                        .checked_add(pixels)
-                        .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
-                    let slice = a
-                        .get(start..end)
-                        .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
-                    merge_alpha(&mut band, slice);
-                }
-                if let Some(c) = to_srgb {
-                    c.apply(&mut band);
-                }
-                writer.rows(&band)
-            },
-        )?;
+        let mut sink = |y0: usize, band: &[u8]| {
+            let mut band = band.to_vec();
+            if let Some(a) = &alpha {
+                let pixels = band.len() / 4;
+                let start = y0
+                    .checked_mul(w as usize)
+                    .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
+                let end = start
+                    .checked_add(pixels)
+                    .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
+                let slice = a
+                    .get(start..end)
+                    .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
+                merge_alpha(&mut band, slice);
+            }
+            if let Some(c) = to_srgb {
+                c.apply(&mut band);
+            }
+            writer.rows(&band)
+        };
+        let (dw, dh) = if isobmff::read_grid(&self.bytes, primary).is_some() {
+            let (dw, dh, rgba) = avif_dav1d::decode_item(&self.bytes, primary, 0)?;
+            sink(0, &rgba)?;
+            (dw, dh)
+        } else {
+            avif_dav1d::decode_item_rows(&self.bytes, primary, decoder_threads(), &mut sink)?
+        };
         if (dw, dh) != (w, h) {
             return Err(DarkError::Malformed("avif: decoded size differs from ispe"));
         }
@@ -932,7 +948,7 @@ mod tests {
             90,
             None,
             8,
-            64,
+            (64, 64),
         )
         .unwrap();
         let whole = decode(&avif, None).unwrap();
@@ -955,6 +971,35 @@ mod tests {
                 let got = sampled.rgba[((oy * (w / s) + ox) * 4) as usize + c] as u32;
                 assert!(got.abs_diff((sum + 8) / 16) <= 1, "({ox},{oy}) channel {c}");
             }
+        }
+    }
+
+    /// IMG-94: cells too large for the cache are decoded once, on open, and
+    /// the parts are those of the whole image, across the cells' edge too.
+    #[test]
+    fn a_grid_of_few_large_cells_is_decoded_once() {
+        let (w, h) = (4104u32, 1032u32);
+        let rgba = (0..w * h)
+            .flat_map(|i| [(i % w / 17) as u8, (i / w / 5) as u8, 90, 255])
+            .collect();
+        let img = Decoded {
+            width: w,
+            height: h,
+            rgba,
+        };
+        let target = super::super::Target::Avif {
+            quality: 80,
+            depth: Some(8),
+        };
+        let avif = super::super::encode(&img, target).unwrap();
+        let whole = decode(&avif, None).unwrap();
+        let region = AvifRegion::open(avif, &std::env::temp_dir()).unwrap();
+        assert!(matches!(region.source, Source::Whole(_)));
+        let part = region.tiles([2000, 500, 2100, 520], &[], 1).unwrap();
+        for y in 0..20 {
+            let from = ((500 + y) * w as usize + 2000) * 4;
+            let at = y * 400;
+            assert!(part[0].rgba[at..at + 400] == whole.rgba[from..from + 400]);
         }
     }
 

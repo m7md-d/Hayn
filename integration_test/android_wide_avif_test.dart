@@ -1,5 +1,5 @@
+import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -15,10 +15,57 @@ import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 
 // IMG-91: the Galaxy S25 Edge's AV1 decoder refuses an AVIF of one picture
-// wider or taller than 4096, so it became neither a HEIC nor a JPEG. Nothing
-// is saved on the phone.
+// wider or taller than 4096, so it became neither a HEIC nor a JPEG. IMG-94:
+// DarkLib writes such an image in cells, which that decoder takes; Google's
+// software decoder, the emulator's, takes no side past 2048 and is not asked.
+// Nothing is saved on the phone.
 //   HAYN_TEST_TARGET=integration_test/android_wide_avif_test.dart \
 //   tool/test_android_device.sh <serial>
+
+/// One picture each, 10 bits, by `avifenc -q 80 -d 10 -y 444`: the colours of
+/// [main]'s pictures, half and half along the long side.
+const _onePicture = {
+  (4608, 96):
+      'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUEAAADrbWV0YQAAAAAAAAAhaGRscg'
+      'AAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQA'
+      'AAEAAQAAAAEAAAETAAAAhAAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2'
+      'xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAASAAAAAGAAAAAQcGl4aQAAAAAD'
+      'CgoKAAAADGF2MUOBJUAAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQ'
+      'QBAoMEAAAAjG1kYXQSAAoKOXGj/328BDQaQDJ0EB4TGTQAB4QAAAAIADJMYrwf5uCxaIAX'
+      'dmYkL5hDlhCw6n/d5fU1Tcuru5540X6zYujLRiiW+vlLxDlTpeVmemBMYrwf5qaelxQTF8'
+      'TdSrtNlgMtGVvd5fU1Tcuru5540X6zYujLRiiW+vlLxDlTpeVmemA=',
+  (96, 4608):
+      'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUEAAADrbWV0YQAAAAAAAAAhaGRscg'
+      'AAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQA'
+      'AAEAAQAAAAEAAAETAAAAggAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2'
+      'xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAYAAAEgAAAAAQcGl4aQAAAAAD'
+      'CgoKAAAADGF2MUOBMEAAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQ'
+      'QBAoMEAAAAim1kYXQSAAoKPBsvx/28BDQaQDJyFA8JjJoAA8IAAAAEADFMYrwf5uCxaIAX'
+      'dmYkL5hEOMp8Edh17f+1XWRF35zdW+KlYq5BNTCibQZblMVX4YfJoExivB/mpp6XFBMXxN'
+      '1Ku05XCXTdYjgjwP9bP5DRWel6iKZRGr5kY6JtBluUxVfhh8mg',
+};
+
+/// Decoded by the system alone, as another app shows it.
+Future<(int, int)?> _bySystem(Uint8List avif) async {
+  try {
+    final codec = await ui.instantiateImageCodec(avif);
+    final image = (await codec.getNextFrame()).image;
+    final size = (image.width, image.height);
+    image.dispose();
+    codec.dispose();
+    return size;
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<Uint8List> _written(img.Image picture) async =>
+    (await DarkLibCore.transcode(
+      Uint8List.fromList(img.encodePng(picture)),
+      format: DarkLibFormat.avif,
+      quality: 90,
+      bitDepth: 10,
+    ))!.bytes;
 
 /// Upright, 8 bits: [size], and the pixel at each end.
 Future<((int, int), List<int>, List<int>)> _seen(Uint8List bytes) async {
@@ -49,12 +96,15 @@ void main() {
           final first = p.x * height + p.y * width < width * height;
           first ? p.setRgb(200, 60, 40) : p.setRgb(40, 90, 200);
         }
-        final avif = (await DarkLibCore.transcode(
-          Uint8List.fromList(img.encodePng(picture)),
-          format: DarkLibFormat.avif,
-          quality: 90,
-          bitDepth: 10,
-        ))!.bytes;
+        final written = await _written(picture);
+        final cell = await _written(img.Image(width: 2304, height: 96));
+        final takesCells = await _bySystem(cell) != null;
+        debugPrintSynchronously('the system takes 2304 px: $takesCells');
+        if (takesCells) {
+          expect(await _bySystem(written), (width, height), reason: 'IMG-94');
+        }
+        final one = _onePicture[(width, height)];
+        final avif = one == null ? written : base64Decode(one);
         final facts = await SourceInspector.inspect(avif);
         expect(
           (facts.width, facts.height, facts.bitDepth),
@@ -73,6 +123,7 @@ void main() {
           }
         }
 
+        same(await _seen(written), 'written');
         same(await _seen(avif), 'shown');
         for (final to in [DefaultFormat.heic, DefaultFormat.jpeg]) {
           final out = await ImageEncoder.encode(

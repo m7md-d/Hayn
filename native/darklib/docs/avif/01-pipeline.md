@@ -14,6 +14,9 @@ DarkLib has two AVIF encode paths, both on rav1e 0.8.1: still images through
 - **Huge images:** above 16 MP and fully opaque, the image is split into an
   ImageGrid of 1024×1024 cells, each encoded on its own, so the peak is the
   source plus one cell.
+- **A side past 4096** (Hayn IMG-94), up to 16 MP and fully opaque: an ImageGrid
+  too, of the fewest equal cells with no side past 4096, because Android's
+  decoder refuses one larger picture.
 - **Parallelism, done by `ravif` itself:**
   - it sets rav1e's `tiles` to the rayon thread count, but no tile smaller
     than 128×128 at speed 5 and up, 256×256 at 4 (`min_tile_size`);

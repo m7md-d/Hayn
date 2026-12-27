@@ -414,13 +414,18 @@ const AVIF_GRID_THRESHOLD_PX: u64 = 16 * 1024 * 1024;
 /// Grid tile edge. 1024² keeps the tile count low (200 MP ≈ 196 tiles) while
 /// each tile encode stays small and fast.
 const AVIF_GRID_TILE: u32 = 1024;
+/// The longest side of one AV1 picture that Android's decoder takes; past it
+/// the image goes in the fewest cells that fit: about 1% more bytes at quality
+/// 80, where 1024² cells cost 3 to 5% (Hayn IMG-94).
+const AVIF_MAX_SIDE: u32 = 4096;
 
 /// rav1e's preset for [`Target::Avif`]: photos the size 8 gives them, in about
 /// 40% of its time (Hayn IMG-74).
 const AVIF_SPEED: u8 = 9;
 
 /// AVIF: huge opaque images as an ImageGrid, one tile at a time (peak memory
-/// ≈ source + one tile); images with transparency keep the single-item path
+/// ≈ source + one tile), and those with a side past [`AVIF_MAX_SIDE`] as one of
+/// few large cells; images with transparency keep the single-item path
 /// (a grid alpha plane is a later step). A grid that fails is an error, not a
 /// silent single-item encode of the whole frame, which is the memory peak the
 /// grid exists to avoid (Hayn RUN-08).
@@ -433,8 +438,23 @@ fn encode_avif(
     tile: u32,
 ) -> Result<Vec<u8>> {
     let px = (img.width as u64) * (img.height as u64);
-    if px > grid_above_px && img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
-        return encode_avif_grid(&img, quality, depth, speed, tile);
+    let cell = if px > grid_above_px {
+        Some((tile, tile))
+    } else if img.width.max(img.height) > AVIF_MAX_SIDE {
+        // Readers refuse cells under 64 px; the canvas crops what is added.
+        let fit = |side: u32| {
+            side.div_ceil(side.div_ceil(AVIF_MAX_SIDE))
+                .next_multiple_of(8)
+                .max(64)
+        };
+        Some((fit(img.width), fit(img.height)))
+    } else {
+        None
+    };
+    if let Some(cell) = cell {
+        if img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
+            return encode_avif_grid(&img, quality, depth, speed, cell);
+        }
     }
     encode_avif_single(img, quality, depth, speed)
 }
@@ -541,7 +561,7 @@ fn encode_avif_single(
     Ok(res.avif_file)
 }
 
-/// Tiled AVIF encode: split into `tile`×`tile` blocks (edges replicated so every
+/// Tiled AVIF encode: split into `tile_w`×`tile_h` blocks (edges replicated so every
 /// tile is full-size, as the grid spec requires — the canvas crops them back),
 /// encode each block independently, and assemble an ImageGrid container. Peak
 /// memory ≈ the source buffer + one tile, at full output resolution.
@@ -550,36 +570,36 @@ fn encode_avif_grid(
     quality: u8,
     depth: Option<u8>,
     speed: u8,
-    tile: u32,
+    (tile_w, tile_h): (u32, u32),
 ) -> Result<Vec<u8>> {
     use crate::engine::metadata::isobmff;
     let bad = || DarkError::Malformed("avif grid encode failed");
     let (w, h) = (img.width as usize, img.height as usize);
-    let t = tile as usize;
-    if t == 0 || w == 0 || h == 0 {
+    let (tw, th) = (tile_w as usize, tile_h as usize);
+    if tw == 0 || th == 0 || w == 0 || h == 0 {
         return Err(bad());
     }
-    let (cols, rows) = (w.div_ceil(t), h.div_ceil(t));
+    let (cols, rows) = (w.div_ceil(tw), h.div_ceil(th));
 
     let mut tiles = Vec::with_capacity(rows * cols);
     let mut av1c: Option<Vec<u8>> = None;
     // One cell, refilled for each block and lent to the encoder: no copy per
     // cell (4 MiB at 1024²).
     let mut cell = Decoded {
-        width: tile,
-        height: tile,
-        rgba: vec![0u8; t * t * 4],
+        width: tile_w,
+        height: tile_h,
+        rgba: vec![0u8; tw * th * 4],
     };
     for r in 0..rows {
         for c in 0..cols {
-            let (x0, y0) = (c * t, r * t);
-            for ty in 0..t {
+            let (x0, y0) = (c * tw, r * th);
+            for ty in 0..th {
                 let sy = (y0 + ty).min(h - 1); // replicate the bottom edge
                 let src_row = sy * w;
-                for tx in 0..t {
+                for tx in 0..tw {
                     let sx = (x0 + tx).min(w - 1); // replicate the right edge
                     let s = (src_row + sx) * 4;
-                    let d = (ty * t + tx) * 4;
+                    let d = (ty * tw + tx) * 4;
                     cell.rgba[d..d + 4].copy_from_slice(&img.rgba[s..s + 4]);
                 }
             }
@@ -593,8 +613,8 @@ fn encode_avif_grid(
     let spec = isobmff::GridSpec {
         rows: rows as u32,
         cols: cols as u32,
-        tile_w: tile,
-        tile_h: tile,
+        tile_w,
+        tile_h,
         width: img.width,
         height: img.height,
     };
@@ -762,6 +782,47 @@ mod tests {
             encode_avif((&img).into(), 70, Some(8), 8, 100, 0).is_err(),
             "tile 0 fails"
         );
+    }
+
+    /// IMG-94: Android's decoder refuses one picture with a side past 4096, so
+    /// such an image goes in cells it takes. Up to 4096 it stays one item.
+    #[test]
+    fn a_side_past_4096_goes_in_few_large_cells() {
+        use crate::engine::metadata::isobmff;
+        for (width, height, cells, size) in [
+            (4096, 72, 0, (0, 0)),
+            (4104, 72, 2, (2056, 72)),
+            (72, 4097, 2, (72, 2056)),
+            (24, 8200, 3, (64, 2736)),
+        ] {
+            let mut rgba = [90u8, 140, 200, 255].repeat((width * height) as usize);
+            let last = rgba.len() - 4 * width as usize;
+            rgba[last..].copy_from_slice(&[200u8, 60, 40, 255].repeat(width as usize));
+            let img = Decoded {
+                width,
+                height,
+                rgba,
+            };
+            let target = Target::Avif {
+                quality: 80,
+                depth: Some(8),
+            };
+            let out = encode(&img, target).unwrap();
+            let primary = isobmff::primary_item_id(&out).unwrap();
+            let grid = isobmff::read_grid(&out, primary);
+            let tiles = grid.map(|g| g.tiles).unwrap_or_default();
+            assert_eq!(tiles.len(), cells, "{width}x{height}");
+            for id in tiles {
+                assert_eq!(isobmff::item_extent(&out, id), Some(size));
+            }
+            let back = decode(&out, None).unwrap();
+            assert_eq!((back.width, back.height), (width, height));
+            for (at, want) in [(0, [90, 140, 200]), (last, [200, 60, 40])] {
+                for (got, want) in back.rgba[at..at + 3].iter().zip(want) {
+                    assert!(got.abs_diff(want) < 40, "{width}x{height} at {at}");
+                }
+            }
+        }
     }
 
     fn solid_png(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
@@ -1001,7 +1062,7 @@ mod tests {
             rgba,
         };
 
-        let avif = encode_avif_grid(&img, 90, None, 8, 16).expect("grid encode");
+        let avif = encode_avif_grid(&img, 90, None, 8, (16, 16)).expect("grid encode");
         assert_eq!(
             crate::engine::format::detect(&avif),
             crate::engine::format::ImageFormat::Avif
@@ -1043,7 +1104,7 @@ mod tests {
         for (depth, ten) in [(None, true), (Some(8), false), (Some(10), true)] {
             let single = encode(&img, Target::Avif { quality: 80, depth }).unwrap();
             assert_eq!(high_bitdepth(&single), ten, "single item, {depth:?}");
-            let grid = encode_avif_grid(&img, 80, depth, 8, 16).unwrap();
+            let grid = encode_avif_grid(&img, 80, depth, 8, (16, 16)).unwrap();
             assert_eq!(high_bitdepth(&grid), ten, "grid, {depth:?}");
         }
     }

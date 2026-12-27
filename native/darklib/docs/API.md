@@ -454,6 +454,6 @@ cancels the encode.
   and Apple's HEIC flavour produce the SDR base. A gain map whose base is HDR
   but not signalled by nclx is not detected.
 - **Very large images**: AVIF tiles in BOTH directions — grid decode, and grid
-  *encode* (opaque images above 16 MP encode tile-by-tile as an ImageGrid at full
-  resolution; transparency or other targets use the single-pass path). JPEG/PNG/
+  *encode* (opaque images above 16 MP, or with a side past 4096, encode tile-by-tile as
+  an ImageGrid at full resolution; transparency or other targets use the single-pass path). JPEG/PNG/
   WebP encodes of huge images are still single-pass.
