@@ -20,6 +20,10 @@ mod error;
 mod fragments;
 pub mod sps;
 pub mod tables;
+pub mod upscale;
 
-pub use edit::{edit, inspect, CropMethod, CropRequest, EditPlan, EditReport, VideoInfo};
+pub use edit::{
+    edit, frame_times, inspect, unsaid_bt709, CropMethod, CropRequest, EditPlan, EditReport,
+    VideoInfo,
+};
 pub use error::{Error, Result};

@@ -6,7 +6,7 @@ must never become a black picture. Everything is made from scratch here with
 avifenc (libavif), plus SVT-AV1 through ffmpeg and Apple's encoder where
 present, and from the licensed fixtures in native/darklib/tests/fixtures.
 
-Output directory (default build/avif-arsenal):
+Output directory (default test-data/avif-arsenal):
   sound/NAME.avif, damaged/NAME.avif
   reference/NAME.png   libavif's picture of a sound file, 8 bits a channel
   manifest.tsv         name, sound|damaged, libavif reads it, reference, tags
@@ -125,8 +125,9 @@ def boxes(data):
 
 
 def encoders(arsenal, scratch):
-    small, other, square, alpha, deep, thin, pixel = (
-        scratch / f"{n}.png" for n in ("small", "other", "square", "alpha", "deep", "thin", "pixel"))
+    small, other, square, alpha, deep, thin, pixel, wide = (
+        scratch / f"{n}.png"
+        for n in ("small", "other", "square", "alpha", "deep", "thin", "pixel", "wide"))
     write_png(small, 320, 240, chart(320, 240))
     write_png(other, 320, 240, turned(320, 240))
     write_png(square, 512, 512, chart(512, 512))
@@ -134,6 +135,7 @@ def encoders(arsenal, scratch):
     write_png(deep, 320, 240, chart(320, 240), depth=16)
     write_png(thin, 3, 401, chart(3, 401))
     write_png(pixel, 1, 1, chart(1, 1))
+    write_png(wide, 4608, 64, chart(4608, 64))
 
     def aom(name, *options, tags=()):
         arsenal.encode(name, ["avifenc", "--jobs", "2", "--speed", "8", *options],
@@ -172,6 +174,9 @@ def encoders(arsenal, scratch):
     aom("sequence_alpha", alpha, alpha)
     aom("thin", thin)
     aom("one_pixel", pixel)
+    # Android's decoder refuses the first (IMG-91); DarkLib writes the second.
+    aom("wide", wide)
+    aom("wide_grid", "-g", "2x1", wide)
     # The last layer is the picture. Layers of one size, and of two.
     aom("layers2", "--layered", other, small, tags=("layers",))
     aom("layers4", "--layered", other, small, other, small, tags=("layers",))
@@ -299,7 +304,7 @@ def generate(out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("out", nargs="?", type=Path, default=ROOT / "build/avif-arsenal")
+    parser.add_argument("out", nargs="?", type=Path, default=ROOT / "test-data/avif-arsenal")
     out = parser.parse_args().out.resolve()
     # Only a directory this script made before is replaced.
     if out.exists() and any(out.iterdir()) and not (out / "manifest.tsv").is_file():

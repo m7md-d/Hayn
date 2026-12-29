@@ -26,7 +26,6 @@ extension VideoFailureText on VideoFailure {
     VideoFailure.changed => l.videoSourceChanged,
     VideoFailure.unsupportedFile => l.videoSourceUnsupported,
     VideoFailure.engineUnavailable => l.videoEditorEngineUnavailable,
-    VideoFailure.preview => l.videoPreviewFailed,
     VideoFailure.noEncoder => l.videoCompressionNoEncoder,
     VideoFailure.compressionSettings => l.videoCompressionSettingsFailed,
     VideoFailure.upscaleLimit => l.videoUpscaleLimit,

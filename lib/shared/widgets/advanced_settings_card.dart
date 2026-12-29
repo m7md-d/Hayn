@@ -4,11 +4,12 @@ import '../../app/l10n/app_localizations.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../app/theme/design_tokens.dart';
 import '../../core/capabilities/format_capabilities.dart';
-import '../../features/image_ops/data/native_avif_encoder.dart';
 import '../../features/image_ops/domain/image_format_policy.dart';
+import '../../features/image_ops/domain/image_scale.dart';
 import '../../features/settings/providers/advanced_preferences.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 import 'controls.dart';
+import 'dimensions_slider.dart';
 import 'sheets.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -29,6 +30,9 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
     required this.onFormatChanged,
     required this.onQualityChanged,
     required this.onKeepMetaChanged,
+    this.size,
+    this.scale = 1,
+    this.onScaleChanged,
     this.bitDepth,
     this.onBitDepthChanged,
     this.sourceBitDepth,
@@ -48,6 +52,12 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
   final ValueChanged<DefaultFormat> onFormatChanged;
   final ValueChanged<double> onQualityChanged;
   final ValueChanged<bool> onKeepMetaChanged;
+
+  /// The photo's upright size and the share of it to write. Without
+  /// [onScaleChanged] there is no dimensions slider (the crop, the upscale).
+  final ImageSize? size;
+  final double scale;
+  final ValueChanged<double>? onScaleChanged;
 
   /// Output bit depth: 0 = match the source (keeps HDR), 8 = force SDR, 10 =
   /// deep colour. Null hides the row; it's only shown for deep-colour-capable
@@ -80,20 +90,14 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
   final bool Function(DefaultFormat format)? offered;
 
   /// What Auto becomes for this image, when the caller knows better than the
-  /// device default (a giant image's Auto is HEIC or JPEG).
+  /// usual one (a giant image's Auto is HEIC or JPEG).
   final DefaultFormat? autoResolved;
 
-  DefaultFormat _auto(FormatCapabilities caps) =>
-      autoResolved ?? DefaultFormat.resolveAuto(caps);
+  DefaultFormat get _auto => autoResolved ?? DefaultFormat.autoUsual;
 
   Future<void> _openFormatPicker(BuildContext context, WidgetRef ref) async {
     final l = AppLocalizations.of(context);
     final caps = ref.read(formatCapabilitiesProvider);
-    // Probe the REAL hardware AV1 encoder (cached) so capable devices don't see
-    // the stale "software/slower" warning. flutter_avif is software, but the
-    // native MediaCodec path makes AVIF hardware-accelerated where available.
-    final avifHardware =
-        caps.supportsAvifHardware || await NativeAvifEncoder.isAvailable();
     final options = <HaynPickerOption<DefaultFormat>>[
       HaynPickerOption(
         value: DefaultFormat.auto,
@@ -107,7 +111,6 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
         note: formatNote?.call(DefaultFormat.avif),
         label: 'AVIF',
         description: l.formatAvifDesc,
-        warning: avifHardware ? null : l.formatAvifSoftwareWarning,
       ),
       if (caps.supportsHeic)
         HaynPickerOption(
@@ -144,7 +147,6 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
       ),
     ];
 
-    if (!context.mounted) return;
     await showHaynPickerSheet<DefaultFormat>(
       context: context,
       title: l.compressFormat,
@@ -161,21 +163,21 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
   /// (HEIC/AVIF) and when the caller wired it up. JPEG/WebP/PNG hide it.
   bool _showBitDepth(FormatCapabilities caps) {
     if (bitDepth == null || onBitDepthChanged == null) return false;
-    final effective = format == DefaultFormat.auto ? _auto(caps) : format;
+    final effective = format == DefaultFormat.auto ? _auto : format;
     return effective == DefaultFormat.heic || effective == DefaultFormat.avif;
   }
 
   /// The depth shown, as it is encoded: a 10 the format does not offer is 8.
   int _depth(FormatCapabilities caps) => ImageFormatPolicy.depthFor(
     bitDepth!,
-    format == DefaultFormat.auto ? _auto(caps) : format,
+    format == DefaultFormat.auto ? _auto : format,
     caps,
   );
 
   /// 10 bits for AVIF always (DarkLib), for HEIC where the encoder writes
   /// it (IMG-23).
   bool _offersTenBit(FormatCapabilities caps) {
-    final effective = format == DefaultFormat.auto ? _auto(caps) : format;
+    final effective = format == DefaultFormat.auto ? _auto : format;
     return ImageFormatPolicy.offersTenBit(effective, caps);
   }
 
@@ -189,11 +191,14 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
     final lowQuality = ref.watch(
       advancedSettingsProvider.select((s) => s.lowQuality),
     );
+    final smallDimensions = ref.watch(
+      advancedSettingsProvider.select((s) => s.smallDimensions),
+    );
     final minQuality = lowQuality ? 1.0 : 30.0;
     final formatDisplay = format == DefaultFormat.auto
         ? l.formatAutoResolved(
             DefaultFormat.labelFor(
-              _auto(caps),
+              _auto,
               supportsHeic: caps.supportsHeic,
               supportsHeif: caps.supportsHeif,
             ),
@@ -216,47 +221,49 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // ── Format row ──────────────────────────────────────────────────
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  l.compressFormat,
-                  style: theme.textTheme.bodyMedium,
+          HaynTapTarget(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l.compressFormat,
+                    style: theme.textTheme.bodyMedium,
+                  ),
                 ),
-              ),
-              InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.full),
-                onTap: () => _openFormatPicker(context, ref),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.s3,
-                    vertical: AppSpacing.s1 + 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: hc.accentSoft,
-                    borderRadius: BorderRadius.circular(AppRadius.full),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        formatDisplay,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: hc.accent,
-                          fontWeight: FontWeight.w600,
+                InkWell(
+                  borderRadius: BorderRadius.circular(AppRadius.full),
+                  onTap: () => _openFormatPicker(context, ref),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.s3,
+                      vertical: AppSpacing.s1 + 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: hc.accentSoft,
+                      borderRadius: BorderRadius.circular(AppRadius.full),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          formatDisplay,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: hc.onAccentSoft,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.expand_more_rounded,
-                        size: 14,
-                        color: hc.accent,
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.expand_more_rounded,
+                          size: 14,
+                          color: hc.onAccentSoft,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           if (currentNote != null) ...[
             const SizedBox(height: AppSpacing.s1),
@@ -281,6 +288,17 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
             step: lowQuality ? 1 : null,
             onChanged: onQualityChanged,
           ),
+
+          // ── Dimensions slider ───────────────────────────────────────────
+          if (onScaleChanged case final onScaleChanged?) ...[
+            const Divider(height: AppSpacing.lg),
+            DimensionsSlider(
+              size: size,
+              scale: scale,
+              minScale: smallDimensions ? .01 : .1,
+              onChanged: onScaleChanged,
+            ),
+          ],
 
           // ── Bit depth (HEIC/AVIF only — where deep colour / HDR applies) ──
           if (_showBitDepth(caps)) ...[
@@ -330,90 +348,99 @@ class HaynAdvancedSettingsCard extends ConsumerWidget {
           const Divider(height: AppSpacing.lg),
 
           // ── Keep metadata toggle ────────────────────────────────────────
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(l.compressKeepMeta, style: theme.textTheme.bodyMedium),
-                    const SizedBox(height: 2),
-                    Text(
-                      l.compressKeepMetaDesc,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: hc.text2,
+          MergeSemantics(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l.compressKeepMeta,
+                        style: theme.textTheme.bodyMedium,
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        l.compressKeepMetaDesc,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: hc.text2,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              Switch.adaptive(
-                value: keepMetadata,
-                onChanged: onKeepMetaChanged,
-              ),
-            ],
+                Switch.adaptive(
+                  value: keepMetadata,
+                  onChanged: onKeepMetaChanged,
+                ),
+              ],
+            ),
           ),
 
           // ── (Optional) keep-original-time toggle ────────────────────────
           if (keepOriginalTime != null &&
               onKeepOriginalTimeChanged != null) ...[
             const Divider(height: AppSpacing.lg),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l.compressKeepTime,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        l.compressKeepTimeDesc,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: hc.text2,
+            MergeSemantics(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l.compressKeepTime,
+                          style: theme.textTheme.bodyMedium,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 2),
+                        Text(
+                          l.compressKeepTimeDesc,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: hc.text2,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Switch.adaptive(
-                  value: keepOriginalTime!,
-                  onChanged: onKeepOriginalTimeChanged,
-                ),
-              ],
+                  Switch.adaptive(
+                    value: keepOriginalTime!,
+                    onChanged: onKeepOriginalTimeChanged,
+                  ),
+                ],
+              ),
             ),
           ],
 
           // ── (Optional) trash-backup toggle ──────────────────────────────
           if (keepTrashBackup != null && onKeepTrashChanged != null) ...[
             const Divider(height: AppSpacing.lg),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l.surgicalKeepBackup,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        l.surgicalKeepBackupDesc,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: hc.text2,
+            MergeSemantics(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l.surgicalKeepBackup,
+                          style: theme.textTheme.bodyMedium,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 2),
+                        Text(
+                          l.surgicalKeepBackupDesc,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: hc.text2,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Switch.adaptive(
-                  value: keepTrashBackup!,
-                  onChanged: onKeepTrashChanged,
-                ),
-              ],
+                  Switch.adaptive(
+                    value: keepTrashBackup!,
+                    onChanged: onKeepTrashChanged,
+                  ),
+                ],
+              ),
             ),
           ],
         ],
@@ -460,6 +487,7 @@ class _QualitySliderState extends State<_QualitySlider> {
       max: 100,
       divisions: widget.divisions,
       step: widget.step,
+      semanticFormatter: (v) => '${v.round()}',
       onChanged: (v) => setState(() => _dragging = v),
       onChangeEnd: (v) {
         setState(() => _dragging = null);

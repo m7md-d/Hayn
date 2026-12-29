@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 
 import '../../../core/darklib/darklib.dart';
 import '../../../src/rust/api/metadata.dart' as rust;
@@ -51,18 +51,24 @@ class MetadataSummary {
 abstract final class MetadataReader {
   /// What [bytes] carry, read by DarkLib from the container itself (EXIF and
   /// XMP in JPEG, PNG, WebP, HEIC and AVIF; package:exif missed AVIF and
-  /// XMP-only files, IMG-46). Null when it cannot be read: unknown, never
-  /// "nothing to remove".
+  /// XMP-only files, IMG-46). Without either, what the strip itself would
+  /// remove decides: IPTC, comments, PNG text (AUD-27). Null when it cannot be
+  /// read: unknown, never "nothing to remove".
   static Future<MetadataSummary?> read(Uint8List bytes) async {
     if (!await DarkLibCore.ensureReady()) return null;
     try {
       final s = rust.readMetadataSummary(bytes: bytes);
-      final private = s.hasExif || s.hasXmp;
+      var private = s.hasExif || s.hasXmp;
+      if (!private) {
+        final clean = await DarkLibCore.stripMetadata(bytes);
+        if (clean == null) return null;
+        private = !listEquals(clean, bytes);
+      }
       return MetadataSummary(
         hasGps: s.hasGps,
         hasDate: s.hasDate,
         hasCamera: s.hasCamera,
-        // XMP with no EXIF tags still has something to remove.
+        // Something to remove, though no EXIF tag names it.
         tagCount: private ? (s.tagCount == 0 ? 1 : s.tagCount) : 0,
       );
     } catch (_) {

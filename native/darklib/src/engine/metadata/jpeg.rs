@@ -1,6 +1,7 @@
 //! Lossless JPEG metadata surgery.
 //!
-//! Drop APP1 EXIF, APP13 (IPTC/Photoshop) and COM; keep APP0 (JFIF), APP14
+//! Drop APP1 EXIF, APP13 (IPTC/Photoshop), APP11 JUMBF (Content Credentials,
+//! C2PA: Hayn AUD-28) and COM; keep APP0 (JFIF), APP14
 //! (Adobe: the colour transform the scan was coded with) and every coding
 //! segment. APP2 keeps the MPF index that locates an Ultra-HDR gain map, and
 //! ICC unless the policy strips colour. APP1 XMP is surgically filtered (not
@@ -12,8 +13,10 @@
 //!
 //! Removing segments moves everything after them, so the MPF entries are
 //! rewritten: the primary's size and each other image's offset (Hayn IMG-06).
+//! A secondary image's XMP and comments are cleaned at their own length, so
+//! nothing in it moves.
 //! Any malformation, an MPF entry that no longer lands on an image, or a
-//! secondary image carrying EXIF/IPTC (which this cannot clean) is an error:
+//! secondary image carrying EXIF/IPTC/JUMBF (which this cannot clean) is an error:
 //! returning the input would hand back the private data as "clean".
 
 use super::{exif, xmp, IccPolicy, StripPolicy};
@@ -114,10 +117,10 @@ fn strip_bytes(b: &[u8], policy: StripPolicy) -> Option<Vec<u8>> {
             continue;
         }
 
-        // APP13 (ED) and COM (FE) always; APP2 ICC only when the policy strips
+        // APP13 (ED), JUMBF and COM (FE) always; APP2 ICC only when the policy strips
         // colour. The MPF index (also APP2) stays and is rewritten at the scan.
         let icc = marker == 0xE2 && payload.starts_with(b"ICC_PROFILE\0");
-        let drop = matches!(marker, 0xED | 0xFE) || (icc && strip_icc);
+        let drop = matches!(marker, 0xED | 0xFE) || is_jumbf(marker, payload) || (icc && strip_icc);
         if !drop {
             if marker == 0xE2 && payload.starts_with(b"MPF\0") {
                 if mpf.is_some() {
@@ -212,13 +215,13 @@ pub(crate) fn relocate_mpf(
 
 /// Rewrites each MP Entry: the primary's size through `size`, every other
 /// image's offset through `offset`. A moved image must start with SOI, and
-/// with `no_private` carry no EXIF/IPTC.
+/// with `clean` carry no EXIF/IPTC; its XMP and comments are then cleaned.
 fn rewrite_mpf(
     out: &mut [u8],
     tiff: usize,
     size: impl Fn(usize) -> Option<usize>,
     offset: impl Fn(usize) -> Option<usize>,
-    no_private: bool,
+    clean: bool,
 ) -> Option<()> {
     let le = match out.get(tiff..tiff + 4)? {
         b"II*\0" => true,
@@ -264,9 +267,12 @@ fn rewrite_mpf(
             let moved = offset(old_offset)?;
             let start = tiff.checked_add(moved)?;
             if out.get(start..start + 2)? != [0xFF, 0xD8]
-                || (no_private && carries_private(out.get(start..)?)?)
+                || (clean && carries_private(out.get(start..)?)?)
             {
                 return None;
+            }
+            if clean {
+                clean_secondary(out.get_mut(start..)?)?;
             }
             (e + 8, moved)
         };
@@ -348,8 +354,43 @@ fn mpf_entries(b: &[u8]) -> Option<Vec<(usize, usize)>> {
     Some(out)
 }
 
-/// Whether the JPEG at the start of `b` carries EXIF (APP1) or IPTC (APP13)
-/// before its scan. `None` when its segments do not parse.
+/// Takes what the image at the start of `b` tells in its APP1 (EXIF is refused before) and COM
+/// segments, spaces in its place: XMP keeps its gain map as in the primary
+/// (Hayn AUD-74). `None` when the segments do not parse.
+fn clean_secondary(b: &mut [u8]) -> Option<()> {
+    let mut i = 2usize;
+    loop {
+        if *b.get(i)? != 0xFF {
+            return None;
+        }
+        let marker = *b.get(i + 1)?;
+        if marker == 0xDA || marker == 0xD9 {
+            return Some(());
+        }
+        let len = u16::from_be_bytes([*b.get(i + 2)?, *b.get(i + 3)?]) as usize;
+        let payload = b.get_mut(i + 4..(i + 2).checked_add(len)?)?;
+        if marker == 0xE1 || marker == 0xFE {
+            let packet = payload.strip_prefix(XMP_SIG).filter(|_| marker == 0xE1);
+            if !packet.is_some_and(xmp::only_hdr) {
+                let kept = packet.and_then(xmp::strip_privacy_keeping_hdr);
+                let kept = kept.map(|x| [XMP_SIG, &x].concat()).unwrap_or_default();
+                payload.get_mut(..kept.len())?.copy_from_slice(&kept);
+                payload[kept.len()..].fill(b' ');
+            }
+        }
+        i += 2 + len;
+    }
+}
+
+/// Whether a segment is part of a JUMBF box, which holds Content Credentials.
+/// JPEG XT keeps image data in APP11 too, in boxes of other types; each
+/// segment of a box repeats its type, after "JP", two numbers and a length.
+fn is_jumbf(marker: u8, payload: &[u8]) -> bool {
+    marker == 0xEB && payload.starts_with(b"JP") && payload.get(12..16) == Some(b"jumb")
+}
+
+/// Whether the JPEG at the start of `b` carries EXIF (APP1), IPTC (APP13) or
+/// JUMBF (APP11) before its scan. `None` when its segments do not parse.
 fn carries_private(b: &[u8]) -> Option<bool> {
     let mut i = 2usize;
     loop {
@@ -362,7 +403,10 @@ fn carries_private(b: &[u8]) -> Option<bool> {
         }
         let len = u16::from_be_bytes([*b.get(i + 2)?, *b.get(i + 3)?]) as usize;
         let payload = b.get(i + 4..(i + 2).checked_add(len)?)?;
-        if marker == 0xED || (marker == 0xE1 && payload.starts_with(b"Exif\0\0")) {
+        if marker == 0xED
+            || is_jumbf(marker, payload)
+            || (marker == 0xE1 && payload.starts_with(b"Exif\0\0"))
+        {
             return Some(true);
         }
         i += 2 + len;
@@ -508,7 +552,7 @@ mod tests {
 
     #[test]
     fn mpf_entries_follow_the_removed_segments() {
-        let second = jpeg(&[(0xE1, b"http://ns.adobe.com/xap/1.0/\0<x/>")], &[0x56]);
+        let second = jpeg(&[(0xE2, b"ICC_PROFILE\0profile")], &[0x56]);
         let j = with_gain_map(&second);
         let out = strip(&j, StripPolicy::default()).unwrap();
         assert!(!contains(&out, b"secret-gps") && !contains(&out, b"comment after MPF"));
@@ -528,6 +572,65 @@ mod tests {
     #[test]
     fn secondary_image_with_exif_is_refused() {
         let second = jpeg(&[(0xE1, b"Exif\0\0gps-in-the-gain-map")], &[0x56]);
+        assert!(strip(&with_gain_map(&second), StripPolicy::default()).is_err());
+    }
+
+    /// AUD-74: the second image's XMP, extended XMP and comments went out as
+    /// they came, location and all.
+    #[test]
+    fn a_secondary_image_keeps_its_gain_map_and_nothing_private() {
+        let head = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" "#;
+        let tail = "</rdf:RDF></x:xmpmeta>";
+        let xap =
+            |body: &str| [XMP_SIG, head.as_bytes(), body.as_bytes(), tail.as_bytes()].concat();
+        let apple = xap(concat!(
+            r#"xmlns:exif="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="secret-gps" "#,
+            r#"xmlns:apdi="http://ns.apple.com/pixeldatainfo/1.0/" "#,
+            r#"xmlns:HDRGainMap="http://ns.apple.com/HDRGainMap/1.0/">"#,
+            "<apdi:AuxiliaryImageType>urn:com:apple:photo:2020:aux:hdrgainmap</apdi:AuxiliaryImageType>",
+            "<HDRGainMap:HDRGainMapVersion>131072</HDRGainMap:HDRGainMapVersion></rdf:Description>",
+        ));
+        let plain =
+            xap(r#"xmlns:dc="http://purl.org/dc/elements/1.1/" dc:creator="secret-name"/>"#);
+        let extended = b"http://ns.adobe.com/xmp/extension/\0secret-extended";
+        let second = jpeg(
+            &[
+                (0xE1, &apple),
+                (0xE1, &plain),
+                (0xE1, extended),
+                (0xFE, b"secret comment"),
+            ],
+            &[0x56],
+        );
+        let out = strip(&with_gain_map(&second), StripPolicy::default()).unwrap();
+        assert!(!contains(&out, b"secret"));
+        assert!(contains(&out, b"photo:2020:aux:hdrgainmap"));
+        assert!(contains(&out, b"HDRGainMapVersion>131072"));
+        // Every segment keeps its length: the index still finds the image.
+        let tiff = out.windows(4).position(|w| w == b"MPF\0").unwrap() + 4;
+        let (size, offset) = entry(&out, 1);
+        let image = &out[tiff + offset as usize..][..size as usize];
+        assert_eq!(size as usize, second.len());
+        assert_eq!(carries_private(image), Some(false));
+        assert!(image.ends_with(&[0x56, 0xFF, 0xD9]));
+        // An index that gives it a wrong size hides nothing.
+        let mut j = with_gain_map(&second);
+        let size = j.windows(4).position(|w| w == b"MPF\0").unwrap() + 4 + 26 + 16 + 4;
+        j[size..size + 4].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(!strip(&j, StripPolicy::default()).is_ok_and(|o| contains(&o, b"secret")));
+    }
+
+    /// AUD-28: Content Credentials (C2PA) name who made the photo and what
+    /// edited it. JPEG XT's boxes, also in APP11, hold image data.
+    #[test]
+    fn content_credentials_go_and_jpeg_xt_stays() {
+        let jumbf = b"JP\0\x01\0\0\0\x01\0\0\0\x20jumbclaim by someone";
+        let xt = b"JP\0\x01\0\0\0\x01\0\0\0\x10RESIresidual";
+        let j = jpeg(&[(0xEB, jumbf), (0xEB, xt)], &[0x12, 0x34]);
+        let out = strip(&j, StripPolicy::default()).unwrap();
+        assert_eq!(out, jpeg(&[(0xEB, xt)], &[0x12, 0x34]));
+        // In a gain map it cannot be removed, so the file is refused.
+        let second = jpeg(&[(0xEB, jumbf)], &[0x56]);
         assert!(strip(&with_gain_map(&second), StripPolicy::default()).is_err());
     }
 

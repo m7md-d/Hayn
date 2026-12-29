@@ -44,6 +44,7 @@ darklib (crate)
 │   │                    + isobmff, xmp, exif helpers (lossless surgery)
 │   ├── color          · ICC extract/inject + CICP(nclx)→ICC synthesis
 │   ├── codec          · decode / encode / transcode (+ avif_dav1d, region)
+│   ├── estimate       · how large an image will be, without encoding it
 │   └── error          · Result<T, DarkError> — no panics on bad input
 └── api/ + frb_generated   ← thin FFI adapter for Flutter (flutter_rust_bridge)
 ```

@@ -128,6 +128,7 @@ class _PhotoFramingScreenState extends State<PhotoFramingScreen> {
                       HaynValueSlider(
                         label: l.photoHorizontalPosition,
                         valueLabel: '${(_position.dx * 100).round()}%',
+                        semanticFormatter: (v) => '${(v * 100).round()}%',
                         value: _position.dx,
                         min: -1,
                         max: 1,
@@ -138,6 +139,7 @@ class _PhotoFramingScreenState extends State<PhotoFramingScreen> {
                       HaynValueSlider(
                         label: l.photoVerticalPosition,
                         valueLabel: '${(_position.dy * 100).round()}%',
+                        semanticFormatter: (v) => '${(v * 100).round()}%',
                         value: _position.dy,
                         min: -1,
                         max: 1,

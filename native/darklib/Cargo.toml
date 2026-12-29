@@ -26,19 +26,25 @@ log = "0.4"
 # Stage 3a codec pipeline: pure-Rust PNG/JPEG (no C, cross-compiles trivially).
 # libwebp/libjpeg-turbo/libavif slot in behind the ImageCodec interface later.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# PNG rows in and out (Hayn IMG-75): the version `image` already uses.
+png = "0.18"
+# PNG inflated beside its unfiltering (EXP-013): both already in the tree.
+fdeflate = "0.3"
+crc32fast = "1.5"
 # Stage 3b: lossy/lossless WebP via libwebp (C) — no good pure-Rust lossy encoder.
 webp = "0.3"
 libwebp-sys = "0.9.6"
 # Stage 3c: AVIF encode via ravif (rav1e + avif-serialize) — PURE RUST, no C.
 # asm off keeps the cross-compile trivial; enable later (nasm) for speed. The
 # faster SVT-AV1 + dav1d decode (C) path can slot in behind the same interface.
-ravif = { version = "0.11", default-features = false }
+# The published 0.11.3 on a newer rav1e: see vendor/ravif/HAYN.md.
+ravif = { path = "vendor/ravif", default-features = false }
 # Animated AVIF (ANIM-10, user decision 2026-12-12): rav1e driven frame by
 # frame, so the encode reports progress and reads one frame at a time. The
 # version ravif already uses; threads here, its arm64 assembly below (built by
 # `cc`, no nasm; x86 hosts and the emulator go without, as for rav1d). Shared
 # with ravif, so still AVIF encodes get both too.
-rav1e = { version = "0.6.6", default-features = false, features = ["threading"] }
+rav1e = { path = "vendor/rav1e", version = "0.8.1", default-features = false, features = ["threading"] }
 rgb = "0.8"
 # Stage 4b: zlib (de)compression for PNG iCCP profiles. Pure Rust, already in the
 # tree (image/png pulls it) — keeps Canonical.icc the uniform raw ICC profile.
@@ -69,7 +75,7 @@ mozjpeg-sys = { version = "2.2.3", default-features = false, features = [
 # the CPU reports them (rav1d detects at run time). Off on x86: nasm's objects
 # do not link into a shared library, and x86 is only the emulator and hosts.
 [target.'cfg(target_arch = "aarch64")'.dependencies]
-rav1e = { version = "0.6.6", default-features = false, features = ["asm"] }
+rav1e = { path = "vendor/rav1e", version = "0.8.1", default-features = false, features = ["asm"] }
 rav1d = { version = "1.1.0", default-features = false, features = [
     "asm",
     "asm_arm64_dotprod",
@@ -78,6 +84,11 @@ rav1d = { version = "1.1.0", default-features = false, features = [
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+# Kotlin calls the upscale's pixel loops through JNI (Hayn VID-54): the C types
+# only.
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.3.0"
 
 # rav1d as it ships, in debug builds too (Hayn IMG-54, UI-64). Its debug checks
 # are for its own development: one records a backtrace per memory borrow, which

@@ -14,6 +14,7 @@ import '../../../app/theme/motion.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
 import '../../../core/isolates/task_runner.dart';
+import '../../../shared/clock.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/widgets/id_thumbnail.dart';
 import '../../video_ops/data/video_batch.dart';
@@ -36,8 +37,34 @@ final _tasksFilterProvider = StateProvider<_TasksFilter>(
   (ref) => _TasksFilter.all,
 );
 
+/// A finished video the user can still save, which clearing deletes.
+bool _unsaved(TaskState t) =>
+    t.status == TaskStatus.completed &&
+    t.savedAssetIds.isEmpty &&
+    switch (t.task) {
+      VideoCompressTask(sample: null, :final review?) =>
+        review.mismatch == null,
+      _ => false,
+    };
+
 class TasksScreen extends ConsumerWidget {
   const TasksScreen({super.key});
+
+  Future<void> _clear(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.lightImpact();
+    if (ref.read(taskRunnerProvider).any(_unsaved)) {
+      final l = AppLocalizations.of(context);
+      final clear = await showHaynDestructiveConfirm(
+        context: context,
+        title: l.tasksClearCompleted,
+        message: l.discardChangesMessage,
+        confirmLabel: l.tasksClearAll,
+        cancelLabel: l.commonCancel,
+      );
+      if (!clear || !context.mounted) return;
+    }
+    ref.read(taskRunnerProvider.notifier).clearFinished();
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -76,10 +103,7 @@ class TasksScreen extends ConsumerWidget {
             actions: [
               if (hasFinished)
                 TextButton(
-                  onPressed: () {
-                    HapticFeedback.lightImpact();
-                    ref.read(taskRunnerProvider.notifier).clearFinished();
-                  },
+                  onPressed: () => _clear(context, ref),
                   child: Text(l.tasksClearCompleted),
                 ),
               IconButton(
@@ -304,15 +328,9 @@ String taskRelativeTime(DateTime when, AppLocalizations l) {
   return l.timeDaysAgo(d.inDays);
 }
 
-/// "2.4s" / "1m 04s" — wall-clock run time.
-String taskElapsedLabel(Duration d) {
-  if (d.inSeconds < 60) {
-    return '${(d.inMilliseconds / 1000).toStringAsFixed(1)}s';
-  }
-  final m = d.inMinutes;
-  final s = (d.inSeconds % 60).toString().padLeft(2, '0');
-  return '${m}m ${s}s';
-}
+/// Wall-clock run time.
+String taskElapsedLabel(Duration d, AppLocalizations l) =>
+    formatElapsed(d, l, tenths: true);
 
 class _TaskCard extends StatelessWidget {
   const _TaskCard({required this.taskState, required this.ref});
@@ -497,7 +515,7 @@ class _TaskCard extends StatelessWidget {
         ];
       case TaskStatus.running:
         return [
-          if (task is ResumableBatch) ...[
+          if (task is ResumableBatch && task.itemCount > 1) ...[
             TextButton.icon(
               onPressed: () {
                 HapticFeedback.lightImpact();

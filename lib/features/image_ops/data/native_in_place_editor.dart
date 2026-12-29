@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 
 import '../../../core/diagnostics/media_diagnostics.dart';
@@ -178,11 +179,12 @@ abstract final class NativeInPlaceEditor {
     }
   }
 
-  /// iOS: deletes [assetIds] in one change, so Photos asks once for the
-  /// batch; they go to Recently Deleted. ok, denied (the user kept them) or
-  /// refused.
+  /// Deletes [assetIds] in one change, so the system asks once for the batch;
+  /// they go to Recently Deleted on iOS and to the trash on Android 11 and
+  /// later (refused before). ok, denied (the user kept them) or refused.
   static Future<InPlaceStatus> deleteAssets(List<String> assetIds) async {
     if (assetIds.isEmpty) return InPlaceStatus.ok;
+    asking.value = true;
     try {
       final answer = await _channel.invokeMethod<String>('deleteAssets', {
         'ids': assetIds,
@@ -193,8 +195,14 @@ abstract final class NativeInPlaceEditor {
       return InPlaceStatus.refused;
     } on PlatformException {
       return InPlaceStatus.refused;
+    } finally {
+      asking.value = false;
     }
   }
+
+  /// Whether the system is asking the user about a delete: iOS's prompt does
+  /// not show in the app's own lifecycle.
+  static final asking = ValueNotifier(false);
 
   /// iOS: the current edited rendition (`.fullSizePhoto`) when the asset has
   /// non-destructive adjustments, so every reader starts from what Photos
@@ -222,6 +230,27 @@ abstract final class NativeInPlaceEditor {
       throw StateError('Edited photo unavailable: ${e.message}');
     }
   }
+}
+
+/// iOS: the photo's full-size bytes from PhotoKit's image manager, downloaded
+/// from iCloud when the phone holds only a small copy (AUD-11). Throws
+/// [StateError] when they cannot be had.
+Future<Uint8List> readFullAssetBytes(String assetId) async {
+  try {
+    final bytes = await NativeImageEncoder.channel.invokeMethod<Uint8List>(
+      'readFullAssetBytes',
+      {'id': assetId},
+    );
+    if (bytes != null && bytes.isNotEmpty) return bytes;
+  } on PlatformException catch (_) {
+    // Reported below.
+  }
+  MediaDiagnostics.record(
+    MediaBackend.gallery,
+    MediaOperation.read,
+    MediaDiagnosticCode.unavailable,
+  );
+  throw StateError('Full-size photo unavailable');
 }
 
 class InPlaceSupport {

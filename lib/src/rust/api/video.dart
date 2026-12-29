@@ -52,6 +52,17 @@ Future<VideoCompressPlan> videoCompressPlan({
 Future<VideoFacts> videoFacts({required String path}) =>
     DarkLib.instance.api.crateApiVideoVideoFacts(path: path);
 
+/// When each video frame is shown (microseconds, presentation order), read
+/// from the sample tables; `None` where they do not settle it and a decoder
+/// must (T1, `darkvid::frame_times`).
+Future<Int64List?> videoFrameTimes({required String path}) =>
+    DarkLib.instance.api.crateApiVideoVideoFrameTimes(path: path);
+
+/// Whether FFmpeg must be told the video is BT.709; `None` where its stream
+/// could not be read (AUD-63, `darkvid::unsaid_bt709`).
+Future<bool?> videoUnsaidBt709({required String path}) =>
+    DarkLib.instance.api.crateApiVideoVideoUnsaidBt709(path: path);
+
 /// Trims (`start_us`..`end_us`, both 0 for no trim) and/or crops `input` into
 /// a new file at `output`. A failed or cancelled edit deletes `output` and
 /// throws (`cancelled` when cancelled).
@@ -72,6 +83,11 @@ Future<VideoEditResult> videoEdit({
 /// Copied fraction of a running edit (0 when it has not started or ended).
 double videoEditProgress({required String job}) =>
     DarkLib.instance.api.crateApiVideoVideoEditProgress(job: job);
+
+/// Makes `job` known before `video_edit` is sent, so a cancel that comes
+/// while the call is in flight is not lost. `video_edit` removes it.
+void videoEditRegister({required String job}) =>
+    DarkLib.instance.api.crateApiVideoVideoEditRegister(job: job);
 
 /// Asks a running edit to stop; it throws `cancelled` at its next chunk.
 void videoEditCancel({required String job}) =>
@@ -363,10 +379,18 @@ class VideoFacts {
   final BigInt videoBitrate;
   final BigInt audioBitrate;
 
-  /// CICP transfer (16 PQ, 18 HLG, 0 unknown).
+  /// CICP transfer (16 PQ, 18 HLG; 2 none signalled; 0 not known: no
+  /// `colr` value and no SPS read, as for VP9 or AV1).
   final int transfer;
   final bool dolbyVision;
   final bool tenBit;
+
+  /// The editor can trim without re-encoding: its rows fit (VID-48), and
+  /// it knows every sample table box and edit list (VID-50).
+  final bool losslessEdit;
+
+  /// `lossless_edit` is false because the video is too long (VID-48).
+  final bool losslessTooLong;
 
   const VideoFacts({
     required this.durationUs,
@@ -385,6 +409,8 @@ class VideoFacts {
     required this.transfer,
     required this.dolbyVision,
     required this.tenBit,
+    required this.losslessEdit,
+    required this.losslessTooLong,
   });
 
   @override
@@ -404,7 +430,9 @@ class VideoFacts {
       audioBitrate.hashCode ^
       transfer.hashCode ^
       dolbyVision.hashCode ^
-      tenBit.hashCode;
+      tenBit.hashCode ^
+      losslessEdit.hashCode ^
+      losslessTooLong.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -426,7 +454,9 @@ class VideoFacts {
           audioBitrate == other.audioBitrate &&
           transfer == other.transfer &&
           dolbyVision == other.dolbyVision &&
-          tenBit == other.tenBit;
+          tenBit == other.tenBit &&
+          losslessEdit == other.losslessEdit &&
+          losslessTooLong == other.losslessTooLong;
 }
 
 enum VideoQuality { high, medium, low }

@@ -24,6 +24,8 @@ void main() {
     transfer: 1,
     dolbyVision: false,
     tenBit: false,
+    losslessEdit: true,
+    losslessTooLong: false,
   );
 
   test('fractions map onto the shown size, clamped inside it', () {

@@ -6,8 +6,8 @@
 # `adb reverse` (127.0.0.1 only) and artifacts come back in the drive report.
 # The photo permission the app asks for is answered "Allow all" (user
 # decision 2026-10-02: the library is read, as the performance test reads it).
-# This script taps "Allow all" in the system dialog (flutter drive reinstalls
-# the app, so `pm grant` cannot precede the run). The crop tests save their
+# This script taps "Allow all" in the system dialog, on a phone that has not
+# answered it yet. The crop tests save their
 # sources and results to the gallery (`hayn-test-crop-*`) on every run (user
 # decision 2026-10-03: no test is skipped); those files are left for the
 # phone's owner to remove. The screen must be on.
@@ -38,10 +38,11 @@ fi
 OUT="$ROOT/build/android-device/$(date +%Y%m%d-%H%M%S)"
 STAGE="$OUT/fixtures"
 mkdir -p "$STAGE/strip-sources" "$STAGE/strip-expected"
+"$ROOT/tool/keep_last_runs.sh" "$ROOT/build/android-device"
 cp native/darklib/tests/fixtures/*.{avif,heic,jpg,png} "$STAGE/"
 # Fallin Soft's tile and ONNX Runtime's result (tool/upscale/convert_fallin.py).
-if [ -d build/upscale-fixtures ]; then
-  cp build/upscale-fixtures/tile_608_*.bin "$STAGE/"
+if [ -d test-data/upscale-fixtures ]; then
+  cp test-data/upscale-fixtures/tile_608_*.bin "$STAGE/"
 fi
 cp "$STRIP/strip-orientation-sources/"* "$STAGE/strip-sources/"
 cp "$STRIP/strip-orientation/"* "$STAGE/strip-expected/"
@@ -93,9 +94,9 @@ if [[ "$TARGET" == *in_place_test* ]]; then
     -d "file://$FOREIGN" >/dev/null 2>&1 || true
   # A 12 MP camera photo for "replace original" (EDIT-15), from
   # tool/test_performance.sh: served, and pushed once more as a foreign file.
-  if [ -f build/perf-fixtures/photo-12mp.jpg ]; then
-    cp build/perf-fixtures/photo-12mp.jpg "$STAGE/"
-    "${ADB[@]}" push build/perf-fixtures/photo-12mp.jpg \
+  if [ -f test-data/perf-fixtures/photo-12mp.jpg ]; then
+    cp test-data/perf-fixtures/photo-12mp.jpg "$STAGE/"
+    "${ADB[@]}" push test-data/perf-fixtures/photo-12mp.jpg \
       "/sdcard/Pictures/hayn-replace-foreign-$(date +%s).jpg" >/dev/null
     "${ADB[@]}" shell content call --uri content://media --method scan_volume \
       --arg external_primary >/dev/null 2>&1 || true
@@ -104,5 +105,7 @@ if [[ "$TARGET" == *in_place_test* ]]; then
   allow_modify &
   MODIFY_WATCHER=$!
 fi
-flutter drive --profile --no-pub -d "$SERIAL" \
+# Without --keep-app-running flutter drive uninstalls the app, and with it the
+# data of whoever uses this phone.
+flutter drive --profile --no-pub --keep-app-running -d "$SERIAL" \
   --driver test_driver/integration_test.dart --target "$TARGET" "${DEFINES[@]}"

@@ -1599,7 +1599,6 @@ void main() {
       const withoutMain10 = FormatCapabilities(
         supportsHeic: false,
         supportsHeif: true,
-        supportsAvifHardware: false,
         supportsWebp: true,
       );
       expect(

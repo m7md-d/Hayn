@@ -16,7 +16,6 @@ class FormatCapabilities {
   const FormatCapabilities({
     required this.supportsHeic,
     required this.supportsHeif,
-    required this.supportsAvifHardware,
     required this.supportsWebp,
     this.heicKeepsAlpha = false,
     this.heicTenBit = false,
@@ -29,10 +28,6 @@ class FormatCapabilities {
   /// (the recognised name); HEIF alone surfaces only when its sibling isn't
   /// available.
   final bool supportsHeif;
-
-  /// AVIF hardware decode/encode. AV1/AVIF is royalty-free so we always
-  /// expose the option — but flag a warning if it's software-only.
-  final bool supportsAvifHardware;
 
   final bool supportsWebp;
 
@@ -60,14 +55,6 @@ class FormatCapabilities {
       return const FormatCapabilities(
         supportsHeic: true,
         supportsHeif: false,
-        // FALSE on purpose ("اكشف لا تفترض"): our AVIF encoder is SOFTWARE
-        // (DarkLib's rav1e; flutter_avif's libaom as a transitional fallback)
-        // — it never touches the device's AV1 hardware even on A17 Pro/iPhone
-        // 16. Claiming hardware made `auto` route every photo (and every crop)
-        // to a slow software AVIF encode. With this false, auto → HEIC
-        // (hardware HEVC, fast, correctly oriented), and AVIF stays a
-        // deliberate choice in the picker.
-        supportsAvifHardware: false,
         supportsWebp: true,
         heicKeepsAlpha: true,
         heicTenBit: true,
@@ -76,14 +63,9 @@ class FormatCapabilities {
     if (Platform.isAndroid) {
       // Android 9 (API 28)+ writes HEIF through MediaCodec's HEVC in bands
       // (HeicTiles); below 9 there is none and a HEIF request fails (DEV-02).
-      // AVIF is left FALSE for the same reason as iOS: the software encoder
-      // is the default, and the AV1 hardware path (AvifHwEncoder) only
-      // speeds up an explicit AVIF choice, so auto prefers the fast hardware
-      // HEIF path and treats AVIF as a deliberate, slower choice.
       return FormatCapabilities(
         supportsHeic: false,
         supportsHeif: true,
-        supportsAvifHardware: false,
         supportsWebp: true,
         heicKeepsAlpha: true,
         heicTenBit: androidHeicTenBit,
@@ -92,7 +74,6 @@ class FormatCapabilities {
     return const FormatCapabilities(
       supportsHeic: false,
       supportsHeif: false,
-      supportsAvifHardware: false,
       supportsWebp: true,
     );
   }

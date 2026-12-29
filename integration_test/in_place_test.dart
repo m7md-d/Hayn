@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +18,7 @@ import 'package:hayn/features/image_ops/data/gallery_saver.dart';
 import 'package:hayn/features/image_ops/data/heif_exif_form.dart';
 import 'package:hayn/features/image_ops/data/image_compress_task.dart';
 import 'package:hayn/features/image_ops/data/image_crop_task.dart';
+import 'package:hayn/features/image_ops/data/image_encoder.dart';
 import 'package:hayn/features/image_ops/data/in_place_replacer.dart';
 import 'package:hayn/features/image_ops/data/native_image_encoder.dart';
 import 'package:hayn/features/image_ops/data/native_in_place_editor.dart';
@@ -47,7 +49,9 @@ void main() {
   setUpAll(() async {
     expect(Platform.isAndroid, isTrue, reason: 'Android MediaStore test');
     expect(await DarkLibCore.ensureReady(), isTrue);
-    expect((await PhotoManager.requestPermissionExtend()).isAuth, isTrue);
+    // Its own photos need no more than limited access; EDIT-14, which edits
+    // one it does not own, asks for full access itself.
+    expect((await PhotoManager.requestPermissionExtend()).hasAccess, isTrue);
     source = await _fixture('meta_rich.jpg');
     sourceFacts = await SourceInspector.inspect(source);
     db = MediaIndexDatabase(NativeDatabase.memory());
@@ -181,6 +185,36 @@ void main() {
     });
   }
 
+  // EDIT-17: the restore streams the backup instead of reading it whole into
+  // the heap; a 50 MiB original comes back byte for byte (the JPEG ignores
+  // what follows its end marker).
+  testWidgets('a large original is restored byte for byte (EDIT-01, EDIT-17)', (
+    _,
+  ) async {
+    final large = Uint8List(source.length + (50 << 20))..setAll(0, source);
+    for (var i = source.length; i < large.length; i++) {
+      large[i] = i * 131 % 251;
+    }
+    final asset = (await GallerySaver.saveImage(
+      large,
+      filename: 'hayn-test-inplace-$stamp-large.jpg',
+    ))!;
+    await channel.invokeMethod('debugInjectInPlaceFailure', {'mode': 'write'});
+    await expectLater(
+      run(crop(asset.id, format: DefaultFormat.png)),
+      throwsA(
+        isA<InPlaceFailure>().having(
+          (f) => f.status,
+          'status',
+          InPlaceStatus.restored,
+        ),
+      ),
+    );
+    final back = await bytesOf(asset.id);
+    expect(back.length, large.length);
+    expect(listEquals(back, large), isTrue, reason: 'original bytes back');
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   testWidgets('a failed restore keeps the backup in the trash (EDIT-01)', (
     _,
   ) async {
@@ -214,7 +248,99 @@ void main() {
     expect(await trash.byId(kept.id), isNull);
   });
 
+  // AUD-74: the backup's type was called JPEG, and the photo came back as
+  // `.jpg`.
+  testWidgets('a replaced GIF, BMP or TIFF comes back as it was', (_) async {
+    final picture = img.Image(width: 640, height: 480);
+    for (final p in picture) {
+      p.setRgb(p.x % 256, p.y % 256, (p.x * p.y) % 256);
+    }
+    final c = ProviderContainer(
+      overrides: [
+        mediaIndexDatabaseProvider.overrideWithValue(db),
+        trashRepositoryProvider.overrideWithValue(trash),
+      ],
+    );
+    addTearDown(c.dispose);
+    for (final (ext, bytes) in [
+      ('gif', img.encodeGif(picture)),
+      ('bmp', img.encodeBmp(picture)),
+      ('tif', img.encodeTiff(picture)),
+    ]) {
+      final asset = await GallerySaver.saveImage(
+        bytes,
+        filename: 'hayn-test-inplace-$stamp-${serial++}.$ext',
+      );
+      expect(asset, isNotNull, reason: ext);
+      final id = asset!.id;
+      final before = await row(id);
+      final edit = await InPlaceReplacer(trash: trash).replace(
+        original: InPlaceOriginal(
+          assetId: id,
+          filename: '${before['_display_name']}',
+          createdDateMs: asset.createDateTime.millisecondsSinceEpoch,
+          modifiedDateMs: asset.modifiedDateTime.millisecondsSinceEpoch,
+        ),
+        originalBytes: bytes,
+        encoded: EncodedImage(source, DefaultFormat.jpeg),
+        expectedSize: await InPlaceReplacer.uprightSize(source),
+        cancelled: () => false,
+      );
+      expect(edit, isTrue, reason: ext);
+      expect((await row(id))['mime_type'], 'image/jpeg', reason: ext);
+
+      final kept = (await trash.listCommitted())
+          .where((e) => e.originalAssetId == id)
+          .single;
+      expect(await c.read(trashProvider.notifier).restore(kept.id), isTrue);
+      final after = await row(id);
+      debugPrint('$ext: ${before['mime_type']} -> ${after['mime_type']}');
+      expect(after['_display_name'], before['_display_name'], reason: ext);
+      expect(after['mime_type'], before['mime_type'], reason: ext);
+      expect(await bytesOf(id), bytes, reason: ext);
+      final base = '${before['_display_name']}'.split('.').first;
+      expect(await _titled(base), 1, reason: ext);
+    }
+  });
+
+  testWidgets('an edit made elsewhere during the work stays (AUD-74)', (
+    _,
+  ) async {
+    final asset = await saved();
+    // The date is kept in seconds.
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    final theirs = await _fixture('exiftool_le.jpg');
+    final task = ImageCompressTask(
+      assetIds: [asset.id],
+      format: DefaultFormat.jpeg,
+      quality: 50,
+      keepMetadata: false,
+      replaceOriginal: true,
+      trash: trash,
+      encode: (bytes) async {
+        final edit = await NativeInPlaceEditor.editInPlace(
+          assetId: asset.id,
+          bytes: theirs,
+          format: 'jpeg',
+        );
+        expect(edit.status, InPlaceStatus.ok);
+        return EncodedImage(
+          Uint8List.sublistView(bytes, 0, bytes.length - 1),
+          DefaultFormat.jpeg,
+        );
+      },
+    );
+    // The batch's only photo failed, so the batch did.
+    await expectLater(task.run().toList(), throwsStateError);
+    expect(await bytesOf(asset.id), theirs);
+    expect(
+      (await trash.listCommitted()).where((e) => e.originalAssetId == asset.id),
+      isEmpty,
+    );
+  });
+
   testWidgets('a photo the app does not own (EDIT-14)', (_) async {
+    expect((await PhotoManager.requestPermissionExtend()).isAuth, isTrue);
     // Pushed by the runner and scanned: MediaStore has no owner for it.
     final hits = await PhotoManager.getAssetListPaged(
       page: 0,
@@ -276,15 +402,19 @@ void main() {
   });
 
   // ── "Replace original" in the compress screen (EDIT-15) ──────────────────
-  ImageCompressTask replaceTask(List<String> ids, {bool keep = false}) =>
-      ImageCompressTask(
-        assetIds: ids,
-        format: DefaultFormat.heic,
-        quality: 50,
-        keepMetadata: keep,
-        replaceOriginal: true,
-        trash: trash,
-      );
+  ImageCompressTask replaceTask(
+    List<String> ids, {
+    bool keep = false,
+    double scale = 1,
+  }) => ImageCompressTask(
+    assetIds: ids,
+    scale: scale,
+    format: DefaultFormat.heic,
+    quality: 50,
+    keepMetadata: keep,
+    replaceOriginal: true,
+    trash: trash,
+  );
 
   Future<AssetEntity> foreignTitled(String prefix) async {
     final hits = await PhotoManager.getAssetListPaged(
@@ -358,6 +488,23 @@ void main() {
       (summary.hasDate, summary.hasCamera, summary.hasGps),
       (true, true, true), // all kept, location too
     );
+  });
+
+  testWidgets('replace original at half the size (IMG-78)', (_) async {
+    final asset = (await GallerySaver.saveImage(
+      await _fixture('photo-12mp.jpg'),
+      filename: 'hayn-test-replace-half-$stamp.jpg',
+    ))!;
+    final before = await row(asset.id);
+    final task = replaceTask([asset.id], keep: true, scale: .5);
+    expect((await task.run().toList()).last, isA<TaskSucceeded>());
+    expect(task.outputAssetIds, [asset.id]);
+    final after = await row(asset.id);
+    expect(after['mime_type'], 'image/heic');
+    for (final side in ['width', 'height']) {
+      expect(int.parse('${after[side]}') * 2, int.parse('${before[side]}'));
+    }
+    expect(after['datetaken'], before['datetaken']);
   });
 
   testWidgets('replace original leaves a Motion Photo as it is (EDIT-15)', (

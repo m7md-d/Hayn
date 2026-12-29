@@ -1,7 +1,10 @@
 import 'dart:typed_data';
 
+import '../../../core/capabilities/format_capabilities.dart';
 import '../../../core/darklib/darklib.dart';
 import '../domain/image_format_policy.dart';
+import '../domain/image_scale.dart';
+import 'image_encoder.dart';
 import 'image_probe.dart';
 import 'native_image_info.dart';
 
@@ -49,24 +52,66 @@ class SourceFacts {
   /// the source" means for the user's depth choice. Null when unknown.
   final int? bitDepth;
 
+  /// The upright size; null when unknown.
+  ImageSize? get upright => switch ((width, height)) {
+    (final w?, final h?) when w > 0 && h > 0 =>
+      orientation >= 5 ? (width: h, height: w) : (width: w, height: h),
+    _ => null,
+  };
+
+  /// These facts for the same image reduced to [scale] of its sides (IMG-78);
+  /// unchanged at 1 and where the size is unknown.
+  SourceFacts scaled(double scale) {
+    final size = upright;
+    if (scale >= 1 || size == null) return this;
+    final small = scaledSize(width!, height!, scale);
+    return SourceFacts(
+      alpha: alpha,
+      directHdr: directHdr,
+      gainMap: gainMap,
+      width: small.width,
+      height: small.height,
+      orientation: orientation,
+      bitDepth: bitDepth,
+    );
+  }
+
   bool get hasHdr => directHdr == true || gainMap == true;
 
   /// Over the giant threshold: JPEG and HEIC only (RUN-01). Unknown size is
   /// not giant.
   bool get giant => ImageFormatPolicy.isGiant(width: width, height: height);
+
+  /// Whether Auto takes HEIC because AVIF would lose something here. On iOS
+  /// only: ImageIO copies a photo's HDR gain map into a HEIC while AVIF keeps
+  /// only an AVIF's own, and Photos has no thumbnail for a 10-bit AVIF
+  /// (IMG-23), the depth [bitDepth] or a deeper source asks for.
+  bool autoPrefersHeic({
+    required FormatCapabilities caps,
+    required bool sourceIsAvif,
+    required bool keepMetadata,
+    required int bitDepth,
+  }) =>
+      caps.supportsHeic &&
+      (gainMap == true && !sourceIsAvif && keepMetadata ||
+          ImageEncoder.depthFor(bitDepth, this) == 10);
 }
 
 abstract final class SourceInspector {
   /// DarkLib reads the container; ImageIO (iOS) adds what it decodes. Either
   /// one reporting HDR wins, so a missing probe can only leave a fact unknown.
   static Future<SourceFacts> inspect(Uint8List bytes) async {
-    final alpha = await ImageProbe.hasAlpha(bytes);
+    // One container read serves the size, HDR and the alpha (F1).
     final container = await DarkLibCore.inspect(bytes);
+    final alpha = await ImageProbe.alphaOf(bytes, container);
     final native = await NativeImageProbe.probeHdr(bytes);
+    // DarkLib reads the size from the header of every format it names,
+    // GIF, BMP and TIFF included (REV-02); unknown stays unknown (G1).
+    final known = (container?.width ?? 0) > 0 && (container?.height ?? 0) > 0;
     return SourceFacts(
       alpha: alpha,
-      width: (container?.width ?? 0) > 0 ? container!.width : null,
-      height: (container?.height ?? 0) > 0 ? container!.height : null,
+      width: known ? container!.width : null,
+      height: known ? container!.height : null,
       orientation: container?.orientation ?? 0,
       bitDepth: (container?.bitDepth ?? 0) > 0 ? container!.bitDepth : null,
       directHdr: _merge(switch (container?.transfer) {

@@ -11,8 +11,8 @@ import '../../../app/l10n/app_localizations.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // Advanced settings (SET-01): the viewer's tools for each kind of asset (which
 // show, in what order, and how many cells the bar has), compressing photos
-// down to quality 1, and haptics. Read before the first frame (main.dart) so
-// the bar never changes under the user once the app is up.
+// down to quality 1, the time and size of AVIF, and haptics. Read before the
+// first frame (main.dart) so the bar never changes under the user once the app is up.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// What the viewer shows: its tools differ for each.
@@ -160,6 +160,10 @@ class AdvancedSettings {
     this.barSlots = 4,
     this.tools = const {},
     this.lowQuality = false,
+    this.smallDimensions = false,
+    this.largeUpscale = false,
+    this.photoModelVideo = false,
+    this.smallAvif = 0,
     this.haptics = true,
   });
 
@@ -171,6 +175,18 @@ class AdvancedSettings {
 
   /// The compress slider starts at 1 instead of 30.
   final bool lowQuality;
+
+  /// The compress dimensions slider starts at 1% instead of 10% (IMG-78).
+  final bool smallDimensions;
+
+  /// Photos above `upscaleMaxPixels` can be upscaled (IMG-75).
+  final bool largeUpscale;
+
+  /// Videos are upscaled by the photos' model (VID-59).
+  final bool photoModelVideo;
+
+  /// Animated AVIF: 0 to 2, each step slower into a smaller file (ANIM-20).
+  final int smallAvif;
   final bool haptics;
 
   static const slotChoices = [4, 5];
@@ -182,11 +198,19 @@ class AdvancedSettings {
     int? barSlots,
     Map<ViewerKind, ViewerToolOrder>? tools,
     bool? lowQuality,
+    bool? smallDimensions,
+    bool? largeUpscale,
+    bool? photoModelVideo,
+    int? smallAvif,
     bool? haptics,
   }) => AdvancedSettings(
     barSlots: barSlots ?? this.barSlots,
     tools: tools ?? this.tools,
     lowQuality: lowQuality ?? this.lowQuality,
+    smallDimensions: smallDimensions ?? this.smallDimensions,
+    largeUpscale: largeUpscale ?? this.largeUpscale,
+    photoModelVideo: photoModelVideo ?? this.photoModelVideo,
+    smallAvif: smallAvif ?? this.smallAvif,
     haptics: haptics ?? this.haptics,
   );
 
@@ -199,6 +223,10 @@ class AdvancedSettings {
         key.name: value.toJson(),
     },
     'lowQuality': lowQuality,
+    'smallDimensions': smallDimensions,
+    'largeUpscale': largeUpscale,
+    'photoModelVideo': photoModelVideo,
+    'smallAvif': smallAvif,
     'haptics': haptics,
   });
 
@@ -226,6 +254,13 @@ class AdvancedSettings {
               ),
       },
       lowQuality: json['lowQuality'] == true,
+      smallDimensions: json['smallDimensions'] == true,
+      largeUpscale: json['largeUpscale'] == true,
+      photoModelVideo: json['photoModelVideo'] == true,
+      smallAvif: switch (json['smallAvif']) {
+        final int level when level >= 0 && level <= 2 => level,
+        _ => 0,
+      },
       haptics: json['haptics'] != false,
     );
   }
@@ -261,10 +296,29 @@ class AdvancedSettingsNotifier extends Notifier<AdvancedSettings> {
 
   /// Back to the shipped tools and cell count.
   Future<void> resetTools() => _save(
-    AdvancedSettings(lowQuality: state.lowQuality, haptics: state.haptics),
+    AdvancedSettings(
+      lowQuality: state.lowQuality,
+      smallDimensions: state.smallDimensions,
+      largeUpscale: state.largeUpscale,
+      photoModelVideo: state.photoModelVideo,
+      smallAvif: state.smallAvif,
+      haptics: state.haptics,
+    ),
   );
 
   Future<void> setLowQuality(bool on) => _save(state.copyWith(lowQuality: on));
+
+  Future<void> setSmallDimensions(bool on) =>
+      _save(state.copyWith(smallDimensions: on));
+
+  Future<void> setLargeUpscale(bool on) =>
+      _save(state.copyWith(largeUpscale: on));
+
+  Future<void> setPhotoModelVideo(bool on) =>
+      _save(state.copyWith(photoModelVideo: on));
+
+  Future<void> setSmallAvif(int level) =>
+      _save(state.copyWith(smallAvif: level));
 
   Future<void> setHaptics(bool on) => _save(state.copyWith(haptics: on));
 }

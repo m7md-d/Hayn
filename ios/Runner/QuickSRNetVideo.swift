@@ -1,19 +1,22 @@
+import Accelerate
 import CoreML
 import CoreMedia
 import CoreVideo
 import Foundation
 
-/// QuickSRNet-Small ×2 on upright SDR pixels. Export owns one instance and
-/// processes one frame at a time. Four input pixels cover the receptive field.
+/// QuickSRNet-Small ×2 on upright SDR pixels, or with `photoModel` the photos'
+/// Fallin Soft ×2 (VID-59). Export owns one instance and processes one frame at
+/// a time. Four input pixels cover QuickSRNet's receptive field.
 final class QuickSRNetVideo {
-  private static let side = 512
-  private static let halo = 4
+  private let photoModel: Bool
+  private let side: Int
+  private let halo: Int
   private let model: MLModel
   private let input: MLMultiArray
   private let features: MLDictionaryFeatureProvider
   private let pool: CVPixelBufferPool
 
-  init(width: Int, height: Int) throws {
+  static func loadModel() throws -> MLModel {
     guard let url = Bundle.main.url(
       forResource: "quicksrnet_x2", withExtension: "mlmodelc", subdirectory: "Models/QuickSRNet"
     ) else { throw Self.error(1) }
@@ -24,10 +27,18 @@ final class QuickSRNetVideo {
     } else {
       configuration.computeUnits = .all
     }
-    model = try MLModel(contentsOf: url, configuration: configuration)
-    input = try MLMultiArray(shape: [1, 3, NSNumber(value: Self.side), NSNumber(value: Self.side)],
+    return try MLModel(contentsOf: url, configuration: configuration)
+  }
+
+  init(width: Int, height: Int, photoModel: Bool) throws {
+    self.photoModel = photoModel
+    side = photoModel ? UpscaleNative.side : 512
+    halo = photoModel ? 48 : 4
+    model = try photoModel ? UpscaleNative.loadModel() : Self.loadModel()
+    input = try MLMultiArray(shape: [1, 3, NSNumber(value: side), NSNumber(value: side)],
                              dataType: .float32)
-    features = try MLDictionaryFeatureProvider(dictionary: ["frame": MLFeatureValue(multiArray: input)])
+    features = try MLDictionaryFeatureProvider(
+      dictionary: [photoModel ? "input" : "frame": MLFeatureValue(multiArray: input)])
     var created: CVPixelBufferPool?
     let attributes = [
       kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -83,50 +94,91 @@ final class QuickSRNetVideo {
     let sourceRow = CVPixelBufferGetBytesPerRow(source)
     let targetRow = CVPixelBufferGetBytesPerRow(target)
     let width = CVPixelBufferGetWidth(source), height = CVPixelBufferGetHeight(source)
-    let side = Self.side, halo = Self.halo, step = side - 2 * halo
     let plane = side * side
     let pixels = input.dataPointer.assumingMemoryBound(to: Float.self)
 
-    for y in stride(from: 0, to: height, by: step) {
+    // What a tile starting to own at `at` owns: up to the frame's edge, or
+    // short of its window's by the halo.
+    func owned(_ at: Int, _ window: Int, _ size: Int) -> Int {
+      window + side >= size ? size - at : window + side - halo - at
+    }
+
+    var y = 0
+    while y < height {
       let tileY = max(0, min(y - halo, height - side))
-      for x in stride(from: 0, to: width, by: step) {
+      let ownedRows = owned(y, tileY, height)
+      defer { y += ownedRows }
+      var x = 0
+      while x < width {
         if cancelled() { throw CancellationError() }
         let tileX = max(0, min(x - halo, width - side))
+        let ownedColumns = owned(x, tileX, width)
+        defer { x += ownedColumns }
         let rows = min(side, height - tileY), columns = min(side, width - tileX)
-        if rows != side || columns != side { pixels.update(repeating: 0, count: 3 * plane) }
+        if !photoModel, rows != side || columns != side {
+          pixels.update(repeating: 0, count: 3 * plane)
+        }
+        var full: Float = 255
         for row in 0..<rows {
           let srcRow = src + (tileY + row) * sourceRow + 4 * tileX
-          let inputRow = pixels + row * side
-          for column in 0..<columns {
-            let i = 4 * column
-            inputRow[column] = Float(srcRow[i + 2]) / 255
-            inputRow[plane + column] = Float(srcRow[i + 1]) / 255
-            inputRow[2 * plane + column] = Float(srcRow[i]) / 255
+          for channel in 0..<3 {
+            let inputRow = pixels + channel * plane + row * side
+            vDSP_vfltu8(srcRow + 2 - channel, 4, inputRow, 1, vDSP_Length(columns))
+            vDSP_vsdiv(inputRow, 1, &full, inputRow, 1, vDSP_Length(columns))
           }
         }
+        if photoModel { mirror(pixels, rows: rows, columns: columns) }
         let prediction = try model.prediction(from: features)
-        guard let output = prediction.featureValue(for: "upscaled")?.multiArrayValue,
-              output.dataType == .float32, output.shape.map(\.intValue) == [1, 3, side * 2, side * 2]
+        guard let output = prediction.featureValue(for: photoModel ? "output" : "upscaled")?.multiArrayValue,
+              output.dataType == .float32, output.shape.map(\.intValue) == [1, 3, side * 2, side * 2],
+              output.strides[3] == 1
         else { throw Self.error(5) }
         let strides = output.strides.map(\.intValue)
         let values = output.dataPointer.assumingMemoryBound(to: Float.self)
-        for row in 0..<(2 * min(step, height - y)) {
-          let out = dst + (2 * y + row) * targetRow + 8 * x
-          let channel = values + (2 * (y - tileY) + row) * strides[2]
-          for column in 0..<(2 * min(step, width - x)) {
-            let v = channel + (2 * (x - tileX) + column) * strides[3]
-            out[4 * column] = Self.byte(v[2 * strides[1]])
-            out[4 * column + 1] = Self.byte(v[strides[1]])
-            out[4 * column + 2] = Self.byte(v[0])
-            out[4 * column + 3] = 255
-          }
-        }
+        let corner = values + 2 * (y - tileY) * strides[2] + 2 * (x - tileX)
+        let wide = 2 * ownedColumns, high = 2 * ownedRows
+        var red = Self.image(corner, wide, high, 4 * strides[2])
+        var green = Self.image(corner + strides[1], wide, high, 4 * strides[2])
+        var blue = Self.image(corner + 2 * strides[1], wide, high, 4 * strides[2])
+        var to = Self.image(dst + 2 * y * targetRow + 8 * x, wide, high, targetRow)
+        guard vImageConvert_PlanarFToBGRX8888(&blue, &green, &red, 255, &to, Self.maximum,
+                                              Self.minimum, Self.flags) == kvImageNoError
+        else { throw Self.error(5) }
       }
     }
   }
 
-  private static func byte(_ value: Float) -> UInt8 {
-    UInt8((min(1, max(0, value)) * 255).rounded())
+  /// Fills a tile past a small frame with the frame mirrored: the photos'
+  /// model sees far. The tile then starts at the frame's corner.
+  private func mirror(_ pixels: UnsafeMutablePointer<Float>, rows: Int, columns: Int) {
+    func mirrored(_ at: Int, _ size: Int) -> Int {
+      guard size > 1 else { return 0 }
+      let period = 2 * (size - 1), at = at % period
+      return min(at, period - at)
+    }
+    for channel in 0..<3 {
+      let plane = pixels + channel * side * side
+      if columns < side {
+        for row in 0..<rows {
+          let line = plane + row * side
+          for column in columns..<side { line[column] = line[mirrored(column, columns)] }
+        }
+      }
+      for row in rows..<side {
+        (plane + row * side).update(from: plane + mirrored(row, rows) * side, count: side)
+      }
+    }
+  }
+
+  private static let maximum: [Float] = [1, 1, 1]
+  private static let minimum: [Float] = [0, 0, 0]
+  // One thread: the encoder and decoder run beside this.
+  private static let flags = vImage_Flags(kvImageDoNotTile)
+
+  private static func image(_ data: UnsafeMutableRawPointer, _ width: Int, _ height: Int,
+                            _ rowBytes: Int) -> vImage_Buffer {
+    vImage_Buffer(data: data, height: vImagePixelCount(height), width: vImagePixelCount(width),
+                  rowBytes: rowBytes)
   }
 
   private static func error(_ code: Int) -> NSError {

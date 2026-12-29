@@ -24,9 +24,9 @@ const BAD: DarkError = DarkError::Malformed("jpeg: entropy data does not decode"
 /// A Huffman table as DHT stores it: code counts per length 1..=16, then the
 /// symbols in code order.
 #[derive(Clone)]
-struct Table {
-    bits: [u8; 17],
-    vals: Vec<u8>,
+pub(in crate::engine) struct Table {
+    pub bits: [u8; 17],
+    pub vals: Vec<u8>,
 }
 
 /// Code and length per symbol; length 0 when the symbol has no code.
@@ -39,7 +39,7 @@ const FAST: u32 = 10;
 
 /// Decoding tables: a FAST-bit lookahead (entry = length << 8 | symbol, 0 for
 /// longer codes), and for those the canonical limits of F.2.2.3.
-struct Look {
+pub(in crate::engine) struct Look {
     fast: Vec<u16>,
     maxcode: [i32; 17],
     base: [i32; 17],
@@ -71,7 +71,7 @@ impl Table {
         Some(c)
     }
 
-    fn look(&self) -> Option<Look> {
+    pub fn look(&self) -> Option<Look> {
         let c = self.codes()?;
         let mut fast = vec![0u16; 1 << FAST];
         for s in 0..256 {
@@ -196,7 +196,7 @@ fn optimal(counts: &[u64; 256]) -> Option<Table> {
 
 /// Bits of one restart interval, unstuffed, MSB first. Past the end it reads
 /// zeros and counts them, so overrunning the data is caught.
-struct Reader<'a> {
+pub(in crate::engine) struct Reader<'a> {
     d: &'a [u8],
     pos: usize,
     acc: u64,
@@ -205,7 +205,7 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn new(d: &'a [u8]) -> Self {
+    pub fn new(d: &'a [u8]) -> Self {
         Reader {
             d,
             pos: 0,
@@ -246,14 +246,14 @@ impl<'a> Reader<'a> {
     }
 
     #[inline]
-    fn take(&mut self, k: u32) -> u32 {
+    pub fn take(&mut self, k: u32) -> u32 {
         let v = self.peek(k);
         self.n -= k;
         v
     }
 
     #[inline]
-    fn symbol(&mut self, t: &Look) -> Result<u8> {
+    pub fn symbol(&mut self, t: &Look) -> Result<u8> {
         let e = t.fast[self.peek(FAST) as usize];
         if e != 0 {
             self.n -= (e >> 8) as u32;
@@ -262,7 +262,7 @@ impl<'a> Reader<'a> {
         let p = self.peek(16) as i32;
         for l in FAST as usize + 1..=16 {
             let code = p >> (16 - l);
-            if code <= t.maxcode[l] {
+            if (t.base[l]..=t.maxcode[l]).contains(&code) {
                 self.n -= l as u32;
                 let k = t.index[l] + (code - t.base[l]) as usize;
                 return t.vals.get(k).copied().ok_or(BAD);
@@ -271,9 +271,23 @@ impl<'a> Reader<'a> {
         Err(BAD)
     }
 
+    /// Whether no whole byte is left before the marker or the end: what
+    /// remains is padding.
+    pub fn at_end(&mut self) -> bool {
+        if self.n < 8 {
+            self.fill();
+        }
+        self.n < self.padded * 8 + 8
+    }
+
+    /// Bytes read, those still in the accumulator with them.
+    pub fn position(&self) -> usize {
+        self.pos
+    }
+
     /// Whether the reads stayed within the data: the padding pushed past the
     /// end is still unread.
-    fn within(&self) -> bool {
+    pub fn within(&self) -> bool {
         self.padded * 8 <= self.n
     }
 }

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:photo_manager/photo_manager.dart' show AssetEntity;
 
 import '../../../data/index/media_index_database.dart';
 import '../../image_ops/data/gallery_saver.dart';
@@ -58,13 +60,12 @@ enum TrashAssetType { image, video }
 class TrashNotifier extends Notifier<List<TrashItem>> {
   @override
   List<TrashItem> build() {
-    unawaited(_load());
+    final sub = ref
+        .read(trashRepositoryProvider)
+        .watchCommitted()
+        .listen((entries) => state = [for (final e in entries) _toItem(e)]);
+    ref.onDispose(sub.cancel);
     return const [];
-  }
-
-  Future<void> _load() async {
-    final entries = await ref.read(trashRepositoryProvider).listCommitted();
-    state = [for (final e in entries) _toItem(e)];
   }
 
   /// Bring the trashed original back from its byte-for-byte backup, then drop
@@ -73,13 +74,17 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
   /// favourite, instead of adding a second photo next to the edited one
   /// (EDIT-12); if that asset is gone it is re-created. Returns false when the
   /// backup was gone or the gallery refused (the entry stays so it isn't lost).
-  Future<bool> restore(String id) async {
+  /// A second tap gets the first one's answer, not a second photo (AUD-74).
+  Future<bool> restore(String id) =>
+      _restoring[id] ??= _restore(id).whenComplete(() {
+        _restoring.remove(id);
+      });
+  final _restoring = <String, Future<bool>>{};
+
+  Future<bool> _restore(String id) async {
     final repo = ref.read(trashRepositoryProvider);
     final entry = await repo.byId(id);
-    if (entry == null) {
-      await _load();
-      return false;
-    }
+    if (entry == null) return false;
     final bytes = await repo.readBackup(entry.backupPath);
     var ok = false;
     if (bytes != null) {
@@ -88,12 +93,12 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
           entry.newAssetId != null &&
           entry.newAssetId == entry.originalAssetId;
       var restored = false;
-      var gone = !inPlace;
-      if (inPlace) {
+      var gone = !inPlace || !await _holdsOriginal(entry);
+      if (!gone) {
         final result = await _writeBack(
           assetId: entry.originalAssetId,
           bytes: bytes,
-          format: _formatOf(bytes),
+          format: _formatOf(bytes, entry.filename),
           backupPath: entry.backupPath,
         );
         restored = result.status == InPlaceStatus.ok;
@@ -123,8 +128,19 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
         ok = true;
       }
     }
-    await _load();
     return ok;
+  }
+
+  /// Whether the photo [entry] names is still the one it replaced. On another
+  /// phone, or once the media store is rebuilt, the id can be another photo's,
+  /// which the write would destroy (AUD-36). The edit keeps the capture date
+  /// and the name but for its extension; either tells.
+  static Future<bool> _holdsOriginal(TrashEntry entry) async {
+    final asset = await AssetEntity.fromId(entry.originalAssetId);
+    if (asset == null) return false;
+    return p.basenameWithoutExtension(asset.title ?? '') ==
+            p.basenameWithoutExtension(entry.filename) ||
+        asset.createDateTime.millisecondsSinceEpoch == entry.createdDateMs;
   }
 
   /// The in-place writer; tests replace it.
@@ -132,28 +148,32 @@ class TrashNotifier extends Notifier<List<TrashItem>> {
   static InPlaceWrite writeBack = NativeInPlaceEditor.editInPlace;
   InPlaceWrite get _writeBack => writeBack;
 
-  /// The format name the in-place writer takes, from the backup's bytes.
-  static String _formatOf(Uint8List b) => switch (ImageProbe.sniff(b)) {
-    SniffedFormat.jpeg => 'jpeg',
-    SniffedFormat.png => 'png',
-    SniffedFormat.webp => 'webp',
-    SniffedFormat.avif => 'avif',
-    SniffedFormat.heic => 'heic',
-    _ => 'jpeg',
-  };
+  /// The format name the in-place writer takes, from the backup's bytes; for
+  /// what Hayn does not write (GIF, BMP, TIFF, RAW) the original's extension.
+  static String _formatOf(Uint8List b, String filename) =>
+      switch (ImageProbe.sniff(b)) {
+        SniffedFormat.jpeg => 'jpeg',
+        SniffedFormat.png => 'png',
+        SniffedFormat.webp => 'webp',
+        SniffedFormat.avif => 'avif',
+        SniffedFormat.heic => 'heic',
+        _ => switch (p.extension(filename)) {
+          '' => 'jpeg',
+          final ext => ext.substring(1).toLowerCase(),
+        },
+      };
 
   /// Purge the entry + its backup file permanently.
   Future<void> deleteForever(String id) async {
     await ref.read(trashRepositoryProvider).drop(id);
-    await _load();
   }
 
   Future<void> emptyAll() async {
     final repo = ref.read(trashRepositoryProvider);
-    for (final e in await repo.listCommitted()) {
-      await repo.drop(e.id);
+    // What the screen showed, not what a batch added since (AUD-24).
+    for (final item in state) {
+      await repo.drop(item.id);
     }
-    await _load();
   }
 
   static TrashItem _toItem(TrashEntry e) => TrashItem(

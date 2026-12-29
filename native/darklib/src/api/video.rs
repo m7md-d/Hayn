@@ -31,10 +31,16 @@ pub struct VideoFacts {
     /// Average stored bit rates, bits per second.
     pub video_bitrate: u64,
     pub audio_bitrate: u64,
-    /// CICP transfer (16 PQ, 18 HLG, 0 unknown).
+    /// CICP transfer (16 PQ, 18 HLG; 2 none signalled; 0 not known: no
+    /// `colr` value and no SPS read, as for VP9 or AV1).
     pub transfer: u8,
     pub dolby_vision: bool,
     pub ten_bit: bool,
+    /// The editor can trim without re-encoding: its rows fit (VID-48), and
+    /// it knows every sample table box and edit list (VID-50).
+    pub lossless_edit: bool,
+    /// `lossless_edit` is false because the video is too long (VID-48).
+    pub lossless_too_long: bool,
 }
 
 /// The device's hardware video encoders, as the platform reports them.
@@ -291,7 +297,24 @@ pub fn video_facts(path: String) -> Result<VideoFacts, String> {
         transfer: i.transfer,
         dolby_vision: i.dolby_vision,
         ten_bit: i.ten_bit,
+        lossless_edit: i.lossless_edit,
+        lossless_too_long: i.lossless_too_long,
     })
+}
+
+/// When each video frame is shown (microseconds, presentation order), read
+/// from the sample tables; `None` where they do not settle it and a decoder
+/// must (T1, `darkvid::frame_times`).
+pub fn video_frame_times(path: String) -> Result<Option<Vec<i64>>, String> {
+    let f = File::open(&path).map_err(|_| "unsupported:unreadable file".to_string())?;
+    video::frame_times(&mut BufReader::new(f)).map_err(error)
+}
+
+/// Whether FFmpeg must be told the video is BT.709; `None` where its stream
+/// could not be read (AUD-63, `darkvid::unsaid_bt709`).
+pub fn video_unsaid_bt709(path: String) -> Result<Option<bool>, String> {
+    let f = File::open(&path).map_err(|_| "unsupported:unreadable file".to_string())?;
+    video::unsaid_bt709(&mut BufReader::new(f)).map_err(error)
 }
 
 /// Trims (`start_us`..`end_us`, both 0 for no trim) and/or crops `input` into
@@ -304,7 +327,18 @@ pub fn video_edit(
     start_us: i64,
     end_us: i64,
 ) -> Result<VideoEditResult, String> {
-    jobs().lock().unwrap().insert(job.clone(), (0.0, false));
+    // Registered by `video_edit_register` before the call was sent, so a
+    // cancel that came while it was in flight is already here (C1).
+    if jobs()
+        .lock()
+        .unwrap()
+        .entry(job.clone())
+        .or_insert((0.0, false))
+        .1
+    {
+        jobs().lock().unwrap().remove(&job);
+        return Err(error(video::Error::Cancelled));
+    }
     let plan = EditPlan {
         trim: (end_us > 0).then_some((start_us, end_us)),
         ..EditPlan::default()
@@ -325,6 +359,10 @@ pub fn video_edit(
             }
         })
         .map_err(error)?;
+        // A cancel after the last buffer: no sync, no result.
+        if jobs().lock().unwrap().get(&job).is_none_or(|e| e.1) {
+            return Err(error(video::Error::Cancelled));
+        }
         w.into_inner()
             .map_err(|_| "unsupported:cannot write output".to_string())?
             .sync_all()
@@ -351,6 +389,13 @@ pub fn video_edit(
 #[flutter_rust_bridge::frb(sync)]
 pub fn video_edit_progress(job: String) -> f64 {
     jobs().lock().unwrap().get(&job).map_or(0.0, |e| e.0)
+}
+
+/// Makes `job` known before `video_edit` is sent, so a cancel that comes
+/// while the call is in flight is not lost. `video_edit` removes it.
+#[flutter_rust_bridge::frb(sync)]
+pub fn video_edit_register(job: String) {
+    jobs().lock().unwrap().insert(job, (0.0, false));
 }
 
 /// Asks a running edit to stop; it throws `cancelled` at its next chunk.

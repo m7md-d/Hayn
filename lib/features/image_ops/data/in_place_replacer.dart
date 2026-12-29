@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../trash/data/trash_repository.dart';
+import 'current_asset_bytes.dart';
 import 'heif_exif_form.dart';
 import 'image_encoder.dart';
 import 'native_image_encoder.dart';
@@ -14,7 +15,8 @@ import 'source_facts.dart';
 // by every task that replaces a gallery photo in place.
 //
 //   1. The output must read back at the expected size and, on Android, decode
-//      at both corners before anything is touched (EDIT-02).
+//      at both corners before anything is touched (EDIT-02), and the photo
+//      must still be the one that was read (AUD-74).
 //   2. Android only: the original is backed up byte for byte and journalled
 //      `pending` in the trash before the write.
 //   3. The native write answers with what happened to the original (EDIT-01):
@@ -87,6 +89,7 @@ class InPlaceReplacer {
     OutputDecodes? decodes,
     bool? android,
     HeifExifForm? exifForm,
+    this._changed = CurrentAssetBytes.changedSince,
   }) : _exifForm = exifForm ?? HeifExifForm.instance,
        _write = write ?? NativeInPlaceEditor.editInPlace,
        _outputSize = outputSize ?? uprightSize,
@@ -99,6 +102,8 @@ class InPlaceReplacer {
   final OutputDecodes _decodes;
   final bool _android;
   final HeifExifForm _exifForm;
+  final Future<bool> Function(String id, int modifiedMs, Uint8List bytes)
+  _changed;
 
   /// Replaces [original] with [encoded]. Returns false when [cancelled] turned
   /// true before the original was touched (nothing changed), true once it is
@@ -111,6 +116,7 @@ class InPlaceReplacer {
     required bool Function() cancelled,
   }) async {
     await verify(encoded.bytes, expectedSize);
+    await checkUnchanged(original, originalBytes);
     if (cancelled()) return false;
 
     String? entryId;
@@ -187,6 +193,16 @@ class InPlaceReplacer {
         _record(MediaDiagnosticCode.exception);
         throw InPlaceFailure(result.status, result.reason);
     }
+  }
+
+  /// Throws [InPlaceFailure] when the gallery's photo is no longer [bytes]:
+  /// another app's edit is neither in the result nor in the backup (AUD-74).
+  Future<void> checkUnchanged(InPlaceOriginal original, Uint8List bytes) async {
+    if (!await _changed(original.assetId, original.modifiedDateMs, bytes)) {
+      return;
+    }
+    _record(MediaDiagnosticCode.verificationFailed);
+    throw const InPlaceFailure(null, 'the photo changed since it was read');
   }
 
   /// Step 1 alone: throws [InPlaceFailure] unless [bytes] read back at

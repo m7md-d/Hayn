@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
 import '../providers/library_provider.dart';
 import 'id_thumbnail.dart';
+import 'media_label.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AssetFilmstrip — horizontal strip of tiny thumbnails for the whole sibling
@@ -22,6 +24,8 @@ class AssetFilmstrip extends StatefulWidget {
     required this.currentIndex,
     required this.onSelect,
     required this.onScrub,
+    this.leavingId,
+    this.closing = 0,
     super.key,
   });
 
@@ -35,6 +39,20 @@ class AssetFilmstrip extends StatefulWidget {
   /// → the main image should follow it immediately (no animation).
   final ValueChanged<int> onScrub;
 
+  /// The photo being deleted: its tile shrinks away as the photo does.
+  final String? leavingId;
+
+  /// Then the gap closes with the photos sliding: 1 when the next photo takes
+  /// the place, -1 the previous one, 0 before that. The strip itself stays
+  /// put, so nothing jumps when [entries] lose the photo (UI-72).
+  final int closing;
+
+  /// The viewer's delete, the photo and its tile alike.
+  static const leaveDuration = Duration(milliseconds: 220);
+  static const leaveCurve = Curves.easeInCubic;
+  static const closeDuration = Duration(milliseconds: 320);
+  static const closeCurve = Curves.easeInOutCubic;
+
   static const tileSize = 40.0;
   static const tileGap = 4.0;
 
@@ -43,7 +61,12 @@ class AssetFilmstrip extends StatefulWidget {
 }
 
 class _AssetFilmstripState extends State<AssetFilmstrip> {
-  final _ctrl = ScrollController();
+  // Starts on the current tile: a strip opened at 0 and then moved builds
+  // every tile on the way (AUD-32).
+  late final _ctrl = ScrollController(
+    initialScrollOffset: widget.currentIndex * _stride,
+    keepScrollOffset: false,
+  );
 
   // The padding centres tile 0 at offset 0, so offset = index * stride lands
   // tile `index` exactly on the screen centre. No viewport math needed.
@@ -63,39 +86,57 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
   // Not throttled like the scrub, so a fast fling still ticks every tile.
   int _lastTickIndex = -1;
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _centerOnCurrent(animate: false),
-    );
-  }
+  // Where [AssetFilmstrip.leavingId] is, -1 without one.
+  int _leavingIndex = -1;
 
   @override
   void didUpdateWidget(AssetFilmstrip old) {
     super.didUpdateWidget(old);
-    // Re-centre only when the index changed from elsewhere (a main-image
-    // swipe) — never while the user is scrubbing the strip itself.
-    if (old.currentIndex != widget.currentIndex && !_userDriving) {
+    final leaving = widget.leavingId;
+    if (leaving != old.leavingId) {
+      _leavingIndex = leaving == null
+          ? -1
+          : widget.entries.indexWhere((e) => e.id == leaving);
+    }
+    // The tiles move into the gap, not the strip.
+    if (leaving != null || _userDriving) return;
+    final moved = old.currentIndex != widget.currentIndex;
+    final listed = moved && !identical(old.entries, widget.entries);
+    if (old.leavingId != null || listed) {
+      // The list changed, not the photo: one before it went or came, or a
+      // copy took its place. The strip follows in this very layout, unseen.
+      if (_ctrl.hasClients) {
+        _ctrl.position
+          ..correctPixels(widget.currentIndex * _stride)
+          // A list of the same length is not laid out again by itself.
+          // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+          ..notifyListeners();
+      }
+    } else if (moved) {
+      // Re-centre only when the index changed from elsewhere (a main-image
+      // swipe) — never while the user is scrubbing the strip itself.
       WidgetsBinding.instance.addPostFrameCallback((_) => _centerOnCurrent());
     }
   }
 
-  void _centerOnCurrent({bool animate = true}) {
+  /// How many tiles tile [i] moves, towards the end, to close the gap.
+  int _shift(int i) => switch (widget.closing) {
+    > 0 when i > _leavingIndex => -1,
+    < 0 when i < _leavingIndex => 1,
+    _ => 0,
+  };
+
+  void _centerOnCurrent() {
     if (!_ctrl.hasClients) return;
     final target = (widget.currentIndex * _stride).clamp(
       0.0,
       _ctrl.position.maxScrollExtent,
     );
-    if (animate) {
-      _ctrl.animateTo(
-        target,
-        duration: AppDuration.normal,
-        curve: AppCurves.standard,
-      );
-    } else {
-      _ctrl.jumpTo(target);
-    }
+    _ctrl.animateTo(
+      target,
+      duration: AppDuration.normal,
+      curve: AppCurves.standard,
+    );
   }
 
   int _centeredIndex() =>
@@ -146,32 +187,70 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
   @override
   Widget build(BuildContext context) {
     final hc = context.hc;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final leaving = widget.leavingId != null;
+    // One tile wider than the screen on each side: a list paints no tile that
+    // starts outside it, and closing a gap brings one in from there.
+    final side =
+        MediaQuery.sizeOf(context).width / 2 -
+        AssetFilmstrip.tileSize / 2 +
+        _stride;
     return SizedBox(
+      width: double.infinity,
       height: AssetFilmstrip.tileSize + 16,
       child: Stack(
         alignment: Alignment.center,
         children: [
-          NotificationListener<ScrollNotification>(
-            onNotification: _onNotification,
-            child: ListView.separated(
-              controller: _ctrl,
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              padding: EdgeInsets.symmetric(
-                horizontal:
-                    MediaQuery.sizeOf(context).width / 2 -
-                    AssetFilmstrip.tileSize / 2,
-                vertical: 8,
-              ),
-              itemCount: widget.entries.length,
-              separatorBuilder: (_, __) =>
-                  const SizedBox(width: AssetFilmstrip.tileGap),
-              itemBuilder: (ctx, i) => _FilmTile(
-                entry: widget.entries[i],
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  widget.onSelect(i);
-                },
+          Positioned(
+            left: -_stride,
+            right: -_stride,
+            top: 0,
+            bottom: 0,
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _onNotification,
+              child: ListView.builder(
+                controller: _ctrl,
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  side,
+                  8,
+                  side - AssetFilmstrip.tileGap, // the last tile has its gap
+                  8,
+                ),
+                itemCount: widget.entries.length,
+                // A known extent finds any offset without laying out the tiles
+                // before it (AUD-32).
+                itemExtent: _stride,
+                // Without a delete the durations are zero: once the photo is out
+                // of [entries], the tiles are in place in that same frame.
+                itemBuilder: (ctx, i) => AnimatedSlide(
+                  offset: Offset((rtl ? -_shift(i) : _shift(i)).toDouble(), 0),
+                  duration: leaving
+                      ? AssetFilmstrip.closeDuration
+                      : Duration.zero,
+                  curve: AssetFilmstrip.closeCurve,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                      end: AssetFilmstrip.tileGap,
+                    ),
+                    child: AnimatedScale(
+                      scale: leaving && i == _leavingIndex ? 0 : 1,
+                      duration: leaving
+                          ? AssetFilmstrip.leaveDuration
+                          : Duration.zero,
+                      curve: AssetFilmstrip.leaveCurve,
+                      child: _FilmTile(
+                        entry: widget.entries[i],
+                        selected: i == widget.currentIndex,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          widget.onSelect(i);
+                        },
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -194,34 +273,48 @@ class _AssetFilmstripState extends State<AssetFilmstrip> {
 }
 
 class _FilmTile extends StatelessWidget {
-  const _FilmTile({required this.entry, required this.onTap});
+  const _FilmTile({
+    required this.entry,
+    required this.selected,
+    required this.onTap,
+  });
   final LibraryEntry entry;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     // Uniform tiles — the fixed centre frame indicates the selection, so tiles
     // don't need per-item borders/opacity (which also keeps scrubbing cheap).
-    return GestureDetector(
-      onTap: onTap,
-      child: SizedBox(
-        width: AssetFilmstrip.tileSize,
-        height: AssetFilmstrip.tileSize,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadius.xs),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              IdThumbnail(id: entry.id, placeholderColor: Colors.white12),
-              if (entry.isVideo)
-                const Center(
-                  child: Icon(
-                    Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 16,
+    return Semantics(
+      label: mediaLabel(
+        AppLocalizations.of(context),
+        video: entry.isVideo,
+        created: entry.created,
+      ),
+      selected: selected,
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: AssetFilmstrip.tileSize,
+          height: AssetFilmstrip.tileSize,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.xs),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                IdThumbnail(id: entry.id, placeholderColor: Colors.white12),
+                if (entry.isVideo)
+                  const Center(
+                    child: Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 16,
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

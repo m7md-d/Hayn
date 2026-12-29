@@ -23,7 +23,7 @@ import 'package:hayn/src/rust/api/video.dart' as rust;
 // the platform's own readers (Android MediaMetadataRetriever and ExoPlayer;
 // iOS AVFoundation and AVPlayer). Frame n paints its halves
 // (n % 16) * 12 + 22 and (n / 16) * 12 + 22. Runners:
-// tool/test_android_device.sh (HAYN_EXTRA_FIXTURES=build/video-research)
+// tool/test_android_device.sh (HAYN_EXTRA_FIXTURES=test-data/video-research)
 // and tool/test_ios_device.sh. The test videos stay in the gallery.
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();

@@ -229,6 +229,10 @@ class _VideoComparisonPlayerState extends State<VideoComparisonPlayer>
 
   bool get _canPlay => _visible && _foreground;
 
+  /// The original's player and the output's, on either platform.
+  @visibleForTesting
+  List<VideoPlayback> get players => [?_before, ?_after];
+
   @override
   void initState() {
     super.initState();
@@ -385,6 +389,7 @@ class _VideoComparisonPlayerState extends State<VideoComparisonPlayer>
         });
         return;
       }
+      if (!before.canSteer) return;
       final speed = ahead.abs() <= _syncDeadband
           ? 1.0
           : (1 - ahead.inMicroseconds / _syncHorizon.inMicroseconds).clamp(
@@ -554,17 +559,19 @@ class _VideoComparisonPlayerState extends State<VideoComparisonPlayer>
           icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
         ),
         Expanded(
-          child: Semantics(
-            label: l.videoReviewSeek,
-            child: Slider(
-              value: millis,
-              max: total,
-              onChangeStart: _working ? null : _startDrag,
-              onChanged: _working
-                  ? null
-                  : (value) => setState(() => _dragMillis = value),
-              onChangeEnd: _working ? null : _endDrag,
-              semanticFormatterCallback: (value) => _time(value.round()),
+          child: MergeSemantics(
+            child: Semantics(
+              label: l.videoReviewSeek,
+              child: Slider(
+                value: millis,
+                max: total,
+                onChangeStart: _working ? null : _startDrag,
+                onChanged: _working
+                    ? null
+                    : (value) => setState(() => _dragMillis = value),
+                onChangeEnd: _working ? null : _endDrag,
+                semanticFormatterCallback: (value) => _time(value.round()),
+              ),
             ),
           ),
         ),

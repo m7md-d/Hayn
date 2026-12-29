@@ -26,7 +26,7 @@ class _HostState extends State<_Host> {
         duration: 10,
         start: start,
         end: end,
-        onChanged: (s, e) => setState(() {
+        onChanged: (s, e, _) => setState(() {
           start = s;
           end = e;
         }),
@@ -179,7 +179,7 @@ void main() {
                 duration: 10,
                 start: 0,
                 end: 10,
-                onChanged: (_, _) {},
+                onChanged: (_, _, _) {},
               ),
             ),
           ),

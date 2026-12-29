@@ -23,25 +23,34 @@ class ImageUpscaler {
   void cancel() => _cancelled = true;
 
   /// The enlarged PNG, or null when cancelled. [normalized] is the
-  /// platform's upright sRGB rendition when the plan asks for one.
+  /// platform's upright sRGB rendition when the plan asks for one. With
+  /// [output], for a large plan, the PNG is written there instead and the
+  /// bytes are empty (IMG-75); the caller deletes the file, also after a
+  /// failure.
   Future<Uint8List?> run({
     required Uint8List source,
     Uint8List? normalized,
+    File? output,
     void Function(int done, int total)? onProgress,
   }) {
-    Future<Uint8List?> runJob() => _run(source, normalized, onProgress);
+    Future<Uint8List?> runJob() => _run(source, normalized, output, onProgress);
     return Platform.isAndroid ? _androidJobs.run(runJob) : runJob();
   }
 
   Future<Uint8List?> _run(
     Uint8List source,
     Uint8List? normalized,
+    File? output,
     void Function(int done, int total)? onProgress,
   ) async {
     if (_cancelled) return null;
     final ImageUpscaleJob job;
     try {
-      job = await openImageUpscale(source: source, normalized: normalized);
+      job = await openImageUpscale(
+        source: source,
+        normalized: normalized,
+        output: output?.path,
+      );
     } on String catch (code) {
       throw ImageUpscaleFailure.fromNative(code);
     }

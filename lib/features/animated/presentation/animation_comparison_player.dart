@@ -16,6 +16,10 @@ enum ComparisonFrames {
   /// PNG, decoded as each frame comes up: when ready images exceed the
   /// memory the device allows.
   png,
+
+  /// Read from the files as each frame comes up: when even the PNG frames
+  /// exceed it (B1). Nothing is held but the codecs and the pair on screen.
+  stream,
 }
 
 /// The source and its preview played on one clock (ANIM-10). Each side used
@@ -31,6 +35,8 @@ class AnimationComparisonPlayer extends ChangeNotifier {
     this._png,
     this._durations,
     this._repetitions,
+    this._decode,
+    this._open,
   ) : _ends = _cumulative(_durations) {
     _live++;
   }
@@ -42,19 +48,27 @@ class AnimationComparisonPlayer extends ChangeNotifier {
 
   /// Decodes both files whole before playing. Ready images when their size
   /// fits [room] (the memory the device allows now, from [HeavyWork]; none
-  /// reported, as on the simulator: ready), PNG otherwise. Throws when a side
-  /// cannot be read or the two do not have the same frames.
+  /// reported, as on the simulator: ready), PNG otherwise (ANIM-10, the
+  /// user's decision). The PNG frames count against the same figure; past
+  /// it they are dropped and the frames are read from the files while
+  /// playing (B1). Throws when a side cannot be read or the two do not have
+  /// the same frames.
   static Future<AnimationComparisonPlayer> prepare(
     Uint8List original,
     Uint8List preview, {
     Future<int?> Function()? room,
     bool Function()? cancelled,
+    @visibleForTesting
+    Future<ui.Codec> Function(Uint8List bytes, {int? maxEdge}) open =
+        openImageSequence,
+    @visibleForTesting
+    Future<ui.Image> Function(Uint8List png) decodePng = _decodePng,
   }) async {
-    final codecs = await Future.wait([
-      openImageSequence(original, maxEdge: _maxEdge),
-      openImageSequence(preview, maxEdge: _maxEdge),
-    ]);
-    final (source, result) = (codecs[0], codecs[1]);
+    final (source, result) = await _both(
+      open(original, maxEdge: _maxEdge),
+      open(preview, maxEdge: _maxEdge),
+      (ui.Codec codec) => codec.dispose(),
+    );
     final images = <(ui.Image, ui.Image)>[];
     final pngs = <(Uint8List, Uint8List)>[];
     try {
@@ -64,30 +78,52 @@ class AnimationComparisonPlayer extends ChangeNotifier {
       }
       final durations = <Duration>[];
       var frames = ComparisonFrames.ready;
+      int? allowed;
+      var pngBytes = 0;
       for (var i = 0; i < count; i++) {
         if (cancelled?.call() ?? false) throw const _Cancelled();
-        final pair = await Future.wait([
+        final (a, b) = await _both(
           source.getNextFrame(),
           result.getNextFrame(),
-        ]);
-        durations.add(pair[0].duration);
-        final shown = (pair[0].image, pair[1].image);
-        if (i == 0) {
-          final bytes =
-              count *
-              (_pixels(shown.$1) + _pixels(shown.$2)) *
-              4; // RGBA, both sides
-          final allowed = await (room ?? HeavyWork.instance.room)();
-          if (allowed != null && bytes > allowed) {
-            frames = ComparisonFrames.png;
+          (ui.FrameInfo frame) => frame.image.dispose(),
+        );
+        durations.add(a.duration);
+        final shown = (a.image, b.image);
+        // The pair is this frame's until it is kept in `images` (B2).
+        var owned = true;
+        try {
+          if (i == 0) {
+            final bytes =
+                count *
+                (_pixels(shown.$1) + _pixels(shown.$2)) *
+                4; // RGBA, both sides
+            allowed = await (room ?? HeavyWork.instance.room)();
+            if (allowed != null && bytes > allowed) {
+              frames = ComparisonFrames.png;
+            }
           }
-        }
-        if (frames == ComparisonFrames.ready) {
-          images.add(shown);
-        } else {
-          pngs.add((await _toPng(shown.$1), await _toPng(shown.$2)));
-          shown.$1.dispose();
-          shown.$2.dispose();
+          switch (frames) {
+            case ComparisonFrames.ready:
+              images.add(shown);
+              owned = false;
+            case ComparisonFrames.png:
+              final pair = (await _toPng(shown.$1), await _toPng(shown.$2));
+              pngBytes += pair.$1.length + pair.$2.length;
+              if (pngBytes > allowed!) {
+                // Even PNG frames do not fit: the rest of this pass only
+                // reads the durations (B1).
+                pngs.clear();
+                frames = ComparisonFrames.stream;
+              } else {
+                pngs.add(pair);
+              }
+            case ComparisonFrames.stream:
+          }
+        } finally {
+          if (owned) {
+            shown.$1.dispose();
+            shown.$2.dispose();
+          }
         }
       }
       return AnimationComparisonPlayer._(
@@ -96,6 +132,16 @@ class AnimationComparisonPlayer extends ChangeNotifier {
         pngs,
         durations,
         source.repetitionCount,
+        decodePng,
+        // Only streaming reads the files again; the other modes keep no
+        // reference to their bytes.
+        frames == ComparisonFrames.stream
+            ? () => _both(
+                open(original, maxEdge: _maxEdge),
+                open(preview, maxEdge: _maxEdge),
+                (ui.Codec codec) => codec.dispose(),
+              )
+            : null,
       );
     } catch (_) {
       for (final (a, b) in images) {
@@ -111,6 +157,33 @@ class AnimationComparisonPlayer extends ChangeNotifier {
 
   static const _maxEdge = 2048;
 
+  /// Both sides, or neither: when one fails, the other is released once it
+  /// arrives, even after the failure, and the first error is thrown (B2).
+  static Future<(T, T)> _both<T extends Object>(
+    Future<T> first,
+    Future<T> second,
+    void Function(T) release,
+  ) async {
+    T? a, b;
+    Object? error;
+    StackTrace? stack;
+    void failed(Object e, StackTrace s) {
+      error ??= e;
+      stack ??= s;
+    }
+
+    await Future.wait([
+      first.then<void>((v) => a = v, onError: failed),
+      second.then<void>((v) => b = v, onError: failed),
+    ]);
+    if (error case final e?) {
+      if (a case final v?) release(v);
+      if (b case final v?) release(v);
+      Error.throwWithStackTrace(e, stack!);
+    }
+    return (a!, b!);
+  }
+
   static int _pixels(ui.Image image) => image.width * image.height;
 
   static Future<Uint8List> _toPng(ui.Image image) async {
@@ -119,16 +192,10 @@ class AnimationComparisonPlayer extends ChangeNotifier {
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
   }
 
-  /// When each frame ends within one play. A zero duration still shows its
-  /// frame, for a millisecond.
+  /// When each frame ends within one play.
   static List<Duration> _cumulative(List<Duration> durations) {
     var at = Duration.zero;
-    return [
-      for (final d in durations)
-        at += d < const Duration(milliseconds: 1)
-            ? const Duration(milliseconds: 1)
-            : d,
-    ];
+    return [for (final d in durations) at += shownDuration(d)];
   }
 
   final ComparisonFrames frames;
@@ -140,13 +207,27 @@ class AnimationComparisonPlayer extends ChangeNotifier {
   /// Plays after the first: -1 forever (Flutter's codec convention).
   final int _repetitions;
 
+  /// PNG mode: one side of a frame to an image.
+  final Future<ui.Image> Function(Uint8List png) _decode;
+
+  /// Stream mode: both files opened again, at their first frame.
+  final Future<(ui.Codec, ui.Codec)> Function()? _open;
+  (ui.Codec, ui.Codec)? _codecs;
+  int _nextFrame = 0; // stream mode: the frame the codecs give next
+
   Ticker? _ticker;
+  bool Function()? _hidden;
   int _index = 0;
-  (ui.Image, ui.Image)? _decoded; // PNG mode: the pair on screen
-  int? _decoding; // PNG mode: the frame being decoded
+  (ui.Image, ui.Image)? _decoded; // PNG and stream: the pair on screen
+  int? _decoding; // PNG and stream: the frame being decoded
+  int _wanted = 0; // PNG and stream: the frame the clock last asked for
   bool _disposed = false;
 
   int get frameCount => _durations.length;
+
+  /// The PNG frames held, both sides.
+  @visibleForTesting
+  int get heldPngBytes => _png.fold(0, (n, p) => n + p.$1.length + p.$2.length);
 
   /// The frame both sides show.
   int get index => _index;
@@ -156,15 +237,21 @@ class AnimationComparisonPlayer extends ChangeNotifier {
 
   (ui.Image, ui.Image)? get _pair => switch (frames) {
     ComparisonFrames.ready => _ready[_index],
-    ComparisonFrames.png => _decoded,
+    ComparisonFrames.png || ComparisonFrames.stream => _decoded,
   };
 
   /// Starts at the first frame.
-  void play(TickerProvider vsync) {
+  /// Nothing is read while [hidden] says the frames are not on screen; the
+  /// clock runs on, so it returns at the right one.
+  void play(TickerProvider vsync, {bool Function()? hidden}) {
+    _hidden = hidden;
     _ticker?.dispose();
     _index = 0;
+    _wanted = 0;
     _ticker = vsync.createTicker(_tick)..start();
-    if (frames == ComparisonFrames.png) _load(0);
+    // A decode under way finishes first, then loads frame 0 (one reader on
+    // the codecs at a time).
+    if (frames != ComparisonFrames.ready && _decoding == null) _load(0);
     notifyListeners();
   }
 
@@ -186,18 +273,24 @@ class AnimationComparisonPlayer extends ChangeNotifier {
 
   void _tick(Duration elapsed) {
     final next = frameAt(elapsed);
-    if (_repetitions >= 0 &&
-        elapsed.inMicroseconds ~/ _ends.last.inMicroseconds > _repetitions) {
-      _ticker?.stop();
+    final ended =
+        _repetitions >= 0 &&
+        elapsed.inMicroseconds ~/ _ends.last.inMicroseconds > _repetitions;
+    if (ended) _ticker?.stop();
+    if (!ended && next != _index && (_hidden?.call() ?? false)) return;
+    if (next == _index) {
+      // Ended on the frame shown: nothing more is read (REV-13).
+      if (ended && _decoding == null) _closeCodecs();
+      return;
     }
-    if (next == _index) return;
     switch (frames) {
       case ComparisonFrames.ready:
         _index = next;
         notifyListeners();
-      case ComparisonFrames.png:
+      case ComparisonFrames.png || ComparisonFrames.stream:
         // The clock runs on: a frame that decodes late is skipped, so the
         // speed stays the real one.
+        _wanted = next;
         if (_decoding == null) _load(next);
     }
   }
@@ -205,15 +298,26 @@ class AnimationComparisonPlayer extends ChangeNotifier {
   Future<void> _load(int i) async {
     _decoding = i;
     try {
-      final (a, b) = _png[i];
-      final pair = await Future.wait([_decodePng(a), _decodePng(b)]);
+      final (ui.Image, ui.Image)? pair;
+      if (frames == ComparisonFrames.stream) {
+        pair = await _read(i);
+      } else {
+        final (a, b) = _png[i];
+        // A side that decodes is released when the other fails (B2).
+        pair = await _both(
+          _decode(a),
+          _decode(b),
+          (ui.Image image) => image.dispose(),
+        );
+      }
+      if (pair == null) return;
       if (_disposed) {
-        pair[0].dispose();
-        pair[1].dispose();
+        pair.$1.dispose();
+        pair.$2.dispose();
         return;
       }
       final old = _decoded;
-      _decoded = (pair[0], pair[1]);
+      _decoded = pair;
       _index = i;
       old?.$1.dispose();
       old?.$2.dispose();
@@ -221,6 +325,49 @@ class AnimationComparisonPlayer extends ChangeNotifier {
     } finally {
       _decoding = null;
     }
+    // Reached only once shown. The clock moved on while this decoded: show where it is now, even
+    // after it stopped at the end of the last play (REV-13).
+    if (_wanted != i) {
+      unawaited(_load(_wanted));
+    } else if (!(_ticker?.isActive ?? false)) {
+      _closeCodecs(); // the last play ended on its last frame
+    }
+  }
+
+  /// Stream mode: frame [i] from the files, reading on from where the
+  /// codecs are, or from the first frame again after a play (the codecs are
+  /// opened again rather than relied on to wrap). Null once disposed.
+  Future<(ui.Image, ui.Image)?> _read(int i) async {
+    try {
+      if (_codecs == null || i < _nextFrame) {
+        _closeCodecs();
+        _codecs = await _open!();
+        _nextFrame = 0;
+      }
+      while (!_disposed) {
+        final (source, result) = _codecs!;
+        final (a, b) = await _both(
+          source.getNextFrame(),
+          result.getNextFrame(),
+          (ui.FrameInfo frame) => frame.image.dispose(),
+        );
+        if (_nextFrame++ == i && !_disposed) return (a.image, b.image);
+        a.image.dispose();
+        b.image.dispose();
+      }
+      _closeCodecs();
+      return null;
+    } catch (_) {
+      // Where the codecs stand is unknown: the next frame opens them again.
+      _closeCodecs();
+      rethrow;
+    }
+  }
+
+  void _closeCodecs() {
+    _codecs?.$1.dispose();
+    _codecs?.$2.dispose();
+    _codecs = null;
   }
 
   static Future<ui.Image> _decodePng(Uint8List png) async {
@@ -243,6 +390,8 @@ class AnimationComparisonPlayer extends ChangeNotifier {
     }
     _decoded?.$1.dispose();
     _decoded?.$2.dispose();
+    // A read in progress closes them when it returns.
+    if (_decoding == null) _closeCodecs();
     super.dispose();
   }
 }

@@ -41,18 +41,15 @@ PATH="/Volumes/CUSU/Development/tools/cargo-expand-1.0.126/bin:$HOME/.cargo/bin:
 
 ## الأدوات المثبتة
 
-Flutter 3.50.1 / Dart 3.14.0 (منذ 2026-11-26، ومعه CI). Java هو Temurin 21 LTS. ثُبتت أدوات Android لسطر الأوامر وplatform-tools وAPI 36 وBuild Tools 35.0.0 وNDK 28.2.13676358 وCMake 3.22.1. قد تثبت Gradle منصات إضافية تطلبها plugins؛ يُسجل ذلك في سجل البناء الخارجي. لم تُثبت Android Studio أو emulator/system images.
+Flutter 3.50.4 / Dart 3.14.4 (منذ 2026-12-26، ومعه CI). Java هو Temurin 21 LTS. ثُبتت أدوات Android لسطر الأوامر وplatform-tools وAPI 36 وBuild Tools 35.0.0 وNDK 28.2.13676358 وCMake 3.22.1. قد تثبت Gradle منصات إضافية تطلبها plugins؛ يُسجل ذلك في سجل البناء الخارجي. لم تُثبت Android Studio أو emulator/system images.
 
 اختيرت الحزم بناءً على Flutter المثبت وAGP 8.11.1 في المشروع، لا بتنزيل كل إصدارات SDK. مرجع [توافق AGP 8.11](https://developer.android.com/build/releases/agp-8-11-0-release-notes)، و[تنزيل Android الرسمي](https://developer.android.com/studio)، و[Adoptium](https://adoptium.net/).
 
-## إصدار Android على GitHub — 2026-12-16
+## بناء APK على GitHub — 2026-12-24
 
-[release.yml](../.github/workflows/release.yml) يُشغَّل يدويًا: Actions ← Release ← Run workflow. يأخذ آخر `main` (أو الفرع المختار)، ويشغّل فحوص CI، ويبني APK موقّعًا لـarm64، ثم يضع الوسم `vX.Y.Z` وينشره في Releases.
+[release.yml](../.github/workflows/release.yml) يُشغَّل يدويًا: Actions ← Android APK ← Run workflow. يشغّل فحوص CI أولًا، ولا يبني شيئًا إذا فشل أحدها. ثم يقرأ الرقم من `version` في `pubspec.yaml`، ويبني APK لـarm64، ويضعه في صفحة التشغيل باسم `Hayn-X.Y.Z`. لا أسرار ولا نشر (قرار المستخدم 2026-12-24).
 
-- **الرقم:** من `version` في `pubspec.yaml`، ويجب أن يطابق `_appVersion` في `about_screen.dart` وإلا توقف. لا يرفعه ولا يعمل commit.
-- **رقم منشور من قبل:** يبني APK ويبقيه في صفحة التشغيل، ولا ينشره ولا يستبدل المنشور.
-- **التوقيع:** سرّان في المستودع، `ANDROID_KEYSTORE_BASE64` و`ANDROID_KEYSTORE_PASSWORD`، والـalias هو `hayn`. بدونهما يتوقف من البداية. `android/app/build.gradle.kts` يقرأ المفتاح من `HAYN_KEYSTORE` و`HAYN_KEYSTORE_PASSWORD`؛ والبناء المحلي بدونهما يوقّع بمفتاح debug كما كان.
-- **ضياع المفتاح:** لا تحديث بعده لمن ثبّت التطبيق إلا بحذفه وتثبيته من جديد.
+التوقيع بمفتاح debug يولّده GitHub من جديد في كل تشغيل، فلا يُثبَّت APK فوق آخر بُني في تشغيل غيره إلا بعد حذف التطبيق.
 
 ## العمل اليومي
 
@@ -74,6 +71,8 @@ flutter build apk --debug --target-platform android-arm64
 
 - لا تنشئ SDK أو Pub/Gradle/Rust caches بديلة داخليًا. الروابط تحافظ على توافق مشاريع وأدوات تستخدم المسارات القديمة.
 - بعد تحديث Flutter عبر Homebrew، افحص المسار الفعلي بـ`flutter doctor -v`؛ مدير الحزم قد يعيد إنشاء مسار تثبيت، ولا نفترض أنه سيحافظ على ترتيب التخزين المخصص إلى الأبد.
+- **`build/` للنواتج وحدها، و`test-data/` لما لا يُبنى** (2026-12-24): عينات الاختبار، وأدلة التجارب التي تستشهد بها الوثائق، ولقطات المتجر، وتقارير الأداء. كلاهما خارج Git. لا تضع في `build/` ما لا يعود ببناء أو بسكربت، و`flutter clean` لا يمس `test-data/`. ولا تترك فيه أنبوبًا (FIFO): Flutter يمر على ملفاته بـ`xattr` قبل كل بناء iOS (نحو 5 ثوانٍ)، والأنبوب يعلّقه بلا نهاية؛ حدث ذلك في 2026-12-24.
+- سكربتات الاختبار تُبقي آخر تشغيلين في مجلدها من `build/` (`tool/keep_last_runs.sh`). ما تريد إبقاءه دليلًا انقله إلى `test-data/`.
 - `flutter clean`/`cargo clean` يحذفان مخرجات قابلة لإعادة البناء في المشروع المحدد. لا تنظف كل caches دوريًا؛ ذلك يعيد التنزيل ويزيد وقت العمل.
 - لا تفصل القرص أثناء build أو تشغيل IDE يستخدمه. عند غياب القرص تكون الأدوات المنقولة غير متاحة؛ هذا جزء مقصود من نقلها، وليس تثبيتًا داخليًا احتياطيًا.
 - للاسترجاع: أوقف أدوات البناء، راجع `migration.json`، انسخ وجهة كل رابط إلى مكانه الأصلي بعد إزالة الرابط نفسه فقط، ثم استعد الإعدادات المحفوظة عند الحاجة. لا تحذف وجهة خارجية قبل التحقق من النسخة المسترجعة.
@@ -182,7 +181,7 @@ org.gradle.daemon.idletimeout=60000
 
 ## ترسانة AVIF — 2026-12-17
 
-[avif_arsenal.py](../tool/avif_arsenal.py) يولّد من الصفر في `build/avif-arsenal` ‏126 ملفًا سليمًا غريبًا (الأعماق والعينات اللونية ومصفوفات اللون والشبكات والطبقات والسلاسل وHDR وحاويات أحجامها خاطئة، بمرمّزات aom وSVT وApple) و288 تالفًا، مع صورة libavif لكل سليم للمقارنة. لا يُحفظ ناتجه في المستودع. يحتاج `avifenc` و`avifdec`، وما ينقص الجهاز (`libsvtav1` أو macOS أو خيار في إصدار أقدم) يُطبع كمتخطّى. كل تغيير في فك AVIF أو عرضه أو ضغطه يمر بهما:
+[avif_arsenal.py](../tool/avif_arsenal.py) يولّد من الصفر في `test-data/avif-arsenal` ‏129 ملفًا سليمًا غريبًا (الأعماق والعينات اللونية ومصفوفات اللون والشبكات والطبقات والسلاسل وHDR وحاويات أحجامها خاطئة، بمرمّزات aom وSVT وApple) و300 تالف، مع صورة libavif لكل سليم للمقارنة. لا يُحفظ ناتجه في المستودع. يحتاج `avifenc` و`avifdec`، وما ينقص الجهاز (`libsvtav1` أو macOS أو خيار في إصدار أقدم) يُطبع كمتخطّى. كل تغيير في فك AVIF أو عرضه أو ضغطه يمر بهما:
 
 ```sh
 # Rust: ضمن أمر الاختبارات المعتاد وCI
@@ -212,7 +211,7 @@ bash tool/test_android_device.sh [serial]
 
 العينات المخدومة: كل صور `native/darklib/tests/fixtures/` ونواتج `strip_orientation.rs`. `HAYN_TEST_TARGET` يشغّل ملف اختبار آخر بالآلية نفسها، و`HAYN_EXTRA_FIXTURES` ينسخ مجلدًا إضافيًا إلى العينات المخدومة. تحقق من `mount | grep CUSU` قبل التشغيل؛ البناء الأول ثقيل.
 
-اختبارات القص الفعلي تعمل في كل تشغيل، وتحفظ مصادرها ونواتجها في المعرض (`Pictures/`، أسماء `hayn-test-crop-*`)، والمستخدم يحذفها يدويًا. لا اختبار يُتخطى (قرار المستخدم 2026-10-03، وكانت قبله مشروطة بـ`HAYN_GALLERY=1`). `flutter drive` يزيل التطبيق بعد كل تشغيل، فلا يسبق `pm grant` الاختبار؛ الإذن يُطلب في `setUpAll` أو عند فتح المكتبة، والسكربت يضغط «السماح بالكل» بـ`uiautomator` في **كل** تشغيل (قرار المستخدم 2026-10-02)، فقط حين تكون نافذة الإذن في المقدمة. بلا ذلك كانت النافذة تعلّق اختبار «Real app» حتى يفشل. تشغيل `uiautomator` أو طلب الإذن أثناء اختبار يفعّل accessibility فيفشل الاختبار بـ«SemanticsHandle was active»؛ هذا أثر البيئة لا عطل في التطبيق. الشاشة يجب أن تكون مفتوحة.
+اختبارات القص الفعلي تعمل في كل تشغيل، وتحفظ مصادرها ونواتجها في المعرض (`Pictures/`، أسماء `hayn-test-crop-*`)، والمستخدم يحذفها يدويًا. لا اختبار يُتخطى (قرار المستخدم 2026-10-03، وكانت قبله مشروطة بـ`HAYN_GALLERY=1`). السكربت يبقي التطبيق وبياناته (`--keep-app-running`، منذ 2026-12-25). الإذن على هاتف لم يُجب عنه بعد يُطلب في `setUpAll` أو عند فتح المكتبة، والسكربت يضغط «السماح بالكل» بـ`uiautomator` (قرار المستخدم 2026-10-02)، فقط حين تكون نافذة الإذن في المقدمة. بلا ذلك كانت النافذة تعلّق اختبار «Real app» حتى يفشل. تشغيل `uiautomator` أو طلب الإذن أثناء اختبار يفعّل accessibility فيفشل الاختبار بـ«SemanticsHandle was active»؛ هذا أثر البيئة لا عطل في التطبيق. الشاشة يجب أن تكون مفتوحة.
 
 فحص المعرض: `adb shell am start -a android.intent.action.VIEW -d content://media/external/images/media/<id> -p com.sec.android.gallery3d` ثم `adb exec-out screencap -p`، والمقارنة رقمية بين اللقطات لا بالعين. الشاشة يجب أن تكون مفتوحة.
 
@@ -224,13 +223,16 @@ tool/test_performance.sh [معرّف الجهاز]
 
 **ما يشغّله:** `integration_test/performance_test.dart` بـ`flutter drive --profile --keep-app-running` على أول هاتف حقيقي، آيفون أو Android. المحاكي مرفوض، والتفاصيل والحدود في [18-PERFORMANCE](18-PERFORMANCE.md).
 
-**العينة:** صورة 12 ميقابكسل تُنزَّل إلى `build/perf-fixtures/` بعد التحقق من بصمتها. تصل إلى الهاتف كالتالي:
+**العينة:** صورة 12 ميقابكسل تُنزَّل إلى `test-data/perf-fixtures/` بعد التحقق من بصمتها. تصل إلى الهاتف كالتالي:
 - **Android:** عبر `adb reverse`، على المنفذ 8766.
 - **آيفون:** بـ`xcrun devicectl device copy to` إلى `Documents/perf-fixtures/` داخل حاوية التطبيق. النسخ يحتاج حاوية موجودة، فإن لم يكن التطبيق مثبتًا يبني السكربت نسخة profile ويثبتها أولًا.
 
 **بعد الاختبار:**
 - **الإبقاء على التطبيق:** `flutter drive` يحذف التطبيق بعد التشغيل ما لم يُمرَّر `--keep-app-running`. الحذف يمسح بيانات صاحب الهاتف، فالخيار إلزامي هنا.
+- **ومثله `flutter test`:** على جهاز حقيقي يحذف التطبيق بعد التشغيل افتراضيًا، فـ`--no-uninstall` إلزامي. شُغّل مرة بدونه على الآيفون (2026-12-19)، فانحذف هين وبياناته.
+- **اختبارات التكامل واحدًا واحدًا في نسخة المستودع:** `flutter test` لملف من `integration_test` يكتب نقطة دخول مولدة مشتركة. تشغيل Android وiOS معًا (2026-12-20) جعل بناء Xcode، وهو الأبطأ، يلتقط ملف الطرف الآخر: خطوة `heic` شغّلت اختبارات `video_edit_cancel_test`. البناء بلا اختبار يجوز بالتوازي، والاختبار لا.
+- **محاكي Android وإذن الصور:** `flutter test` على المحاكي لا يمنح الإذن، فيتعلق كل اختبار يطلب المعرض عند نافذة الإذن حتى مهلة 12 دقيقة (2026-12-20). امنحه قبل التشغيل: `adb -s <serial> shell pm grant app.naqaa.hayn android.permission.READ_MEDIA_IMAGES`، ومثله `READ_MEDIA_VIDEO`. ضع لكل تشغيل مهلة (`--timeout`) حتى لا يتعلق.
 - **الاستعادة:** يثبّت السكربت نسخة release فوق نسخة الاختبار، بلا `--no-pub` حتى لا تبقى إضافة `integration_test` في `GeneratedPluginRegistrant`. `HAYN_RESTORE_APP=0` يتخطى الاستعادة.
-- **التقرير:** `build/performance/<المنصة>-<الوقت>/report.json` و`summary.txt`.
+- **التقرير:** `test-data/performance/<المنصة>-<الوقت>/report.json` و`summary.txt`.
 
 **التوقيع على آيفون:** توقيع تلقائي بفريق المشروع `4KF43H9U64`، مع Developer Mode مفعّل على الهاتف. الشاشة يجب أن تبقى مفتوحة وغير مقفلة طوال التشغيل.

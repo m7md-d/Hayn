@@ -1,0 +1,15 @@
+[package]
+name = "size_bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Accuracy and cost of estimating compressed sizes, against real encodes. Not shipped."
+
+[dependencies]
+darklib = { path = "../../native/darklib" }
+image = { version = "0.25", default-features = false }
+libc = "0.2"
+
+# Patches are read from the top package only, so DarkLib's is repeated here.
+[patch.crates-io]
+rav1d = { git = "https://github.com/memorysafety/rav1d", rev = "1cdd04065421c51acf1900a5fbb03dcd4da344ed" }

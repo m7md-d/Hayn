@@ -14,6 +14,7 @@ import VideoToolbox
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    MusicRemoverNative.shared.prepareModels()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -60,6 +61,14 @@ import VideoToolbox
           result(values?.volumeAvailableCapacityForImportantUsage.map { NSNumber(value: $0) })
           return
         }
+        if call.method == "getHeads" {
+          let ids = (call.arguments as? [String: Any])?["ids"] as? [String] ?? []
+          DispatchQueue.global(qos: .utility).async {
+            let heads = MediaSizeResolver.heads(ids)
+            DispatchQueue.main.async { result(heads) }
+          }
+          return
+        }
         guard call.method == "getSizes" else {
           result(FlutterMethodNotImplemented)
           return
@@ -94,29 +103,6 @@ import VideoToolbox
           result(VideoCompressorNative.encoders())
         case "currentFile", "canSaveEdit", "revision", "saveEdit":
           VideoLibraryEditing.handle(call.method, args: args, result: result)
-        case "editorFrame":
-          guard let path = args?["path"] as? String else {
-            result(FlutterError(code: "video-unavailable", message: nil, details: nil))
-            return
-          }
-          DispatchQueue.global(qos: .userInitiated).async {
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
-            generator.appliesPreferredTrackTransform = true
-            generator.apertureMode = .cleanAperture
-            generator.maximumSize = CGSize(width: 1080, height: 1080)
-            do {
-              let image = try generator.copyCGImage(at: .zero, actualTime: nil)
-              guard let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.9) else {
-                DispatchQueue.main.async { result(FlutterError(code: "video-preview-failed", message: nil, details: nil)) }
-                return
-              }
-              DispatchQueue.main.async { result(FlutterStandardTypedData(bytes: data)) }
-            } catch {
-              DispatchQueue.main.async {
-                result(VideoLibraryEditing.failure("video-preview-failed", error: error as NSError))
-              }
-            }
-          }
         case "compress":
           guard let id = args?["id"] as? String, let input = args?["input"] as? String,
                 let output = args?["output"] as? String else {
@@ -135,7 +121,8 @@ import VideoToolbox
             startUs: (args?["startUs"] as? NSNumber)?.int64Value,
             endUs: (args?["endUs"] as? NSNumber)?.int64Value,
             crop: (args?["crop"] as? [NSNumber])?.map(\.doubleValue),
-            upscaleInput: (args?["upscaleInput"] as? [NSNumber])?.map(\.intValue)
+            upscaleInput: (args?["upscaleInput"] as? [NSNumber])?.map(\.intValue),
+            photoModel: args?["photoModel"] as? Bool ?? false
           ) { out, error in
             DispatchQueue.main.async {
               if let error { result(FlutterError(code: "export", message: error, details: nil)) } else { result(out) }
@@ -181,9 +168,9 @@ import VideoToolbox
             inputPath: inputPath,
             outputAudioPath: outputAudioPath,
             strength: strength
-          ) { out, error in
-            if let error {
-              result(FlutterError(code: error == "cancelled" ? "cancelled" : "process", message: error, details: nil))
+          ) { out, code, message in
+            if let code {
+              result(FlutterError(code: code, message: message, details: nil))
             } else {
               result(out)
             }
@@ -227,6 +214,11 @@ import VideoToolbox
               result(stripped.map { FlutterStandardTypedData(bytes: $0) })
             }
           }
+        // G2 device test: fail the tiles or the metadata copy after them.
+        // Unoptimised (debug) builds only; Runner sets no DEBUG condition.
+        case "debugHeicTilesFailure" where _isDebugAssertConfiguration():
+          ImageEncoderNative.debugFailure = args?["mode"] as? String
+          result(true)
         case "encodeImage":
           guard let typed = args?["bytes"] as? FlutterStandardTypedData,
                 let format = args?["format"] as? String else {
@@ -242,13 +234,45 @@ import VideoToolbox
           let bitDepth = (args?["bitDepth"] as? NSNumber)?.intValue ?? 0
           let toSdr = (args?["toSdr"] as? Bool) ?? false
           let bakeOrientation = (args?["bakeOrientation"] as? Bool) ?? false
+          let fullFrame = (args?["fullFrame"] as? Bool) ?? true
           let data = typed.data
           DispatchQueue.global(qos: .userInitiated).async {
+            var needsFullFrame = false
+            var metadataPending = false
             let out = ImageEncoderNative.encode(
               data, format: format, quality: quality,
               keepMetadata: keepMetadata, keepOriginalTime: keepTime,
               targetDepth: bitDepth, toSdr: toSdr,
-              bakeOrientation: bakeOrientation)
+              bakeOrientation: bakeOrientation, size: Self.size(args),
+              fullFrameAdmitted: fullFrame, needsFullFrame: &needsFullFrame,
+              metadataPending: &metadataPending)
+            DispatchQueue.main.async {
+              if needsFullFrame {
+                result(FlutterError(
+                  code: "needsFullFrame",
+                  message: "full-frame 16-bit redraw not admitted", details: nil))
+              } else if metadataPending, let tiles = out {
+                result(FlutterError(
+                  code: "metadataPending",
+                  message: "tiles without the metadata ImageIO refused",
+                  details: FlutterStandardTypedData(bytes: tiles)))
+              } else {
+                result(out.map { FlutterStandardTypedData(bytes: $0) })
+              }
+            }
+          }
+        // A PNG file too large to decode whole or to send over (IMG-75).
+        case "encodePngFile":
+          guard let path = args?["path"] as? String,
+                let format = args?["format"] as? String else {
+            result(nil)
+            return
+          }
+          let quality = (args?["quality"] as? NSNumber)?.intValue ?? 80
+          let tenBit = (args?["bitDepth"] as? NSNumber)?.intValue == 10
+          DispatchQueue.global(qos: .userInitiated).async {
+            let out = PngFileEncoder.encode(
+              path: path, format: format, quality: quality, tenBit: tenBit)
             DispatchQueue.main.async {
               result(out.map { FlutterStandardTypedData(bytes: $0) })
             }
@@ -275,7 +299,7 @@ import VideoToolbox
           DispatchQueue.global(qos: .userInitiated).async {
             let out = ImageBaker.bakeUprightPng(
               data, keepMetadata: keepMeta, keepOriginalTime: keepTime2,
-              toSdr: toSdr)
+              toSdr: toSdr, size: Self.size(args))
             DispatchQueue.main.async {
               result(out.map { FlutterStandardTypedData(bytes: $0) })
             }
@@ -442,6 +466,17 @@ import VideoToolbox
               }
             }
           }
+        case "readFullAssetBytes":
+          guard let id = args?["id"] as? String else {
+            result(nil)
+            return
+          }
+          InPlaceEditorNative.readFullBytes(id: id) { data, failure in
+            DispatchQueue.main.async {
+              result(data.map { FlutterStandardTypedData(bytes: $0) }
+                ?? FlutterError(code: "unavailable", message: failure, details: nil))
+            }
+          }
         // Memory for the heavy-work gate (RUN-02): what the app can still
         // allocate before jetsam ends it. 0 off a device (the simulator has no
         // limit), which reads as unknown, never as none. iOS reports no
@@ -455,6 +490,19 @@ import VideoToolbox
           result(FlutterMethodNotImplemented)
         }
       }
+    }
+
+    // The screen stays on while tasks run (AUD-33).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HaynScreen") {
+      FlutterMethodChannel(name: "hayn/screen", binaryMessenger: registrar.messenger())
+        .setMethodCallHandler { call, result in
+          guard call.method == "keepOn" else {
+            result(FlutterMethodNotImplemented)
+            return
+          }
+          UIApplication.shared.isIdleTimerDisabled = call.arguments as? Bool ?? false
+          result(nil)
+        }
     }
 
     // OS share sheet (UIActivityViewController). A user-initiated handoff — the
@@ -512,7 +560,9 @@ import VideoToolbox
           }
           let orientation = (args?["orientation"] as? NSNumber)?.intValue ?? 0
           DispatchQueue.global(qos: .userInitiated).async {
-            let opened = RegionDecodersNative.open(path: path, orientation: orientation)
+            let opened = RegionDecodersNative.open(
+              path: path, orientation: orientation,
+              atOnce: args?["atOnce"] as? Bool ?? false)
             DispatchQueue.main.async { result(opened) }
           }
         case "tiles":
@@ -547,6 +597,15 @@ import VideoToolbox
         }
       }
     }
+  }
+
+  /// The upright size asked for (IMG-78); nil for the image's own.
+  private static func size(_ args: [String: Any]?) -> CGSize? {
+    guard let width = (args?["width"] as? NSNumber)?.intValue, width > 0,
+          let height = (args?["height"] as? NSNumber)?.intValue, height > 0 else {
+      return nil
+    }
+    return CGSize(width: width, height: height)
   }
 
   private static func int32Array(_ data: Data) -> [Int] {
@@ -722,11 +781,29 @@ private enum MetadataStripper {
 ///
 /// Returns nil if the source can't be decoded or the format isn't writable on
 /// this OS (e.g. a device with no HEVC encoder) — the Dart side then falls back.
+///
+/// [fullFrameAdmitted]: false when the caller's memory admission covers only
+/// the tiles. A 10-bit HEIC that would need the full-frame 16-bit redraw
+/// then returns nil with [needsFullFrame] set, before drawing, so the caller
+/// can grow its admission first (G2).
+///
+/// [metadataPending]: the tiles came out but ImageIO refused to copy the
+/// metadata onto them. The tiles are returned as they are, for DarkLib to
+/// write the metadata: a metadata failure is not a reason to redraw the
+/// pixels at eight times the memory (G2, user decision 2026-12-20).
+///
+/// [size]: the upright size to write, smaller than the source's (IMG-78). For
+/// photos whose HDR gain map goes with them; the rest is resized before.
 private enum ImageEncoderNative {
+  /// Debug builds only (`debugHeicTilesFailure`): "tiles" or "metadata".
+  static var debugFailure: String?
+
   static func encode(
     _ data: Data, format: String, quality: Int, keepMetadata: Bool,
     keepOriginalTime: Bool, targetDepth: Int, toSdr: Bool,
-    bakeOrientation: Bool = false
+    bakeOrientation: Bool = false, size: CGSize? = nil,
+    fullFrameAdmitted: Bool, needsFullFrame: inout Bool,
+    metadataPending: inout Bool
   ) -> Data? {
     let wantLazySource = targetDepth == 10 && format.lowercased() == "heic"
     let srcOpts: CFDictionary? = wantLazySource
@@ -742,6 +819,7 @@ private enum ImageEncoderNative {
       return nil
     }
 
+    let fullWidth = image.width
     let uti: CFString
     switch format.lowercased() {
     case "heic": uti = "public.heic" as CFString
@@ -754,6 +832,17 @@ private enum ImageEncoderNative {
 
     let srcProps = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
       as? [CFString: Any]
+    if let size = size {
+      let turned = ((srcProps?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) >= 5
+      guard let small = ImageBaker.bake(
+        image, exifOrientation: 1,
+        size: turned ? CGSize(width: size.height, height: size.width) : size
+      ) else {
+        NSLog("hayn/encode: resize failed")
+        return nil
+      }
+      image = small
+    }
     // For opaque SDR 10-bit HEIC from an 8-bit source (no HDR gain map to
     // copy), encode via bounded-memory 512×512 VideoToolbox HEVC Main10 tiles
     // so even a 200 MP 8-bit photo encodes at 10 bits without a 1.56 GB
@@ -775,14 +864,14 @@ private enum ImageEncoderNative {
     // Tiles redraw a crop of the source per tile: only JPEG and HEIC decode
     // just that region (M-07); a PNG or WebP would decode whole per tile or be
     // cached whole, outside the bounded estimate (Hayn RUN-07).
-    let wantTiledHeic10 = targetDepth == 10 && format.lowercased() == "heic"
+    let wantTiledHeic10 = size == nil && targetDepth == 10 && format.lowercased() == "heic"
       && image.bitsPerComponent <= 8 && !hasAlpha0 && !hasGainMap0
       && ImageEncoderNative.decodesByRegion(source)
     if wantTiledHeic10 {
       let srcOri =
         (srcProps?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
-      if let tiled = HeicTilesNative.encode(
-        source: source, srcProps: srcProps, cropRect: nil,
+      if Self.debugFailure != "tiles", let tiled = HeicTilesNative.encode(
+        data: data, source: source, srcProps: srcProps, cropRect: nil,
         orientation: srcOri, quality: quality, tenBit: true
       ) {
         if !keepMetadata {
@@ -790,13 +879,16 @@ private enum ImageEncoderNative {
             + "\(data.count) → \(tiled.count)")
           return tiled
         }
-        if let withMeta = Self.copyMetadataLossless(
+        if Self.debugFailure != "metadata", let withMeta = Self.copyMetadataLossless(
           from: source, onto: tiled, keepOriginalTime: keepOriginalTime
         ) {
           NSLog("hayn/encode: tiled-heic10+meta q\(quality) ori\(srcOri) "
             + "keepTime:\(keepOriginalTime) \(data.count) → \(withMeta.count)")
           return withMeta
         }
+        NSLog("hayn/encode: tiled-heic10 metadata copy refused; tiles returned")
+        metadataPending = true
+        return tiled
       }
       // VideoToolbox Main10 failed (e.g. unsupported runtime): ImageIO's
       // redraw16Bit below holds the whole frame at 16 bytes a pixel, which the
@@ -807,6 +899,15 @@ private enum ImageEncoderNative {
         return nil
       }
       NSLog("hayn/encode: tiled-heic10 failed; full-frame redraw")
+    }
+
+    // The 16-bit redraw below (with the orientation bake before it) is the
+    // full-frame cost the tiles avoid: only once it was admitted (G2).
+    if targetDepth == 10 && format.lowercased() == "heic"
+      && image.bitsPerComponent <= 8 && !fullFrameAdmitted {
+      NSLog("hayn/encode: full-frame heic10 not admitted at \(image.width)x\(image.height)")
+      needsFullFrame = true
+      return nil
     }
 
     // When DarkLib will carry canonical metadata afterwards, pixels must be
@@ -858,10 +959,18 @@ private enum ImageEncoderNative {
     }
 
     let q = max(0.0, min(1.0, Double(quality) / 100.0))
-    let props = Self.buildProperties(
+    var props = Self.buildProperties(
       srcProps, quality: q,
       keepMetadata: keepMetadata, keepOriginalTime: keepOriginalTime,
       bakeOrientation: bakeOrientation)
+    // The source's Depth (8) copied with its metadata made ImageIO write the
+    // 16-bit redraw as an 8-bit HEIC (IMG-68).
+    if force10Bit || force8Bit { props.removeValue(forKey: kCGImagePropertyDepth) }
+    if size != nil, var exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+      exif[kCGImagePropertyExifPixelXDimension] = image.width
+      exif[kCGImagePropertyExifPixelYDimension] = image.height
+      props[kCGImagePropertyExifDictionary] = exif
+    }
     CGImageDestinationAddImage(dest, image, props as CFDictionary)
 
     // The HDR gain map (Apple stores HDR as a base image + this auxiliary) is
@@ -880,7 +989,9 @@ private enum ImageEncoderNative {
       for auxType in auxTypes {
         if let aux = CGImageSourceCopyAuxiliaryDataInfoAtIndex(
           source, 0, auxType) {
-          CGImageDestinationAddAuxiliaryDataInfo(dest, auxType, aux)
+          CGImageDestinationAddAuxiliaryDataInfo(
+            dest, auxType,
+            size == nil ? aux : Self.shrunkGainMap(aux, by: image.width, of: fullWidth))
         }
       }
     }
@@ -895,6 +1006,43 @@ private enum ImageEncoderNative {
       + "keepTime:\(keepOriginalTime) 8bit:\(force8Bit) 10bit:\(force10Bit) "
       + "\(data.count) → \(result.count)")
     return result
+  }
+
+  /// Apple's 8-bit grey gain map, reduced as its photo was so a small photo does
+  /// not carry a map larger than itself. Any other layout as it is: readers
+  /// stretch the map over the photo whatever the two sizes are.
+  private static func shrunkGainMap(_ aux: CFDictionary, by width: Int, of full: Int)
+    -> CFDictionary
+  {
+    guard var info = aux as? [CFString: Any],
+          var layout = info[kCGImageAuxiliaryDataInfoDataDescription] as? [CFString: Any],
+          (layout[kCGImagePropertyPixelFormat] as? NSNumber)?.uint32Value
+            == kCVPixelFormatType_OneComponent8,
+          let data = info[kCGImageAuxiliaryDataInfoData] as? Data,
+          let w = layout[kCGImagePropertyWidth] as? Int,
+          let h = layout[kCGImagePropertyHeight] as? Int,
+          let stride = layout[kCGImagePropertyBytesPerRow] as? Int,
+          data.count >= stride * h, full > 0,
+          let provider = CGDataProvider(data: data as CFData) else { return aux }
+    let toW = max(1, w * width / full)
+    let toH = max(1, h * width / full)
+    let grey = CGColorSpaceCreateDeviceGray()
+    guard let map = CGImage(
+      width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: stride,
+      space: grey, bitmapInfo: [], provider: provider, decode: nil,
+      shouldInterpolate: true, intent: .defaultIntent),
+      let ctx = CGContext(
+        data: nil, width: toW, height: toH, bitsPerComponent: 8, bytesPerRow: toW,
+        space: grey, bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return aux }
+    ctx.interpolationQuality = .high
+    ctx.draw(map, in: CGRect(x: 0, y: 0, width: toW, height: toH))
+    guard let pixels = ctx.data else { return aux }
+    layout[kCGImagePropertyWidth] = toW
+    layout[kCGImagePropertyHeight] = toH
+    layout[kCGImagePropertyBytesPerRow] = toW
+    info[kCGImageAuxiliaryDataInfoDataDescription] = layout
+    info[kCGImageAuxiliaryDataInfoData] = Data(bytes: pixels, count: toW * toH)
+    return info as CFDictionary
   }
 
   /// Build destination properties by COPYING the whole source set and then
@@ -1105,7 +1253,8 @@ private enum ImageEncoderNative {
 /// PNG is lossless, so this never degrades the image (no quality hack).
 private enum ImageBaker {
   static func bakeUprightPng(
-    _ data: Data, keepMetadata: Bool, keepOriginalTime: Bool, toSdr: Bool
+    _ data: Data, keepMetadata: Bool, keepOriginalTime: Bool, toSdr: Bool,
+    size: CGSize? = nil
   ) -> Data? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil),
           CGImageSourceGetCount(source) > 0,
@@ -1118,9 +1267,7 @@ private enum ImageBaker {
     let orientation =
       (props?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
     let upright: CGImage
-    if orientation == 1 {
-      upright = image
-    } else if let baked = Self.bake(image, exifOrientation: orientation) {
+    if let baked = Self.bake(image, exifOrientation: orientation, size: size) {
       upright = baked
     } else {
       NSLog("hayn/bake: orientation bake failed for ori\(orientation)")
@@ -1141,6 +1288,11 @@ private enum ImageBaker {
     }
     // Pixels are physically upright now → every orientation field must read 1.
     destProps[kCGImagePropertyOrientation] = 1
+    if size != nil, var exif = destProps[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+      exif[kCGImagePropertyExifPixelXDimension] = upright.width
+      exif[kCGImagePropertyExifPixelYDimension] = upright.height
+      destProps[kCGImagePropertyExifDictionary] = exif
+    }
     if var tiff = destProps[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
       tiff[kCGImagePropertyTIFFOrientation] = 1
       destProps[kCGImagePropertyTIFFDictionary] = tiff
@@ -1160,8 +1312,9 @@ private enum ImageBaker {
   /// Redraw applying the EXIF orientation in a Quartz context that preserves
   /// the image's RGB colour space (e.g. Display P3) and bit depth (8 or 16
   /// bpc) as well as any alpha channel. Non-RGB spaces fall back to sRGB.
-  static func bake(_ image: CGImage, exifOrientation o: Int) -> CGImage? {
-    if o == 1 { return image }
+  /// [size]: the upright size to draw it at, the image's own when nil.
+  static func bake(_ image: CGImage, exifOrientation o: Int, size: CGSize? = nil) -> CGImage? {
+    if o == 1 && size == nil { return image }
     let w = image.width
     let h = image.height
     let swap = (o >= 5 && o <= 8)
@@ -1181,10 +1334,15 @@ private enum ImageBaker {
       bitmap |= CGBitmapInfo.byteOrder16Little.rawValue
     }
     guard let ctx = CGContext(
-      data: nil, width: outW, height: outH, bitsPerComponent: bpc,
+      data: nil, width: size.map { Int($0.width) } ?? outW,
+      height: size.map { Int($0.height) } ?? outH, bitsPerComponent: bpc,
       bytesPerRow: 0, space: space, bitmapInfo: bitmap
     ) else {
       return nil
+    }
+    if let size = size {
+      ctx.interpolationQuality = .high
+      ctx.scaleBy(x: size.width / CGFloat(outW), y: size.height / CGFloat(outH))
     }
     let wf = CGFloat(w)
     let hf = CGFloat(h)
@@ -1205,7 +1363,7 @@ private enum ImageBaker {
     case 8: // Rotate 90 CCW
       transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: hf, ty: 0)
     default:
-      return image
+      transform = .identity
     }
     ctx.concatenate(transform)
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: wf, height: hf))
@@ -1303,6 +1461,37 @@ private enum ImageProbeNative {
 /// requesting the data just to measure its length. Kept inline in this file so
 /// no extra source needs registering in the Xcode target.
 private enum MediaSizeResolver {
+  /// The first 256 bytes of each photo's own file, without the rest and never
+  /// from iCloud; one that cannot be read is left out.
+  static func heads(_ ids: [String]) -> [String: FlutterStandardTypedData] {
+    var out = [String: FlutterStandardTypedData]()
+    let options = PHAssetResourceRequestOptions()
+    options.isNetworkAccessAllowed = false
+    let manager = PHAssetResourceManager.default()
+    PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { asset, _, _ in
+      guard let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.type == .photo })
+      else { return }
+      let lock = NSLock()
+      var head = Data()
+      let done = DispatchSemaphore(value: 0)
+      let request = manager.requestData(for: resource, options: options) { chunk in
+        lock.lock()
+        defer { lock.unlock() }
+        guard head.count < 256 else { return }
+        head.append(chunk.prefix(256 - head.count))
+        if head.count >= 256 { done.signal() }
+      } completionHandler: { _ in
+        done.signal()
+      }
+      _ = done.wait(timeout: .now() + 5)
+      manager.cancelDataRequest(request)
+      lock.lock()
+      defer { lock.unlock() }
+      if !head.isEmpty { out[asset.localIdentifier] = FlutterStandardTypedData(bytes: Data(head)) }
+    }
+    return out
+  }
+
   static func resolve(_ ids: [String]) -> [String: Int] {
     var out = [String: Int]()
     if ids.isEmpty { return out }
@@ -1440,6 +1629,7 @@ private enum RegionDecodersNative {
     let storedW: Int
     let storedH: Int
     let orientation: Int
+    let atOnce: Bool
     var width: Int { (5...8).contains(orientation) ? storedH : storedW }
     var height: Int { (5...8).contains(orientation) ? storedW : storedH }
 
@@ -1453,16 +1643,21 @@ private enum RegionDecodersNative {
     var drawing = 0
 
     init(path: String, source: CGImageSource, isHeic: Bool,
-         storedW: Int, storedH: Int, orientation: Int) {
+         storedW: Int, storedH: Int, orientation: Int, atOnce: Bool) {
       self.path = path
       self.source = source
       self.isHeic = isHeic
       self.storedW = storedW
       self.storedH = storedH
       self.orientation = orientation
+      self.atOnce = atOnce
     }
 
     func lazyFull() -> CGImage? {
+      if atOnce {
+        if fullImage == nil { fullImage = decoded() }
+        return fullImage
+      }
       if isHeic && fullDraws >= 16 {
         fullImage = nil
         fullDraws = 0
@@ -1476,6 +1671,22 @@ private enum RegionDecodersNative {
       }
       fullDraws += 1
       return fullImage
+    }
+
+    /// All its pixels, 4 bytes each. Each crop of a lazy image decodes its
+    /// tiles again, whatever ShouldCache says: 12 bands take 2 to 4 times as
+    /// long as this (EXP-052).
+    private func decoded() -> CGImage? {
+      let opts = [kCGImageSourceShouldCache: false] as CFDictionary
+      guard let image = CGImageSourceCreateImageAtIndex(source, 0, opts),
+            let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+            let ctx = CGContext(
+              data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+              bytesPerRow: image.width * 4, space: srgb,
+              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return nil }
+      ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+      return ctx.makeImage()
     }
 
     func lazySubsampled(_ factor: Int) -> CGImage? {
@@ -1516,7 +1727,7 @@ private enum RegionDecodersNative {
     }
   }
 
-  static func open(path: String, orientation: Int) -> [String: Any]? {
+  static func open(path: String, orientation: Int, atOnce: Bool) -> [String: Any]? {
     let url = URL(fileURLWithPath: path)
     let opts: [CFString: Any] = [kCGImageSourceShouldCache: false]
     guard let src = CGImageSourceCreateWithURL(url as CFURL, opts as CFDictionary),
@@ -1542,7 +1753,8 @@ private enum RegionDecodersNative {
     let ori = (1...8).contains(orientation) ? orientation : propsOri
     let entry = Entry(
       path: path, source: src, isHeic: isHeic,
-      storedW: pw, storedH: ph, orientation: ori)
+      storedW: pw, storedH: ph, orientation: ori,
+      atOnce: atOnce && isHeic && pw * ph <= 24 << 20)
 
     var stale: [Entry] = []
     let id: Int
@@ -1680,6 +1892,224 @@ private enum RegionDecodersNative {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// ImageRows — an image's rows from DarkLib, top to bottom, as RGBA
+// (native/darklib/src/rows_ffi.rs), and as the tiles HeicTilesNative asks for.
+// ─────────────────────────────────────────────────────────────────────────────
+private final class ImageRows {
+  private typealias Size = UnsafeMutablePointer<UInt32>
+  private typealias OpenPng = @convention(c) (
+    UnsafePointer<CChar>, Size, Size
+  ) -> OpaquePointer?
+  private typealias OpenJpeg = @convention(c) (
+    UnsafeRawPointer, Int, Size, Size
+  ) -> OpaquePointer?
+  private typealias Read = @convention(c) (
+    OpaquePointer, UnsafeMutableRawPointer, Int
+  ) -> Bool
+  private typealias Close = @convention(c) (OpaquePointer) -> Void
+
+  /// DarkLib is linked by its plugin, not by Runner: its functions are found
+  /// by name, as Dart finds them.
+  private static func function<T>(_ name: String, as type: T.Type) -> T? {
+    let everywhere = UnsafeMutableRawPointer(bitPattern: -2)  // RTLD_DEFAULT
+    return dlsym(everywhere, name).map { unsafeBitCast($0, to: type) }
+  }
+
+  private static let openPng = function("darklib_png_rows_open", as: OpenPng.self)
+  private static let openJpeg = function("darklib_jpeg_rows_open", as: OpenJpeg.self)
+  private static let read = function("darklib_rows_read", as: Read.self)
+  private static let close = function("darklib_rows_close", as: Close.self)
+
+  private let rows: OpaquePointer
+  let width: Int
+  let height: Int
+
+  private init?(_ open: (Size, Size) -> OpaquePointer?) {
+    var w: UInt32 = 0
+    var h: UInt32 = 0
+    guard Self.read != nil, Self.close != nil, let rows = open(&w, &h) else { return nil }
+    self.rows = rows
+    width = Int(w)
+    height = Int(h)
+  }
+
+  /// The opaque PNG file at [path].
+  convenience init?(png path: String) {
+    self.init { w, h in Self.openPng?(path, w, h) }
+  }
+
+  /// A JPEG that ImageIO decodes from its start for every part it is asked for
+  /// (IMG-77), its rows as stored. Nil for one with restart markers, and for
+  /// the codings DarkLib does not read by rows, such as progressive.
+  convenience init?(jpeg data: Data) {
+    self.init { w, h in
+      data.withUnsafeBytes { bytes in
+        bytes.baseAddress.flatMap { Self.openJpeg?($0, bytes.count, w, h) }
+      }
+    }
+  }
+
+  deinit { Self.close?(rows) }
+
+  /// Fills [count] bytes, whole RGBA rows, with the next ones.
+  func next(_ bytes: UnsafeMutableRawPointer, _ count: Int) -> Bool {
+    Self.read?(rows, bytes, count) ?? false
+  }
+
+  static func image(
+    _ provider: CGDataProvider, width: Int, height: Int, space: CGColorSpace
+  ) -> CGImage? {
+    CGImage(
+      width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+      bytesPerRow: width * 4, space: space,
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+      provider: provider, decode: nil, shouldInterpolate: false,
+      intent: .defaultIntent)
+  }
+
+  /// The tiles of the picture that starts at ([left], [top]) here, for
+  /// `HeicTilesNative.encode`, which asks for them a row at a time from the
+  /// top: that row is all that is held.
+  func tiles(left: Int = 0, top: Int = 0, space: CGColorSpace) -> (Int, CGRect) -> CGImage? {
+    var band: CGImage?
+    var at = -1
+    var above = top
+    return { [self] row, tile in
+      if row != at {
+        band = nil  // before the next is read: two would be held
+        var bytes = Data(count: width * 4 * Int(tile.height))
+        let read = bytes.withUnsafeMutableBytes { buffer -> Bool in
+          let stride = width * 4
+          while above > 0 {
+            let skipped = min(above, buffer.count / stride)
+            guard next(buffer.baseAddress!, skipped * stride) else { return false }
+            above -= skipped
+          }
+          return next(buffer.baseAddress!, buffer.count)
+        }
+        guard read, let provider = CGDataProvider(data: bytes as CFData) else { return nil }
+        band = Self.image(provider, width: width, height: Int(tile.height), space: space)
+        at = row
+      }
+      return band?.cropping(to: tile.offsetBy(dx: CGFloat(left), dy: -tile.minY))
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PngFileEncoder — a PNG file as HEIC or JPEG without decoding it whole
+// (IMG-75): the enlarged picture of a photo above the upscale's limit. DarkLib
+// reads its rows (ImageRows). ImageIO takes them one after
+// another for JPEG; for HEIC it asks for all of them at once (961 MB for
+// 195 MP on macOS), so those go to the HEVC tiles.
+// ─────────────────────────────────────────────────────────────────────────────
+private enum PngFileEncoder {
+  static func encode(path: String, format: String, quality: Int, tenBit: Bool) -> Data? {
+    guard let png = ImageRows(png: path) else {
+      NSLog("hayn/png-file: not read by rows")
+      return nil
+    }
+    let lazyOpts = [kCGImageSourceShouldCache: false] as CFDictionary
+    // From the header: nothing is decoded for it.
+    let header = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, lazyOpts)
+      .flatMap { CGImageSourceCreateImageAtIndex($0, 0, lazyOpts) }
+    let space = header?.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
+      ?? CGColorSpace(name: CGColorSpace.sRGB)!
+    return format == "heic"
+      ? HeicTilesNative.encode(
+        width: png.width, height: png.height, colorSpace: space,
+        orientation: 1, quality: quality, tenBit: tenBit, tile: png.tiles(space: space))
+      : jpeg(png, space, quality: quality)
+  }
+
+  /// The rows as the byte stream ImageIO reads.
+  private final class Stream {
+    let png: ImageRows
+    var row: [UInt8]
+    /// Bytes of [row] given already.
+    var used: Int
+    var left: Int
+    var failed = false
+    /// Rewound: the rows are read once, so asking again is a failure, not a
+    /// picture of whatever is left.
+    var over = false
+
+    init(_ png: ImageRows) {
+      self.png = png
+      row = [UInt8](repeating: 0, count: png.width * 4)
+      used = row.count
+      left = png.height
+    }
+
+    func give(_ to: UnsafeMutableRawPointer, _ count: Int) -> Int {
+      if over { failed = true }
+      var given = 0
+      while given < count, !failed {
+        if used == row.count {
+          guard left > 0 else { break }
+          guard row.withUnsafeMutableBytes({ png.next($0.baseAddress!, $0.count) }) else {
+            failed = true
+            break
+          }
+          left -= 1
+          used = 0
+        }
+        let part = min(count - given, row.count - used)
+        row.withUnsafeBytes { bytes in
+          (to + given).copyMemory(from: bytes.baseAddress! + used, byteCount: part)
+        }
+        used += part
+        given += part
+      }
+      return given
+    }
+  }
+
+  private static func jpeg(_ png: ImageRows, _ space: CGColorSpace, quality: Int) -> Data? {
+    let stream = Stream(png)
+    var callbacks = CGDataProviderSequentialCallbacks(
+      version: 0,
+      getBytes: { info, bytes, count in
+        Unmanaged<Stream>.fromOpaque(info!).takeUnretainedValue().give(bytes, count)
+      },
+      skipForward: { info, count in
+        let stream = Unmanaged<Stream>.fromOpaque(info!).takeUnretainedValue()
+        var rest = Int(count)
+        var bin = [UInt8](repeating: 0, count: 1 << 16)
+        while rest > 0 {
+          let given = bin.withUnsafeMutableBytes {
+            stream.give($0.baseAddress!, min(rest, $0.count))
+          }
+          if given == 0 { break }
+          rest -= given
+        }
+        return count - off_t(rest)
+      },
+      rewind: { info in
+        // ImageIO also rewinds when it is done.
+        let stream = Unmanaged<Stream>.fromOpaque(info!).takeUnretainedValue()
+        stream.over = stream.left < stream.png.height
+      },
+      releaseInfo: { info in Unmanaged<Stream>.fromOpaque(info!).release() })
+    let out = NSMutableData()
+    guard let provider = CGDataProvider(
+            sequentialInfo: Unmanaged.passRetained(stream).toOpaque(), callbacks: &callbacks),
+          let picture = ImageRows.image(provider, width: png.width, height: png.height, space: space),
+          let dest = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil)
+    else { return nil }
+    let options = [
+      kCGImageDestinationLossyCompressionQuality: max(0.0, min(1.0, Double(quality) / 100.0))
+    ]
+    CGImageDestinationAddImage(dest, picture, options as CFDictionary)
+    guard CGImageDestinationFinalize(dest), !stream.failed, stream.left == 0 else {
+      NSLog("hayn/png-file: jpeg failed")
+      return nil
+    }
+    return out as Data
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // HeicTilesNative — bounded-memory 512×512 VideoToolbox HEVC tiled encoder +
 // ISO/IEC 23008-12 HEIF `grid` muxer for iOS (RUN-01 / M-09). Encodes 8-bit
 // (Main) or 10-bit (Main10, P010) HEIC at any size up to 200 MP with ~60–150 MB
@@ -1712,7 +2142,9 @@ private enum HeicTilesNative {
     return box(type, body)
   }
 
+  /// [data] is what [source] reads.
   static func encode(
+    data: Data,
     source: CGImageSource,
     srcProps: [CFString: Any]?,
     cropRect: CGRect?,
@@ -1741,14 +2173,44 @@ private enum HeicTilesNative {
     } else {
       rx = 0; ry = 0; w = fullW; h = fullH
     }
+    let rgb = fullImg.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
+    // A grey JPEG's rows would need its own space: ImageIO converts it.
+    if uti == "public.jpeg", let rgb = rgb, let rows = ImageRows(jpeg: data),
+       rows.width == fullW, rows.height == fullH,
+       let out = encode(
+         width: w, height: h, colorSpace: rgb, orientation: orientation,
+         quality: quality, tenBit: tenBit,
+         tile: rows.tiles(left: rx, top: ry, space: rgb)) {
+      return out
+    }
+    let cs = rgb ?? CGColorSpace(name: CGColorSpace.sRGB)!
+    return encode(
+      width: w, height: h, colorSpace: cs, orientation: orientation,
+      quality: quality, tenBit: tenBit
+    ) { row, tile in
+      // Periodically refresh lazy HEIC CGImage so ImageIO's tile cache stays flat.
+      if isHeicSrc && tile.minX == 0 && row > 0 && row % 4 == 0 {
+        if let fresh = CGImageSourceCreateImageAtIndex(source, 0, lazyOpts as CFDictionary) {
+          fullImg = fresh
+        }
+      }
+      return fullImg.cropping(to: tile.offsetBy(dx: CGFloat(rx), dy: CGFloat(ry)))
+    }
+  }
+
+  /// The tiles [tile] gives, row by row from the top: called with the row of
+  /// tiles and the rectangle inside the [width]×[height] image.
+  static func encode(
+    width w: Int, height h: Int, colorSpace cs: CGColorSpace,
+    orientation: Int, quality: Int, tenBit: Bool,
+    tile: (Int, CGRect) -> CGImage?
+  ) -> Data? {
     let cols = (w + tileSize - 1) / tileSize
     let rows = (h + tileSize - 1) / tileSize
     if w < 1 || h < 1 || rows > maxGrid || cols > maxGrid || w > 65535 || h > 65535 {
       return nil
     }
 
-    let cs = (fullImg.colorSpace?.model == .rgb ? fullImg.colorSpace : nil)
-      ?? CGColorSpace(name: CGColorSpace.sRGB)!
     let icc = cs.copyICCData() as Data?
     let (mirror, irotAngle) = OrientationMath.mirrorAndIrot(orientation)
 
@@ -1800,14 +2262,8 @@ private enum HeicTilesNative {
     var pts: Int64 = 0
 
     for row in 0..<rows {
-      // Periodically refresh lazy HEIC CGImage so ImageIO's tile cache stays flat.
-      if isHeicSrc && row > 0 && row % 4 == 0 {
-        if let fresh = CGImageSourceCreateImageAtIndex(source, 0, lazyOpts as CFDictionary) {
-          fullImg = fresh
-        }
-      }
-      let ty = ry + row * tileSize
-      let th = min(tileSize, ry + h - ty)
+      let ty = row * tileSize
+      let th = min(tileSize, h - ty)
       for col in 0..<cols {
         // When mirroring horizontally, walk columns from right to left and flip each tile.
         let srcColX: Int
@@ -1816,13 +2272,13 @@ private enum HeicTilesNative {
           let dstRight = min(w, (col + 1) * tileSize)
           let dstLeft = col * tileSize
           tw = dstRight - dstLeft
-          srcColX = rx + (w - dstRight)
+          srcColX = w - dstRight
         } else {
-          srcColX = rx + col * tileSize
-          tw = min(tileSize, rx + w - srcColX)
+          srcColX = col * tileSize
+          tw = min(tileSize, w - srcColX)
         }
-        guard let tileImg = fullImg.cropping(
-          to: CGRect(x: srcColX, y: ty, width: tw, height: th)
+        guard let tileImg = tile(
+          row, CGRect(x: srcColX, y: ty, width: tw, height: th)
         ) else { return nil }
 
         if tenBit {
@@ -2252,7 +2708,7 @@ private enum RegionCropperNative {
       let srcDepth = (props[kCGImagePropertyDepth] as? NSNumber)?.intValue ?? 8
       let tenBit = targetDepth == 10 || (targetDepth == 0 && srcDepth > 8)
       if let tiled = HeicTilesNative.encode(
-        source: source, srcProps: props, cropRect: cropRect,
+        data: data, source: source, srcProps: props, cropRect: cropRect,
         orientation: combinedOri, quality: quality, tenBit: tenBit
       ) {
         NSLog("hayn/crop: tiled-heic \(cw)x\(ch) depth:\(tenBit ? 10 : 8) ori:\(combinedOri) → \(tiled.count)")
@@ -2465,6 +2921,29 @@ private enum InPlaceEditorNative {
     }) { ok, _ in completion(ok ? placeholder?.localIdentifier : nil) }
   }
 
+  /// The photo at full size as Photos shows it, from iCloud when needed: the
+  /// asset's resource can be the small copy "Optimize iPhone Storage" leaves
+  /// (AUD-11). (nil, reason) when it cannot be had.
+  static func readFullBytes(id: String, completion: @escaping (Data?, String?) -> Void) {
+    guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
+      completion(nil, "asset not found")
+      return
+    }
+    let opts = PHImageRequestOptions()
+    opts.deliveryMode = .highQualityFormat
+    opts.isNetworkAccessAllowed = true
+    opts.version = .current
+    PHImageManager.default().requestImageDataAndOrientation(for: asset, options: opts) {
+      data, _, _, info in
+      if let data, !data.isEmpty, info?[PHImageResultIsDegradedKey] as? Bool != true {
+        completion(data, nil)
+      } else {
+        let error = info?[PHImageErrorKey] as? Error
+        completion(nil, error?.localizedDescription ?? "no full-size data")
+      }
+    }
+  }
+
   /// Test only: what Photos holds for [id] (`{live, edited, resources}`).
   static func debugAssetState(id: String) -> [String: Any]? {
     guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
@@ -2551,18 +3030,31 @@ private enum OriginalReplacerNative {
       if index != NSNotFound { places.append((album, index)) }
     }
 
+    // A moving AVIF is refused as data (3302) and taken from a file (ANIM-02).
+    var sequence: URL?
+    if bytes.count >= 12, bytes.subdata(in: 4..<12) == Data("ftypavis".utf8) {
+      let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("hayn-bake-\(UUID().uuidString).avif")
+      do { try bytes.write(to: url) } catch { return refuse("sequence not written") }
+      sequence = url
+    }
     var placeholder: PHObjectPlaceholder?
     PHPhotoLibrary.shared().performChanges({
       let req = PHAssetCreationRequest.forAsset()
       let opts = PHAssetResourceCreationOptions()
       opts.originalFilename = filename
-      req.addResource(with: .photo, data: bytes, options: opts)
+      if let sequence {
+        req.addResource(with: .photo, fileURL: sequence, options: opts)
+      } else {
+        req.addResource(with: .photo, data: bytes, options: opts)
+      }
       req.creationDate = original.creationDate
       if keepLocation { req.location = original.location }
       req.isFavorite = original.isFavorite
       req.isHidden = original.isHidden
       placeholder = req.placeholderForCreatedAsset
     }) { ok, err in
+      if let sequence { try? FileManager.default.removeItem(at: sequence) }
       if let err = err as NSError?, err.domain == PHPhotosErrorDomain,
          err.code == PHPhotosError.userCancelled.rawValue {
         return completion(["status": "denied"])
@@ -3017,7 +3509,7 @@ enum VideoCompressorNative {
   static func start(
     id: String, input: String, output: String, hevc: Bool, bitrate: Int,
     width: Int, height: Int, fps: Int, keepHdr: Bool, audioBitrate: Int,
-    startUs: Int64?, endUs: Int64?, crop: [Double]?, upscaleInput: [Int]?,
+    startUs: Int64?, endUs: Int64?, crop: [Double]?, upscaleInput: [Int]?, photoModel: Bool,
     done: @escaping ([String: Any]?, String?) -> Void
   ) {
     let job = Job()
@@ -3027,7 +3519,8 @@ enum VideoCompressorNative {
         let out = try await run(job: job, input: input, output: output, hevc: hevc,
                                 bitrate: bitrate, width: width, height: height,
                                 fps: fps, keepHdr: keepHdr, audioBitrate: audioBitrate,
-                                startUs: startUs, endUs: endUs, crop: crop, upscaleInput: upscaleInput)
+                                startUs: startUs, endUs: endUs, crop: crop, upscaleInput: upscaleInput,
+                                photoModel: photoModel)
         finish(id)
         done(out, nil)
       } catch {
@@ -3097,7 +3590,7 @@ enum VideoCompressorNative {
   private static func run(
     job: Job, input: String, output: String, hevc: Bool, bitrate: Int,
     width: Int, height: Int, fps: Int, keepHdr: Bool, audioBitrate: Int,
-    startUs: Int64?, endUs: Int64?, crop: [Double]?, upscaleInput: [Int]?
+    startUs: Int64?, endUs: Int64?, crop: [Double]?, upscaleInput: [Int]?, photoModel: Bool
   ) async throws -> [String: Any] {
     let asset = AVURLAsset(url: URL(fileURLWithPath: input))
     guard let video = try await asset.loadTracks(withMediaType: .video).first else {
@@ -3125,8 +3618,11 @@ enum VideoCompressorNative {
     let reader = try AVAssetReader(asset: asset)
     let timeRange: CMTimeRange
     if let startUs, let endUs, startUs >= 0, endUs > startUs {
-      let start = CMTime(value: startUs, timescale: 1_000_000)
-      let end = CMTimeMinimum(CMTime(value: endUs, timescale: 1_000_000), sourceEnd)
+      // A frame's time rounded to a microsecond can come before the frame, or
+      // after the one that ends the cut: the reader then gave the frame before
+      // first and an extra one last.
+      let start = CMTime(value: startUs > 0 ? startUs + 1 : 0, timescale: 1_000_000)
+      let end = CMTimeMinimum(CMTime(value: endUs - 1, timescale: 1_000_000), sourceEnd)
       guard end > start else { throw Failure(why: "trim interval") }
       timeRange = CMTimeRange(start: start, end: end)
       reader.timeRange = timeRange
@@ -3175,7 +3671,8 @@ enum VideoCompressorNative {
       }
       inputWidth = upscaleInput[0]
       inputHeight = upscaleInput[1]
-      model = try QuickSRNetVideo(width: inputWidth * 2, height: inputHeight * 2)
+      model = try QuickSRNetVideo(width: inputWidth * 2, height: inputHeight * 2,
+                                  photoModel: photoModel)
     } else {
       inputWidth = w
       inputHeight = h

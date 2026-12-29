@@ -15,7 +15,6 @@ import 'package:hayn/shared/widgets/advanced_settings_card.dart';
 const _android = FormatCapabilities(
   supportsHeic: false,
   supportsHeif: true,
-  supportsAvifHardware: false,
   supportsWebp: true,
 );
 

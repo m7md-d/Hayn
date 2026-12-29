@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -578,6 +575,30 @@ abstract class AppLocalizations {
   /// **'Unmute'**
   String get videoUnmute;
 
+  /// No description provided for @playbackPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Play'**
+  String get playbackPlay;
+
+  /// No description provided for @playbackPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get playbackPause;
+
+  /// No description provided for @playbackPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Current position'**
+  String get playbackPosition;
+
+  /// No description provided for @trashPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get trashPreview;
+
   /// No description provided for @toolSeparateMusic.
   ///
   /// In en, this message translates to:
@@ -661,6 +682,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Clear history'**
   String get tasksClearCompleted;
+
+  /// No description provided for @tasksClearAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear All'**
+  String get tasksClearAll;
+
+  /// No description provided for @discardChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard Changes'**
+  String get discardChanges;
+
+  /// No description provided for @discardChangesMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Any unsaved changes will be lost.'**
+  String get discardChangesMessage;
 
   /// No description provided for @taskCancelButton.
   ///
@@ -775,6 +814,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count,plural, =1{1 day ago} other{{count} days ago}}'**
   String timeDaysAgo(int count);
+
+  /// No description provided for @elapsedSeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds}s'**
+  String elapsedSeconds(String seconds);
+
+  /// No description provided for @elapsedMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes}m {seconds}s'**
+  String elapsedMinutes(String minutes, String seconds);
+
+  /// No description provided for @elapsedHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours}h {minutes}m'**
+  String elapsedHours(String hours, String minutes);
 
   /// No description provided for @taskDoneLabel.
   ///
@@ -932,11 +989,77 @@ abstract class AppLocalizations {
   /// **'The default minimum is 30%'**
   String get advancedLowQualityHint;
 
+  /// No description provided for @advancedSmallDimensions.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimensions down to 1%'**
+  String get advancedSmallDimensions;
+
+  /// No description provided for @advancedSmallDimensionsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The default minimum is 10%'**
+  String get advancedSmallDimensionsHint;
+
+  /// No description provided for @advancedLargeUpscale.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscale large photos'**
+  String get advancedLargeUpscale;
+
+  /// No description provided for @advancedLargeUpscaleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos above 24 megapixels take longer.'**
+  String get advancedLargeUpscaleHint;
+
+  /// No description provided for @advancedSmallAvif.
+  ///
+  /// In en, this message translates to:
+  /// **'Animated AVIF compression strength'**
+  String get advancedSmallAvif;
+
+  /// No description provided for @advancedSmallAvifHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Example, 20 frames at 720p: {time} s, {size}'**
+  String advancedSmallAvifHint(String time, String size);
+
+  /// No description provided for @advancedAvifDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'default'**
+  String get advancedAvifDefault;
+
+  /// No description provided for @advancedAvifFastest.
+  ///
+  /// In en, this message translates to:
+  /// **'fastest'**
+  String get advancedAvifFastest;
+
+  /// No description provided for @advancedAvifStrongest.
+  ///
+  /// In en, this message translates to:
+  /// **'strongest'**
+  String get advancedAvifStrongest;
+
   /// No description provided for @advancedSectionVideo.
   ///
   /// In en, this message translates to:
   /// **'Video'**
   String get advancedSectionVideo;
+
+  /// No description provided for @advancedPhotoModelVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscale videos with the photo model'**
+  String get advancedPhotoModelVideo;
+
+  /// No description provided for @advancedPhotoModelVideoCost.
+  ///
+  /// In en, this message translates to:
+  /// **'6 to 15 times slower'**
+  String get advancedPhotoModelVideoCost;
 
   /// No description provided for @advancedSectionInterface.
   ///
@@ -1207,12 +1330,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Smallest, modern format'**
   String get formatAvifDesc;
-
-  /// No description provided for @formatAvifSoftwareWarning.
-  ///
-  /// In en, this message translates to:
-  /// **'A bit heavier on this device'**
-  String get formatAvifSoftwareWarning;
 
   /// No description provided for @formatHeicDesc.
   ///
@@ -2042,6 +2159,30 @@ abstract class AppLocalizations {
   /// **'Reset'**
   String get cropReset;
 
+  /// No description provided for @cropHandleRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Right crop handle'**
+  String get cropHandleRight;
+
+  /// No description provided for @cropHandleLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Left crop handle'**
+  String get cropHandleLeft;
+
+  /// No description provided for @cropHandleTop.
+  ///
+  /// In en, this message translates to:
+  /// **'Top crop handle'**
+  String get cropHandleTop;
+
+  /// No description provided for @cropHandleBottom.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom crop handle'**
+  String get cropHandleBottom;
+
   /// No description provided for @cropRatioFree.
   ///
   /// In en, this message translates to:
@@ -2654,12 +2795,6 @@ abstract class AppLocalizations {
   /// **'The video editor could not start.'**
   String get videoEditorEngineUnavailable;
 
-  /// No description provided for @videoPreviewFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'A frame could not be read for the crop preview.'**
-  String get videoPreviewFailed;
-
   /// No description provided for @videoReviewAction.
   ///
   /// In en, this message translates to:
@@ -2773,6 +2908,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not start saving the video.'**
   String get videoEditQueueFailed;
+
+  /// No description provided for @videoLosslessTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'This can\'t be done without re-encoding'**
+  String get videoLosslessTooLong;
+
+  /// No description provided for @videoLosslessTooLongNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Seriously? A {duration} video on a phone?!'**
+  String videoLosslessTooLongNote(String duration);
 
   /// No description provided for @videoFullscreen.
   ///

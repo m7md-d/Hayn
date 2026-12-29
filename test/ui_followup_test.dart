@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -32,6 +33,7 @@ import 'package:hayn/features/library/presentation/widgets/asset_filmstrip.dart'
 import 'package:hayn/features/video_ops/data/remove_audio_task.dart';
 import 'package:hayn/features/video_ops/data/video_batch.dart';
 import 'package:hayn/features/video_ops/data/video_compress_task.dart';
+import 'package:hayn/features/video_ops/data/video_selection.dart';
 import 'package:hayn/features/video_ops/presentation/video_batch_screen.dart';
 import 'package:hayn/src/rust/api/video.dart' as rust;
 import 'package:hayn/shared/widgets/app_bars.dart';
@@ -83,6 +85,7 @@ class _Estimator implements VideoBatchEstimator {
 
   @override
   Future<VideoBatchEstimate?> estimate(String assetId) async {
+    if (assetId == 'broken') return null;
     final (w, h) = _sizes[assetId] ?? (100, 100);
     return (
       width: w,
@@ -116,8 +119,23 @@ class _Tasks extends TaskRunner {
   Future<void> enqueue(MediaTask task) async => enqueued.add(task);
 }
 
+/// A comparison ready to save, held until the history is cleared.
+class _Review extends VideoCompressTask {
+  _Review() : super.crop(assetId: 'a', selection: const VideoSelection());
+
+  @override
+  VideoReviewFiles? get review => (
+    original: File('/missing/a.mp4'),
+    output: File('/missing/b.mp4'),
+    start: Duration.zero,
+    crop: null,
+    mismatch: null,
+  );
+}
+
 void main() {
   const photoChannel = MethodChannel('com.fluttercandies/photo_manager');
+  const editorChannel = MethodChannel('hayn/metadata');
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
@@ -130,6 +148,10 @@ void main() {
 
   tearDown(() {
     binding.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, null);
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      editorChannel,
+      null,
+    );
     AssetEntityCache.clear();
   });
 
@@ -202,14 +224,13 @@ void main() {
 
   for (final type in [AssetType.image, AssetType.video]) {
     testWidgets(
-      'gallery notification and mismatched delete reply keep the current ${type.name}',
+      'gallery notification and a declined delete keep the current ${type.name}',
       (tester) async {
-        final reply = Completer<List<String>>();
-        binding.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, (
-          call,
-        ) async {
-          return call.method == 'deleteWithIds' ? reply.future : null;
-        });
+        final reply = Completer<String>();
+        binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          editorChannel,
+          (call) async => call.method == 'deleteAssets' ? reply.future : null,
+        );
         final first = LibraryEntry(id: 'first', type: type);
         final middle = LibraryEntry(id: 'middle', type: type);
         final last = LibraryEntry(id: 'last', type: type);
@@ -241,7 +262,7 @@ void main() {
           isA<NeverScrollableScrollPhysics>(),
         );
 
-        reply.complete(['different-id']);
+        reply.complete('denied');
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(pager.page, 0);
@@ -255,12 +276,11 @@ void main() {
     testWidgets(
       'confirmed ${type.name} delete fades first and selects the original next asset',
       (tester) async {
-        final reply = Completer<List<String>>();
-        binding.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, (
-          call,
-        ) async {
-          return call.method == 'deleteWithIds' ? reply.future : null;
-        });
+        final reply = Completer<String>();
+        binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          editorChannel,
+          (call) async => call.method == 'deleteAssets' ? reply.future : null,
+        );
         final entries = [
           'first',
           'middle',
@@ -291,14 +311,24 @@ void main() {
         await tester.pump();
         expect(pager.page, 1);
         expect(
-          find.byWidgetPredicate((w) => w is AnimatedScale && w.scale < 1),
+          find.descendant(
+            of: find.byType(PageView),
+            matching: find.byWidgetPredicate(
+              (w) => w is AnimatedScale && w.scale < 1,
+            ),
+          ),
           findsNothing,
         );
 
-        reply.complete(['middle']);
+        reply.complete('ok');
         await tester.pump();
         expect(
-          find.byWidgetPredicate((w) => w is AnimatedScale && w.scale < 1),
+          find.descendant(
+            of: find.byType(PageView),
+            matching: find.byWidgetPredicate(
+              (w) => w is AnimatedScale && w.scale < 1,
+            ),
+          ),
           findsOneWidget,
         );
         await tester.pump(const Duration(milliseconds: 400));
@@ -928,6 +958,89 @@ void main() {
     },
   );
 
+  testWidgets('leaving an unsaved result asks first (AUD-50)', (tester) async {
+    final state = container(_Library(const LibraryState()), _Tasks([]));
+    addTearDown(state.dispose);
+    await prepare(tester, state, home: const Text('before'));
+    tester
+        .state<NavigatorState>(find.byType(Navigator).first)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => const SeparateAudioResultScreen(
+              result: MusicRemovalResult(
+                isVideo: true,
+                originalPath: '/missing/orig.mp4',
+                cleanAudioPath: '/missing/clean.m4a',
+                outputPath: '/missing/out.mp4',
+                displayName: 'missing.mp4',
+                strength: 1.0,
+                elapsedMs: 100,
+                accelerator: 'test',
+              ),
+            ),
+          ),
+        );
+    await tester.pumpAndSettle();
+    final screen = find.byType(SeparateAudioResultScreen);
+    final l = AppLocalizations.of(tester.element(screen));
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text(l.discardChangesMessage), findsOneWidget);
+    await tester.tap(find.text(l.commonCancel));
+    await tester.pumpAndSettle();
+    expect(screen, findsOneWidget);
+
+    await tester.binding.handlePopRoute(); // Android's back
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l.discardChanges).last);
+    await tester.pumpAndSettle();
+    expect(screen, findsNothing);
+  });
+
+  testWidgets('Clear history asks only over an unsaved video (AUD-50)', (
+    tester,
+  ) async {
+    TaskState done(MediaTask task, [List<String> saved = const []]) =>
+        TaskState(
+          task: task,
+          status: TaskStatus.completed,
+          enqueuedAt: DateTime.now(),
+          savedAssetIds: saved,
+        );
+    for (final (tasks, asks) in [
+      ([done(_Review())], true),
+      (
+        [
+          done(_Review(), ['copy']),
+        ],
+        false,
+      ),
+      (
+        [
+          done(RemoveAudioTask(assetId: 'a'), ['copy']),
+        ],
+        false,
+      ),
+    ]) {
+      final state = container(_Library(const LibraryState()), _Tasks(tasks));
+      await prepare(tester, state, home: const TasksScreen());
+      final l = AppLocalizations.of(tester.element(find.byType(TasksScreen)));
+      await tester.tap(find.text(l.tasksClearCompleted));
+      await tester.pumpAndSettle();
+      if (asks) {
+        expect(find.text(l.discardChangesMessage), findsOneWidget);
+        expect(state.read(taskRunnerProvider), hasLength(1));
+        await tester.tap(find.text(l.tasksClearAll));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text(l.discardChangesMessage), findsNothing);
+      expect(state.read(taskRunnerProvider), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
+    }
+  });
+
   testWidgets(
     'UI-56: the result scrubber runs left to right in Arabic, like the viewer',
     (tester) async {
@@ -1099,6 +1212,68 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('nothing left to compress leaves Start off (AUD-52)', (
+    tester,
+  ) async {
+    final tasks = _Tasks([]);
+    final state = container(_Library(const LibraryState()), tasks);
+    addTearDown(state.dispose);
+    await prepare(tester, state);
+    unawaited(
+      state
+          .read(appRouterProvider)
+          .push(
+            '/video-batch',
+            extra: (ids: ['c'], tool: VideoBatchTool.compress),
+          ),
+    );
+    await tester.pumpAndSettle();
+    final l = AppLocalizations.of(
+      tester.element(find.byType(VideoBatchScreen)),
+    );
+    HaynPrimaryButton start() =>
+        tester.widget(find.widgetWithText(HaynPrimaryButton, l.commonStart));
+    expect(find.text(l.videoBatchAlreadyCompressed), findsOneWidget);
+    expect(start().onPressed, isNull);
+
+    // The estimator plans work for this video at high quality.
+    await tester.tap(find.text(l.videoQualityHigh));
+    await tester.pump();
+    expect(start().onPressed, isNotNull);
+    await tester.tap(find.text(l.commonStart));
+    await tester.pumpAndSettle();
+    expect(tasks.enqueued.single, isA<VideoCompressTask>());
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a video that cannot be read does not hold the totals (AUD-40)', (
+    tester,
+  ) async {
+    for (final (ids, sized) in [
+      (['a', 'broken'], true),
+      (['broken'], false),
+    ]) {
+      final state = container(
+        _Library(const LibraryState()),
+        _Tasks([]),
+        estimator: _Estimator(),
+      );
+      await prepare(
+        tester,
+        state,
+        home: VideoBatchScreen(
+          assetIds: ids,
+          initialTool: VideoBatchTool.compress,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.textContaining('≈'), sized ? findsWidgets : findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
+    }
+  });
 
   test('batch choices become one batch of per-video tasks (VID-33)', () {
     final request = videoBatchRequest(

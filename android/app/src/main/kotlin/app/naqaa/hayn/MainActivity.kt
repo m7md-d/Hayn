@@ -4,9 +4,14 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.Intent
 import android.content.IntentSender
+import android.graphics.Rect
+import android.media.MediaCodecList
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.view.View
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -25,12 +30,16 @@ class MainActivity : FlutterActivity() {
     private var pendingInPlace: PendingInPlace? = null
     // The batch modify prompt's answer (EDIT-15): true when granted.
     private var pendingWriteAccess: MethodChannel.Result? = null
+    // The move-to-trash prompt's answer (AUD-69).
+    private var pendingTrash: MethodChannel.Result? = null
     // Native audio file picker callback for music removal (docs/29).
     private var pendingAudioPick: MethodChannel.Result? = null
 
     private val sizeExecutor = Executors.newSingleThreadExecutor()
     private val avifExecutor = Executors.newSingleThreadExecutor()
     private val decodeExecutor = Executors.newSingleThreadExecutor()
+    // A long video takes a while to copy: nothing else waits behind it.
+    private val saveExecutor = Executors.newSingleThreadExecutor()
     // Display-sized decodes (a maxEdge) for the viewer and previews: their own
     // thread, so they do not wait behind a 200 MP crop or an in-place write on
     // decodeExecutor (Hayn RUN-10). Bounded by maxEdge, so two at once fit.
@@ -43,7 +52,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onFlutterUiDisplayed() {
         super.onFlutterUiDisplayed()
-        upscale?.prepare()
+        ModelPreparation.start(applicationContext, ModelPreparation.UPSCALE)
+        ModelPreparation.start(applicationContext, ModelPreparation.MUSIC)
     }
 
     override fun onDestroy() {
@@ -53,11 +63,14 @@ class MainActivity : FlutterActivity() {
         pendingInPlace = null
         pendingWriteAccess?.success(false)
         pendingWriteAccess = null
+        pendingTrash?.success("refused")
+        pendingTrash = null
         pendingAudioPick?.success(null)
         pendingAudioPick = null
         sizeExecutor.shutdown()
         avifExecutor.shutdown()
         decodeExecutor.shutdown()
+        saveExecutor.shutdown()
         previewExecutor.shutdown()
         regionExecutor.shutdown()
         upscale?.dispose()
@@ -86,6 +99,11 @@ class MainActivity : FlutterActivity() {
         if (requestCode == REQ_WRITE_ACCESS) {
             pendingWriteAccess?.success(resultCode == Activity.RESULT_OK)
             pendingWriteAccess = null
+            return
+        }
+        if (requestCode == REQ_TRASH) {
+            pendingTrash?.success(if (resultCode == Activity.RESULT_OK) "ok" else "denied")
+            pendingTrash = null
             return
         }
         if (requestCode == REQ_WRITE_IN_PLACE) {
@@ -146,6 +164,7 @@ class MainActivity : FlutterActivity() {
                                     endUs = call.argument<Number>("endUs")?.toLong(),
                                     crop = call.argument<List<Double>>("crop"),
                                     upscaleInput = call.argument<List<Int>>("upscaleInput"),
+                                    photoModel = call.argument<Boolean>("photoModel") ?: false,
                                 ) { out, error ->
                                     if (error == null) result.success(out) else result.error("export", error, null)
                                 }
@@ -161,15 +180,50 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hayn/screen")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    // The screen stays on while tasks run (AUD-33).
+                    "keepOn" -> {
+                        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                        if (call.arguments == true) window.addFlags(flag) else window.clearFlags(flag)
+                        result.success(null)
+                    }
+                    // The crop handles at the screen's sides are not "back" (AUD-50).
+                    "excludeBack" -> {
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            findViewById<View>(FLUTTER_VIEW_ID)?.systemGestureExclusionRects =
+                                (call.arguments as List<*>).chunked(4) { r ->
+                                    val (l, t, right, b) = r.map { (it as Number).toInt() }
+                                    Rect(l, t, right, b)
+                                }
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         upscale = UpscaleNative(applicationContext).also {
             it.register(flutterEngine.dartExecutor.binaryMessenger)
         }
 
-        // On-device music removal (TIGER-DnR via LiteRT NPU/GPU/CPU, docs/29).
+        // On-device music removal (TIGER-DnR via LiteRT GPU/CPU, docs/29).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MUSIC_REMOVAL_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "capabilities" -> result.success(MusicRemover.capabilities(applicationContext))
+                    // VID-38: debug builds only.
+                    "debugMusicHooks" -> {
+                        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+                            result.error("unavailable", "debug builds only", null)
+                        } else {
+                            if (call.argument<Boolean>("reset") == true) MusicRemoverDebug.reset()
+                            MusicRemoverDebug.enabled = call.argument<Boolean>("enabled") ?: true
+                            MusicRemoverDebug.failAt = call.argument<String>("failAt")
+                            result.success(MusicRemoverDebug.ledger())
+                        }
+                    }
                     "process" -> {
                         val id = call.argument<String>("id")
                         val inputPath = call.argument<String>("inputPath")
@@ -184,17 +238,9 @@ class MainActivity : FlutterActivity() {
                                 inputPath = inputPath,
                                 outputAudioPath = outputAudioPath,
                                 strength = strength,
-                            ) { out, error ->
+                            ) { out, code, error ->
                                 mainHandler.post {
-                                    if (error != null) {
-                                        result.error(
-                                            if (error == "cancelled") "cancelled" else "process",
-                                            error,
-                                            null,
-                                        )
-                                    } else {
-                                        result.success(out)
-                                    }
+                                    if (code != null) result.error(code, error, null) else result.success(out)
                                 }
                             }
                         }
@@ -230,6 +276,46 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hayn/gallery")
+            .setMethodCallHandler { call, result ->
+                val title = call.argument<String>("title")
+                val bytes = call.argument<ByteArray>("bytes")
+                val path = call.argument<String>("path")
+                if (call.method != "save" || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    result.notImplemented()
+                } else if (title == null || (bytes == null && path == null)) {
+                    result.error("args", "missing arguments", null)
+                } else {
+                    val video = call.argument<Boolean>("video") == true
+                    val takenMs = call.argument<Number>("takenMs")?.toLong()
+                    saveExecutor.execute {
+                        val saved = runCatching {
+                            GalleryWriter.save(contentResolver, video, title, takenMs) {
+                                bytes?.inputStream() ?: java.io.File(path!!).inputStream()
+                            }
+                        }
+                        mainHandler.post {
+                            saved
+                                .onSuccess { result.success(it.toString()) }
+                                .onFailure { result.error("save", it.message, null) }
+                        }
+                    }
+                }
+            }
+
+        // The system's share sheet (AUD-05), as UIActivityViewController on iOS.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hayn/share")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "shareFiles" -> runCatching {
+                        startActivity(shareIntent(call.argument<List<String>>("paths").orEmpty()))
+                    }
+                        .onSuccess { result.success(null) }
+                        .onFailure { result.error("share", it.message, null) }
+                    else -> result.notImplemented()
+                }
+            }
+
         // The launcher icon as this device draws it: the adaptive layers
         // under the system's own mask shape (About screen).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_ICON_CHANNEL)
@@ -253,6 +339,13 @@ class MainActivity : FlutterActivity() {
                         sizeExecutor.execute {
                             val sizes = runCatching { querySizes(ids) }.getOrElse { emptyMap() }
                             mainHandler.post { result.success(sizes) }
+                        }
+                    }
+                    "getHeads" -> {
+                        val ids = call.argument<List<String>>("ids").orEmpty()
+                        sizeExecutor.execute {
+                            val heads = readHeads(ids)
+                            mainHandler.post { result.success(heads) }
                         }
                     }
                     // Bytes the app may write on the shared storage the
@@ -307,6 +400,18 @@ class MainActivity : FlutterActivity() {
                         val available = runCatching { HeicTiles.tenBitAvailable() }.getOrDefault(false)
                         mainHandler.post { result.success(available) }
                     }
+                    // Whether the system reads AV1 in hardware (IMG-95). Below 10
+                    // Android does not say, nor does it read an AVIF.
+                    "av1InHardware" -> sizeExecutor.execute {
+                        val found = runCatching {
+                            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                                MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+                                    !info.isEncoder && info.isHardwareAccelerated &&
+                                        info.supportedTypes.any { it.equals("video/av01", ignoreCase = true) }
+                                }
+                        }.getOrDefault(true)
+                        mainHandler.post { result.success(found) }
+                    }
                     "memoryInfo" -> {
                         val info = ActivityManager.MemoryInfo()
                         (getSystemService(ACTIVITY_SERVICE) as ActivityManager)
@@ -341,6 +446,8 @@ class MainActivity : FlutterActivity() {
                     // encoder and its rate mode, for the caller's records.
                     "encodeHeicTiles" -> {
                         val bytes = call.argument<ByteArray>("bytes")
+                        // A PNG too large for the channel (IMG-75).
+                        val png = call.argument<String>("png")
                         val quality = call.argument<Int>("quality") ?: 80
                         val orientation = call.argument<Int>("orientation") ?: 0
                         val depth = call.argument<Int>("depth") ?: 8
@@ -348,12 +455,12 @@ class MainActivity : FlutterActivity() {
                         val encoder = call.argument<String>("encoder")
                         val rateMode = call.argument<String>("rateMode")
                         val alpha = call.argument<Boolean>("alpha") == true
-                        if (bytes == null) {
+                        if (bytes == null && png == null) {
                             result.success(null)
                         } else {
                             decodeExecutor.execute {
                                 val out = HeicTiles.encodeToFile(
-                                    bytes, quality, orientation, depth, cacheDir, encoder, rateMode,
+                                    bytes, quality, orientation, depth, cacheDir, png, encoder, rateMode,
                                     alpha = alpha,
                                 )
                                 mainHandler.post {
@@ -448,6 +555,44 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    // Android 11+: moves the photos and videos to the trash
+                    // after the system's prompt. The plugin asks MediaStore
+                    // about each one first: seconds with nothing on screen for
+                    // a large selection (AUD-69).
+                    "deleteAssets" -> {
+                        val ids = call.argument<List<String>>("ids").orEmpty()
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || pendingTrash != null) {
+                            result.success("refused")
+                        } else {
+                            pendingTrash = result
+                            sizeExecutor.execute {
+                                val request = runCatching {
+                                    presentUris(ids).takeIf { it.isNotEmpty() }?.let {
+                                        MediaStore.createTrashRequest(contentResolver, it, true)
+                                    }
+                                }
+                                mainHandler.post {
+                                    // The activity may have ended and answered.
+                                    val waiting = pendingTrash ?: return@post
+                                    val answer = request.mapCatching { intent ->
+                                        if (intent == null) {
+                                            "ok" // all gone already
+                                        } else {
+                                            @Suppress("DEPRECATION")
+                                            startIntentSenderForResult(
+                                                intent.intentSender, REQ_TRASH, null, 0, 0, 0,
+                                            )
+                                            null
+                                        }
+                                    }.getOrElse { "refused" }
+                                    if (answer != null) {
+                                        pendingTrash = null
+                                        waiting.success(answer)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // In-place overwrite via MediaStore (docs/25-IN-PLACE-EDITING.md):
                     // writes directly if owned, or prompts once via createWriteRequest.
                     "editAssetInPlace" -> {
@@ -501,32 +646,50 @@ class MainActivity : FlutterActivity() {
                     // Test only (docs/27): how Android's readers see a
                     // research video, and the device's video encoders.
                     "debugVideoProbe" -> {
-                        val path = call.argument<String>("path")
-                        val times = call.argument<List<Number>>("timesUs")?.map { it.toLong() } ?: emptyList()
-                        if (path == null) {
-                            result.success(null)
+                        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+                            result.error("unavailable", "debug builds only", null)
                         } else {
-                            decodeExecutor.execute {
-                                val probe = VideoProbe.probe(path, times)
-                                mainHandler.post { result.success(probe) }
+                            val path = call.argument<String>("path")
+                            val times = call.argument<List<Number>>("timesUs")?.map { it.toLong() } ?: emptyList()
+                            if (path == null) {
+                                result.success(null)
+                            } else {
+                                decodeExecutor.execute {
+                                    val probe = VideoProbe.probe(path, times)
+                                    mainHandler.post { result.success(probe) }
+                                }
                             }
                         }
                     }
-                    "debugVideoEncoders" -> result.success(VideoProbe.encoders())
-                    "debugMediaRow" -> {
-                        val id = call.argument<String>("id")?.toLongOrNull()
-                        if (id == null) {
-                            result.success(null)
+                    "debugVideoEncoders" -> {
+                        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+                            result.error("unavailable", "debug builds only", null)
                         } else {
-                            sizeExecutor.execute {
-                                val row = runCatching { mediaRow(id) }.getOrNull()
-                                mainHandler.post { result.success(row) }
+                            result.success(VideoProbe.encoders())
+                        }
+                    }
+                    "debugMediaRow" -> {
+                        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+                            result.error("unavailable", "debug builds only", null)
+                        } else {
+                            val id = call.argument<String>("id")?.toLongOrNull()
+                            if (id == null) {
+                                result.success(null)
+                            } else {
+                                sizeExecutor.execute {
+                                    val row = runCatching { mediaRow(id) }.getOrNull()
+                                    mainHandler.post { result.success(row) }
+                                }
                             }
                         }
                     }
                     "debugInjectInPlaceFailure" -> {
-                        InPlaceWriter.injectFailure = call.argument<String>("mode")
-                        result.success(true)
+                        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+                            result.error("unavailable", "debug builds only", null)
+                        } else {
+                            InPlaceWriter.injectFailure = call.argument<String>("mode")
+                            result.success(true)
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -619,6 +782,56 @@ class MainActivity : FlutterActivity() {
                     if (size > 0) {
                         out[cursor.getLong(idCol).toString()] = size
                     }
+                }
+            }
+        }
+        return out
+    }
+
+    /** Where MediaStore holds the photos and videos of [ids] still there. */
+    private fun presentUris(ids: List<String>): List<android.net.Uri> {
+        val out = ArrayList<android.net.Uri>()
+        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE)
+        ids.mapNotNull { it.toLongOrNull() }.chunked(900).forEach { chunk ->
+            // A failed read is not "all gone": it throws.
+            checkNotNull(
+                contentResolver.query(
+                    MediaStore.Files.getContentUri("external"),
+                    columns,
+                    "${MediaStore.MediaColumns._ID} IN (${chunk.joinToString(",")})",
+                    null,
+                    null,
+                ),
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val collection = when (cursor.getInt(1)) {
+                        MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO ->
+                            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                        else -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    }
+                    out += android.content.ContentUris.withAppendedId(collection, cursor.getLong(0))
+                }
+            }
+        }
+        return out
+    }
+
+    /** The first 256 bytes of each photo; an unreadable one is left out. */
+    private fun readHeads(ids: List<String>): Map<String, ByteArray> {
+        val out = HashMap<String, ByteArray>()
+        val files = MediaStore.Files.getContentUri("external")
+        for (id in ids) {
+            val uri = android.content.ContentUris.withAppendedId(files, id.toLongOrNull() ?: continue)
+            runCatching {
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    val head = ByteArray(256)
+                    var read = 0
+                    while (read < head.size) {
+                        val n = stream.read(head, read, head.size - read)
+                        if (n < 0) break
+                        read += n
+                    }
+                    out[id] = head.copyOf(read)
                 }
             }
         }
@@ -728,6 +941,7 @@ class MainActivity : FlutterActivity() {
         const val MUSIC_REMOVAL_CHANNEL = "hayn/music_removal"
         const val REQ_WRITE_IN_PLACE = 9411
         const val REQ_WRITE_ACCESS = 9412
+        const val REQ_TRASH = 9414
         const val REQ_PICK_AUDIO = 9413
     }
 }

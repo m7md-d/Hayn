@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -29,6 +30,7 @@ import '../../image_ops/data/platform_pixels.dart';
 import '../../image_ops/data/region_image.dart';
 import '../../image_ops/data/strip_metadata_task.dart';
 import '../../image_ops/presentation/widgets/region_tiles.dart';
+import '../data/gallery_delete.dart';
 import '../data/native_share.dart';
 import 'providers/asset_entity_cache.dart';
 import 'providers/library_provider.dart';
@@ -86,7 +88,10 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   /// Fade factor for the bottom action bar — driven by the active page's
   /// inline info sheet (0 = sheet closed, 1 = sheet fully open). The bar
   /// fades out while the sheet rises so they never visually overlap.
-  double _infoProgress = 0;
+
+  /// How far the info sheet is up. Only the bars' fade follows it; the screen
+  /// is built again when the sheet leaves or reaches the bottom (AUD-75).
+  final _infoProgress = ValueNotifier<double>(0);
 
   /// Mirrors the active page's zoom state. While true the PageView is locked
   /// (NeverScrollableScrollPhysics) so 2-finger pinches can't be hijacked as
@@ -105,8 +110,15 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
   /// neighbour slides into its place (as Photos does). Swipes are off then.
   String? _leavingId;
   bool _deletePending = false;
-  static const _leaveDuration = Duration(milliseconds: 220);
-  static const _closeGapDuration = Duration(milliseconds: 320);
+
+  /// The neighbour sliding into its place: see [AssetFilmstrip.closing].
+  int _closing = 0;
+
+  /// The sharp rendition on screen, for the copy that takes a replaced
+  /// original's place: the same picture, so the change does not show.
+  ({String id, Uint8List bytes})? _sharp;
+
+  StreamSubscription<String>? _evictions;
 
   @override
   void initState() {
@@ -138,6 +150,10 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       ref.read(detailFocusIndexProvider.notifier).state = _currentIndex;
     });
     _preloadNeighbors(_currentIndex);
+    // Its size decides the tools offered (AUD-64).
+    _evictions = ThumbnailCache.evicted.listen((id) {
+      if (_shown?.id == id) unawaited(_loadFacts(id));
+    });
   }
 
   /// Warms the immediate neighbours' SMALL (360-px) thumbnail through the
@@ -159,9 +175,11 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
 
   @override
   void dispose() {
+    _evictions?.cancel();
     _ctrl?.dispose();
     _infoToggle.dispose();
     _videoControls.dispose();
+    _infoProgress.dispose();
     super.dispose();
   }
 
@@ -188,7 +206,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       }
       // A fresh asset starts with no info-sheet pull-in, and "more" closed:
       // its tools were for the previous one.
-      _infoProgress = 0;
+      _infoProgress.value = 0;
       _moreOpen = false;
     });
     // Report the focused index so closing the viewer returns the grid here.
@@ -230,7 +248,9 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       HaynSnack.info(context, l.actionFailed);
       return;
     }
-    await NativeShare.shareFiles([file.path]);
+    if (!await NativeShare.shareFiles([file.path]) && mounted) {
+      HaynSnack.info(context, l.actionFailed);
+    }
   }
 
   /// Save a pixel-exact copy as a new gallery asset (no re-encode).
@@ -255,7 +275,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
         );
       }
     } else {
-      final bytes = await CurrentAssetBytes.read(entity);
+      final bytes = await CurrentAssetBytes.tryRead(entity);
       if (bytes != null) {
         saved = await GallerySaver.saveImage(
           bytes,
@@ -299,7 +319,7 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     setState(() => _deletePending = true);
     final List<String> deleted;
     try {
-      deleted = await PhotoManager.editor.deleteWithIds([id]);
+      deleted = await deleteFromGallery([id]);
     } catch (_) {
       if (mounted) {
         setState(() => _deletePending = false);
@@ -319,27 +339,40 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       _deletePending = false;
       _leavingId = id;
     });
-    await Future<void>.delayed(_leaveDuration);
+    await Future<void>.delayed(AssetFilmstrip.leaveDuration);
     if (!mounted) return;
     if (stays && _ctrl?.hasClients == true) {
-      // …then its neighbour slides into the gap: the next one, or the
-      // previous when it was the last.
+      // …then its neighbour slides into the gap, in the strip too: the next
+      // one, or the previous when it was the last.
       final from = _currentIndex;
       final to = from + 1 < _entries.length ? from + 1 : from - 1;
+      setState(() => _closing = to - from);
       await _ctrl!.animateToPage(
         to,
-        duration: _closeGapDuration,
-        curve: Curves.easeInOutCubic,
+        duration: AssetFilmstrip.closeDuration,
+        curve: AssetFilmstrip.closeCurve,
       );
       if (!mounted) return;
     }
-    // Out of the spine; build keeps the neighbour in place in the same frame.
-    await ref.read(libraryProvider.notifier).removeAssets({id});
-    if (!mounted) return;
-    setState(() => _leavingId = null);
+    // Out of the spine at once, the index after it; build keeps the neighbour
+    // in place in the same frame.
+    unawaited(ref.read(libraryProvider.notifier).removeAssets({id}));
+    setState(() {
+      _leavingId = null;
+      _closing = 0;
+    });
     HaynSnack.success(context, l.deleteDone);
     if (stays) return;
     if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+  }
+
+  /// Where a built page went when the list changed. Without it the photo on
+  /// screen is built anew at its new index, black until it is decoded (UI-72).
+  int? _pageIndexOf(Key key) {
+    for (var i = max(0, _currentIndex - 1); i <= _currentIndex + 1; i++) {
+      if (i < _entries.length && ValueKey(_entries[i].id) == key) return i;
+    }
+    return null;
   }
 
   // iOS PhotoKit ids contain '/' (e.g. UUID/L0/001); a raw interpolation into
@@ -466,7 +499,12 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
 
     final allowLarge =
         video && (ref.watch(largeVideoUpscaleProvider).valueOrNull ?? false);
-    final tooLarge = width * height > upscaleMaxPixels;
+    final largePhotos = ref.watch(
+      advancedSettingsProvider.select((s) => s.largeUpscale),
+    );
+    final tooLarge =
+        width * height >
+        (largePhotos ? upscaleLargeMaxPixels : upscaleMaxPixels);
     _BarAction? action(ViewerTool t) => switch (t) {
       ViewerTool.compress => tool(t, _compress),
       ViewerTool.crop => tool(t, _crop),
@@ -474,7 +512,10 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
       ViewerTool.upscale => tool(
         t,
         tooLarge
-            ? () => HaynSnack.info(context, l.upscaleLimit)
+            ? () => HaynSnack.info(
+                context,
+                largePhotos ? l.upscaleTooLarge : l.upscaleLimit,
+              )
             : () => open('/upscale/$path'),
         dimmed: tooLarge,
       ),
@@ -532,7 +573,9 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     // Peek at what's actually there — skip the whole flow if there's nothing
     // to remove (no pointless clean-copy).
     final entity = await AssetEntityCache.load(id);
-    final bytes = entity == null ? null : await CurrentAssetBytes.read(entity);
+    final bytes = entity == null
+        ? null
+        : await CurrentAssetBytes.tryRead(entity);
     if (!mounted) return;
     if (bytes != null) {
       // HEIC & co. have no lossless pure-Dart stripper — tell the user up front
@@ -589,7 +632,23 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     if (!_standalone &&
         (_currentIndex >= _entries.length ||
             _entries[_currentIndex].id != _currentAssetId)) {
-      final relocated = _entries.indexWhere((e) => e.id == _currentAssetId);
+      var relocated = _entries.indexWhere((e) => e.id == _currentAssetId);
+      if (relocated < 0) {
+        // A replaced original: stay on the copy in its place.
+        final copy = ref
+            .read(libraryProvider.notifier)
+            .standInFor(_currentAssetId);
+        if (copy != null) {
+          relocated = _entries.indexWhere((e) => e.id == copy);
+          if (relocated >= 0) {
+            if (_sharp case (:final id, :final bytes)?
+                when id == _currentAssetId) {
+              _sharp = (id: copy, bytes: bytes);
+            }
+            _currentAssetId = copy;
+          }
+        }
+      }
       if (relocated >= 0) {
         _currentIndex = relocated;
         // Same photo, new index (a deleted one before it, a saved one
@@ -599,7 +658,11 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
         if (ctrl != null && ctrl.hasClients) {
           final position = ctrl.position;
           if (position.hasViewportDimension) {
-            position.correctPixels(relocated * position.viewportDimension);
+            position
+              ..correctPixels(relocated * position.viewportDimension)
+              // A list of the same length is not laid out again by itself.
+              // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+              ..notifyListeners();
           }
         }
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -648,11 +711,9 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
           duration: AppDuration.normal,
           curve: AppCurves.standard,
           offset: _uiVisible ? Offset.zero : const Offset(0, -1),
-          child: Opacity(
-            opacity: _uiVisible
-                ? (1.0 - _infoProgress * 0.6).clamp(0.0, 1.0)
-                : 0.0,
-            child: _DetailAppBar(
+          child: _fadedByInfo(
+            0.6,
+            _DetailAppBar(
               title: _titleFor(_entries[_currentIndex]),
               muted: isVideo ? _muted : null,
               onToggleMute: () {
@@ -689,18 +750,21 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
             // sheet is up, so the sheet never stays over another photo.
             physics:
                 _zoomLocked ||
-                    _infoProgress > 0 ||
+                    _infoProgress.value > 0 ||
                     _deletePending ||
                     _leavingId != null
                 ? const NeverScrollableScrollPhysics()
                 : const BouncingScrollPhysics(),
             itemCount: _entries.length,
+            findChildIndexCallback: _pageIndexOf,
             itemBuilder: (ctx, i) {
               final entry = _entries[i];
               final leaving = entry.id == _leavingId;
               final page = _AssetPage(
                 key: ValueKey(entry.id),
                 entry: entry,
+                sharp: _sharp?.id == entry.id ? _sharp!.bytes : null,
+                onSharp: (bytes) => _sharp = (id: entry.id, bytes: bytes),
                 isActive: i == _currentIndex,
                 muted: _muted,
                 onMutedChanged: (muted) => setState(() => _muted = muted),
@@ -710,9 +774,10 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                 videoControls: i == _currentIndex ? _videoControls : null,
                 onInfoProgressChanged: i == _currentIndex
                     ? (p) {
-                        if (_infoProgress == p) return;
+                        final wasUp = _infoProgress.value > 0;
+                        _infoProgress.value = p;
+                        if (wasUp == p > 0) return;
                         setState(() {
-                          _infoProgress = p;
                           if (p > 0) _moreOpen = false;
                         });
                       }
@@ -731,11 +796,11 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                 color: leaving ? Colors.black : Colors.transparent,
                 child: AnimatedScale(
                   scale: leaving ? 0.82 : 1,
-                  duration: _leaveDuration,
-                  curve: Curves.easeInCubic,
+                  duration: AssetFilmstrip.leaveDuration,
+                  curve: AssetFilmstrip.leaveCurve,
                   child: AnimatedOpacity(
                     opacity: leaving ? 0 : 1,
-                    duration: _leaveDuration,
+                    duration: AssetFilmstrip.leaveDuration,
                     curve: Curves.easeIn,
                     child: page,
                   ),
@@ -754,21 +819,19 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
               // The filmstrip changes photos too; locked with the pager.
               ignoring:
                   !_uiVisible ||
-                  _infoProgress > 0 ||
+                  _infoProgress.value > 0 ||
                   _deletePending ||
                   _leavingId != null,
               child: AnimatedSlide(
                 duration: AppDuration.normal,
                 curve: AppCurves.standard,
                 offset: _uiVisible ? Offset.zero : const Offset(0, 1),
-                child: Opacity(
-                  opacity: _uiVisible
-                      ? (1.0 - _infoProgress).clamp(0.0, 1.0)
-                      : 0.0,
+                child: _fadedByInfo(
+                  1,
                   // No SafeArea: the action bar's backdrop runs to the
                   // screen's bottom edge and pads its buttons above the
                   // home indicator itself.
-                  child: Column(
+                  Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (widget.bareVideo)
@@ -781,6 +844,8 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
                             currentIndex: _currentIndex,
                             onSelect: _jumpToIndex,
                             onScrub: _scrubToIndex,
+                            leavingId: _leavingId,
+                            closing: _closing,
                           ),
                         // The bottom bar's "more" is for additional TOOLS
                         // (its own topic) — distinct from the app-bar dots
@@ -805,6 +870,17 @@ class _AssetDetailScreenState extends ConsumerState<AssetDetailScreen> {
     );
   }
 
+  /// [bar] gone with the rest of the controls, and [by] as much of it as the
+  /// info sheet is up.
+  Widget _fadedByInfo(double by, Widget bar) => ValueListenableBuilder<double>(
+    valueListenable: _infoProgress,
+    child: bar,
+    builder: (_, up, child) => Opacity(
+      opacity: _uiVisible ? (1.0 - up * by).clamp(0.0, 1.0) : 0.0,
+      child: child,
+    ),
+  );
+
   String _titleFor(LibraryEntry entry) {
     final created = entry.created;
     if (created == null) return '';
@@ -827,6 +903,8 @@ class _AssetPage extends StatefulWidget {
     required this.onMutedChanged,
     required this.infoToggle,
     required this.onTap,
+    this.sharp,
+    this.onSharp,
     this.uiVisible = true,
     this.videoControls,
     this.onInfoProgressChanged,
@@ -841,6 +919,10 @@ class _AssetPage extends StatefulWidget {
   final VideoControlsSlot? videoControls;
 
   final LibraryEntry entry;
+
+  /// A sharp rendition to start from, and where this page's own goes.
+  final Uint8List? sharp;
+  final ValueChanged<Uint8List>? onSharp;
   final bool isActive;
   final bool muted;
   final ValueChanged<bool> onMutedChanged;
@@ -876,6 +958,8 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
   // 10-bit AVIF), the original's own 1080-px rendition, from its tiles.
   ui.Image? _baseImage;
   bool _unshowable = false; // nothing could render it: say so, never spin
+  int _edits = 0; // in place, while open: a read from before one is void
+  StreamSubscription<String>? _evictions;
 
   /// Width / height of the photo as displayed. The page sizes one frame from
   /// it and every rendition (360 px, 1080 px, original) fills that frame, so
@@ -927,10 +1011,11 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
     _infoAnim = AnimationController(vsync: this, duration: AppDuration.normal);
     _txCtrl.addListener(_syncZoomLock);
     widget.infoToggle.addListener(_onInfoToggle);
+    _evictions = ThumbnailCache.evicted.listen(_onEvicted);
 
     // Show the cached small thumb instantly (Hero landing), then materialise
     // the entity lazily and swap in the crisp 1080-px version.
-    _lowResBytes = ThumbnailCache.get(widget.entry.id);
+    _lowResBytes = widget.sharp ?? ThumbnailCache.get(widget.entry.id);
     _aspect = _aspectOf(AssetEntityCache.get(widget.entry.id));
     if (_aspect == null && _lowResBytes != null) _aspectFrom(_lowResBytes!);
     _load();
@@ -988,6 +1073,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
       : AspectRatio(aspectRatio: _aspect!, child: renditions);
 
   Future<void> _load() async {
+    final edits = _edits;
     AssetEntity? entity;
     try {
       entity = await AssetEntityCache.load(
@@ -997,7 +1083,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
     } catch (_) {
       entity = null;
     }
-    if (!mounted) return;
+    if (!mounted || _edits != edits) return;
     if (entity == null) {
       // The library no longer gives it: say so, never spin (UI-64).
       if (!widget.entry.isVideo) setState(() => _unshowable = true);
@@ -1013,9 +1099,12 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
   Future<void> _loadAnimation(AssetEntity entity) async {
     if (_checkedAnimation || widget.entry.isVideo) return;
     _checkedAnimation = true;
+    final edits = _edits;
     try {
       final animation = await loadAnimatedAsset(entity);
-      if (mounted && animation != null) setState(() => _animation = animation);
+      if (mounted && _edits == edits && animation != null) {
+        setState(() => _animation = animation);
+      }
     } catch (_) {
       MediaDiagnostics.record(
         MediaBackend.gallery,
@@ -1033,13 +1122,13 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
     if (_entity == null || !widget.isActive) return;
     unawaited(_loadAnimation(_entity!));
     if (_hiResBytes != null) return;
-    final id = widget.entry.id;
+    final edits = _edits;
     Future.delayed(const Duration(milliseconds: 130), () async {
       if (!mounted ||
           !widget.isActive ||
           _hiResBytes != null ||
           _entity == null ||
-          widget.entry.id != id) {
+          _edits != edits) {
         return;
       }
       Uint8List? data;
@@ -1050,7 +1139,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
       } catch (_) {
         data = null;
       }
-      if (!mounted || widget.entry.id != id) return;
+      if (!mounted || _edits != edits) return;
       if (data == null || data.isEmpty) {
         if (widget.entry.isVideo) return; // the player shows a video
         MediaDiagnostics.record(
@@ -1058,10 +1147,15 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
           MediaOperation.display,
           MediaDiagnosticCode.unavailable,
         );
+        setState(() => _takeEdited(null));
         await _renditionFromOriginal();
         return;
       }
-      setState(() => _hiResBytes = data);
+      setState(() {
+        _hiResBytes = data;
+        _takeEdited(data);
+      });
+      widget.onSharp?.call(data);
       if (_aspect == null) _aspectFrom(data);
     });
   }
@@ -1071,9 +1165,9 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
   /// everywhere, the rest on Android), else the original decoded within
   /// 4096 ([_loadFullRes]). With neither, a failure state.
   Future<void> _renditionFromOriginal() async {
-    final id = widget.entry.id;
+    final edits = _edits;
     await _loadFullRes();
-    if (!mounted || widget.entry.id != id) return;
+    if (!mounted || _edits != edits) return;
     final region = _region;
     if (region != null) {
       final sample = OriginalRendition.sampleFor(
@@ -1097,7 +1191,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
           MediaDiagnosticCode.exception,
         );
       }
-      if (!mounted || widget.entry.id != id) {
+      if (!mounted || _edits != edits) {
         image?.dispose();
         return;
       }
@@ -1116,7 +1210,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
         context,
         onError: (_, __) => failed = true,
       );
-      if (!mounted || widget.entry.id != id) return;
+      if (!mounted || _edits != edits) return;
     }
     if (failed) {
       setState(() {
@@ -1124,6 +1218,33 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
         _unshowable = true;
       });
     }
+  }
+
+  /// The photo was edited in place (AUD-64): what was read of it is void. Its
+  /// old picture stays until the new one is there ([_takeEdited]).
+  void _onEvicted(String id) {
+    if (id != widget.entry.id || widget.entry.isVideo) return;
+    _edits++;
+    _region?.close();
+    _baseImage?.dispose();
+    setState(() {
+      _lowResBytes = _hiResBytes ?? _lowResBytes;
+      _hiResBytes = _fullResBytes = null;
+      _region = null;
+      _baseImage = null;
+      _animation = null;
+      _checkedAnimation = false;
+      _unshowable = false;
+    });
+    _txCtrl.value = Matrix4.identity();
+    _load();
+  }
+
+  /// With an edited photo's new picture, its new shape too.
+  void _takeEdited(Uint8List? picture) {
+    if (_edits == 0) return;
+    _lowResBytes = picture;
+    _aspect = _aspectOf(_entity);
   }
 
   @override
@@ -1135,6 +1256,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _evictions?.cancel();
     widget.infoToggle.removeListener(_onInfoToggle);
     _zoomAnim.dispose();
     _dismissAnim.dispose();
@@ -1187,13 +1309,13 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
       return;
     }
     _loadingFull = true;
-    final id = widget.entry.id;
+    final edits = _edits;
     try {
       final origin = await CurrentAssetBytes.read(_entity!);
       if (origin == null || origin.isEmpty) return;
       final region = await RegionImage.open(origin);
       if (region != null) {
-        if (!mounted || widget.entry.id != id) {
+        if (!mounted || _edits != edits) {
           await region.close();
           return;
         }
@@ -1209,7 +1331,7 @@ class _AssetPageState extends State<_AssetPage> with TickerProviderStateMixin {
       // Same bound as the compare preview; only the Android AVIF/HEIC bridge
       // (IMG-13) uses it, other images stay at full resolution.
       final data = await PlatformPixels.forDisplay(origin, maxEdge: 4096);
-      if (mounted && widget.entry.id == id) {
+      if (mounted && _edits == edits) {
         setState(() => _fullResBytes = data);
       }
     } catch (_) {
@@ -1774,7 +1896,10 @@ class _InlineInfoSheet extends StatelessWidget {
                           }
                           return false;
                         },
-                        child: AssetMetadataSheet(asset: asset),
+                        child: AssetMetadataSheet(
+                          key: ObjectKey(asset), // an edit reads it again
+                          asset: asset,
+                        ),
                       ),
                     ),
                   ],
@@ -1878,6 +2003,7 @@ class _DetailAppBar extends StatelessWidget {
         foregroundColor: Colors.white,
         systemOverlayStyle: SystemUiOverlayStyle.light,
         leading: IconButton(
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
@@ -1901,12 +2027,14 @@ class _DetailAppBar extends StatelessWidget {
               onPressed: onToggleMute,
             ),
           IconButton(
+            tooltip: AppLocalizations.of(context).selectionInfo,
             icon: const Icon(Icons.info_outline_rounded),
             onPressed: onInfo,
           ),
           // A popup anchored to the button (it scales out FROM here, just under
           // the dots) rather than a sheet from the bottom.
           PopupMenuButton<int>(
+            tooltip: AppLocalizations.of(context).selectionMore,
             icon: const Icon(Icons.more_horiz_rounded),
             color: context.hc.surface,
             position: PopupMenuPosition.under,

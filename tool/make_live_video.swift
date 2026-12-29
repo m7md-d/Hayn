@@ -1,6 +1,6 @@
 // Makes the paired video of a Live Photo for a still that carries Apple's
 // ContentIdentifier (MakerNote), so the in-place tests can create a real
-// Live Photo from a photo plus this video (EDIT-06, docs/17-TODO T-18).
+// Live Photo from a photo plus this video (EDIT-06).
 // Photos pairs the two when the video's com.apple.quicktime.content.identifier
 // matches the still's and the video has a still-image-time metadata track.
 // The frames are the still itself, scaled down, for 1.5 seconds.

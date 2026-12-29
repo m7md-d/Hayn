@@ -18,6 +18,7 @@ ADB=(adb -s "$SERIAL")
 GALLERY=com.sec.android.gallery3d
 OUT="$ROOT/build/gallery-colour/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
+"$ROOT/tool/keep_last_runs.sh" "$ROOT/build/gallery-colour"
 
 id_of() {
   "${ADB[@]}" shell content query --uri content://media/external/images/media \

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,7 +9,9 @@ import 'package:hayn/app/theme/app_theme.dart';
 import 'package:hayn/features/settings/presentation/advanced_settings_screen.dart';
 import 'package:hayn/features/settings/presentation/toolbar_settings_screen.dart';
 import 'package:hayn/features/settings/providers/advanced_preferences.dart';
+import 'package:hayn/features/settings/providers/avif_pace.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
+import 'package:hayn/features/video_ops/data/video_compress_task.dart';
 import 'package:hayn/shared/widgets/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -76,6 +79,10 @@ void main() {
         barSlots: 5,
         tools: {ViewerKind.video: _videoMusicFirst},
         lowQuality: true,
+        smallDimensions: true,
+        largeUpscale: true,
+        photoModelVideo: true,
+        smallAvif: 2,
         haptics: false,
       );
       final read = AdvancedSettings.decode(settings.encode());
@@ -86,12 +93,26 @@ void main() {
         defaultViewerTools[ViewerKind.photo],
       );
       expect(read.lowQuality, isTrue);
+      expect(read.smallDimensions, isTrue);
+      expect(read.largeUpscale, isTrue);
+      expect(read.photoModelVideo, isTrue);
+      expect(read.smallAvif, 2);
       expect(read.haptics, isFalse);
 
-      for (final raw in [null, 'not json', '[]', '{"barSlots": 9}']) {
+      for (final raw in [
+        null,
+        'not json',
+        '[]',
+        '{"barSlots": 9, "smallAvif": true}',
+        '{"smallAvif": 3}',
+      ]) {
         final fallback = AdvancedSettings.decode(raw);
         expect(fallback.barSlots, 4, reason: raw);
+        expect(fallback.largeUpscale, isFalse, reason: raw);
+        expect(fallback.photoModelVideo, isFalse, reason: raw);
+        expect(fallback.smallDimensions, isFalse, reason: raw);
         expect(fallback.haptics, isTrue, reason: raw);
+        expect(fallback.smallAvif, 0, reason: raw);
       }
     });
   });
@@ -112,8 +133,14 @@ void main() {
     expect(HapticsGate.drops('flutter/textinput', vibrate), isFalse);
   });
 
-  Future<ProviderContainer> pump(WidgetTester tester, Widget child) async {
-    final state = ProviderContainer();
+  Future<ProviderContainer> pump(
+    WidgetTester tester,
+    Widget child, {
+    double? pace = 1,
+  }) async {
+    final state = ProviderContainer(
+      overrides: [avifPaceProvider.overrideWith((ref) async => pace)],
+    );
     addTearDown(state.dispose);
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -206,6 +233,37 @@ void main() {
     // easing it 75 ms toward each of 99 values.
     expect(slider.divisions, isNull);
   });
+
+  testWidgets(
+    'the dimensions slider is the compress screen\'s, from 10% or 1%',
+    (tester) async {
+      Widget card(ValueChanged<double>? onScale) => Scaffold(
+        body: SingleChildScrollView(
+          child: HaynAdvancedSettingsCard(
+            format: DefaultFormat.jpeg,
+            quality: 50,
+            keepMetadata: true,
+            size: (width: 4000, height: 3000),
+            onScaleChanged: onScale,
+            onFormatChanged: (_) {},
+            onQualityChanged: (_) {},
+            onKeepMetaChanged: (_) {},
+          ),
+        ),
+      );
+      final state = await pump(tester, card((_) {}));
+      double min() => tester.widget<Slider>(find.byType(Slider).last).min;
+      expect(find.byType(Slider), findsNWidgets(2));
+      expect(min(), 300);
+      await state
+          .read(advancedSettingsProvider.notifier)
+          .setSmallDimensions(true);
+      await tester.pumpAndSettle();
+      expect(min(), 30);
+      await pump(tester, card(null));
+      expect(find.byType(Slider), findsOneWidget);
+    },
+  );
 
   testWidgets('dragging the quality track tells the screen once, where it '
       'ends, while its number follows the finger', (tester) async {
@@ -302,6 +360,9 @@ void main() {
   testWidgets('a settings row leaves no touch ink (it lit the card corners)', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await pump(tester, const AdvancedSettingsScreen());
     final l = AppLocalizations.of(
       tester.element(find.byType(AdvancedSettingsScreen)),
@@ -314,19 +375,57 @@ void main() {
     expect(theme.splashFactory, NoSplash.splashFactory);
     expect(theme.highlightColor.a, 0);
     expect(theme.splashColor.a, 0);
-    // Held down: nothing is drawn on the page's Material.
+    // Held down: no splash on the page's Material (slider thumbs are circles
+    // too, so the paint itself cannot tell).
     final press = await tester.startGesture(tester.getCenter(row));
     await tester.pump(const Duration(milliseconds: 200));
-    final page = tester.renderObject(
-      find.ancestor(of: row, matching: find.byType(Material)).last,
+    final page = Material.of(tester.element(row)) as dynamic;
+    expect(
+      (page.debugInkFeatures as List<InkFeature>?) ?? const <InkFeature>[],
+      everyElement(
+        isNot(anyOf(isA<InkSplash>(), isA<InkRipple>(), isA<InkSparkle>())),
+      ),
     );
-    expect(page, isNot(paints..circle()));
     await press.up();
+  });
+
+  testWidgets('the photo model for videos is off, says its cost, and is saved '
+      '(VID-59)', (tester) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pump(tester, const AdvancedSettingsScreen());
+    final context = tester.element(find.byType(AdvancedSettingsScreen));
+    final l = AppLocalizations.of(context);
+    final container = ProviderScope.containerOf(context);
+    expect(container.read(advancedSettingsProvider).photoModelVideo, isFalse);
+    expect(
+      find.widgetWithText(HaynWarningBadge, l.advancedPhotoModelVideoCost),
+      findsOneWidget,
+    );
+    await tester.tap(find.text(l.advancedPhotoModelVideo));
+    await tester.pumpAndSettle();
+    expect((await AdvancedSettings.load()).photoModelVideo, isTrue);
+    await container.read(advancedSettingsProvider.notifier).resetTools();
+    expect(container.read(advancedSettingsProvider).photoModelVideo, isTrue);
+  });
+
+  test('an upscale keeps its model when it is run again (VID-59)', () {
+    for (final photo in [false, true]) {
+      final task = VideoCompressTask.upscale(
+        assetId: 'video',
+        photoModel: photo,
+      );
+      expect((task.retryTask() as VideoCompressTask).photoModel, photo);
+    }
   });
 
   testWidgets('the advanced screen turns haptics off for the whole app', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await pump(tester, const AdvancedSettingsScreen());
     final l = AppLocalizations.of(
       tester.element(find.byType(AdvancedSettingsScreen)),
@@ -336,6 +435,110 @@ void main() {
     await tester.pumpAndSettle();
     expect(HapticsGate.enabled, isFalse);
     expect((await AdvancedSettings.load()).haptics, isFalse);
+  });
+
+  testWidgets('the AVIF slider saves each level and says what it costs', (
+    tester,
+  ) async {
+    final state = await pump(tester, const AdvancedSettingsScreen());
+    final l = AppLocalizations.of(
+      tester.element(find.byType(AdvancedSettingsScreen)),
+    );
+    String one(String value) => '\u2066$value\u2069';
+    String to(String from, String after) => '${one(from)} ← ${one(after)}';
+    // Still AVIF has none: its levels came out the same (IMG-74).
+    final slider = find.byType(Slider);
+    expect(slider, findsOne);
+    // Untouched: the usual cost alone, nothing to compare it with.
+    expect(
+      find.text(
+        '${l.advancedSmallAvifHint(one('0.6'), one('337 KB'))} '
+        '(${l.advancedAvifDefault} · ${l.advancedAvifFastest})',
+      ),
+      findsOne,
+    );
+
+    // A tap in the middle is the middle strength.
+    await tester.tap(slider);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        l.advancedSmallAvifHint(to('0.6', '1.2'), to('337 KB', '327 KB')),
+      ),
+      findsOne,
+    );
+
+    final notifier = state.read(advancedSettingsProvider.notifier);
+    await notifier.setSmallAvif(2);
+    await tester.pumpAndSettle();
+    // Arabic reads from the right: what it was stands right of the arrow and
+    // what it becomes left of it, for the time and for the size.
+    const before = ('0.6', '337 KB'), after = ('1.4', '298 KB');
+    final text =
+        '${l.advancedSmallAvifHint(to(before.$1, after.$1), to(before.$2, after.$2))} '
+        '(${l.advancedAvifStrongest})';
+    final paragraph = tester.renderObject<RenderParagraph>(find.text(text));
+    ({double left, double right, double top}) at(String value) {
+      final start = text.indexOf(one(value)) + 1;
+      final box = paragraph
+          .getBoxesForSelection(
+            TextSelection(
+              baseOffset: start,
+              extentOffset: start + value.length,
+            ),
+          )
+          .first
+          .toRect();
+      return (left: box.left, right: box.right, top: box.top);
+    }
+
+    for (final (was, becomes) in [
+      (before.$1, after.$1),
+      (before.$2, after.$2),
+    ]) {
+      final (a, b) = (at(was), at(becomes));
+      expect(
+        b.top > a.top || a.left > b.right,
+        isTrue,
+        reason: '$was then $becomes in "$text"',
+      );
+    }
+    // Resetting the toolbar is not resetting this.
+    await notifier.resetTools();
+    expect((await AdvancedSettings.load()).smallAvif, 2);
+  });
+
+  testWidgets("the AVIF example shows this phone's time (IMG-74)", (
+    tester,
+  ) async {
+    Future<AppLocalizations> open(double? pace) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      final state = await pump(
+        tester,
+        const AdvancedSettingsScreen(),
+        pace: pace,
+      );
+      await state.read(advancedSettingsProvider.notifier).setSmallAvif(2);
+      await tester.pumpAndSettle();
+      return AppLocalizations.of(
+        tester.element(find.byType(AdvancedSettingsScreen)),
+      );
+    }
+
+    String one(String value) => '\u2066$value\u2069';
+    Finder example(AppLocalizations l, String was, String becomes) =>
+        find.textContaining(
+          l.advancedSmallAvifHint(
+            '${one(was)} ← ${one(becomes)}',
+            '${one('337 KB')} ← ${one('298 KB')}',
+          ),
+        );
+    // Half the time.
+    expect(example(await open(0.5), '0.3', '0.7'), findsOne);
+    // Ten times slower: whole seconds from ten on.
+    expect(example(await open(10), '6.0', '14'), findsOne);
+    // Not timed yet, or it cannot be: no other phone's number.
+    expect(example(await open(null), '…', '…'), findsOne);
   });
 }
 

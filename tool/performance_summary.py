@@ -2,7 +2,7 @@
 """Prints the headline numbers of a performance report (tool/test_performance.sh).
 
 The JSON keeps every measurement; this is the part worth reading first.
-Usage: tool/performance_summary.py build/performance/<run>/report.json
+Usage: tool/performance_summary.py test-data/performance/<run>/report.json
 """
 import json
 import sys

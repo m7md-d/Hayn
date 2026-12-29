@@ -10,6 +10,7 @@ import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/isolates/task_runner.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
+import '../../settings/providers/advanced_preferences.dart';
 import '../data/photo_animation.dart';
 import '../data/photo_animation_task.dart';
 import '../data/photo_frame_render.dart';
@@ -160,7 +161,10 @@ class _EditorState extends ConsumerState<AnimateFromPhotosScreen> {
   }
 
   void export() {
-    final task = PhotoAnimationTask(plan);
+    final task = PhotoAnimationTask(
+      plan,
+      smallAvif: ref.read(advancedSettingsProvider).smallAvif,
+    );
     unawaited(ref.read(taskRunnerProvider.notifier).enqueue(task));
     final l = AppLocalizations.of(context);
     HaynSnack.success(context, l.animatedPhotosExportQueued);

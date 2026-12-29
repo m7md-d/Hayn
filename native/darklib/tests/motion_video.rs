@@ -33,3 +33,23 @@ fn heif_mpvd_box_is_found_at_top_level_only() {
     b.extend_from_slice(&[0; 8]);
     assert!(has_motion_video(b));
 }
+
+/// AUD-10: a crop or a conversion keeps the still alone, but its XMP went on
+/// announcing the video.
+#[test]
+fn a_transplant_onto_a_still_drops_the_xmp_naming_the_video() {
+    use darklib::api::metadata::transplant_metadata;
+    for target in [PLAIN, HEIC] {
+        let out = transplant_metadata(MOTION.to_vec(), target.to_vec());
+        assert!(!has_motion_video(out.bytes.clone()));
+        assert!(out.dropped.is_empty(), "{:?}", out.dropped);
+        let meta = darklib::engine::metadata::extract(&out.bytes);
+        assert!(
+            meta.exif.is_some() && meta.xmp.is_some(),
+            "the rest is carried"
+        );
+    }
+    // A target that still has its video keeps saying so.
+    let kept = transplant_metadata(MOTION.to_vec(), MOTION.to_vec());
+    assert!(has_motion_video(kept.bytes));
+}

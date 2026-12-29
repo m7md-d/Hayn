@@ -7,6 +7,7 @@ void main() {
     test('opaque AVIF target walks efficiency → opaque floor', () {
       expect(ImageEncoder.fallbackChain(DefaultFormat.avif, false), [
         DefaultFormat.avif,
+        DefaultFormat.heic,
         DefaultFormat.webp,
         DefaultFormat.jpeg,
         DefaultFormat.png,
@@ -16,6 +17,7 @@ void main() {
     test('alpha AVIF target never lists JPEG, ends at PNG floor', () {
       expect(ImageEncoder.fallbackChain(DefaultFormat.avif, true), [
         DefaultFormat.avif,
+        DefaultFormat.heic,
         DefaultFormat.webp,
         DefaultFormat.png,
       ]);

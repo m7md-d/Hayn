@@ -9,9 +9,17 @@ import '../../../animated/data/image_sequence.dart';
 import '../../../image_ops/data/image_probe.dart';
 import '../full_res_image.dart';
 
+final _reading = <String, Future<ImageProvider?>>{};
+
 /// Reads the current resource for animation-capable formats only. Large
 /// stills continue to load from their thumbnails until the user zooms.
-Future<ImageProvider?> loadAnimatedAsset(AssetEntity entity) async {
+/// The viewer's bar and its page ask together: one read serves both (AUD-25).
+Future<ImageProvider?> loadAnimatedAsset(AssetEntity entity) =>
+    _reading[entity.id] ??= _load(entity).whenComplete(() {
+      _reading.remove(entity.id);
+    });
+
+Future<ImageProvider?> _load(AssetEntity entity) async {
   if (entity.type != AssetType.image) return null;
   const formats = {'gif', 'webp', 'avif'};
   bool namedAnimation(String? title) =>

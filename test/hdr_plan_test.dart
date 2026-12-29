@@ -70,9 +70,13 @@ class _Api extends Fake implements DarkLibApi {
     );
   }
 
+  int inspections = 0;
+
   @override
-  Future<Facts> crateApiInspectInspectImage({required List<int> bytes}) async =>
-      inspected;
+  Future<Facts> crateApiInspectInspectImage({required List<int> bytes}) async {
+    inspections++;
+    return inspected;
+  }
 
   @override
   Future<bool> crateApiVerifyAvifDamaged({required List<int> bytes}) async =>
@@ -184,6 +188,73 @@ void main() {
 
   const pq = SourceFacts(alpha: false, directHdr: true, gainMap: false);
   const gainMap = SourceFacts(alpha: false, directHdr: false, gainMap: true);
+
+  // F1: the alpha check reused nothing and read the container again.
+  test('one source inspection reads the container once', () async {
+    final webp = Uint8List.fromList([
+      ...'RIFF'.codeUnits,
+      0,
+      0,
+      0,
+      0,
+      ...'WEBP'.codeUnits,
+      ...List.filled(16, 0),
+    ]);
+    final jpeg = Uint8List.fromList([0xFF, 0xD8, 0xFF, ...List.filled(20, 0)]);
+    final avif = Uint8List.fromList([
+      0,
+      0,
+      0,
+      20,
+      ...'ftypavif0000mif1'.codeUnits,
+    ]);
+    for (final source in [_png, webp, _heic, avif, jpeg]) {
+      for (final alpha in Presence.values) {
+        api.inspected = Facts(
+          transfer: Transfer.noHdrSignal,
+          gainMap: Presence.absent,
+          alpha: alpha,
+          width: 640,
+          height: 480,
+          orientation: 0,
+          bitDepth: 8,
+        );
+        api.inspections = 0;
+        final facts = await SourceInspector.inspect(source);
+        expect(api.inspections, 1, reason: '${source.take(12)} $alpha');
+        expect((facts.width, facts.height), (640, 480));
+        // The alpha is what a check on its own gives.
+        final own = await ImageProbe.hasAlpha(source);
+        expect(facts.alpha, own, reason: '${source.take(12)} $alpha');
+      }
+    }
+  });
+
+  // G1, REV-02: DarkLib reads GIF, BMP and TIFF sizes from their headers
+  // (test_native/dev_audit_regressions_host_test.dart, real DarkLib). What it
+  // does not size stays unknown: no Dart decoder guesses one on the UI
+  // thread (TGA's reader took almost any bytes; TIFF's looped on a cycle).
+  test('a size DarkLib does not give stays unknown', () async {
+    api.inspected = const Facts(
+      transfer: Transfer.noHdrSignal,
+      gainMap: Presence.absent,
+      alpha: Presence.unknown,
+      width: 0,
+      height: 0,
+      orientation: 0,
+      bitDepth: 0,
+    );
+    final picture = img.Image(width: 37, height: 21);
+    for (final (name, bytes) in [
+      ('gif', img.encodeGif(picture)),
+      ('bmp', img.encodeBmp(picture)),
+      ('tiff', img.encodeTiff(picture)),
+      ('junk', Uint8List.fromList(List.filled(64, 0x5A))),
+    ]) {
+      final facts = await SourceInspector.inspect(bytes);
+      expect((facts.width, facts.height), (null, null), reason: name);
+    }
+  });
 
   test('PQ without a tone mapper is refused before any engine', () async {
     final pqAvif = encodedHeader(DefaultFormat.avif);
@@ -636,6 +707,46 @@ void main() {
             );
           },
         );
+      });
+
+      // AUD-59: a HEIC written from a PNG with an unused alpha channel. The
+      // output is right to be opaque; its container alone cannot tell.
+      group('and in the source', () {
+        final decodeGrey = HeifAlpha.decodeGrey;
+        setUp(() {
+          api.alphaStream = AlphaStream(
+            hevc: Uint8List(0),
+            frames: 1,
+            width: 2,
+            height: 2,
+          );
+        });
+        tearDown(() {
+          HeifAlpha.decodeGrey = decodeGrey;
+          api.alphaStream = null;
+        });
+        Future<EncodedImage> encode(List<int> plane) {
+          HeifAlpha.decodeGrey = (_) async => Uint8List.fromList(plane);
+          return ImageEncoder.encode(
+            source: _heic,
+            target: DefaultFormat.png,
+            quality: 80,
+            facts: transparent,
+            keepMetadata: false,
+          );
+        }
+
+        test('is an opaque image, not a lost transparency', () async {
+          final out = await encode([255, 255, 255, 255]);
+          expect(out.format, DefaultFormat.png);
+        });
+
+        test('one transparent sample is a lost transparency', () async {
+          await expectLater(
+            encode([255, 255, 254, 255]),
+            throwsA(isA<ImageEncodingFailure>()),
+          );
+        });
       });
 
       test('real transparency from the bridge is kept', () async {

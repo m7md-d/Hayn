@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +21,7 @@ import '../../animated/data/photo_animation_task.dart';
 import '../../image_ops/presentation/widgets/aspect_ratio_chips.dart';
 import '../../image_ops/presentation/widgets/crop_canvas.dart';
 import '../../library/presentation/widgets/asset_video_player.dart';
+import '../../settings/providers/advanced_preferences.dart';
 import '../../settings/providers/preferences_providers.dart';
 import '../data/video_compress_task.dart';
 import '../data/video_edit_task.dart';
@@ -61,6 +61,10 @@ class VideoEditorScreen extends ConsumerStatefulWidget {
 class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
   AssetEntity? _asset;
   File? _file;
+
+  /// The fragmented source re-wrapped once for every preview and export of
+  /// this session, deleted when it closes (V3).
+  NormalizedSource? _normalized;
   rust.VideoFacts? _facts;
   int? _revision;
   bool _canSave = false;
@@ -75,8 +79,6 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
   Rect? _crop;
   bool _cropping = false;
   CropAspectRatio _ratio = CropAspectRatio.free;
-  Uint8List? _frame;
-  bool _frameFailed = false;
 
   bool _compressing = false;
   bool _upscale = false;
@@ -146,12 +148,14 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
         _path = staged!.path;
         _facts = facts;
         _canSave = canSave;
+        unawaited(_normalized?.release());
+        _normalized = facts.fragmented ? NormalizedSource() : null;
         if (widget.animation) _animationDefaults(facts);
       });
       staged = null;
       switch (widget.initialTool) {
         case VideoEditorTool.crop:
-          _setCropping(true);
+          setState(() => _cropping = true);
         case VideoEditorTool.compress:
           setState(() => _compressing = !widget.animation);
         case VideoEditorTool.upscale:
@@ -185,32 +189,8 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
   @override
   void dispose() {
     unawaited(VideoSource.release(_file));
+    unawaited(_normalized?.release());
     super.dispose();
-  }
-
-  /// Shows the crop canvas in place of the player; the frame it crops is
-  /// read once.
-  Future<void> _setCropping(bool on) async {
-    setState(() => _cropping = on);
-    if (!on || _frame != null) return;
-    final facts = _facts!;
-    setState(() => _frameFailed = false);
-    try {
-      final data = await VideoSource.previewFrame(
-        _asset!,
-        path: _path!,
-        width: facts.width,
-        height: facts.height,
-      );
-      if (data == null || data.isEmpty) throw VideoFailure.preview;
-      if (mounted) setState(() => _frame = data);
-    } catch (error) {
-      VideoFailure.from(
-        error,
-        VideoFailure.preview,
-      ).record(MediaOperation.thumbnail);
-      if (mounted) setState(() => _frameFailed = true);
-    }
   }
 
   bool get _canShowUpscale {
@@ -288,11 +268,13 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
         ? VideoCompressTask.upscale(
             assetId: widget.assetId,
             request: compression,
+            photoModel: ref.read(advancedSettingsProvider).photoModelVideo,
             selection: _selection,
             sourceRevision: _revision,
             stagedInput: input,
             reviewBeforeSave: true,
             sample: sample,
+            normalized: _normalized,
           )
         : VideoCompressTask(
             assetId: widget.assetId,
@@ -302,6 +284,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
             stagedInput: input,
             reviewBeforeSave: true,
             sample: sample,
+            normalized: _normalized,
           );
     _showReview(task);
     try {
@@ -329,7 +312,40 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     }
     final l = AppLocalizations.of(context);
     final selection = _selection;
-    final task = selection.crop == null
+    // Past the editor's row limit, a trim without re-encoding cannot be made:
+    // said before anything is queued (VID-48, the user's wording).
+    final facts = _facts;
+    var reencode = false;
+    if (selection.crop == null &&
+        facts != null &&
+        !facts.losslessEdit &&
+        !facts.losslessTooLong) {
+      // A file the editor cannot rewrite: the user may trim it re-encoded
+      // (VID-50, the user's decision).
+      reencode = await showHaynConfirm(
+        context: context,
+        title: l.videoLosslessTooLong,
+        message: '',
+        confirmLabel: l.commonContinue,
+        cancelLabel: l.commonClose,
+      );
+      if (!reencode || !mounted) return;
+    } else if (selection.crop == null && facts != null && !facts.losslessEdit) {
+      final d = Duration(microseconds: facts.durationUs);
+      final clock = [
+        '${d.inHours}',
+        for (final part in [d.inMinutes % 60, d.inSeconds % 60])
+          part.toString().padLeft(2, '0'),
+      ].join(':');
+      await showHaynNotice(
+        context: context,
+        title: l.videoLosslessTooLong,
+        message: l.videoLosslessTooLongNote('\u2066$clock\u2069'),
+        closeLabel: l.commonClose,
+      );
+      return;
+    }
+    final task = selection.crop == null && !reencode
         ? VideoEditTask(
             assetId: widget.assetId,
             trim: selection.trim!,
@@ -343,6 +359,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
             saveOriginal: saveOriginal,
             sourceRevision: _revision,
             stagedInput: input,
+            normalized: _normalized,
           );
     await _enqueue(task, input, l.videoEditQueued);
   }
@@ -360,6 +377,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
         format: _format,
         maxEdge: _edge,
         quality: _quality.round(),
+        smallAvif: ref.read(advancedSettingsProvider).smallAvif,
       ),
       input,
       l.animatedExportQueued,
@@ -433,24 +451,25 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
                     AppSpacing.md,
                     0,
                   ),
-                  child: AspectRatio(
-                    aspectRatio: 4 / 3,
+                  child: _preview(
+                    facts,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(AppRadius.lg),
                       child: ColoredBox(
                         color: Colors.black,
-                        child: _cropping
-                            ? _cropCanvas(facts)
-                            : AssetVideoPlayer(
-                                asset: asset,
-                                path: _path,
-                                crop: _crop,
-                                start: _trim?.start ?? Duration.zero,
-                                end:
-                                    _trim?.end ??
-                                    Duration(microseconds: facts.durationUs),
-                                previewPosition: _previewPosition,
-                              ),
+                        child: AssetVideoPlayer(
+                          asset: asset,
+                          path: _path,
+                          crop: _crop,
+                          start: _trim?.start ?? Duration.zero,
+                          end:
+                              _trim?.end ??
+                              Duration(microseconds: facts.durationUs),
+                          previewPosition: _previewPosition,
+                          canvas: _cropping
+                              ? (video) => _cropCanvas(facts, video)
+                              : null,
+                        ),
                       ),
                     ),
                   ),
@@ -496,20 +515,22 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
                         ..._compressSection(asset, facts),
                       ],
                       if (!widget.animation && _canSaveHere) ...[
-                        const SizedBox(height: AppSpacing.md),
-                        HaynSegmentedPill<bool>(
-                          value: _replace,
-                          onChanged: (v) => setState(() => _replace = v),
-                          items: [
-                            HaynSegmentItem(
-                              value: true,
-                              label: l.cropSaveModeOriginal,
-                            ),
-                            HaynSegmentItem(
-                              value: false,
-                              label: l.cropSaveModeCopy,
-                            ),
-                          ],
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.md),
+                          child: HaynSegmentedPill<bool>(
+                            value: _replace,
+                            onChanged: (v) => setState(() => _replace = v),
+                            items: [
+                              HaynSegmentItem(
+                                value: true,
+                                label: l.cropSaveModeOriginal,
+                              ),
+                              HaynSegmentItem(
+                                value: false,
+                                label: l.cropSaveModeCopy,
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                       const SizedBox(height: AppSpacing.lg),
@@ -612,22 +633,33 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     );
   }
 
-  Widget _cropCanvas(rust.VideoFacts facts) {
-    final l = AppLocalizations.of(context);
-    final frame = _frame;
-    if (_frameFailed) {
-      return HaynErrorState(
-        title: l.toolCropVideo,
-        message: l.videoPreviewFailed,
-        retryLabel: l.commonRetry,
-        onRetry: () => _setCropping(true),
-      );
-    }
-    if (frame == null) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2.4));
-    }
+  /// 4:3; the crop canvas is as tall as the video needs, to under half the
+  /// screen, over the player's row.
+  Widget _preview(rust.VideoFacts facts, {required Widget child}) {
+    final screen = MediaQuery.sizeOf(context).height;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final usual = box.maxWidth * 3 / 4;
+        return SizedBox(
+          height: _cropping
+              ? math.max(
+                      usual,
+                      math.min(
+                        box.maxWidth * facts.height / facts.width,
+                        screen * .45,
+                      ),
+                    ) +
+                    kMinInteractiveDimension
+              : usual,
+          child: child,
+        );
+      },
+    );
+  }
+
+  Widget _cropCanvas(rust.VideoFacts facts, Widget video) {
     return CropCanvas(
-      imageBytes: frame,
+      image: video,
       imageWidth: facts.width,
       imageHeight: facts.height,
       rotationQuarters: 0,
@@ -662,7 +694,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
             leadingIcon: Icons.crop_rounded,
             label: l.toolCropVideo,
             value: '${pixels.width.toInt()} × ${pixels.height.toInt()}',
-            onTap: () => _setCropping(!_cropping),
+            onTap: () => setState(() => _cropping = !_cropping),
             trailing: crop != null
                 ? IconButton(
                     tooltip: l.videoEditClear(l.toolCropVideo),
@@ -703,11 +735,13 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          HaynListCell(
-            leadingIcon: Icons.high_quality_outlined,
-            label: l.toolUpscaleVideo,
-            onTap: () => setUpscale(!_upscale),
-            trailing: Switch.adaptive(value: _upscale, onChanged: setUpscale),
+          MergeSemantics(
+            child: HaynListCell(
+              leadingIcon: Icons.high_quality_outlined,
+              label: l.toolUpscaleVideo,
+              onTap: () => setUpscale(!_upscale),
+              trailing: Switch.adaptive(value: _upscale, onChanged: setUpscale),
+            ),
           ),
           if (_upscale)
             Padding(
@@ -740,13 +774,15 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
     });
     return [
       _SectionCard(
-        child: HaynListCell(
-          leadingIcon: Icons.compress_rounded,
-          label: l.toolCompressVideo,
-          onTap: () => setCompressing(!_compressing),
-          trailing: Switch.adaptive(
-            value: _compressing,
-            onChanged: setCompressing,
+        child: MergeSemantics(
+          child: HaynListCell(
+            leadingIcon: Icons.compress_rounded,
+            label: l.toolCompressVideo,
+            onTap: () => setCompressing(!_compressing),
+            trailing: Switch.adaptive(
+              value: _compressing,
+              onChanged: setCompressing,
+            ),
           ),
         ),
       ),
@@ -838,6 +874,7 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
               max: 100,
               label: l.compressQuality,
               valueLabel: '${_quality.round()}%',
+              semanticFormatter: (v) => '${v.round()}%',
               onChanged: (value) => setState(() => _quality = value),
             ),
         ],

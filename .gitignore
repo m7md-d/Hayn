@@ -31,6 +31,7 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
+/test-data/
 /coverage/
 
 # Symbolication related
@@ -91,6 +92,9 @@ app.*.map.json
 *.mov
 *.avi
 *.mkv
+# DarkVid's test samples are part of its tests
+!native/darkvid/tests/fixtures/*.mp4
+!native/darkvid/tests/fixtures/*.mov
 # Widget Preview related
 .widget_preview/
 
@@ -99,3 +103,4 @@ Hayn-App/
 docs/32-HISTORY.md
 docs/31-STORE-SCREENSHOTS.md
 tool/screenshots/photos/
+per_images/

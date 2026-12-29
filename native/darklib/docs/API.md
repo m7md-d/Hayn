@@ -181,6 +181,7 @@ pub enum Target {
     Png,                                    // lossless
     Webp { quality: u8, lossless: bool },
     Avif { quality: u8, depth: Option<u8> }, // software (rav1e); 8 or 10, None = 10
+    AvifAt { quality: u8, depth: Option<u8>, speed: u8 }, // the same at rav1e preset 1..=10
 }
 
 pub enum HdrOutcome { None, GainMapKept, GainMapDropped, GainMapKeepFailed }
@@ -428,7 +429,8 @@ fn encode_avif_sequence(frames: Vec<String>, width, height, delays_ms: Vec<u32>,
 Raw straight-RGBA frame files (`width * height * 4` bytes each), read one at a
 time, encoded with rav1e as libavif 0.11.1 did (8-bit 4:4:4 full range,
 BT.601 coefficients signalled unspecified, quantizers 0..=63 rescaled, alpha
-always as a lossless 4:0:0 stream). Writes two IVF files, time base 1/1000;
+always as a lossless 4:0:0 stream), each frame split into `threads` tiles, so
+`threads` decides the output. Writes two IVF files, time base 1/1000;
 IVF has no last-frame duration, so the muxer supplies it. Sends
 `{done, total, finished}` for every coded frame of the two streams (total is
 twice the frame count; rav1e codes most of a short sequence in the final
@@ -452,6 +454,6 @@ cancels the encode.
   and Apple's HEIC flavour produce the SDR base. A gain map whose base is HDR
   but not signalled by nclx is not detected.
 - **Very large images**: AVIF tiles in BOTH directions — grid decode, and grid
-  *encode* (opaque images above 16 MP encode tile-by-tile as an ImageGrid at full
-  resolution; transparency or other targets use the single-pass path). JPEG/PNG/
+  *encode* (opaque images above 16 MP, or with a side past 4096, encode tile-by-tile as
+  an ImageGrid at full resolution; transparency or other targets use the single-pass path). JPEG/PNG/
   WebP encodes of huge images are still single-pass.

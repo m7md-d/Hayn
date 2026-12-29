@@ -6,8 +6,10 @@
 // <Documents>/screenshots/<shot>-<light|dark>.ready; the script captures,
 // switches the appearance and answers with the matching .done file.
 
+// ignore_for_file: invalid_use_of_visible_for_testing_member
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -15,11 +17,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hayn/app/app.dart';
 import 'package:hayn/app/providers/locale_provider.dart';
 import 'package:hayn/app/router/app_router.dart';
+import 'package:hayn/features/image_ops/presentation/compress_screen.dart';
 import 'package:hayn/features/library/presentation/providers/library_provider.dart';
 import 'package:hayn/features/library/presentation/providers/thumbnail_cache.dart';
 import 'package:hayn/features/onboarding/providers/onboarding_provider.dart';
 import 'package:hayn/features/video_ops/presentation/widgets/video_timeline.dart';
 import 'package:hayn/shared/widgets/comparison_viewer.dart';
+import 'package:hayn/shared/widgets/controls.dart';
+import 'package:hayn/shared/widgets/dimensions_slider.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart' show AssetEntity, AssetType;
 import 'package:video_player/video_player.dart';
@@ -72,6 +77,8 @@ Future<void> _takeShots(ProviderContainer container, Directory handoff) async {
   unawaited(router.push('/compress', extra: [photo]));
   await _previewEncoded();
   await _shot(handoff, 'compress');
+  await _chooseSmallerSize();
+  await _shot(handoff, 'dimensions');
   router.pop();
 
   final video = await _assetOfWidth(container, _editedVideoWidth);
@@ -132,6 +139,32 @@ Future<String> _assetOfWidth(ProviderContainer container, int width) async {
 Future<void> _previewEncoded() => _shown<HaynComparisonViewer>(
   (viewer) => !viewer.statusLoading && viewer.statusLabel == null,
 );
+
+/// Advanced, with the photo's short side at 1080 and that result in place.
+Future<void> _chooseSmallerSize() async {
+  Object? before;
+  await _shown<CompressResultCard>((card) {
+    before = card.encoded;
+    return !card.encoding && before != null;
+  });
+  await _shown<HaynSegmentedPill>((pill) {
+    if (pill.items.last.label != 'Advanced') return false;
+    // The screen's mode type is private to it.
+    (pill as dynamic).onChanged(pill.items.last.value);
+    return true;
+  });
+  await _shown<DimensionsSlider>((slider) {
+    final size = slider.size;
+    if (size == null) return false;
+    slider.onChanged(1080 / math.min(size.width, size.height));
+    return true;
+  });
+  await _shown<CompressResultCard>(
+    (card) =>
+        !card.encoding && card.encoded != null && card.encoded != before,
+  );
+  await _previewEncoded();
+}
 
 /// Every cell of the trim timeline has its frame; they decode one by one.
 Future<void> _timelineFilled() async {

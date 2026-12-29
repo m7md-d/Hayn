@@ -10,7 +10,7 @@
 //! reported by [`inject_reporting`], never dropped unsaid (Hayn RV-04).
 
 use super::carry::{self, APP_MAX, XMP_EXT_SIG, XMP_SIG};
-use super::{exif, Canonical, MetaKind};
+use super::{exif, xmp, Canonical, MetaKind};
 use crate::engine::format::{detect, ImageFormat};
 
 /// Embed `meta` into `encoded` (same container); what does not fit is left
@@ -32,10 +32,28 @@ pub struct Injected {
 pub fn inject_reporting(encoded: &[u8], meta: &Canonical) -> Injected {
     let format = detect(encoded);
     let carry::Prepared {
-        ready,
+        mut ready,
         extended,
         mut dropped,
     } = carry::prepared(meta, format == ImageFormat::Jpeg);
+    // A target without the source's video takes no XMP announcing one, or the
+    // gallery offers a motion that is not there (Hayn AUD-10).
+    if let Some(packet) = &ready.xmp {
+        if xmp::mentions_motion_photo(packet) && !super::has_motion_video(encoded) {
+            ready.xmp = xmp::without_motion_photo(packet);
+            if ready.xmp.is_none() {
+                dropped.push(MetaKind::Xmp);
+            }
+        }
+    }
+    // The size EXIF names is the source's; a crop or a resize has its own.
+    let size = match format {
+        ImageFormat::Avif | ImageFormat::Heic => super::isobmff::shown_extent(encoded),
+        _ => crate::engine::codec::header_dimensions(encoded),
+    };
+    if let (Some(tiff), Some((w, h))) = (&ready.exif, size) {
+        ready.exif = Some(super::exif::with_size(tiff, w, h));
+    }
     // A container outside the supported layouts comes back as it was.
     let whole = |out: Option<Vec<u8>>| out.ok_or_else(|| present(&ready));
     let written = match format {

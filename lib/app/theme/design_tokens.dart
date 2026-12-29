@@ -18,6 +18,7 @@ abstract final class AppColors {
   static const accentHoverLight = Color(0xFF1E40AF);
   static const accentHoverDark = Color(0xFF6190F9);
   static const onAccent = Color(0xFFFFFFFF);
+  static const onAccentSoftDark = Color(0xFF6F9AFA);
 
   // ── Background (scaffold) ─────────────────────────────────────────────────
   static const bgLight = Color(0xFFF5F5F7);
@@ -38,7 +39,7 @@ abstract final class AppColors {
   // ── Text ──────────────────────────────────────────────────────────────────
   static const textLight = Color(0xFF1C1C1E);
   static const textDark = Color(0xFFF5F5F7);
-  static const text2Light = Color(0xFF6E6E73);
+  static const text2Light = Color(0xFF6A6A6F);
   static const text2Dark = Color(0xFFAEAEB2);
   static const text3Light = Color(0xFFA1A1A6);
   static const text3Dark = Color(0xFF6E6E73);

@@ -260,6 +260,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get videoUnmute => 'Unmute';
 
   @override
+  String get playbackPlay => 'Play';
+
+  @override
+  String get playbackPause => 'Pause';
+
+  @override
+  String get playbackPosition => 'Current position';
+
+  @override
+  String get trashPreview => 'Preview';
+
+  @override
   String get toolSeparateMusic => 'Remove music';
 
   @override
@@ -300,6 +312,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tasksClearCompleted => 'Clear history';
+
+  @override
+  String get tasksClearAll => 'Clear All';
+
+  @override
+  String get discardChanges => 'Discard Changes';
+
+  @override
+  String get discardChangesMessage => 'Any unsaved changes will be lost.';
 
   @override
   String get taskCancelButton => 'Cancel';
@@ -390,6 +411,21 @@ class AppLocalizationsEn extends AppLocalizations {
       one: '1 day ago',
     );
     return '$_temp0';
+  }
+
+  @override
+  String elapsedSeconds(String seconds) {
+    return '${seconds}s';
+  }
+
+  @override
+  String elapsedMinutes(String minutes, String seconds) {
+    return '${minutes}m ${seconds}s';
+  }
+
+  @override
+  String elapsedHours(String hours, String minutes) {
+    return '${hours}h ${minutes}m';
   }
 
   @override
@@ -484,7 +520,43 @@ class AppLocalizationsEn extends AppLocalizations {
   String get advancedLowQualityHint => 'The default minimum is 30%';
 
   @override
+  String get advancedSmallDimensions => 'Dimensions down to 1%';
+
+  @override
+  String get advancedSmallDimensionsHint => 'The default minimum is 10%';
+
+  @override
+  String get advancedLargeUpscale => 'Upscale large photos';
+
+  @override
+  String get advancedLargeUpscaleHint =>
+      'Photos above 24 megapixels take longer.';
+
+  @override
+  String get advancedSmallAvif => 'Animated AVIF compression strength';
+
+  @override
+  String advancedSmallAvifHint(String time, String size) {
+    return 'Example, 20 frames at 720p: $time s, $size';
+  }
+
+  @override
+  String get advancedAvifDefault => 'default';
+
+  @override
+  String get advancedAvifFastest => 'fastest';
+
+  @override
+  String get advancedAvifStrongest => 'strongest';
+
+  @override
   String get advancedSectionVideo => 'Video';
+
+  @override
+  String get advancedPhotoModelVideo => 'Upscale videos with the photo model';
+
+  @override
+  String get advancedPhotoModelVideoCost => '6 to 15 times slower';
 
   @override
   String get advancedSectionInterface => 'Interface';
@@ -639,9 +711,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get formatAvifDesc => 'Smallest, modern format';
-
-  @override
-  String get formatAvifSoftwareWarning => 'A bit heavier on this device';
 
   @override
   String get formatHeicDesc => 'Similar quality, smaller size';
@@ -1110,6 +1179,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cropReset => 'Reset';
 
   @override
+  String get cropHandleRight => 'Right crop handle';
+
+  @override
+  String get cropHandleLeft => 'Left crop handle';
+
+  @override
+  String get cropHandleTop => 'Top crop handle';
+
+  @override
+  String get cropHandleBottom => 'Bottom crop handle';
+
+  @override
   String get cropRatioFree => 'Free';
 
   @override
@@ -1499,10 +1580,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The video editor could not start.';
 
   @override
-  String get videoPreviewFailed =>
-      'A frame could not be read for the crop preview.';
-
-  @override
   String get videoReviewAction => 'Compare video';
 
   @override
@@ -1561,6 +1638,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get videoEditQueueFailed => 'Could not start saving the video.';
+
+  @override
+  String get videoLosslessTooLong => 'This can\'t be done without re-encoding';
+
+  @override
+  String videoLosslessTooLongNote(String duration) {
+    return 'Seriously? A $duration video on a phone?!';
+  }
 
   @override
   String get videoFullscreen => 'Fullscreen';

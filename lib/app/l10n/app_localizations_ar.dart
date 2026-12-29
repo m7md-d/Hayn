@@ -258,7 +258,19 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoMute => 'كتم الصوت';
 
   @override
-  String get videoUnmute => 'تشغيل الصوت';
+  String get videoUnmute => 'إلغاء كتم الصوت';
+
+  @override
+  String get playbackPlay => 'تشغيل';
+
+  @override
+  String get playbackPause => 'إيقاف مؤقت';
+
+  @override
+  String get playbackPosition => 'الموقع الحالي';
+
+  @override
+  String get trashPreview => 'معاينة';
 
   @override
   String get toolSeparateMusic => 'إزالة الموسيقى';
@@ -301,6 +313,15 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get tasksClearCompleted => 'مسح السجل';
+
+  @override
+  String get tasksClearAll => 'مسح الكل';
+
+  @override
+  String get discardChanges => 'تجاهل التغييرات';
+
+  @override
+  String get discardChangesMessage => 'سيتم فقد أي تغييرات لم يتم حفظها.';
 
   @override
   String get taskCancelButton => 'إلغاء';
@@ -406,6 +427,21 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String elapsedSeconds(String seconds) {
+    return '$seconds ث';
+  }
+
+  @override
+  String elapsedMinutes(String minutes, String seconds) {
+    return '$minutes د $seconds ث';
+  }
+
+  @override
+  String elapsedHours(String hours, String minutes) {
+    return '$hours س $minutes د';
+  }
+
+  @override
   String get taskDoneLabel => 'اكتمل';
 
   @override
@@ -498,7 +534,43 @@ class AppLocalizationsAr extends AppLocalizations {
   String get advancedLowQualityHint => 'الحد الأدنى الافتراضي 30٪';
 
   @override
+  String get advancedSmallDimensions => 'الأبعاد حتى 1٪';
+
+  @override
+  String get advancedSmallDimensionsHint => 'الحد الأدنى الافتراضي 10٪';
+
+  @override
+  String get advancedLargeUpscale => 'رفع الدقة للصور الكبيرة';
+
+  @override
+  String get advancedLargeUpscaleHint =>
+      'الصور فوق 24 ميقابكسل تستغرق وقتًا أطول.';
+
+  @override
+  String get advancedSmallAvif => 'قوة ضغط صور AVIF المتحركة';
+
+  @override
+  String advancedSmallAvifHint(String time, String size) {
+    return 'مثال، 20 إطارًا بدقة 720p: $time ث، $size';
+  }
+
+  @override
+  String get advancedAvifDefault => 'الافتراضي';
+
+  @override
+  String get advancedAvifFastest => 'أسرع ضغط';
+
+  @override
+  String get advancedAvifStrongest => 'أقوى ضغط';
+
+  @override
   String get advancedSectionVideo => 'الفيديو';
+
+  @override
+  String get advancedPhotoModelVideo => 'رفع دقة الفيديو بنموذج الصور';
+
+  @override
+  String get advancedPhotoModelVideoCost => 'أبطأ بـ6 إلى 15 مرة';
 
   @override
   String get advancedSectionInterface => 'الواجهة';
@@ -656,9 +728,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get formatAvifDesc => 'الأصغر حجمًا، صيغة حديثة';
-
-  @override
-  String get formatAvifSoftwareWarning => 'أثقل قليلًا على هذا الجهاز';
 
   @override
   String get formatHeicDesc => 'جودة قريبة بحجم أصغر';
@@ -1136,6 +1205,18 @@ class AppLocalizationsAr extends AppLocalizations {
   String get cropReset => 'إعادة تعيين';
 
   @override
+  String get cropHandleRight => 'معالج القص الأيمن';
+
+  @override
+  String get cropHandleLeft => 'معالج القص الأيسر';
+
+  @override
+  String get cropHandleTop => 'معالج القص العلوي';
+
+  @override
+  String get cropHandleBottom => 'معالج القص السفلي';
+
+  @override
   String get cropRatioFree => 'حر';
 
   @override
@@ -1537,9 +1618,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoEditorEngineUnavailable => 'تعذّر تجهيز محرر الفيديو.';
 
   @override
-  String get videoPreviewFailed => 'تعذّر قراءة إطار لمعاينة القص.';
-
-  @override
   String get videoReviewAction => 'مقارنة الفيديو';
 
   @override
@@ -1600,6 +1678,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get videoEditQueueFailed => 'تعذّر بدء حفظ الفيديو.';
 
   @override
+  String get videoLosslessTooLong => 'لا يمكن تنفيذ العملية بدون إعادة ترميز';
+
+  @override
+  String videoLosslessTooLongNote(String duration) {
+    return 'من جدك انت جايب فديو مدته $duration على جوال!؟';
+  }
+
+  @override
   String get videoFullscreen => 'ملء الشاشة';
 
   @override
@@ -1626,6 +1712,7 @@ class AppLocalizationsAr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count فيديو',
+      few: '$count فيديوهات',
       two: 'فيديوهان',
       one: 'فيديو واحد',
     );

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: only the settings go to the cloud backup or to a new phone.
+     The photos kept in the trash and the library's index stay out (AUD-12):
+     they would also pass the cloud's 25 MB limit, past which nothing of the app
+     is backed up. The index holds paused batches by photo id, and on another
+     phone an id can be another photo's (AUD-53). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="hayn_trash/" />
+        <exclude domain="root" path="app_flutter/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="hayn_trash/" />
+        <exclude domain="root" path="app_flutter/" />
+    </device-transfer>
+</data-extraction-rules>

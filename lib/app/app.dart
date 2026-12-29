@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/isolates/task_runner.dart';
+import '../core/screen/screen_channel.dart';
 import '../core/storage/app_temp_cleanup.dart';
 import '../features/settings/providers/preferences_providers.dart';
 import '../features/trash/data/trash_repository.dart';
@@ -80,6 +81,7 @@ class _HaynAppState extends ConsumerState<HaynApp> {
     final themeMode = ref.watch(appliedThemeProvider) ?? preferredTheme;
     final locale = ref.watch(localeProvider);
     final router = ref.watch(appRouterProvider);
+    ref.watch(screenWhileTasksRunProvider);
 
     return MaterialApp.router(
       title: 'Hayn',

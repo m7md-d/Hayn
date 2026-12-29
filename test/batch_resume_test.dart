@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -13,6 +14,7 @@ import 'package:hayn/core/isolates/batch_journal.dart';
 import 'package:hayn/core/isolates/task_progress.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/data/index/media_index_database.dart';
+import 'package:hayn/features/audio/data/music_removal_task.dart';
 import 'package:hayn/features/image_ops/data/image_compress_task.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
 import 'package:hayn/features/image_ops/data/in_place_replacer.dart';
@@ -147,11 +149,13 @@ void main() {
   ImageCompressTask batch({
     List<String> ids = const ['a', 'b', 'c'],
     OriginalReplacement? replacement,
+    double scale = 1,
   }) => ImageCompressTask(
     assetIds: ids,
     format: DefaultFormat.jpeg,
     quality: 40,
     keepMetadata: false,
+    scale: scale,
     replaceOriginal: replacement != null,
     replacement: replacement,
     encode: _encode,
@@ -172,6 +176,22 @@ void main() {
     }
     fail('the batch did not stop');
   }
+
+  test('the chosen size survives a restart; older journals had none', () {
+    final task = ImageCompressTask(
+      assetIds: const ['a'],
+      format: DefaultFormat.jpeg,
+      quality: 40,
+      keepMetadata: false,
+      scale: 720 / 1080,
+    );
+    task.startBatch();
+    final saved = jsonDecode(jsonEncode(task.toJournal())) as Map;
+    final data = saved.cast<String, Object?>();
+    expect(ImageCompressTask.fromJournal('x', data).scale, 720 / 1080);
+    data.remove('scale');
+    expect(ImageCompressTask.fromJournal('x', data).scale, 1);
+  });
 
   test('pauses after the file in hand and resumes from the next', () async {
     final c = container();
@@ -260,6 +280,79 @@ void main() {
     expect(saved, hasLength(2));
   });
 
+  // UI-69: a batch none of whose files are found has nothing left to do: it
+  // ends succeeded, the files listed as not found, like the video batch.
+  test('a batch whose files are all gone succeeds with them listed', () async {
+    final c = container();
+    present.clear();
+    final task = batch();
+    await c.read(taskRunnerProvider.notifier).enqueue(task);
+    expect((await settle(c)).status, TaskStatus.completed);
+    expect(task.notFound, 3);
+    expect(saved, isEmpty);
+  });
+
+  test('a strip batch whose files are all gone succeeds too (UI-69)', () async {
+    final c = container();
+    present.clear();
+    final task = StripMetadataTask(assetIds: const ['a', 'b']);
+    await c.read(taskRunnerProvider.notifier).enqueue(task);
+    expect((await settle(c)).status, TaskStatus.completed);
+    expect(task.notFound, 2);
+  });
+
+  // L1 (user decision 2026-12-20): a paused batch keeps the preview's encode
+  // for its resume up to 10 MB, and lets a larger one go.
+  for (final (size, kept) in [
+    (10 * 1000 * 1000, true),
+    (10 * 1000 * 1000 + 1, false),
+  ]) {
+    test(
+      'a paused batch ${kept ? 'keeps' : 'drops'} a $size-byte preview',
+      () async {
+        final c = container();
+        final runner = c.read(taskRunnerProvider.notifier);
+        var encoded = 0;
+        final task = ImageCompressTask(
+          assetIds: const ['a', 'b'],
+          format: DefaultFormat.jpeg,
+          quality: 40,
+          keepMetadata: false,
+          precomputedId: 'b',
+          precomputed: EncodedImage(Uint8List(size), DefaultFormat.jpeg),
+          encode: (source) {
+            encoded++;
+            return _encode(source);
+          },
+        );
+        onSave = (_) => runner.pause(task.id);
+        await runner.enqueue(task);
+        expect((await settle(c)).status, TaskStatus.paused);
+        expect(task.holdsPayload, kept);
+
+        onSave = null;
+        runner.resume(task.id);
+        expect((await settle(c)).status, TaskStatus.completed);
+        expect(saved, hasLength(2));
+        expect(encoded, kept ? 1 : 2, reason: 'the preview used, or b encoded');
+        expect(task.holdsPayload, isFalse);
+      },
+    );
+  }
+
+  // UI-68: one file is a task of its own (docs/36): no journal row to come
+  // back from, and leaving the app does not pause it.
+  test('a single file is neither journaled nor paused', () async {
+    final c = container();
+    final runner = c.read(taskRunnerProvider.notifier);
+    final task = batch(ids: const ['a']);
+    await runner.enqueue(task);
+    expect(await BatchJournal(db).all(), isEmpty);
+    runner.pauseAll();
+    expect((await settle(c)).status, TaskStatus.completed);
+    expect(saved, hasLength(1));
+  });
+
   test('a file deleted after it was listed is listed as not found', () async {
     final c = container();
     final task = batch();
@@ -320,6 +413,35 @@ void main() {
       onVideo = null;
     });
 
+    // AUD-40: iOS stops the encoder of an app the user left; the video it cut
+    // off was counted as failed, and Resume went on from the next one.
+    test('Resume redoes the video cut off by leaving the app', () async {
+      final c = container();
+      final runner = c.read(taskRunnerProvider.notifier);
+      final task = VideoBatchTask(choices: choices(), taskFor: fake);
+      failing = {'b'};
+      onVideo = (id) {
+        if (id == 'b') runner.pauseAll();
+      };
+      await runner.enqueue(task);
+      expect((await settle(c)).status, TaskStatus.paused);
+      expect(ran, ['a', 'b']);
+
+      onVideo = null;
+      failing = {};
+      runner.resume(task.id);
+      expect((await settle(c)).status, TaskStatus.completed);
+      expect(ran, ['a', 'b', 'b', 'c']);
+
+      // One that fails by itself is still passed over.
+      runner.clearFinished();
+      ran.clear();
+      failing = {'b'};
+      await runner.enqueue(VideoBatchTask(choices: choices(), taskFor: fake));
+      expect((await settle(c)).status, TaskStatus.failed);
+      expect(ran, ['a', 'b', 'c']);
+    });
+
     test(
       'pauses between videos; after a restart goes on from the next',
       () async {
@@ -363,6 +485,38 @@ void main() {
       expect(retry!.sourceAssetId, 'c');
     });
 
+    test('a silent video has no music to remove: nothing failed', () async {
+      final c = container();
+      onVideo = (id) => id == 'b' ? throw const NoSoundToEdit() : null;
+      final task = VideoBatchTask(choices: choices(), taskFor: fake);
+      await c.read(taskRunnerProvider.notifier).enqueue(task);
+      expect((await settle(c)).status, TaskStatus.completed);
+      expect(task.outputAssetIds, ['out-a', 'out-c']);
+    });
+
+    test('a cancel during a save counts that copy (AUD-40)', () async {
+      final c = container();
+      final runner = c.read(taskRunnerProvider.notifier);
+      final saving = Completer<void>();
+      final saved = Completer<void>();
+      final task = VideoBatchTask(
+        choices: choices(),
+        taskFor: (v) => _FakeVideo(v.assetId, () => true, () {
+          saving.complete();
+          return saved.future;
+        }),
+      );
+      await runner.enqueue(task);
+      await saving.future;
+      final cancelled = runner.cancel(task.id);
+      saved.complete();
+      await cancelled;
+      final state = c.read(taskRunnerProvider).single;
+      expect(state.status, TaskStatus.cancelled);
+      expect(state.savedAssetIds, ['out-a']);
+      expect((task.retryTask()! as VideoBatchTask).batchIds, ['b', 'c']);
+    });
+
     test('a full device pauses before the next video', () async {
       final c = container();
       free = 0;
@@ -379,34 +533,35 @@ void main() {
     var copies = 0;
     void Function()? afterCopy;
 
-    OriginalReplacement replacement() => OriginalReplacement(
-      android: false,
-      replacer: InPlaceReplacer(
-        android: false,
-        outputSize: (_) async => (48, 32),
-      ),
-      hasMotionVideo: (_) async => false,
-      isLivePhoto: (_) async => false,
-      uprightSize: (_) async => (48, 32),
-      replaceWithCopy:
-          ({
-            required assetId,
-            required bytes,
-            required filename,
-            required keepLocation,
-          }) async {
-            final copy = CopyReplacement(
-              InPlaceStatus.ok,
-              newId: 'copy${copies++}',
-            );
-            afterCopy?.call();
-            return copy;
+    OriginalReplacement replacement([(int, int) output = (48, 32)]) =>
+        OriginalReplacement(
+          android: false,
+          replacer: InPlaceReplacer(
+            android: false,
+            outputSize: (_) async => output,
+          ),
+          hasMotionVideo: (_) async => false,
+          isLivePhoto: (_) async => false,
+          uprightSize: (_) async => (48, 32),
+          replaceWithCopy:
+              ({
+                required assetId,
+                required bytes,
+                required filename,
+                required keepLocation,
+              }) async {
+                final copy = CopyReplacement(
+                  InPlaceStatus.ok,
+                  newId: 'copy${copies++}',
+                );
+                afterCopy?.call();
+                return copy;
+              },
+          deleteAssets: (ids) async {
+            deletions.add(ids);
+            return deleteAnswer;
           },
-      deleteAssets: (ids) async {
-        deletions.add(ids);
-        return deleteAnswer;
-      },
-    );
+        );
 
     setUp(() {
       deletions = [];
@@ -414,6 +569,26 @@ void main() {
       copies = 0;
       afterCopy = null;
     });
+
+    test(
+      'a smaller size replaces the original, another size does not',
+      () async {
+        for (final (output, status) in [
+          ((24, 16), TaskStatus.completed),
+          ((48, 32), TaskStatus.failed),
+        ]) {
+          final c = container();
+          final task = batch(
+            ids: const ['a'],
+            scale: .5,
+            replacement: replacement(output),
+          );
+          await c.read(taskRunnerProvider.notifier).enqueue(task);
+          expect((await settle(c)).status, status, reason: '$output');
+        }
+        expect(copies, 1);
+      },
+    );
 
     test('a full device first deletes the originals already replaced, '
         'then pauses', () async {
@@ -436,6 +611,13 @@ void main() {
       expect((await settle(c)).status, TaskStatus.completed);
       // The rest go in one deletion at the end.
       expect(deletions.last, ['b', 'c']);
+      // The library is told what went, and the copy in each one's place (UI-72).
+      expect(paused.deletedAssets, {'a': 'copy0'});
+      expect(c.read(taskRunnerProvider).single.deletedAssets, {
+        'a': 'copy0',
+        'b': 'copy1',
+        'c': 'copy2',
+      });
     });
 
     test('cancelling a paused batch deletes what it replaced', () async {
@@ -457,9 +639,11 @@ void main() {
 
 /// A video's task: runs [body] whole, succeeds when it says so.
 class _FakeVideo extends MediaTask {
-  _FakeVideo(this.assetId, this.body);
+  _FakeVideo(this.assetId, this.body, [this.save]);
   final String assetId;
   final bool Function() body;
+  final Future<void> Function()? save;
+  bool _cancelled = false;
 
   @override
   String get id => 'fake-$assetId';
@@ -472,12 +656,14 @@ class _FakeVideo extends MediaTask {
   Stream<TaskEvent> run() async* {
     yield const TaskProgress(progress: 0.5, phase: '');
     if (!body()) throw StateError('encode failed');
+    await save?.call();
     outputAssetIds.add('out-$assetId');
+    if (_cancelled) return; // as the real tasks end
     yield const TaskSucceeded();
   }
 
   @override
-  Future<void> cancel() async {}
+  Future<void> cancel() async => _cancelled = true;
   @override
   Future<void> cleanup() async {}
 }

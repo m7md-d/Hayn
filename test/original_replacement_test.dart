@@ -59,11 +59,14 @@ void main() {
       newId: 'copy-1',
     ),
     InPlaceStatus delete = InPlaceStatus.ok,
+    bool reduced = false,
+    bool changed = false,
   }) => OriginalReplacement(
     android: android,
     replacer: InPlaceReplacer(
       trash: trash,
       android: android,
+      changed: (_, _, _) async => changed,
       outputSize: (_) async => outSize,
       decodes: (_) async => true,
       write:
@@ -82,6 +85,7 @@ void main() {
     requestWriteAccess: (_) async => access,
     carryDate: (_, target) async => dated ?? target,
     uprightSize: (_) async => (100, 50),
+    isReduced: (_, _, _) async => reduced,
     replaceWithCopy:
         ({
           required assetId,
@@ -122,9 +126,37 @@ void main() {
   int diagnostics(MediaDiagnosticCode code) =>
       MediaDiagnostics.recent.skip(seen).where((d) => d.code == code).length;
 
+  test(
+    'iOS: a source smaller than the photo replaces nothing (AUD-11)',
+    () async {
+      final r = replacement(android: false, reduced: true);
+      await expectLater(replace(r), throwsA(isA<InPlaceFailure>()));
+      expect(copies, isEmpty);
+      expect(await r.finish(), InPlaceStatus.ok);
+      expect(deletes, isEmpty, reason: 'the original stays');
+      // Android's listed size can be wrong (EDIT-16): not asked there.
+      expect(
+        (await replace(replacement(android: true, reduced: true))).$1,
+        ReplaceOutcome.replaced,
+      );
+    },
+  );
+
   group('both platforms', () {
     for (final android in [true, false]) {
       final name = android ? 'Android' : 'iOS';
+
+      test(
+        '$name: a photo edited meanwhile is not replaced (AUD-74)',
+        () async {
+          final r = replacement(android: android, changed: true);
+          await expectLater(replace(r), throwsA(isA<InPlaceFailure>()));
+          expect(writes, isEmpty);
+          expect(copies, isEmpty);
+          await r.finish();
+          expect(deletes, isEmpty);
+        },
+      );
 
       test(
         '$name: an encode that is not smaller leaves the original',

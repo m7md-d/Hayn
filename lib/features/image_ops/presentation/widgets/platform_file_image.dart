@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/platform_pixels.dart';
@@ -31,6 +32,13 @@ class PlatformFileImage extends StatefulWidget {
 }
 
 class _PlatformFileImageState extends State<PlatformFileImage> {
+  /// The bridge's small pictures: it reads and decodes the whole file for a
+  /// row that only scrolled away and back (AUD-75). A backup's file never
+  /// changes. At most [_most], about 20 KB each.
+  static final _small = <String, Uint8List>{};
+  static const _most = 200;
+  static const _smallEdge = 256;
+
   late Future<Uint8List?> _bridged = _load();
 
   @override
@@ -42,8 +50,15 @@ class _PlatformFileImageState extends State<PlatformFileImage> {
   }
 
   /// Bridged bytes, or null when Flutter can decode the file itself.
-  Future<Uint8List?> _load() async {
-    final file = File(widget.path);
+  Future<Uint8List?> _load() {
+    final kept = _small['${widget.maxEdge} ${widget.path}'];
+    return kept == null
+        ? _read(widget.path, widget.maxEdge)
+        : SynchronousFuture(kept);
+  }
+
+  static Future<Uint8List?> _read(String path, int maxEdge) async {
+    final file = File(path);
     final RandomAccessFile header;
     try {
       header = await file.open();
@@ -57,10 +72,14 @@ class _PlatformFileImageState extends State<PlatformFileImage> {
       await header.close();
     }
     if (!PlatformPixels.needsBridge(head)) return null;
-    return PlatformPixels.forDisplay(
-      await file.readAsBytes(),
-      maxEdge: widget.maxEdge,
-    );
+    final source = await file.readAsBytes();
+    final shown = await PlatformPixels.forDisplay(source, maxEdge: maxEdge);
+    // The file itself comes back when the bridge failed: asked again then.
+    if (maxEdge <= _smallEdge && !identical(shown, source)) {
+      if (_small.length >= _most) _small.remove(_small.keys.first);
+      _small['$maxEdge $path'] = shown;
+    }
+    return shown;
   }
 
   @override

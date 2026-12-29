@@ -8,6 +8,7 @@ import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
 import '../../image_ops/data/gallery_saver.dart';
 import 'ffmpeg_runner.dart';
+import 'video_colours.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AnimateGifFromVideoTask — turn a trimmed slice of a video into a looping GIF.
@@ -88,8 +89,10 @@ class AnimateGifFromVideoTask extends MediaTask {
     // One filtergraph: thin to `fps`, scale to height (even via -2), then split —
     // one branch builds an optimised palette (stats_mode=diff favours moving
     // areas), the other maps to it with light dithering to kill banding.
+    final colours = await VideoColours.filters(input.path);
+    if (_cancelled) return;
     final filter =
-        'fps=$f,scale=-2:$h:flags=lanczos,'
+        '${colours.map((c) => '$c,').join()}fps=$f,scale=-2:$h:flags=lanczos,'
         'split[s0][s1];[s0]palettegen=stats_mode=diff[p];'
         '[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle';
 

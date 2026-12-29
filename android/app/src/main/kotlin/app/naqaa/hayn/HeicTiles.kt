@@ -79,7 +79,8 @@ object HeicTiles {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && encoderName(tenBit = true) != null
 
     /// Encodes [src] to a HEIC file in [dir]. [orientation] is the EXIF code
-    /// (1–8, 0 = none) that turns the decoded pixels upright; [depth] 10
+    /// (1–8, 0 = none) that turns the decoded pixels upright; [png], in place
+    /// of [src], is the path of an opaque PNG read row by row (IMG-75); [depth] 10
     /// writes Main10 (see [tenBitAvailable]), anything else 8 bits. [alpha]
     /// also writes the alpha grid; it is 8 bits only, so [depth] must be 8.
     ///
@@ -88,11 +89,12 @@ object HeicTiles {
     /// takes the tiles (Google's software one is on every Android), and the
     /// rate mode Android below 12 gets ("cq" or "vbr"). Null in the app.
     fun encodeToFile(
-        src: ByteArray,
+        src: ByteArray?,
         quality: Int,
         orientation: Int,
         depth: Int,
         dir: File,
+        png: String? = null,
         encoder: String? = null,
         rateMode: String? = null,
         cropRect: Rect? = null,
@@ -107,7 +109,11 @@ object HeicTiles {
         var alphaFile: File? = null
         var bands: Bands? = null
         return try {
-            bands = bandsOf(src, tenBit, cropRect) ?: return fail("no decoder")
+            bands = when {
+                png != null -> PngRows.open(png)?.let(::Rows)
+                src != null -> bandsOf(src, tenBit, cropRect)
+                else -> null
+            } ?: return fail("no decoder")
             val w = bands.width
             val h = bands.height
             val cols = (w + TILE - 1) / TILE
@@ -214,6 +220,22 @@ object HeicTiles {
                 Bitmap.createBitmap(bitmap, left, top + y0, width, rows)
             }
         override fun close() = bitmap.recycle()
+    }
+
+    /// A PNG file's rows from DarkLib. They come in order: one pass only.
+    private class Rows(private val png: PngRows) : Bands {
+        override val width = png.width
+        override val height = png.height
+        private var next = 0
+        private val buffer = ByteBuffer.allocateDirect(width * 4 * TILE)
+        override fun band(y0: Int, rows: Int): Bitmap? {
+            buffer.clear().limit(width * 4 * rows)
+            if (y0 != next || !png.read(buffer.slice())) return null
+            next += rows
+            return Bitmap.createBitmap(width, rows, Bitmap.Config.ARGB_8888)
+                .also { it.copyPixelsFromBuffer(buffer) }
+        }
+        override fun close() = png.close()
     }
 
     @Suppress("DEPRECATION")

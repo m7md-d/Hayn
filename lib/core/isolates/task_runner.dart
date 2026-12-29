@@ -21,6 +21,7 @@ class TaskState {
     this.startedAt,
     this.endedAt,
     this.savedAssetIds = const [],
+    this.deletedAssets = const {},
     this.pauseReason,
   });
 
@@ -34,6 +35,9 @@ class TaskState {
 
   /// Snapshot used to publish new gallery items, including saves after review.
   final List<String> savedAssetIds;
+
+  /// Snapshot of [MediaTask.deletedAssets].
+  final Map<String, String?> deletedAssets;
 
   /// When the task entered the queue — drives the relative-time label.
   final DateTime enqueuedAt;
@@ -54,6 +58,7 @@ class TaskState {
     DateTime? startedAt,
     DateTime? endedAt,
     List<String>? savedAssetIds,
+    Map<String, String?>? deletedAssets,
     PauseReason? pauseReason,
     bool clearPause = false,
   }) {
@@ -67,6 +72,7 @@ class TaskState {
       startedAt: startedAt ?? this.startedAt,
       endedAt: endedAt ?? this.endedAt,
       savedAssetIds: savedAssetIds ?? this.savedAssetIds,
+      deletedAssets: deletedAssets ?? this.deletedAssets,
     );
   }
 }
@@ -113,12 +119,22 @@ class TaskRunner extends Notifier<List<TaskState>> {
         startedAt: now,
       ),
     ];
-    if (task case final ResumableBatch batch) {
+    Future<void>? saved;
+    if (_batch(task) case final batch?) {
       _journal(task, batch, now);
-      await _save(task, batch, now);
+      saved = _save(task, batch, now);
     }
+    // Before waiting for the row: a cancel or a pause meanwhile must find it.
     _start(task);
+    await saved;
   }
+
+  /// [task] as a batch to pause and come back to: more than one file. One
+  /// file is a task of its own, without Pause (docs/36, UI-68).
+  static ResumableBatch? _batch(MediaTask task) =>
+      task is ResumableBatch && task.itemCount > 1
+      ? task as ResumableBatch
+      : null;
 
   /// Keeps [batch]'s journal row current after each file it finishes.
   void _journal(MediaTask task, ResumableBatch batch, DateTime createdAt) {
@@ -128,10 +144,13 @@ class TaskRunner extends Notifier<List<TaskState>> {
   Future<void> _save(
     MediaTask task,
     ResumableBatch batch,
-    DateTime createdAt,
-  ) async {
+    DateTime createdAt, {
+    PauseReason? pauseReason,
+  }) async {
     try {
-      await ref.read(batchJournalProvider).save(task, batch, createdAt);
+      await ref
+          .read(batchJournalProvider)
+          .save(task, batch, createdAt, pauseReason: pauseReason);
     } catch (_) {
       MediaDiagnostics.record(
         MediaBackend.taskRunner,
@@ -168,8 +187,10 @@ class TaskRunner extends Notifier<List<TaskState>> {
       if (state.any((s) => s.task.id == row.id)) continue;
       final restore = restorers[row.kind];
       MediaTask? task;
+      PauseReason? pauseReason;
       try {
         final data = (jsonDecode(row.data) as Map).cast<String, Object?>();
+        pauseReason = BatchJournal.pauseReasonOf(data);
         task = restore?.call(row.id, data, ref);
       } catch (_) {
         task = null;
@@ -182,22 +203,25 @@ class TaskRunner extends Notifier<List<TaskState>> {
       _journal(task, task as ResumableBatch, createdAt);
       state = [
         ...state,
-        TaskState(task: task, status: TaskStatus.paused, enqueuedAt: createdAt),
+        TaskState(
+          task: task,
+          status: TaskStatus.paused,
+          enqueuedAt: createdAt,
+          pauseReason: pauseReason,
+        ),
       ];
     }
   }
 
   /// Stop a batch after the file in hand (docs/36).
   void pause(String taskId) {
-    if (_active[taskId]?.task case final ResumableBatch batch) {
-      batch.requestPause();
-    }
+    if (_active[taskId]?.task case final task?) _batch(task)?.requestPause();
   }
 
   /// Leaving the app pauses every running batch (docs/36).
   void pauseAll() {
     for (final run in _active.values) {
-      if (run.task case final ResumableBatch batch) batch.requestPause();
+      _batch(run.task)?.requestPause();
     }
   }
 
@@ -206,6 +230,7 @@ class TaskRunner extends Notifier<List<TaskState>> {
   void resume(String taskId) {
     final s = state.where((t) => t.task.id == taskId).firstOrNull;
     if (s == null || s.status != TaskStatus.paused || _disposed) return;
+    if (_active.containsKey(taskId)) return; // being cancelled
     _updateTask(
       taskId,
       (t) => t.copyWith(
@@ -214,6 +239,10 @@ class TaskRunner extends Notifier<List<TaskState>> {
         clearPause: true,
       ),
     );
+    // The row no longer says why it had stopped.
+    if (_batch(s.task) case final batch?) {
+      unawaited(_save(s.task, batch, s.enqueuedAt));
+    }
     _start(s.task);
   }
 
@@ -292,9 +321,16 @@ class TaskRunner extends Notifier<List<TaskState>> {
         status: TaskStatus.paused,
         pauseReason: reason,
         savedAssetIds: List.unmodifiable(run.task.outputAssetIds),
+        deletedAssets: Map.unmodifiable(run.task.deletedAssets),
       ),
     );
     done.complete();
+    if (_disposed) return;
+    // Why it stopped outlives the app (docs/36).
+    final s = state.where((t) => t.task.id == run.task.id).firstOrNull;
+    if (_batch(run.task) case final batch? when s != null) {
+      await _save(run.task, batch, s.enqueuedAt, pauseReason: reason);
+    }
   }
 
   /// Reserve the first terminal outcome before awaiting anything. In particular,
@@ -372,41 +408,29 @@ class TaskRunner extends Notifier<List<TaskState>> {
         status: status,
         error: error,
         endedAt: DateTime.now(),
+        clearPause: true,
         savedAssetIds: List.unmodifiable(run.task.outputAssetIds),
+        deletedAssets: Map.unmodifiable(run.task.deletedAssets),
       ),
     );
   }
 
   Future<void> cancel(String taskId) async {
-    final run = _active[taskId];
-    if (run != null) {
+    if (_active[taskId] case final run?) {
       await _finish(run, TaskStatus.cancelled);
-      return;
+      // Nothing more to do, unless a pause was already stopping it: then it is
+      // paused by now, and that is what to cancel.
+      return cancel(taskId);
     }
+    if (_disposed) return;
     // A paused batch: let it settle what it holds (on iOS, deleting the
-    // originals whose copies took their place), then end it.
+    // originals whose copies took their place), then end it. Active while it
+    // does, so a second Cancel joins this one and Resume waits.
     final s = state.where((t) => t.task.id == taskId).firstOrNull;
     if (s == null || s.status != TaskStatus.paused) return;
-    try {
-      await s.task.cancel();
-      await s.task.cleanup();
-    } catch (_) {
-      MediaDiagnostics.record(
-        MediaBackend.taskRunner,
-        MediaOperation.cancel,
-        MediaDiagnosticCode.exception,
-      );
-    }
-    await _drop(taskId);
-    _updateTask(
-      taskId,
-      (t) => t.copyWith(
-        status: TaskStatus.cancelled,
-        endedAt: DateTime.now(),
-        clearPause: true,
-        savedAssetIds: List.unmodifiable(t.task.outputAssetIds),
-      ),
-    );
+    final run = _active[taskId] = _ActiveTask(s.task)
+      ..subscription.complete(null);
+    await _finish(run, TaskStatus.cancelled);
   }
 
   /// Remove one finished task from the queue. No-op while it's still running.

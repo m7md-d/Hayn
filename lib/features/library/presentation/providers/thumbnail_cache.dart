@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
 import '../../../../core/async/concurrency_limiter.dart';
 import '../../../../core/diagnostics/media_diagnostics.dart';
+import 'asset_entity_cache.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ThumbnailCache — in-memory map of asset.id → low-res bytes already loaded
@@ -107,6 +108,17 @@ abstract final class ThumbnailCache {
       put(asset.id, data);
       return data;
     });
+  }
+
+  /// [load] of the photo [id], when only its id is at hand.
+  static Future<Uint8List?> loadId(
+    String id, {
+    required bool Function() cancelled,
+  }) async {
+    final held = _store[id];
+    if (held != null || cancelled()) return held;
+    final asset = await AssetEntityCache.load(id, cancelled: cancelled);
+    return asset == null ? null : load(asset, cancelled: cancelled);
   }
 
   static void clear() => _store.clear();

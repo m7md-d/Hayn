@@ -7,7 +7,9 @@
 //! - **Grid** (an ImageGrid of `av01` cells, as DarkLib writes past 16 MP):
 //!   only the cells under a request are decoded, in parallel, one decoder
 //!   thread each, and the last few stay in a small cache.
-//! - **One item:** decoded once on open, its rows straight into a pyramid of
+//! - **One item**, or an opaque grid of a few cells too large for that cache
+//!   (as DarkLib writes for a side past what one AV1 picture may have):
+//!   decoded once on open, its rows straight into a pyramid of
 //!   raw files (full size, then halves down to a few hundred pixels) in the
 //!   caller's cache directory, so the decoded image never stays in memory. A
 //!   tile is then a read of its rows from the level it needs. The files go
@@ -36,6 +38,11 @@ use crate::engine::metadata::isobmff::{self, GridInfo, PrimaryAlpha};
 
 /// Decoded grid cells kept between requests, in bytes (eight 1024² cells).
 const CELL_CACHE_BYTES: usize = 32 << 20;
+
+/// A grid with larger cells than this, in pixels, is read as one item, if its
+/// canvas is no larger than one DarkLib writes: every request would decode a
+/// large part of the image again (Hayn IMG-94).
+const LARGE_CELL: u64 = 1024 * 1024;
 
 /// The pyramid stops at the first level whose long edge is at most this.
 const PYRAMID_FLOOR: u32 = 256;
@@ -114,10 +121,18 @@ impl AvifRegion {
             source: Source::Whole(Pyramid::default()),
         };
         match isobmff::read_grid(&region.bytes, primary) {
-            Some(grid) => region.open_grid(grid)?,
-            None => region.open_whole(primary, cache_dir)?,
+            Some(grid) if !region.few_large_cells(&grid) => region.open_grid(grid)?,
+            _ => region.open_whole(primary, cache_dir)?,
         }
         Ok(region)
+    }
+
+    fn few_large_cells(&self, grid: &GridInfo) -> bool {
+        let first = grid.tiles.first();
+        let cell = first.and_then(|&id| isobmff::item_extent(&self.bytes, id));
+        cell.is_some_and(|(w, h)| u64::from(w) * u64::from(h) > LARGE_CELL)
+            && u64::from(grid.width) * u64::from(grid.height) <= super::AVIF_GRID_THRESHOLD_PX
+            && isobmff::primary_alpha(&self.bytes) == Some(PrimaryAlpha::None)
     }
 
     fn open_grid(&mut self, grid: GridInfo) -> Result<()> {
@@ -125,6 +140,9 @@ impl AvifRegion {
         let (w, h) = (grid.width, grid.height);
         if w == 0 || h == 0 || grid.tiles.is_empty() {
             return bad("avif grid: bad canvas size");
+        }
+        if u64::from(w) * u64::from(h) > super::MAX_DECODE_PIXELS {
+            return Err(DarkError::TooLarge);
         }
         let alpha = match isobmff::primary_alpha(&self.bytes) {
             None => return bad("avif: alpha references unreadable"),
@@ -176,31 +194,33 @@ impl AvifRegion {
         };
         let mut writer = PyramidWriter::create(cache_dir, w, h)?;
         let to_srgb = &self.to_srgb;
-        let (dw, dh) = avif_dav1d::decode_item_rows(
-            &self.bytes,
-            primary,
-            decoder_threads(),
-            &mut |y0, band| {
-                let mut band = band.to_vec();
-                if let Some(a) = &alpha {
-                    let pixels = band.len() / 4;
-                    let start = y0
-                        .checked_mul(w as usize)
-                        .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
-                    let end = start
-                        .checked_add(pixels)
-                        .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
-                    let slice = a
-                        .get(start..end)
-                        .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
-                    merge_alpha(&mut band, slice);
-                }
-                if let Some(c) = to_srgb {
-                    c.apply(&mut band);
-                }
-                writer.rows(&band)
-            },
-        )?;
+        let mut sink = |y0: usize, band: &[u8]| {
+            let mut band = band.to_vec();
+            if let Some(a) = &alpha {
+                let pixels = band.len() / 4;
+                let start = y0
+                    .checked_mul(w as usize)
+                    .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
+                let end = start
+                    .checked_add(pixels)
+                    .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
+                let slice = a
+                    .get(start..end)
+                    .ok_or(DarkError::Malformed("avif: decoded size differs from ispe"))?;
+                merge_alpha(&mut band, slice);
+            }
+            if let Some(c) = to_srgb {
+                c.apply(&mut band);
+            }
+            writer.rows(&band)
+        };
+        let (dw, dh) = if isobmff::read_grid(&self.bytes, primary).is_some() {
+            let (dw, dh, rgba) = avif_dav1d::decode_item(&self.bytes, primary, 0)?;
+            sink(0, &rgba)?;
+            (dw, dh)
+        } else {
+            avif_dav1d::decode_item_rows(&self.bytes, primary, decoder_threads(), &mut sink)?
+        };
         if (dw, dh) != (w, h) {
             return Err(DarkError::Malformed("avif: decoded size differs from ispe"));
         }
@@ -653,14 +673,21 @@ impl Pyramid {
     }
 }
 
-/// Writes level 0 row by row, then halves it down to the floor.
+/// Writes level 0 row by row and each smaller level as the rows above it
+/// arrive (two rows of a level make one of the next), so no level is read
+/// back to build the next (R1). Deleted unless finished.
 struct PyramidWriter {
-    dir: PathBuf,
-    stem: String,
+    levels: Vec<LevelOut>,
+    written: u64,
+}
+
+/// A level being written: its file and the row waiting for its pair.
+struct LevelOut {
+    path: PathBuf,
+    out: BufWriter<File>,
     w: u32,
     h: u32,
-    first: Option<(PathBuf, BufWriter<File>)>,
-    written: u64,
+    pending: Option<Vec<u8>>,
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -672,119 +699,138 @@ impl PyramidWriter {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
-        let path = dir.join(format!("{stem}-0"));
-        let file = create(&path)?;
-        Ok(PyramidWriter {
-            dir: dir.to_path_buf(),
-            stem,
-            w,
-            h,
-            first: Some((path, BufWriter::with_capacity(1 << 20, file))),
+        // Halves down to the first level at or below the floor.
+        let mut dims = vec![(w, h)];
+        while let Some(&(lw, lh)) = dims.last() {
+            if lw.max(lh) <= PYRAMID_FLOOR || lw <= 1 || lh <= 1 {
+                break;
+            }
+            dims.push((lw.div_ceil(2), lh.div_ceil(2)));
+        }
+        let mut writer = PyramidWriter {
+            levels: Vec::with_capacity(dims.len()),
             written: 0,
-        })
+        };
+        for (k, (w, h)) in dims.into_iter().enumerate() {
+            let path = dir.join(format!("{stem}-{k}"));
+            let file = create(&path)?; // on failure, drop deletes the others
+            writer.levels.push(LevelOut {
+                path,
+                out: BufWriter::with_capacity(1 << 20, file),
+                w,
+                h,
+                pending: None,
+            });
+        }
+        Ok(writer)
     }
 
     fn rows(&mut self, band: &[u8]) -> Result<()> {
-        let (_, out) = self
-            .first
-            .as_mut()
-            .ok_or(DarkError::Malformed("region: closed"))?;
-        out.write_all(band)
+        let row = self.levels[0].w as usize * 4;
+        if !band.len().is_multiple_of(row) {
+            return Err(DarkError::Malformed("region: short decode"));
+        }
+        self.levels[0]
+            .out
+            .write_all(band)
             .map_err(|_| DarkError::Malformed("region: cache write"))?;
         self.written += band.len() as u64;
+        for r in band.chunks_exact(row) {
+            self.push(1, r)?;
+        }
         Ok(())
     }
 
-    fn finish(mut self) -> Result<Pyramid> {
-        let io = |_| DarkError::Malformed("region: cache write");
-        let (path, out) = self
-            .first
-            .take()
-            .ok_or(DarkError::Malformed("region: closed"))?;
-        let file = out
-            .into_inner()
+    /// A row of level `k - 1`, for level `k`.
+    fn push(&mut self, k: usize, row: &[u8]) -> Result<()> {
+        let Some(level) = self.levels.get_mut(k) else {
+            return Ok(());
+        };
+        match level.pending.take() {
+            None => {
+                level.pending = Some(row.to_vec());
+                Ok(())
+            }
+            Some(upper) => {
+                let next = halve(&upper, Some(row), level.w as usize);
+                self.emit(k, next)
+            }
+        }
+    }
+
+    fn emit(&mut self, k: usize, row: Vec<u8>) -> Result<()> {
+        self.levels[k]
+            .out
+            .write_all(&row)
             .map_err(|_| DarkError::Malformed("region: cache write"))?;
-        let mut pyramid = Pyramid::default();
-        pyramid.levels.push(Level {
-            path,
-            file,
-            w: self.w,
-            h: self.h,
-        });
-        if self.written != self.w as u64 * self.h as u64 * 4 {
+        self.push(k + 1, &row)
+    }
+
+    fn finish(mut self) -> Result<Pyramid> {
+        if self.written != self.levels[0].w as u64 * self.levels[0].h as u64 * 4 {
             return Err(DarkError::Malformed("region: short decode"));
         }
-        while {
-            let l = pyramid.levels.last().expect("level 0");
-            l.w.max(l.h) > PYRAMID_FLOOR && l.w > 1 && l.h > 1
-        } {
-            let k = pyramid.levels.len();
-            let prev = &pyramid.levels[k - 1];
-            let (pw, ph) = (prev.w as usize, prev.h as usize);
-            let (nw, nh) = (pw.div_ceil(2), ph.div_ceil(2));
-            let path = self.dir.join(format!("{}-{k}", self.stem));
-            let build_level = || -> Result<Level> {
-                let file = create(&path)?;
-                let mut out = BufWriter::with_capacity(1 << 20, file);
-                let mut pair = vec![0u8; pw * 2 * 4];
-                let mut next = vec![0u8; nw * 4];
-                for y in 0..nh {
-                    let rows = if 2 * y + 1 < ph { 2 } else { 1 };
-                    read_at(
-                        &prev.file,
-                        &mut pair[..pw * rows * 4],
-                        (2 * y * pw * 4) as u64,
-                    )?;
-                    for x in 0..nw {
-                        let cols = if 2 * x + 1 < pw { 2 } else { 1 };
-                        // Alpha-weighted, as the tile accumulator (IMG-44).
-                        let mut sum = [0u32; 4];
-                        for dy in 0..rows {
-                            for dx in 0..cols {
-                                let at = (dy * pw + 2 * x + dx) * 4;
-                                let a = pair[at + 3] as u32;
-                                for c in 0..3 {
-                                    sum[c] += pair[at + c] as u32 * a;
-                                }
-                                sum[3] += a;
-                            }
-                        }
-                        let n = (rows * cols) as u32;
-                        for c in 0..3 {
-                            next[x * 4 + c] =
-                                (sum[c] + sum[3] / 2).checked_div(sum[3]).unwrap_or(0) as u8;
-                        }
-                        next[x * 4 + 3] = ((sum[3] + n / 2) / n) as u8;
-                    }
-                    out.write_all(&next).map_err(io)?;
-                }
-                let file = out
-                    .into_inner()
-                    .map_err(|_| DarkError::Malformed("region: cache write"))?;
-                Ok(Level {
-                    path: path.clone(),
-                    file,
-                    w: nw as u32,
-                    h: nh as u32,
-                })
-            };
-            match build_level() {
-                Ok(level) => pyramid.levels.push(level),
-                Err(e) => {
-                    let _ = fs::remove_file(&path);
-                    return Err(e);
-                }
+        // An odd height leaves a last row alone: halved by itself, top down.
+        for k in 1..self.levels.len() {
+            if let Some(last) = self.levels[k].pending.take() {
+                let next = halve(&last, None, self.levels[k].w as usize);
+                self.emit(k, next)?;
             }
+        }
+        let mut pyramid = Pyramid::default();
+        // Each file is the pyramid's to delete once in it, the writer's (drop)
+        // until then: a failed last flush leaves none on disk.
+        while !self.levels.is_empty() {
+            let LevelOut {
+                path, out, w, h, ..
+            } = self.levels.remove(0);
+            let file = match out.into_inner() {
+                Ok(file) => file,
+                Err(_) => {
+                    let _ = fs::remove_file(&path);
+                    return Err(DarkError::Malformed("region: cache write"));
+                }
+            };
+            pyramid.levels.push(Level { path, file, w, h });
         }
         Ok(pyramid)
     }
 }
 
+/// One row of the next level from two rows (or a last one) of this one:
+/// each pixel the alpha-weighted mean of its 2×2 block, as the tile
+/// accumulator (IMG-44); `nw` pixels, the last column alone when odd.
+fn halve(upper: &[u8], lower: Option<&[u8]>, nw: usize) -> Vec<u8> {
+    let pw = upper.len() / 4;
+    let mut next = vec![0u8; nw * 4];
+    for x in 0..nw {
+        let cols = if 2 * x + 1 < pw { 2 } else { 1 };
+        let mut sum = [0u32; 4];
+        let mut n = 0u32;
+        for row in std::iter::once(upper).chain(lower) {
+            for dx in 0..cols {
+                let at = (2 * x + dx) * 4;
+                let a = row[at + 3] as u32;
+                for c in 0..3 {
+                    sum[c] += row[at + c] as u32 * a;
+                }
+                sum[3] += a;
+                n += 1;
+            }
+        }
+        for c in 0..3 {
+            next[x * 4 + c] = (sum[c] + sum[3] / 2).checked_div(sum[3]).unwrap_or(0) as u8;
+        }
+        next[x * 4 + 3] = ((sum[3] + n / 2) / n) as u8;
+    }
+    next
+}
+
 impl Drop for PyramidWriter {
     fn drop(&mut self) {
-        // Unfinished (a decode failed): its file goes.
-        if let Some((path, _)) = self.first.take() {
-            let _ = fs::remove_file(path);
+        // Unfinished (a decode failed): its files go.
+        for l in &self.levels {
+            let _ = fs::remove_file(&l.path);
         }
     }
 }
@@ -902,7 +948,8 @@ mod tests {
             },
             90,
             None,
-            64,
+            8,
+            (64, 64),
         )
         .unwrap();
         let whole = decode(&avif, None).unwrap();
@@ -926,5 +973,185 @@ mod tests {
                 assert!(got.abs_diff((sum + 8) / 16) <= 1, "({ox},{oy}) channel {c}");
             }
         }
+    }
+
+    /// IMG-94: cells too large for the cache are decoded once, on open, and
+    /// the parts are those of the whole image, across the cells' edge too.
+    #[test]
+    fn a_grid_of_few_large_cells_is_decoded_once() {
+        let (w, h) = (4104u32, 1032u32);
+        let rgba = (0..w * h)
+            .flat_map(|i| [(i % w / 17) as u8, (i / w / 5) as u8, 90, 255])
+            .collect();
+        let img = Decoded {
+            width: w,
+            height: h,
+            rgba,
+        };
+        let target = super::super::Target::Avif {
+            quality: 80,
+            depth: Some(8),
+        };
+        let avif = super::super::encode(&img, target).unwrap();
+        let whole = decode(&avif, None).unwrap();
+        let region = AvifRegion::open(avif, &std::env::temp_dir()).unwrap();
+        assert!(matches!(region.source, Source::Whole(_)));
+        let part = region.tiles([2000, 500, 2100, 520], &[], 1).unwrap();
+        for y in 0..20 {
+            let from = ((500 + y) * w as usize + 2000) * 4;
+            let at = y * 400;
+            assert!(part[0].rgba[at..at + 400] == whole.rgba[from..from + 400]);
+        }
+    }
+
+    // ── R2 (docs/perf-audit-handoff.md): level files on a failed flush ──────
+
+    fn cache_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("darklib-r2-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn files(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_failed_last_flush_leaves_no_level_file() {
+        let dir = cache_dir("flush");
+        fs::write(dir.join("other-reader"), b"kept").unwrap();
+        let mut writer = PyramidWriter::create(&dir, 4, 4).unwrap();
+        // The level file reopened read-only: the bytes still in the buffer
+        // cannot be flushed.
+        let read_only = fs::File::open(&writer.levels[0].path).unwrap();
+        writer.levels[0].out = BufWriter::with_capacity(1 << 20, read_only);
+        writer.rows(&[0u8; 4 * 4 * 4]).unwrap(); // buffered, not yet written
+        assert!(writer.finish().is_err());
+        assert_eq!(files(&dir), ["other-reader"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unfinished_writer_leaves_no_level_file() {
+        let dir = cache_dir("drop");
+        let mut writer = PyramidWriter::create(&dir, 4, 4).unwrap();
+        writer.rows(&[0u8; 16]).unwrap();
+        drop(writer); // a decode that failed part way
+        assert!(files(&dir).is_empty());
+        // Too few rows: refused, nothing left.
+        let mut writer = PyramidWriter::create(&dir, 4, 4).unwrap();
+        writer.rows(&[0u8; 16]).unwrap();
+        assert!(writer.finish().is_err());
+        assert!(files(&dir).is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // ── R1: levels built from the rows as they come ─────────────────────────
+
+    /// The level below `prev` (`pw`×`ph`), halved the way the writer once did
+    /// it from the finished level on disk.
+    fn reference_level(prev: &[u8], pw: usize, ph: usize) -> Vec<u8> {
+        let (nw, nh) = (pw.div_ceil(2), ph.div_ceil(2));
+        let mut out = vec![0u8; nw * nh * 4];
+        for y in 0..nh {
+            let rows = if 2 * y + 1 < ph { 2 } else { 1 };
+            for x in 0..nw {
+                let cols = if 2 * x + 1 < pw { 2 } else { 1 };
+                let mut sum = [0u32; 4];
+                for dy in 0..rows {
+                    for dx in 0..cols {
+                        let at = ((2 * y + dy) * pw + 2 * x + dx) * 4;
+                        let a = prev[at + 3] as u32;
+                        for c in 0..3 {
+                            sum[c] += prev[at + c] as u32 * a;
+                        }
+                        sum[3] += a;
+                    }
+                }
+                let n = (rows * cols) as u32;
+                let o = (y * nw + x) * 4;
+                for c in 0..3 {
+                    out[o + c] = (sum[c] + sum[3] / 2).checked_div(sum[3]).unwrap_or(0) as u8;
+                }
+                out[o + 3] = ((sum[3] + n / 2) / n) as u8;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn streamed_levels_match_halving_the_finished_level() {
+        let dir = cache_dir("stream");
+        // Odd edges at every level, transparent and opaque pixels.
+        let (w, h) = (PYRAMID_FLOOR * 4 + 3, PYRAMID_FLOOR * 2 + 5);
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let mut seed = 0x9e37_79b9u32;
+        for (i, b) in px.iter_mut().enumerate() {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            *b = if i % 4 == 3 && (i / 4) % 7 == 0 {
+                0
+            } else {
+                seed as u8
+            };
+        }
+        let mut writer = PyramidWriter::create(&dir, w, h).unwrap();
+        // Bands of uneven heights, as a decoder hands them.
+        let row = (w * 4) as usize;
+        let mut at = 0;
+        for (i, rows) in [1usize, 7, 64, 3].iter().cycle().enumerate() {
+            if at == px.len() || i > 10_000 {
+                break;
+            }
+            let end = (at + rows * row).min(px.len());
+            writer.rows(&px[at..end]).unwrap();
+            at = end;
+        }
+        let pyramid = writer.finish().unwrap();
+        let (mut lw, mut lh, mut expected) = (w as usize, h as usize, px);
+        for (k, level) in pyramid.levels.iter().enumerate() {
+            assert_eq!((level.w as usize, level.h as usize), (lw, lh), "level {k}");
+            assert_eq!(fs::read(&level.path).unwrap(), expected, "level {k}");
+            expected = reference_level(&expected, lw, lh);
+            (lw, lh) = (lw.div_ceil(2), lh.div_ceil(2));
+        }
+        // Down to the first level at or below the floor, as before.
+        let last = pyramid.levels.last().unwrap();
+        assert!(last.w.max(last.h) <= PYRAMID_FLOOR);
+        assert_eq!(pyramid.levels.len(), 4);
+        drop(pyramid);
+        assert!(files(&dir).is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_band_of_part_rows_is_refused() {
+        let dir = cache_dir("part");
+        let mut writer = PyramidWriter::create(&dir, 4, 4).unwrap();
+        assert!(writer.rows(&[0u8; 10]).is_err());
+        drop(writer);
+        assert!(files(&dir).is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn level_files_last_as_long_as_the_pyramid() {
+        let dir = cache_dir("ok");
+        let (w, h) = (PYRAMID_FLOOR * 2 + 1, 3);
+        let mut writer = PyramidWriter::create(&dir, w, h).unwrap();
+        writer.rows(&vec![9u8; (w * h * 4) as usize]).unwrap();
+        let pyramid = writer.finish().unwrap();
+        assert!(pyramid.levels.len() > 1);
+        assert_eq!(files(&dir).len(), pyramid.levels.len());
+        drop(pyramid);
+        assert!(files(&dir).is_empty());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

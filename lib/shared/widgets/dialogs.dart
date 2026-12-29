@@ -31,6 +31,25 @@ Future<bool> showHaynConfirm({
   return result ?? false;
 }
 
+/// A message with one button that closes it.
+Future<void> showHaynNotice({
+  required BuildContext context,
+  required String title,
+  required String message,
+  required String closeLabel,
+  IconData? icon,
+}) => showDialog<void>(
+  context: context,
+  barrierColor: context.hc.scrim,
+  builder: (ctx) => _HaynConfirmDialog(
+    title: title,
+    message: message,
+    confirmLabel: closeLabel,
+    icon: icon,
+    destructive: false,
+  ),
+);
+
 Future<bool> showHaynDestructiveConfirm({
   required BuildContext context,
   required String title,
@@ -59,15 +78,17 @@ class _HaynConfirmDialog extends StatelessWidget {
     required this.title,
     required this.message,
     required this.confirmLabel,
-    required this.cancelLabel,
     required this.destructive,
+    this.cancelLabel,
     this.icon,
   });
 
   final String title;
   final String message;
   final String confirmLabel;
-  final String cancelLabel;
+
+  /// Without it, the dialog has its one button (a notice).
+  final String? cancelLabel;
   final bool destructive;
   final IconData? icon;
 
@@ -115,30 +136,34 @@ class _HaynConfirmDialog extends StatelessWidget {
               textAlign: TextAlign.center,
               style: theme.textTheme.headlineLarge,
             ),
-            const SizedBox(height: AppSpacing.s2),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: hc.text2,
-                height: 1.5,
+            if (message.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.s2),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: hc.text2,
+                  height: 1.5,
+                ),
               ),
-            ),
+            ],
             const SizedBox(height: AppSpacing.lg),
             Row(
               children: [
-                Expanded(
-                  child: TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 48),
-                      foregroundColor: theme.colorScheme.onSurface,
-                      backgroundColor: hc.surfaceSunken,
+                if (cancelLabel case final cancel?) ...[
+                  Expanded(
+                    child: TextButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                        foregroundColor: theme.colorScheme.onSurface,
+                        backgroundColor: hc.surfaceSunken,
+                      ),
+                      child: Text(cancel),
                     ),
-                    child: Text(cancelLabel),
                   ),
-                ),
-                const SizedBox(width: AppSpacing.s2),
+                  const SizedBox(width: AppSpacing.s2),
+                ],
                 Expanded(
                   child: FilledButton(
                     onPressed: () {

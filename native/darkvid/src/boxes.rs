@@ -9,6 +9,15 @@ use crate::error::{Error, Result};
 /// Boxes whose payload is a plain list of child boxes.
 const CONTAINERS: [&[u8; 4]; 6] = [b"moov", b"trak", b"edts", b"mdia", b"minf", b"stbl"];
 
+/// A real file nests them at most moov > trak > mdia > minf > stbl; deeper
+/// is a crafted header that would otherwise recurse until the stack ends.
+const MAX_DEPTH: usize = 8;
+
+/// Boxes in one parse. A phone video's header has some hundreds; each costs
+/// a node on top of its bytes, so tiny boxes could cost several times the
+/// header.
+const MAX_NODES: usize = 1 << 20;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Node {
     pub typ: [u8; 4],
@@ -59,6 +68,11 @@ impl Node {
 
     /// Parses a sequence of boxes filling `b`.
     pub fn parse_all(b: &[u8]) -> Result<Vec<Node>> {
+        Node::parse_seq(b, 0, &mut MAX_NODES.clone())
+    }
+
+    /// [`Node::parse_all`] at `depth`, spending boxes from `nodes`.
+    fn parse_seq(b: &[u8], depth: usize, nodes: &mut usize) -> Result<Vec<Node>> {
         let mut out = Vec::new();
         let mut pos = 0;
         while pos < b.len() {
@@ -72,15 +86,22 @@ impl Node {
             }
             let (typ, hl, total) = header(b, pos)?;
             let payload = &b[pos + hl..pos + total];
-            out.push(Node::parse_one(&typ, payload)?);
+            *nodes = nodes.checked_sub(1).ok_or(Error::TooLarge)?;
+            out.push(Node::parse_one(&typ, payload, depth, nodes)?);
             pos += total;
         }
         Ok(out)
     }
 
-    fn parse_one(typ: &[u8; 4], payload: &[u8]) -> Result<Node> {
+    fn parse_one(typ: &[u8; 4], payload: &[u8], depth: usize, nodes: &mut usize) -> Result<Node> {
         if CONTAINERS.contains(&typ) {
-            Ok(Node::container(typ, Node::parse_all(payload)?))
+            if depth >= MAX_DEPTH {
+                return Err(Error::Malformed("mp4 boxes nested too deep"));
+            }
+            Ok(Node::container(
+                typ,
+                Node::parse_seq(payload, depth + 1, nodes)?,
+            ))
         } else {
             Ok(Node::data(typ, payload.to_vec()))
         }
@@ -89,7 +110,7 @@ impl Node {
     /// Parses one whole box (header included).
     pub fn parse_box(b: &[u8]) -> Result<Node> {
         let (typ, hl, total) = header(b, 0)?;
-        Node::parse_one(&typ, &b[hl..total])
+        Node::parse_one(&typ, &b[hl..total], 0, &mut (MAX_NODES - 1))
     }
 
     pub fn payload(&self) -> Option<&[u8]> {
@@ -224,5 +245,57 @@ mod tests {
         let mut b = Node::data(b"free", vec![0; 4]).to_bytes();
         b.truncate(10);
         assert!(Node::parse_box(&b).is_err());
+    }
+
+    // ── V1 (docs/perf-audit-handoff.md): depth and box count ────────────────
+
+    /// `levels` containers, one inside the next, around one leaf.
+    fn nested(levels: usize) -> Node {
+        let mut node = Node::data(b"free", vec![]);
+        for i in 0..levels {
+            node = Node::container(CONTAINERS[i % CONTAINERS.len()], vec![node]);
+        }
+        node
+    }
+
+    #[test]
+    fn container_depth_is_bounded() {
+        let at_limit = nested(MAX_DEPTH);
+        assert_eq!(Node::parse_box(&at_limit.to_bytes()).unwrap(), at_limit);
+        assert_eq!(
+            Node::parse_box(&nested(MAX_DEPTH + 1).to_bytes()),
+            Err(Error::Malformed("mp4 boxes nested too deep"))
+        );
+        // Thousands of levels: refused, not a stack overflow.
+        let deep: Vec<u8> = (0..20_000u32)
+            .flat_map(|i| ((20_000 - i) * 8).to_be_bytes().into_iter().chain(*b"trak"))
+            .collect();
+        assert!(Node::parse_box(&deep).is_err());
+    }
+
+    #[test]
+    fn box_count_is_bounded() {
+        let leaves = |n: usize| -> Vec<u8> { [0, 0, 0, 8, b'f', b'r', b'e', b'e'].repeat(n) };
+        assert_eq!(
+            Node::parse_all(&leaves(MAX_NODES)).unwrap().len(),
+            MAX_NODES
+        );
+        assert_eq!(
+            Node::parse_all(&leaves(MAX_NODES + 1)),
+            Err(Error::TooLarge)
+        );
+        // Inside a container too: the box itself counts.
+        let mut moov = ((MAX_NODES * 8 + 8) as u32).to_be_bytes().to_vec();
+        moov.extend_from_slice(b"moov");
+        moov.extend_from_slice(&leaves(MAX_NODES));
+        assert_eq!(Node::parse_box(&moov), Err(Error::TooLarge));
+    }
+
+    #[test]
+    fn a_cut_header_is_refused() {
+        let bytes = nested(5).to_bytes();
+        for cut in [9, bytes.len() / 2, bytes.len() - 1] {
+            assert!(Node::parse_box(&bytes[..cut]).is_err(), "cut at {cut}");
+        }
     }
 }

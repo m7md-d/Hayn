@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 // Writes the HEIC and PNG copies of the 12 MP performance photo with Apple's
 // encoders, so every source format holds the same pixels. WebP and AVIF
 // sources are produced on the phone by the conversion test itself.
-// Usage: swift test_native/make_perf_fixtures.swift build/perf-fixtures
+// Usage: swift test_native/make_perf_fixtures.swift test-data/perf-fixtures
 guard CommandLine.arguments.count == 2 else { fatalError("Pass the fixtures directory") }
 let dir = URL(fileURLWithPath: CommandLine.arguments[1])
 let src = CGImageSourceCreateWithURL(dir.appendingPathComponent("photo-12mp.jpg") as CFURL, nil)!

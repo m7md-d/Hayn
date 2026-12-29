@@ -17,7 +17,7 @@ import 'package:hayn/src/rust/api/video.dart' as rust;
 // result read back by DarkVid and the platform reader. Covers SDR HEVC and
 // H.264 with scaling, and an HLG 10-bit 60 fps portrait clip kept HDR (HEVC)
 // or turned SDR (H.264) at 30 fps. Runners: tool/test_android_device.sh
-// (HAYN_EXTRA_FIXTURES=build/video-research) and tool/test_ios_device.sh.
+// (HAYN_EXTRA_FIXTURES=test-data/video-research) and tool/test_ios_device.sh.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   const probe = MethodChannel('hayn/metadata');

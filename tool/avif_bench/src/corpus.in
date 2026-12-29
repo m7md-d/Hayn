@@ -1,0 +1,12 @@
+[
+("photo_1mp", 0x7544e3122c40c06e), // 1280x960
+("alpha_1mp", 0xc87d5f617ed66e97), // 1280x960
+("photo_3mp", 0x3f6e971e2e9cdd5f), // 2048x1536
+("noisy_3mp", 0xdf1ed567b5f6352b), // 2048x1536
+("photo_12mp", 0xf14059c82c82538c), // 4032x3024
+("grid_24mp", 0x6de4cdf6f605d253), // 5712x4284
+("screen_photos", 0xaf27abb77c096432), // 804x1748
+("paris_tiny", 0x7a825f8cb2e0c3ab), // 403x302
+("seine_tiny", 0xf31bfe3672161235), // 400x300
+("screen_text", 0x7bf0f7241555ecc5), // 804x1748
+]

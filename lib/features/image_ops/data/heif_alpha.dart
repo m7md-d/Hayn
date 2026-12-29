@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -46,6 +47,21 @@ abstract final class HeifAlpha {
         decoded;
   }
 
+  /// Whether [source] is a HEIF whose alpha plane is 255 everywhere, as
+  /// Hayn's Android HEIC of a PNG with an unused alpha channel is (AUD-59).
+  /// False when it is not, or when the plane cannot be read.
+  static Future<bool> isOpaque(Uint8List source) async {
+    if (ImageProbe.sniff(source) != SniffedFormat.heic) return false;
+    final stream = await DarkLibCore.heifAlphaStream(source);
+    if (stream == null) return false;
+    final grey = await decodeGrey(stream);
+    return grey != null && await _all255(grey);
+  }
+
+  // Its own function: the isolate gets the plane and nothing else.
+  static Future<bool> _all255(Uint8List grey) =>
+      Isolate.run(() => grey.every((v) => v == 255));
+
   /// Decodes the stream to `frames × width × height` bytes of 8-bit grey.
   /// Tests replace it; on a phone it is FFmpeg.
   @visibleForTesting
@@ -55,7 +71,12 @@ abstract final class HeifAlpha {
   static int _nextTempId = 0;
 
   static Future<Uint8List?> _ffmpegGrey(AlphaStream stream) async {
-    final dir = await getTemporaryDirectory();
+    final Directory dir;
+    try {
+      dir = await getTemporaryDirectory();
+    } catch (_) {
+      return null; // no plugin: the caller records the failed decode
+    }
     final stamp = '${DateTime.now().microsecondsSinceEpoch}-${++_nextTempId}';
     final input = File('${dir.path}/hayn-alpha-$stamp.hevc');
     final output = File('${dir.path}/hayn-alpha-$stamp.gray');

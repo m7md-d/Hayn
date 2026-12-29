@@ -16,6 +16,23 @@ const EXTENDED: &[u8] = include_bytes!("fixtures/meta_extended_xmp.jpg");
 const ZXMP: &[u8] = include_bytes!("fixtures/meta_zxmp.png");
 const HEIC: &[u8] = include_bytes!("fixtures/libheif_p3_icc.heic");
 
+/// Hayn IMG-78: EXIF's size tags name the output, as readers show it: an
+/// iPhone's 201x151 HEIC is coded 202x152 and cropped by its `clap`.
+#[test]
+fn exif_names_the_size_of_the_output() {
+    let camera = metadata::extract(include_bytes!("fixtures/apple_gainmap_new.jpg"));
+    let small = codec::transcode(RICH, Target::Png, None, false)
+        .unwrap()
+        .bytes;
+    let odd: &[u8] = include_bytes!("fixtures/iphone_odd_clap.heic");
+    for (target, w, h) in [(odd, 201, 151), (&small, 48, 64)] {
+        let out = metadata::inject(target, &camera);
+        let exif = metadata::extract(&out).exif.unwrap();
+        assert_eq!(metadata::exif::with_size(&exif, w, h), exif, "{w}x{h}");
+        assert_ne!(metadata::exif::with_size(&exif, w + 1, h + 1), exif);
+    }
+}
+
 #[test]
 fn descriptive_metadata_leaves_the_target_colour_profile() {
     let mut source_meta = metadata::extract(RICH);

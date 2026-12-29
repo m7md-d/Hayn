@@ -74,25 +74,6 @@ abstract final class VideoSource {
       (await _channel.invokeMethod<bool>('canSaveEdit', {'id': asset.id}) ??
           false);
 
-  static Future<Uint8List?> previewFrame(
-    AssetEntity asset, {
-    required String path,
-    required int width,
-    required int height,
-  }) {
-    if (Platform.isIOS) {
-      return _channel.invokeMethod<Uint8List>('editorFrame', {'path': path});
-    }
-    final maxSide = width > height ? width : height;
-    final scale = maxSide > 1080 ? 1080 / maxSide : 1.0;
-    return asset.thumbnailDataWithSize(
-      ThumbnailSize(
-        (width * scale).round().clamp(1, 1080),
-        (height * scale).round().clamp(1, 1080),
-      ),
-    );
-  }
-
   static Future<int?> revision(AssetEntity asset) async => Platform.isIOS
       ? _channel.invokeMethod<int>('revision', {'id': asset.id})
       : asset.modifiedDateTime.millisecondsSinceEpoch;

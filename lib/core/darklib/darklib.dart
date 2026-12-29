@@ -1,4 +1,6 @@
-import 'dart:typed_data';
+import 'dart:io' show Platform;
+
+import 'package:flutter/services.dart';
 
 import '../diagnostics/media_diagnostics.dart';
 import '../../src/rust/api/codec.dart' as rust_codec;
@@ -51,7 +53,13 @@ abstract final class DarkLibCore {
 
   static Future<bool> _init() async {
     try {
+      final hardware = Platform.isAndroid ? _av1InHardware() : null;
       if (!DarkLib.instance.initialized) await DarkLib.init();
+      // Google's software decoders take no picture with a longer side, and a
+      // phone with no other showed our AVIFs in no other app (IMG-95).
+      if (hardware != null && !await hardware) {
+        rust_codec.limitAvifSide(side: 2048);
+      }
       return true;
     } catch (_) {
       MediaDiagnostics.record(
@@ -60,6 +68,21 @@ abstract final class DarkLibCore {
         MediaDiagnosticCode.exception,
       );
       return false;
+    }
+  }
+
+  /// Whether Android reads AV1 in hardware; true where unknown, as before.
+  static Future<bool> _av1InHardware() async {
+    try {
+      const channel = MethodChannel('hayn/metadata');
+      return await channel.invokeMethod<bool>('av1InHardware') ?? true;
+    } catch (_) {
+      MediaDiagnostics.record(
+        MediaBackend.darklib,
+        MediaOperation.probe,
+        MediaDiagnosticCode.unavailable,
+      );
+      return true;
     }
   }
 
@@ -173,12 +196,52 @@ abstract final class DarkLibCore {
   /// the stored orientation and every metadata segment kept as they are, a
   /// gain map included. Null for a source this path does not take
   /// (`unsupportedSource`: progressive, CMYK…), past the budget, or damaged.
+  /// With [size] (upright), the picture at that size (IMG-78).
   static Future<Uint8List?> jpegReencode(
     Uint8List bytes, {
     required int quality,
+    ({int width, int height})? size,
   }) => _call(
     MediaOperation.encode,
-    () => rust_codec.jpegReencode(bytes: bytes, quality: quality),
+    () => size == null
+        ? rust_codec.jpegReencode(bytes: bytes, quality: quality)
+        : rust_codec.jpegReencodeAt(
+            bytes: bytes,
+            quality: quality,
+            width: size.width,
+            height: size.height,
+          ),
+    isEmpty: (b) => b.isEmpty,
+  );
+
+  /// The image upright at [width]×[height], a PNG with its metadata and
+  /// profile (IMG-78). A JPEG is read by rows; null for what must be decoded
+  /// whole until [whole] says there is memory for it, and for what DarkLib
+  /// cannot decode.
+  static Future<Uint8List?> resizeToPng(
+    Uint8List bytes, {
+    required int width,
+    required int height,
+    required bool whole,
+  }) => _call(
+    MediaOperation.bake,
+    () => rust_codec.resizeToPng(
+      bytes: bytes,
+      width: width,
+      height: height,
+      whole: whole,
+    ),
+    isEmpty: (b) => b.isEmpty,
+  );
+
+  /// The opaque PNG file at [path] as JPEG, read a few rows at a time
+  /// (IMG-75), with the encoder settings of [jpegReencode].
+  static Future<Uint8List?> jpegFromPngFile(
+    String path, {
+    required int quality,
+  }) => _call(
+    MediaOperation.encode,
+    () => rust_codec.jpegFromPngFile(path: path, quality: quality),
     isEmpty: (b) => b.isEmpty,
   );
 

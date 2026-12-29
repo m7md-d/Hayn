@@ -6,6 +6,7 @@ import 'package:photo_manager/photo_manager.dart';
 
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
+import '../../audio/data/music_removal_task.dart';
 import '../../image_ops/data/gallery_saver.dart';
 import 'ffmpeg_runner.dart';
 
@@ -46,7 +47,6 @@ class RemoveAudioTask extends MediaTask {
   bool _cancelled = false;
   String? _outPath;
 
-
   @override
   bool get canRetry => true;
 
@@ -65,12 +65,16 @@ class RemoveAudioTask extends MediaTask {
       throw StateError('Video input or output unavailable');
     }
 
-    // Output beside the app's temp dir; ".mp4" keeps the MP4/MOV container the
-    // copied H.264/HEVC stream already lives in.
+    // Output beside the app's temp dir. An MKV stays an MKV, as when its music
+    // is removed (VID-56): MP4 takes none of its subtitles.
+    final ext = MusicRemovalTask.muxedExtension(
+      input.path,
+      forCompression: !saveToGallery,
+    );
     final dir = await getTemporaryDirectory();
     final out = p.join(
       dir.path,
-      'noaudio_${DateTime.now().microsecondsSinceEpoch}.mp4',
+      'noaudio_${DateTime.now().microsecondsSinceEpoch}$ext',
     );
     _outPath = out;
 
@@ -88,13 +92,16 @@ class RemoveAudioTask extends MediaTask {
       input.path,
       '-map',
       '0:v',
-      '-map',
-      '0:s?',
+      // Compression reads an MP4 and keeps no subtitles.
+      if (saveToGallery) ...['-map', '0:s?'],
+      if (ext == '.mkv') ...['-map', '0:t?'], // their fonts
       '-c',
       'copy',
       '-an',
       '-movflags',
       '+faststart',
+      ...FfmpegRunner.videoBoxes,
+      ...FfmpegRunner.takenAt(entity.createDateTime),
       out,
     ]);
     if (_cancelled) {
@@ -122,11 +129,15 @@ class RemoveAudioTask extends MediaTask {
       return;
     }
     yield const TaskProgress(progress: 0.9, phase: 'save');
+    final at = await entity.latlngAsync();
+    if (_cancelled) return;
     final saved = await GallerySaver.saveVideo(
       file,
       filename:
-          '${p.basenameWithoutExtension(await _sourceName(entity))}_muted.mp4',
-      creationDate: DateTime.now(),
+          '${p.basenameWithoutExtension(await _sourceName(entity))}_muted$ext',
+      creationDate: entity.createDateTime,
+      latitude: at?.latitude,
+      longitude: at?.longitude,
     );
     if (saved != null) outputAssetIds.add(saved.id);
     if (_cancelled) return;

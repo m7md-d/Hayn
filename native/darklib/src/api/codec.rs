@@ -23,6 +23,11 @@ pub enum CodecFormat {
 /// user's choice for AVIF; anything else keeps the default, 10.
 fn target_of(format: CodecFormat, quality: u32, bit_depth: u32) -> codec::Target {
     let q = quality.clamp(1, 100) as u8;
+    let depth = match bit_depth {
+        8 => Some(8),
+        10 => Some(10),
+        _ => None,
+    };
     match format {
         CodecFormat::Jpeg => codec::Target::Jpeg(q),
         CodecFormat::Png => codec::Target::Png,
@@ -34,15 +39,15 @@ fn target_of(format: CodecFormat, quality: u32, bit_depth: u32) -> codec::Target
             quality: 100,
             lossless: true,
         },
-        CodecFormat::Avif => codec::Target::Avif {
-            quality: q,
-            depth: match bit_depth {
-                8 => Some(8),
-                10 => Some(10),
-                _ => None,
-            },
-        },
+        CodecFormat::Avif => codec::Target::Avif { quality: q, depth },
     }
+}
+
+/// The longest side of one picture in the AVIFs written from now on: 4096
+/// until told otherwise. An opaque image with a longer one goes in cells.
+#[flutter_rust_bridge::frb(sync)]
+pub fn limit_avif_side(side: u32) {
+    codec::limit_avif_side(side);
 }
 
 /// Opaque, upright PNG of `bytes` over white, for a JPEG of a transparent
@@ -95,6 +100,38 @@ pub fn transcode(
 /// past the decode budget, and a plain message for damaged data.
 pub fn jpeg_reencode(bytes: Vec<u8>, quality: u32) -> Result<Vec<u8>, String> {
     codec::jpeg_stream::reencode(&bytes, quality.clamp(1, 100) as u8).map_err(|e| e.to_string())
+}
+
+/// [`jpeg_reencode`] at the upright size `width`×`height`, its gain map with
+/// it. Throws `unsupported:<why>` for a grey JPEG too.
+pub fn jpeg_reencode_at(
+    bytes: Vec<u8>,
+    quality: u32,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, String> {
+    codec::jpeg_stream::reencode_at(&bytes, quality.clamp(1, 100) as u8, width, height)
+        .map_err(|e| e.to_string())
+}
+
+/// The image upright at `width`×`height` as an 8-bit PNG with its metadata and
+/// profile (Hayn IMG-78). A JPEG is read by rows; `unsupported:whole_decode`
+/// for the rest until `whole` says there is room to decode it whole. Throws
+/// `preservation_required:…` for PQ/HLG and `unsupported:profile_not_rgb`.
+pub fn resize_to_png(
+    bytes: Vec<u8>,
+    width: u32,
+    height: u32,
+    whole: bool,
+) -> Result<Vec<u8>, String> {
+    codec::shrink::resize_to_png(&bytes, width, height, whole).map_err(|e| e.to_string())
+}
+
+/// The PNG file at `path` as JPEG, read a few rows at a time, with the
+/// encoder settings of [`jpeg_reencode`]. Opaque images; no metadata.
+pub fn jpeg_from_png_file(path: String, quality: u32) -> Result<Vec<u8>, String> {
+    codec::png_file_to_jpeg(std::path::Path::new(&path), quality.min(100) as u8)
+        .map_err(|e| e.to_string())
 }
 
 /// The alpha plane of a HEIF image's primary item as an Annex-B HEVC stream,

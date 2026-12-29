@@ -1,18 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/core/capabilities/format_capabilities.dart';
+import 'package:hayn/features/image_ops/data/source_facts.dart';
 import 'package:hayn/features/image_ops/domain/image_format_policy.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 
-// Capability fixtures for each rung of the efficiency tree.
 FormatCapabilities _caps({
-  bool avif = false,
   bool heic = false,
   bool heif = false,
   bool webp = true,
 }) => FormatCapabilities(
   supportsHeic: heic,
   supportsHeif: heif,
-  supportsAvifHardware: avif,
   supportsWebp: webp,
 );
 
@@ -24,57 +22,73 @@ ResolvedImageFormat _auto(bool alpha, FormatCapabilities caps) =>
     );
 
 void main() {
-  group('ImageFormatPolicy.resolve — auto efficiency tree', () {
-    test('AVIF wins when hardware is present (alpha or not)', () {
-      final caps = _caps(avif: true, heic: true);
-      expect(_auto(false, caps).format, DefaultFormat.avif);
-      expect(_auto(true, caps).format, DefaultFormat.avif);
-    });
-
-    test('falls to HEIC when no AVIF', () {
-      final caps = _caps(avif: false, heic: true);
-      expect(_auto(false, caps).format, DefaultFormat.heic);
-      expect(_auto(true, caps).format, DefaultFormat.heic);
-    });
-
-    test('HEIF (generic) also satisfies the HEIC rung', () {
-      final caps = _caps(avif: false, heif: true);
-      expect(_auto(false, caps).format, DefaultFormat.heic);
-    });
-
-    test('falls to WebP when no AVIF/HEIC', () {
-      final caps = _caps(avif: false, heic: false, webp: true);
-      expect(_auto(false, caps).format, DefaultFormat.webp);
-      expect(_auto(true, caps).format, DefaultFormat.webp);
-    });
-
-    test('final fallback splits on alpha: PNG for alpha, JPEG otherwise', () {
-      final none = _caps(avif: false, heic: false, webp: false);
-      expect(_auto(false, none).format, DefaultFormat.jpeg);
-      expect(_auto(true, none).format, DefaultFormat.png);
-    });
-
-    test('auto NEVER routes a transparent image to JPEG (the golden rule)', () {
-      for (final caps in [
-        _caps(avif: true, heic: true),
-        _caps(heic: true),
-        _caps(webp: true),
-        _caps(avif: false, heic: false, webp: false),
-      ]) {
-        final r = _auto(true, caps);
-        expect(
-          r.format == DefaultFormat.jpeg,
-          isFalse,
-          reason: 'alpha → ${r.format} must keep alpha',
-        );
-        expect(ImageFormatPolicy.keepsAlpha(r.format), isTrue);
+  group('ImageFormatPolicy.resolve — Auto', () {
+    test('is AVIF on every phone, transparent or not', () {
+      for (final caps in [_caps(heic: true), _caps(heif: true), _caps()]) {
+        for (final alpha in [true, false]) {
+          expect(_auto(alpha, caps).format, DefaultFormat.avif);
+        }
       }
+      expect(ImageFormatPolicy.keepsAlpha(DefaultFormat.avif), isTrue);
+    });
+
+    test('is HEIC where the caller prefers it and there is one', () {
+      DefaultFormat preferred(FormatCapabilities caps) =>
+          ImageFormatPolicy.resolve(
+            choice: DefaultFormat.auto,
+            hasAlpha: false,
+            caps: caps,
+            preferHeic: true,
+          ).format;
+      expect(preferred(_caps(heic: true)), DefaultFormat.heic);
+      expect(preferred(_caps(heif: true)), DefaultFormat.heic);
+      expect(preferred(_caps()), DefaultFormat.avif);
+    });
+  });
+
+  group('SourceFacts.autoPrefersHeic', () {
+    bool prefers(
+      FormatCapabilities caps, {
+      bool gainMap = false,
+      int depth = 8,
+      bool avif = false,
+      bool keepMetadata = true,
+      int chosen = 0,
+    }) =>
+        SourceFacts(
+          alpha: false,
+          directHdr: false,
+          gainMap: gainMap,
+          bitDepth: depth,
+        ).autoPrefersHeic(
+          caps: caps,
+          sourceIsAvif: avif,
+          keepMetadata: keepMetadata,
+          bitDepth: chosen,
+        );
+    final ios = _caps(heic: true), android = _caps(heif: true);
+
+    test('an iPhone photo with HDR keeps it', () {
+      expect(prefers(ios), isFalse);
+      expect(prefers(ios, gainMap: true), isTrue);
+      // HEIC would not keep it either.
+      expect(prefers(ios, gainMap: true, keepMetadata: false), isFalse);
+      expect(prefers(android, gainMap: true), isFalse);
+      // DarkLib keeps an AVIF's own.
+      expect(prefers(ios, gainMap: true, avif: true), isFalse);
+    });
+
+    test('10 bits stay visible in Photos on iOS (IMG-23)', () {
+      expect(prefers(ios, depth: 10), isTrue);
+      expect(prefers(ios, chosen: 10), isTrue);
+      expect(prefers(ios, depth: 10, chosen: 8), isFalse);
+      expect(prefers(android, depth: 10), isFalse);
     });
   });
 
   group('ImageFormatPolicy.resolve — forced format', () {
     test('a forced format is honoured verbatim', () {
-      final caps = _caps(avif: true);
+      final caps = _caps();
       expect(
         ImageFormatPolicy.resolve(
           choice: DefaultFormat.webp,
@@ -180,13 +194,11 @@ void main() {
     const noTen = FormatCapabilities(
       supportsHeic: false,
       supportsHeif: true,
-      supportsAvifHardware: false,
       supportsWebp: true,
     );
     const ten = FormatCapabilities(
       supportsHeic: false,
       supportsHeif: true,
-      supportsAvifHardware: false,
       supportsWebp: true,
       heicTenBit: true,
     );

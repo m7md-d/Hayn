@@ -37,6 +37,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.TransformationRequest
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import com.google.common.collect.ImmutableList
@@ -188,6 +189,7 @@ object VideoCompressor {
         endUs: Long?,
         crop: List<Double>?,
         upscaleInput: List<Int>?,
+        photoModel: Boolean,
         done: (Map<String, Any?>?, String?) -> Unit,
     ) {
         require((startUs == null) == (endUs == null) && (startUs != null || fps == 0))
@@ -199,7 +201,7 @@ object VideoCompressor {
             try {
                 export(
                     context, id, input, output, hevc, bitrate, shortSide, width, height,
-                    keepHdr, audioBitrate, crop, upscaleInput, timing, job,
+                    keepHdr, audioBitrate, crop, upscaleInput, photoModel, timing, job,
                 )
             } catch (error: Exception) {
                 jobs.remove(id)
@@ -239,6 +241,7 @@ object VideoCompressor {
         audioBitrate: Int,
         crop: List<Double>?,
         upscaleInput: List<Int>?,
+        photoModel: Boolean,
         timing: VideoTiming?,
         job: Job,
     ) {
@@ -277,7 +280,7 @@ object VideoCompressor {
             }
             if (timing != null) add(GlEffect { _, _ -> timing.shader() })
             if (upscaleInput != null) {
-                add(GlEffect { effectContext, _ -> QuickSRNetVideo(effectContext, inputWidth, inputHeight) })
+                add(GlEffect { effectContext, _ -> QuickSRNetVideo(effectContext, inputWidth, inputHeight, photoModel) })
                 if (width != inputWidth * 2 || height != inputHeight * 2) {
                     add(Presentation.createForWidthAndHeight(
                         width, height, Presentation.LAYOUT_SCALE_TO_FIT,
@@ -314,6 +317,8 @@ object VideoCompressor {
                 else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL,
             )
             .build()
+        // The encoder's fallback took a larger size than planned (VID-51).
+        var resized = false
         val transformer = Transformer.Builder(context.applicationContext)
             .setVideoMimeType(if (hevc) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
             .apply {
@@ -322,6 +327,14 @@ object VideoCompressor {
             }
             .setEncoderFactory(encoders)
             .addListener(object : Transformer.Listener {
+                override fun onFallbackApplied(
+                    c: Composition,
+                    original: TransformationRequest,
+                    fallback: TransformationRequest,
+                ) {
+                    if (fallback.outputHeight != original.outputHeight) resized = true
+                }
+
                 override fun onCompleted(c: Composition, r: ExportResult) {
                     if (jobs.remove(id) == null) return
                     job.done(
@@ -334,6 +347,7 @@ object VideoCompressor {
                             "height" to r.height,
                             "averageVideoBitrate" to r.averageVideoBitrate,
                             "averageAudioBitrate" to r.averageAudioBitrate,
+                            "encoderResized" to resized,
                         ),
                         null,
                     )

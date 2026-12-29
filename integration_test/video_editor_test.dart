@@ -116,7 +116,7 @@ void main() {
     // The trim is on the editor itself; no screen to confirm.
     tester
         .widget<VideoTimeline>(find.byType(VideoTimeline))
-        .onChanged(2.5, 7.5);
+        .onChanged(2.5, 7.5, 2.5);
     await tester.pumpAndSettle();
   }
 
@@ -549,11 +549,11 @@ void main() {
             '${results.path}/asymmetric-$name.png',
           ).writeAsBytes(sample);
         } else {
-          sample = (await VideoSource.previewFrame(
-            changed,
-            path: saved.path,
-            width: controller.value.size.width.toInt(),
-            height: controller.value.size.height.toInt(),
+          sample = (await changed.thumbnailDataWithSize(
+            ThumbnailSize(
+              controller.value.size.width.toInt(),
+              controller.value.size.height.toInt(),
+            ),
           ))!;
         }
         final codec = await ui.instantiateImageCodec(sample);

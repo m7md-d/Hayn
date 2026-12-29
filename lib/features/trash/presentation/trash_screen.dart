@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
+import '../../../shared/file_size.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../image_ops/presentation/widgets/platform_file_image.dart';
 import '../../settings/providers/preferences_providers.dart';
@@ -161,25 +162,31 @@ class _TrashRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          GestureDetector(
-            onTap: () => _preview(context),
-            child: Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: hc.surfaceSunken,
-                borderRadius: BorderRadius.circular(AppRadius.sm),
+          Semantics(
+            label: _backupExists
+                ? AppLocalizations.of(context).trashPreview
+                : null,
+            button: _backupExists,
+            child: GestureDetector(
+              onTap: () => _preview(context),
+              child: Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: hc.surfaceSunken,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: _backupExists
+                    ? PlatformFileImage(
+                        item.backupPath,
+                        maxEdge: 112,
+                        fit: BoxFit.cover,
+                        cacheWidth: 112,
+                        errorBuilder: (_, __, ___) => _fallbackIcon(hc),
+                      )
+                    : _fallbackIcon(hc),
               ),
-              clipBehavior: Clip.antiAlias,
-              child: _backupExists
-                  ? PlatformFileImage(
-                      item.backupPath,
-                      maxEdge: 112,
-                      fit: BoxFit.cover,
-                      cacheWidth: 112,
-                      errorBuilder: (_, __, ___) => _fallbackIcon(hc),
-                    )
-                  : _fallbackIcon(hc),
             ),
           ),
           const SizedBox(width: AppSpacing.s3),
@@ -254,9 +261,9 @@ class _TrashRow extends StatelessWidget {
   String _specs() {
     final parts = <String>[];
     if (item.width > 0 && item.height > 0) {
-      parts.add('${item.width}×${item.height}');
+      parts.add('\u2066${item.width}×${item.height}\u2069');
     }
-    if (item.originalBytes > 0) parts.add(_fmtBytes(item.originalBytes));
+    if (item.originalBytes > 0) parts.add(formatFileSize(item.originalBytes));
     final fmt = _formatLabel(item.mimeType);
     if (fmt != null) parts.add(fmt);
     return parts.join(' · ');
@@ -291,6 +298,7 @@ class _TrashRow extends StatelessWidget {
               end: 0,
               child: SafeArea(
                 child: IconButton(
+                  tooltip: MaterialLocalizations.of(ctx).closeButtonTooltip,
                   icon: const Icon(Icons.close_rounded, color: Colors.white),
                   onPressed: () => Navigator.of(ctx).pop(),
                 ),
@@ -312,14 +320,5 @@ class _TrashRow extends StatelessWidget {
     if (m.contains('jpeg') || m.contains('jpg')) return 'JPEG';
     final slash = m.indexOf('/');
     return slash >= 0 ? m.substring(slash + 1).toUpperCase() : null;
-  }
-
-  static String _fmtBytes(int b) {
-    if (b < 1024) return '$b B';
-    if (b < 1024 * 1024) return '${(b / 1024).toStringAsFixed(1)} KB';
-    if (b < 1024 * 1024 * 1024) {
-      return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(b / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 }

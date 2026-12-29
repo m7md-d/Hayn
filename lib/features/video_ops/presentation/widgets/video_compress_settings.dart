@@ -292,11 +292,9 @@ class _VideoCompressSettingsState extends State<VideoCompressSettings> {
     required Map<T, String> choices,
     required ValueChanged<T> onChanged,
   }) {
-    final largeText = MediaQuery.textScalerOf(context).scale(16) > 21;
     return HaynListCell(
       label: label,
-      value: largeText ? null : choices[value],
-      description: largeText ? choices[value] : null,
+      value: choices[value],
       onTap: choices.length <= 1
           ? null
           : () => _choose(
@@ -452,6 +450,8 @@ class _VideoCompressSettingsState extends State<VideoCompressSettings> {
                     child: HaynValueSlider(
                       label: l.videoBitrate,
                       valueLabel: _bitrateLabel(l, bitrate),
+                      semanticFormatter: (t) =>
+                          _bitrateLabel(l, _fromSlider(plan, t)),
                       value: _toSlider(plan, bitrate),
                       min: 0,
                       max: 1,

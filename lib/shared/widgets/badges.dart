@@ -25,7 +25,7 @@ class HaynStatusBadge extends StatelessWidget {
     final theme = Theme.of(context);
     final (color, bg) = switch (kind) {
       HaynStatusKind.pending => (hc.text3, hc.surfaceSunken),
-      HaynStatusKind.running => (hc.accent, hc.accentSoft),
+      HaynStatusKind.running => (hc.onAccentSoft, hc.accentSoft),
       HaynStatusKind.completed => (hc.successColor, hc.successSoft),
       HaynStatusKind.cancelled => (hc.warningColor, hc.warningSoft),
       HaynStatusKind.failed => (hc.dangerColor, hc.dangerSoft),
@@ -216,6 +216,43 @@ class HaynVideoDurationBadge extends StatelessWidget {
               fontSize: 10,
               fontWeight: FontWeight.w500,
               fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What a choice costs, in amber: beside a picker option or under a toggle.
+class HaynWarningBadge extends StatelessWidget {
+  const HaynWarningBadge(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final hc = context.hc;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: hc.warningSoft,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.warning_amber_rounded, size: 11, color: hc.warningColor),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: hc.warningColor,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

@@ -8,6 +8,7 @@ import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../core/isolates/task_runner.dart';
+import '../../../shared/file_size.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
 import '../../video_ops/data/animate_gif_task.dart';
@@ -84,10 +85,7 @@ class _AnimateFromVideoScreenState
       _AnimFormat.gif => 1.4,
     };
     final bytes = (pixels * _fps * dur * 0.0005 * formatFactor).round();
-    if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(0)} KB';
-    }
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    return formatFileSize(bytes);
   }
 
   void _export() {
@@ -209,7 +207,7 @@ class _AnimateFromVideoScreenState
                   duration: durationSec,
                   start: _start,
                   end: _end,
-                  onChanged: (s, e) => setState(() {
+                  onChanged: (s, e, _) => setState(() {
                     _start = s;
                     _end = e;
                   }),
@@ -257,37 +255,40 @@ class _AnimateFromVideoScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l.animatedFormat,
-                        style: theme.textTheme.bodyMedium,
+                HaynTapTarget(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l.animatedFormat,
+                          style: theme.textTheme.bodyMedium,
+                        ),
                       ),
-                    ),
-                    _PickChip(
-                      label: 'WebP',
-                      selected: _format == _AnimFormat.webp,
-                      onTap: () => setState(() => _format = _AnimFormat.webp),
-                    ),
-                    const SizedBox(width: 4),
-                    _PickChip(
-                      label: 'AVIF',
-                      selected: _format == _AnimFormat.avif,
-                      onTap: () => setState(() => _format = _AnimFormat.avif),
-                    ),
-                    const SizedBox(width: 4),
-                    _PickChip(
-                      label: 'GIF',
-                      selected: _format == _AnimFormat.gif,
-                      onTap: () => setState(() => _format = _AnimFormat.gif),
-                    ),
-                  ],
+                      _PickChip(
+                        label: 'WebP',
+                        selected: _format == _AnimFormat.webp,
+                        onTap: () => setState(() => _format = _AnimFormat.webp),
+                      ),
+                      const SizedBox(width: 4),
+                      _PickChip(
+                        label: 'AVIF',
+                        selected: _format == _AnimFormat.avif,
+                        onTap: () => setState(() => _format = _AnimFormat.avif),
+                      ),
+                      const SizedBox(width: 4),
+                      _PickChip(
+                        label: 'GIF',
+                        selected: _format == _AnimFormat.gif,
+                        onTap: () => setState(() => _format = _AnimFormat.gif),
+                      ),
+                    ],
+                  ),
                 ),
                 const Divider(height: AppSpacing.lg),
                 HaynValueSlider(
                   label: l.animatedFrameRate,
                   valueLabel: '${_fps.round()} ${l.animatedFpsUnit}',
+                  semanticFormatter: (v) => '${v.round()} ${l.animatedFpsUnit}',
                   value: _fps,
                   min: 6,
                   max: 30,
@@ -295,24 +296,26 @@ class _AnimateFromVideoScreenState
                   onChanged: (v) => setState(() => _fps = v),
                 ),
                 const Divider(height: AppSpacing.lg),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l.animatedSize,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ),
-                    for (final r in const ['480p', '720p', '1080p'])
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 4),
-                        child: _PickChip(
-                          label: r,
-                          selected: _resolution == r,
-                          onTap: () => setState(() => _resolution = r),
+                HaynTapTarget(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l.animatedSize,
+                          style: theme.textTheme.bodyMedium,
                         ),
                       ),
-                  ],
+                      for (final r in const ['480p', '720p', '1080p'])
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 4),
+                          child: _PickChip(
+                            label: r,
+                            selected: _resolution == r,
+                            onTap: () => setState(() => _resolution = r),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -385,27 +388,32 @@ class _PickChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final hc = context.hc;
     final theme = Theme.of(context);
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: AnimatedContainer(
-        duration: AppDuration.fast,
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.s3,
-          vertical: AppSpacing.s1 + 1,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? hc.accent : hc.surface2,
-          borderRadius: BorderRadius.circular(AppRadius.full),
-          border: Border.all(color: selected ? hc.accent : hc.border),
-        ),
-        child: Text(
-          label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: selected ? hc.onAccent : hc.text2,
-            fontWeight: FontWeight.w600,
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: AnimatedContainer(
+          duration: AppDuration.fast,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s3,
+            vertical: AppSpacing.s1 + 1,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? hc.accent : hc.surface2,
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            border: Border.all(color: selected ? hc.accent : hc.border),
+          ),
+          child: Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: selected ? hc.onAccent : hc.text2,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ),

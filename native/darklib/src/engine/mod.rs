@@ -8,6 +8,7 @@
 pub mod codec;
 pub mod color;
 pub mod error;
+pub mod estimate;
 pub mod format;
 pub mod inspect;
 pub mod metadata;

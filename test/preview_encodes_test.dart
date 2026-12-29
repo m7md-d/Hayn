@@ -18,6 +18,7 @@ PreviewRequest _request({
   bool keepMetadata = true,
   DefaultFormat format = DefaultFormat.heic,
   int quality = 80,
+  double scale = 1,
 }) => PreviewRequest(
   assetId: id,
   format: format,
@@ -25,6 +26,7 @@ PreviewRequest _request({
   keepMetadata: keepMetadata,
   keepOriginalTime: false,
   bitDepth: 0,
+  scale: scale,
 );
 
 EncodedImage _result(int tag) =>
@@ -40,6 +42,7 @@ void main() {
     expect(previews.reusable(_request(keepMetadata: false)), isNull);
     expect(previews.reusable(_request(format: DefaultFormat.jpeg)), isNull);
     expect(previews.reusable(_request(quality: 81)), isNull);
+    expect(previews.reusable(_request(scale: .5)), isNull);
     expect(previews.reusable(_request(id: 'B')), isNull);
   });
 
@@ -102,6 +105,64 @@ void main() {
       await expectLater(waiting, throwsA(isA<HeavyWorkWithdrawn>()));
       busy.complete();
       await running;
+    },
+  );
+
+  // C2: each change started another encode while the stale ones kept their
+  // permits; withdrawing stops only one that has not started.
+  test(
+    'one encode at a time; of the changes meanwhile only the last runs',
+    () async {
+      final previews = PreviewEncodes();
+      var settings = _request(quality: 10);
+      var running = 0, most = 0;
+      final ran = <PreviewRequest>[];
+      final shown = <PreviewRequest>[];
+      final gates = <Completer<void>>[];
+
+      // The screen's `_runEncode`, with a slow engine the test releases.
+      Future<void> runEncode() async {
+        if (!previews.start()) return;
+        try {
+          final job = previews.begin(settings);
+          ran.add(job.request);
+          running++;
+          most = running > most ? running : most;
+          final gate = Completer<void>();
+          gates.add(gate);
+          await gate.future;
+          running--;
+          if (previews.complete(job, _result(ran.length))) {
+            shown.add(job.request);
+          }
+        } finally {
+          if (previews.end()) unawaited(runEncode());
+        }
+      }
+
+      unawaited(runEncode());
+      // Quality, format, then another image: 20 changes before the first
+      // encode returns, each past the debounce.
+      for (var i = 0; i < 20; i++) {
+        previews.invalidate();
+        settings = i == 19
+            ? _request(id: 'B', format: DefaultFormat.webp, quality: 90)
+            : _request(quality: 11 + i, format: DefaultFormat.values[i % 3]);
+        unawaited(runEncode());
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(ran, hasLength(1), reason: 'nothing starts while one runs');
+      gates.first.complete();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(ran, hasLength(2), reason: 'the waiting request runs next');
+      expect(ran.last, settings, reason: 'with the latest settings');
+      gates.last.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(most, 1, reason: 'never two encodes of one screen');
+      expect(shown, [settings], reason: 'the stale result is never shown');
+      expect(previews.reusable(settings), isNotNull);
+      expect(previews.reusable(_request(quality: 10)), isNull);
     },
   );
 }

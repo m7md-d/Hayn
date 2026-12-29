@@ -9,7 +9,6 @@ import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../core/capabilities/format_capabilities.dart';
 import '../../../shared/widgets/widgets.dart';
-import '../../image_ops/data/native_avif_encoder.dart';
 import '../providers/preferences_providers.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -239,8 +238,6 @@ class SettingsScreen extends ConsumerWidget {
     AppLocalizations l,
   ) async {
     final caps = ref.read(formatCapabilitiesProvider);
-    final avifHardware =
-        caps.supportsAvifHardware || await NativeAvifEncoder.isAvailable();
     final options = <HaynPickerOption<DefaultFormat>>[
       HaynPickerOption(
         value: DefaultFormat.auto,
@@ -252,7 +249,6 @@ class SettingsScreen extends ConsumerWidget {
         value: DefaultFormat.avif,
         label: 'AVIF',
         description: l.formatAvifDesc,
-        warning: avifHardware ? null : l.formatAvifSoftwareWarning,
       ),
       if (caps.supportsHeic)
         HaynPickerOption(
@@ -279,7 +275,6 @@ class SettingsScreen extends ConsumerWidget {
       ),
     ];
 
-    if (!context.mounted) return;
     await showHaynPickerSheet<DefaultFormat>(
       context: context,
       title: l.settingsDefaultFormat,
@@ -379,7 +374,7 @@ class SettingsScreen extends ConsumerWidget {
     if (f == DefaultFormat.auto) {
       // Surface what Auto will actually use, e.g. "Auto · AVIF" — gives
       // the user a peek at the priority chain without opening the picker.
-      final resolved = DefaultFormat.resolveAuto(caps);
+      final resolved = DefaultFormat.autoUsual;
       final resolvedLabel = DefaultFormat.labelFor(
         resolved,
         supportsHeic: caps.supportsHeic,

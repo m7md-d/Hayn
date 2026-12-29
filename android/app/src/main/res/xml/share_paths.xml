@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What ShareFileProvider can hand out: gallery files (a card too) and results in the cache.
+     Each needs its own grant; nothing here is open on its own. -->
+<paths>
+    <root-path name="gallery" path="storage/" />
+    <cache-path name="cache" path="." />
+</paths>

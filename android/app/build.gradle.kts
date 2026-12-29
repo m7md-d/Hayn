@@ -4,10 +4,6 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val playDelivery = providers.gradleProperty("haynPlayDelivery").orNull == "true"
-// Set by release.yml, whose runner has no lasting key of its own. Local release
-// builds leave it unset and sign with this machine's debug key.
-val releaseKeystore = providers.environmentVariable("HAYN_KEYSTORE").orNull
 val upscaleQa = providers.gradleProperty("haynUpscaleQa").orNull == "true"
 
 android {
@@ -15,19 +11,8 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
-    // Qualcomm's dispatcher and FastRPC need real files in nativeLibraryDir.
+    // Libraries compressed in the APK: a direct download is far smaller.
     packaging { jniLibs { useLegacyPackaging = true } }
-
-    if (playDelivery) {
-        dynamicFeatures += setOf(":fallin_npu")
-        bundle {
-            deviceTargetingConfig = rootProject.file("upscale-device-targeting.xml")
-            deviceGroup {
-                enableSplit = true
-                defaultGroup = "other"
-            }
-        }
-    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -58,25 +43,12 @@ android {
         }
     }
 
-    if (releaseKeystore != null) {
-        signingConfigs.create("release") {
-            val password = providers.environmentVariable("HAYN_KEYSTORE_PASSWORD").get()
-            storeFile = file(releaseKeystore)
-            storePassword = password
-            keyAlias = "hayn"
-            keyPassword = password
-        }
-    }
-
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 }
-
-// A direct APK, including flutter run --release, has the working NPU target.
-if (!playDelivery) apply(from = rootProject.file("fallin-npu-runtime.gradle"))
 
 kotlin {
     compilerOptions {
@@ -93,12 +65,13 @@ dependencies {
     // (BitmapFactory ignores orientation). androidx works on all minSdk levels.
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     // Video compression with the hardware encoders (VideoCompressor, docs/27
-    // §5). Same version as the ExoPlayer video_player_android ships (1.9.2),
-    // which is why it adds only ~138 KB; keep them in step.
-    implementation("androidx.media3:media3-transformer:1.9.2")
-    implementation("androidx.media3:media3-effect:1.9.2")
+    // §5). This also lifts the ExoPlayer that video_player_android ships
+    // (1.9.2) to the same version, so nothing is there twice. 1.11.0 fixed
+    // saturated PQ colours turning black in SDR (VID-58).
+    implementation("androidx.media3:media3-transformer:1.11.2")
+    implementation("androidx.media3:media3-effect:1.11.2")
     // On-device music removal (TIGER-DnR, docs/29): LiteRT CompiledModel API
-    // with automatic NPU -> GPU -> XNNPACK CPU fallback.
+    // with automatic GPU -> XNNPACK CPU fallback.
     implementation("com.google.ai.edge.litert:litert:2.3.2")
     implementation("com.google.ai.edge.litert:litert-gpu:2.3.2")
 }

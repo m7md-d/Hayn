@@ -2,12 +2,15 @@ import 'dart:io';
 import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
+import 'package:hayn/core/capabilities/format_capabilities.dart';
 import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/core/isolates/task_progress.dart';
+import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/features/image_ops/data/current_asset_bytes.dart';
 import 'package:hayn/features/image_ops/data/gallery_saver.dart';
 import 'package:hayn/features/image_ops/data/image_compress_task.dart';
@@ -102,10 +105,57 @@ void main() {
     expect((h2 - (h1 / 2).round()).abs(), lessThanOrEqualTo(2));
   });
 
+  testWidgets('an edit made elsewhere during the work stays; a favourite is no '
+      'edit (AUD-74)', (_) async {
+    final asset = (await GallerySaver.saveImage(
+      source,
+      filename: 'hayn-test-ios-inplace-meanwhile.jpg',
+    ))!;
+    final read = (await CurrentAssetBytes.read(asset))!;
+    final result = (await ImageCropTask.crop(
+      read,
+      rotationQuarters: 0,
+      flipH: false,
+      flipV: false,
+      cropFraction: const Rect.fromLTWH(0, 0, 0.5, 0.5),
+      format: DefaultFormat.jpeg,
+      quality: 80,
+      caps: FormatCapabilities.detect(),
+    ))!;
+    Future<bool> replace() => InPlaceReplacer().replace(
+      original: InPlaceOriginal(
+        assetId: asset.id,
+        filename: 'x.jpg',
+        modifiedDateMs: asset.modifiedDateTime.millisecondsSinceEpoch,
+      ),
+      originalBytes: read,
+      encoded: result,
+      expectedSize: null,
+      cancelled: () => false,
+    );
+    // The date is kept in seconds.
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    await PhotoManager.editor.darwin.favoriteAsset(
+      entity: asset,
+      favorite: true,
+    );
+    final liked = (await AssetEntity.fromId(asset.id))!;
+    debugPrint(
+      'date moved by the favourite: '
+      '${liked.modifiedDateTime != asset.modifiedDateTime}',
+    );
+    expect(await replace(), isTrue);
+
+    final theirs = (await CurrentAssetBytes.read(liked))!;
+    expect(theirs, isNot(read), reason: 'edited since it was read');
+    await expectLater(replace(), throwsA(isA<InPlaceFailure>()));
+    expect(await CurrentAssetBytes.read(liked), theirs);
+  });
+
   testWidgets('a Live Photo is cropped to a new photo, the original untouched '
       '(EDIT-06)', (_) async {
     // A real iPhone Live Photo still and the paired video made for it by
-    // tool/make_live_video.swift (docs/17-TODO T-18); not in the repository.
+    // tool/make_live_video.swift; not in the repository.
     final documents = await getApplicationDocumentsDirectory();
     final dir = Directory('${documents.path}/live-photo');
     final stills = dir.existsSync()
@@ -114,7 +164,7 @@ void main() {
           )
         : const <File>[];
     if (stills.isEmpty) {
-      markTestSkipped('no Live Photo in build/live-photo (T-18)');
+      markTestSkipped('no Live Photo in test-data/live-photo');
       return;
     }
     final still = stills.first.path;
@@ -190,7 +240,7 @@ void main() {
     final photo = File(
       '${documents.path}/preservation-fixtures/photo-12mp.jpg',
     );
-    expect(photo.existsSync(), isTrue, reason: 'build/perf-fixtures');
+    expect(photo.existsSync(), isTrue, reason: 'test-data/perf-fixtures');
     final camera = await photo.readAsBytes();
     final ids = <String>[];
     for (final n in ['a', 'b', 'c']) {
@@ -230,11 +280,13 @@ void main() {
     // simulator, the runner) can answer it: a limit, so an unanswered prompt
     // fails the test instead of leaving it waiting.
     debugPrint('EDIT-15: answer the delete prompt (Delete) within 2 minutes');
-    final events = await task.run().toList().timeout(
+    final events = await task.run().toList();
+    expect(events.last, isA<TaskSucceeded>());
+    // The runner cleans up after every run; the deletion is there (REV-19).
+    await task.cleanup().timeout(
       const Duration(minutes: 2),
       onTimeout: () => fail('the delete prompt was not answered'),
     );
-    expect(events.last, isA<TaskSucceeded>());
 
     final copyId = task.outputAssetIds.single;
     expect(copyId, isNot(target));
@@ -254,5 +306,39 @@ void main() {
     final summary = meta.readMetadataSummary(bytes: bytes);
     expect(summary.hasDate, isTrue);
     expect(summary.hasCamera, isTrue);
+  });
+
+  testWidgets('a declined deletion is asked for once (REV-19)', (_) async {
+    final documents = await getApplicationDocumentsDirectory();
+    final camera = await File(
+      '${documents.path}/preservation-fixtures/photo-12mp.jpg',
+    ).readAsBytes();
+    final original = (await GallerySaver.saveImage(
+      camera,
+      filename: 'hayn-test-ios-declined.jpg',
+    ))!;
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final task = ImageCompressTask(
+      assetIds: [original.id],
+      format: DefaultFormat.heic,
+      quality: 50,
+      keepMetadata: true,
+      replaceOriginal: true,
+    );
+    debugPrint("REV-19: answer the one prompt (Don't Allow) within 2 minutes");
+    await container.read(taskRunnerProvider.notifier).enqueue(task);
+    TaskState state() => container.read(taskRunnerProvider).single;
+    // A second prompt would hold the task here until the limit.
+    for (var i = 0; i < 1200 && state().status == TaskStatus.running; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(state().status, TaskStatus.completed);
+    expect(await AssetEntity.fromId(original.id), isNotNull);
+    expect(
+      await AssetEntity.fromId(task.outputAssetIds.single),
+      isNotNull,
+      reason: 'declined, both stay',
+    );
   });
 }

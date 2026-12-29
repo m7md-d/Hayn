@@ -52,6 +52,73 @@ typedef VideoReviewFiles = ({
   VideoOutputMismatch? mismatch,
 });
 
+/// A fragmented source re-wrapped as an ordinary movie for the encoder,
+/// shared by the previews and exports of one editor session (V3, user
+/// decision 2026-12-20). Made the first time an encode needs it; a failed or
+/// cancelled attempt is forgotten, so the next makes it again. Deleted once
+/// its editor has closed and no encode reads it.
+class NormalizedSource {
+  /// Held by its editor until [release].
+  NormalizedSource();
+
+  Future<String>? _made;
+  Directory? _dir;
+  var _users = 1;
+
+  void retain() => _users++;
+
+  Future<void> release() async {
+    if (--_users > 0) return;
+    final dir = _dir;
+    _made = null;
+    _dir = null;
+    if (dir != null) await _delete(dir);
+  }
+
+  static Future<void> _delete(Directory dir) async {
+    try {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } on FileSystemException {
+      MediaDiagnostics.record(
+        MediaBackend.ffmpeg,
+        MediaOperation.cleanup,
+        MediaDiagnosticCode.exception,
+      );
+    }
+  }
+
+  /// The re-wrapped file, which [make] writes into the directory it is given
+  /// and checks, the first time.
+  Future<String> path(Future<String> Function(Directory dir) make) async {
+    while (true) {
+      final joined = _made != null;
+      final made = _made ??= _make(make);
+      try {
+        return await made;
+      } catch (_) {
+        if (identical(_made, made)) _made = null;
+        // Another encode's attempt may have ended by its own cancel.
+        if (!joined) rethrow;
+      }
+    }
+  }
+
+  /// In a directory of its own: FFmpeg does not write over what an attempt
+  /// before it left (VID-60).
+  Future<String> _make(Future<String> Function(Directory dir) make) async {
+    final dir = _dir = await (await getTemporaryDirectory()).createTemp(
+      'hayn-video-normalize-',
+    );
+    try {
+      return await make(dir);
+    } catch (_) {
+      _dir = null;
+      await _delete(dir);
+      rethrow;
+    }
+  }
+}
+
 class VideoCompressTask extends VideoTask implements RetainedTaskResult {
   VideoCompressTask({
     required this.assetId,
@@ -61,7 +128,9 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
     this.stagedInput,
     this.reviewBeforeSave = false,
     this.sample,
+    this.normalized,
   }) : isUpscale = false,
+       photoModel = false,
        saveOriginal = false;
 
   VideoCompressTask.crop({
@@ -70,24 +139,31 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
     this.saveOriginal = false,
     this.sourceRevision,
     this.stagedInput,
+    this.normalized,
   }) : request = null,
        isUpscale = false,
+       photoModel = false,
        reviewBeforeSave = false,
        sample = null;
 
   VideoCompressTask.upscale({
     required this.assetId,
     this.request,
+    this.photoModel = false,
     this.selection = const VideoSelection(),
     this.sourceRevision,
     this.stagedInput,
     this.reviewBeforeSave = false,
     this.sample,
+    this.normalized,
   }) : isUpscale = true,
        saveOriginal = false;
 
   final String assetId;
   final bool isUpscale;
+
+  /// Upscaled by the photos' model instead of the video's (VID-59).
+  final bool photoModel;
   final rust.VideoCompressRequest? request;
   final VideoSelection selection;
   final bool saveOriginal;
@@ -95,6 +171,9 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
   final File? stagedInput;
   final bool reviewBeforeSave;
   final VideoTrim? sample;
+
+  /// The editor's re-wrapped copy of a fragmented [stagedInput] (V3).
+  final NormalizedSource? normalized;
 
   static String _codecName(rust.VideoCodec codec) =>
       codec == rust.VideoCodec.hevc ? 'HEVC' : 'H.264';
@@ -112,7 +191,9 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
   TaskType get type => isUpscale
       ? TaskType.upscale
       : request == null
-      ? TaskType.crop
+      // A trim the editor cannot make without re-encoding comes here with
+      // no crop (VID-50).
+      ? (selection.crop == null ? TaskType.trim : TaskType.crop)
       : TaskType.compress;
 
   @override
@@ -135,11 +216,13 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
         ? VideoCompressTask.upscale(
             assetId: assetId,
             request: request,
+            photoModel: photoModel,
             selection: selection,
             sourceRevision: sourceRevision,
             stagedInput: files.original,
             reviewBeforeSave: true,
             sample: sample,
+            normalized: normalized,
           )
         : VideoCompressTask(
             assetId: assetId,
@@ -149,6 +232,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
             stagedInput: files.original,
             reviewBeforeSave: true,
             sample: sample,
+            normalized: normalized,
           );
   }
 
@@ -159,7 +243,6 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
   Map<String, Object?>? encoderReport;
   rust.VideoCompressPlan? plan;
 
-
   @override
   bool get canRetry => true;
 
@@ -169,6 +252,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
       ? VideoCompressTask.upscale(
           assetId: assetId,
           request: request,
+          photoModel: photoModel,
           selection: selection,
           sourceRevision: sourceRevision,
           reviewBeforeSave: reviewBeforeSave,
@@ -271,9 +355,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
         );
         needsTimeRange = true;
       } else {
-        if (crop == null || region == null) {
-          throw VideoFailure.compressionSettings;
-        }
+        if (region == null) throw VideoFailure.compressionSettings;
         final spatial = await rust.videoCropEncodePlan(
           path: input.path,
           encoders: encoders,
@@ -326,57 +408,76 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
     var encoding = false;
     Future<void> encode() async {
       Directory? normalization;
+      final shared = stagedInput == null ? null : normalized;
+      var holding = false;
       try {
         var encoderInput = input.path;
         // Android's timing index needs ordinary sample tables. AVFoundation
         // also needs them to preserve the full timeline of fragmented audio.
         if (source.fragmented &&
             (Platform.isAndroid || (Platform.isIOS && source.hasAudio))) {
-          normalization = await dir.createTemp('hayn-video-normalize-');
-          final name = Platform.isIOS ? 'source.mov' : 'source.mp4';
-          encoderInput = p.join(normalization.path, name);
-          final remux = await FfmpegRunner.run([
-            '-nostdin',
-            '-xerror',
-            '-copyts',
-            '-i',
-            input.path,
-            '-map',
-            '0',
-            '-c',
-            'copy',
-            '-avoid_negative_ts',
-            'disabled',
-            '-movie_timescale',
-            '1000000',
-            '-movflags',
-            '+write_colr',
-            encoderInput,
-          ]);
-          _preparation = remux;
-          if (_cancelled) await remux.cancel();
-          if (!await remux.success && !_cancelled) {
-            throw VideoFailure.encodingFailed;
-          }
-          _preparation = null;
-          if (_cancelled) return;
-          final normalized = await rust.videoFacts(path: encoderInput);
-          int transfer(int value) => value == 2 ? 0 : value;
-          if ((normalized.durationUs - source.durationUs).abs() > 1 ||
-              normalized.width != source.width ||
-              normalized.height != source.height ||
-              normalized.rotation != source.rotation ||
-              normalized.tracks != source.tracks ||
-              normalized.codec != source.codec ||
-              normalized.tenBit != source.tenBit ||
-              normalized.dolbyVision != source.dolbyVision ||
-              transfer(normalized.transfer) != transfer(source.transfer)) {
-            MediaDiagnostics.record(
-              MediaBackend.ffmpeg,
-              MediaOperation.probe,
-              MediaDiagnosticCode.verificationFailed,
+          Future<String> make(Directory into) async {
+            final out = p.join(
+              into.path,
+              Platform.isIOS ? 'source.mov' : 'source.mp4',
             );
-            throw VideoFailure.outputUnreadable;
+            final remux = await FfmpegRunner.run([
+              '-nostdin',
+              '-xerror',
+              '-copyts',
+              '-i',
+              input.path,
+              '-map',
+              '0',
+              '-c',
+              'copy',
+              '-avoid_negative_ts',
+              'disabled',
+              '-movie_timescale',
+              '1000000',
+              '-movflags',
+              '+write_colr',
+              ...FfmpegRunner.videoBoxes,
+              out,
+            ]);
+            _preparation = remux;
+            if (_cancelled) await remux.cancel();
+            final succeeded = await remux.success;
+            _preparation = null;
+            // A cancelled copy is not kept for the next encode either.
+            if (_cancelled) throw const _Cancelled();
+            if (!succeeded) throw VideoFailure.encodingFailed;
+            final normalized = await rust.videoFacts(path: out);
+            int transfer(int value) => value == 2 ? 0 : value;
+            if ((normalized.durationUs - source.durationUs).abs() > 1 ||
+                normalized.width != source.width ||
+                normalized.height != source.height ||
+                normalized.rotation != source.rotation ||
+                normalized.tracks != source.tracks ||
+                normalized.codec != source.codec ||
+                normalized.tenBit != source.tenBit ||
+                // FFmpeg writes no Dolby Vision to a MOV. Over HLG it changes
+                // no pixel AVFoundation reads (AUD-61).
+                (normalized.dolbyVision != source.dolbyVision &&
+                    !(Platform.isIOS && source.transfer == 18)) ||
+                transfer(normalized.transfer) != transfer(source.transfer)) {
+              MediaDiagnostics.record(
+                MediaBackend.ffmpeg,
+                MediaOperation.probe,
+                MediaDiagnosticCode.verificationFailed,
+              );
+              throw VideoFailure.outputUnreadable;
+            }
+            return out;
+          }
+
+          if (shared != null) {
+            shared.retain();
+            holding = true;
+            encoderInput = await shared.path(make);
+          } else {
+            normalization = await dir.createTemp('hayn-video-normalize-');
+            encoderInput = await make(normalization);
           }
         }
         if (_cancelled) return;
@@ -393,6 +494,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
                   ? (plan.width < plan.height ? plan.width : plan.height)
                   : 0,
               if (isUpscale) 'upscaleInput': [inputWidth, inputHeight],
+              if (photoModel) 'photoModel': true,
               'width': plan.width,
               'height': plan.height,
               'fps': reducedFps ? plan.fps.round() : 0,
@@ -411,10 +513,13 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
                   crop.bottom / source.height,
                 ],
             });
+      } on _Cancelled {
+        // Cancelled while re-wrapping: no failure to report.
       } catch (e) {
         failure = e;
       } finally {
         _preparation = null;
+        if (holding) await shared!.release();
         try {
           await normalization?.delete(recursive: true);
         } on FileSystemException {
@@ -468,6 +573,14 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
       );
     }
     encoderReport = report;
+    if (encoderResizedTarget(targetMedia!, report!) case final resized?) {
+      targetMedia = resized;
+      MediaDiagnostics.record(
+        MediaBackend.videoEncoder,
+        MediaOperation.encode,
+        MediaDiagnosticCode.encoderResized,
+      );
+    }
     if (reviewBeforeSave) {
       yield TaskProgress(
         progress: 0.92,
@@ -531,12 +644,13 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
         output,
         revision: revision!,
         adjustment: {
-          'crop': [
-            crop!.left.toInt(),
-            crop.top.toInt(),
-            crop.width.toInt(),
-            crop.height.toInt(),
-          ],
+          if (crop != null)
+            'crop': [
+              crop.left.toInt(),
+              crop.top.toInt(),
+              crop.width.toInt(),
+              crop.height.toInt(),
+            ],
           if (selection.trim != null) 'trimUs': [region!.startUs, region.endUs],
         },
       );
@@ -577,7 +691,7 @@ class VideoCompressTask extends VideoTask implements RetainedTaskResult {
     final suffix = isUpscale
         ? '2x'
         : request == null
-        ? 'crop'
+        ? (selection.crop == null ? 'trim' : 'crop')
         : 'compressed';
     final saved = await GallerySaver.saveVideo(
       output,
@@ -632,3 +746,8 @@ bool canUpscaleVideo(int width, int height) =>
     width <= 1920 &&
     height <= 1920 &&
     width * height <= 1920 * 1080;
+
+/// The encode was cancelled while it re-wrapped its source (V3).
+class _Cancelled implements Exception {
+  const _Cancelled();
+}

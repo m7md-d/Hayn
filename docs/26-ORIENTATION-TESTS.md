@@ -25,26 +25,26 @@
 ## التشغيل
 
 ```sh
-xcrun swift test_native/orientation_quadrants.swift make build/orientation-quadrants/src
-mkdir -p build/orientation-quadrants/src-irot build/orientation-quadrants/orientation-fixtures
+xcrun swift test_native/orientation_quadrants.swift make test-data/orientation-quadrants/src
+mkdir -p test-data/orientation-quadrants/src-irot test-data/orientation-quadrants/orientation-fixtures
 for o a in 3 180 6 270 8 90; do
   python3 test_native/isobmff_orientation.py set-irot \
-    build/orientation-quadrants/src/q-avif-o$o.avif build/orientation-quadrants/src-irot/q-avifirot-o$o.avif $a
+    test-data/orientation-quadrants/src/q-avif-o$o.avif test-data/orientation-quadrants/src-irot/q-avifirot-o$o.avif $a
 done
-cp build/orientation-quadrants/src/* build/orientation-quadrants/src-irot/* build/orientation-quadrants/orientation-fixtures/
+cp test-data/orientation-quadrants/src/* test-data/orientation-quadrants/src-irot/* test-data/orientation-quadrants/orientation-fixtures/
 
 # DarkLib على المضيف
-(cd native/darklib && DARKLIB_ORIENTATION_IN=$PWD/../../build/orientation-quadrants/orientation-fixtures \
-  DARKLIB_ORIENTATION_OUT=$PWD/../../build/orientation-quadrants/darklib-png \
+(cd native/darklib && DARKLIB_ORIENTATION_IN=$PWD/../../test-data/orientation-quadrants/orientation-fixtures \
+  DARKLIB_ORIENTATION_OUT=$PWD/../../test-data/orientation-quadrants/darklib-png \
   cargo test --locked --test orientation_quadrants)
-xcrun swift test_native/orientation_quadrants.swift check build/orientation-quadrants/darklib-png
+xcrun swift test_native/orientation_quadrants.swift check test-data/orientation-quadrants/darklib-png
 
 # محاكي iOS (HAYN_KEEP_SIMULATOR=1 يبقيه لفتح ألبوم Hayn Orientation في Photos)
 HAYN_KEEP_SIMULATOR=1 bash tool/test_ios_preservation.sh integration_test/orientation_album_test.dart
 
 # محاكي Android أو هاتف (يمكن تشغيله بالتوازي مع iOS)
 HAYN_TEST_TARGET=integration_test/orientation_album_test.dart \
-HAYN_EXTRA_FIXTURES=build/orientation-quadrants/orientation-fixtures \
+HAYN_EXTRA_FIXTURES=test-data/orientation-quadrants/orientation-fixtures \
   bash tool/test_android_device.sh emulator-5554
 ```
 

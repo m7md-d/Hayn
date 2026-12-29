@@ -268,7 +268,7 @@ def main():
     parser.add_argument("source", type=Path, help="2x_Fallin_soft_renarchi_fp32.onnx")
     parser.add_argument("--image", type=Path, default=ROOT / "tool/screenshots/photos/Cat.png",
                         help="real photo for the check (a 608×608 crop is used)")
-    parser.add_argument("--fixtures", type=Path, default=ROOT / "build/upscale-fixtures")
+    parser.add_argument("--fixtures", type=Path, default=ROOT / "test-data/upscale-fixtures")
     args = parser.parse_args()
     raw = args.source.read_bytes()
     if sha256(raw).hexdigest() != SOURCE_SHA256:

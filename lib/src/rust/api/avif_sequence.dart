@@ -6,15 +6,16 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `close`, `drain`, `left_unheard`, `new`, `read_frame`, `send`, `step`, `unorm`, `write_ivf_header`
+// These functions are ignored because they are not marked as `pub`: `check`, `close`, `drain`, `encode_frames`, `left_unheard`, `new`, `read_frame`, `read_piped_frame`, `run`, `send`, `speed_settings`, `step`, `unorm`, `write_ivf_header`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Settings`, `Step`, `Stream`
-// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `encode`, `rgb_to_yuv444`
+// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `encode_pipe`, `encode`, `rgb_to_yuv444`
 
 /// Encodes the straight-RGBA frames in [frames] (one raw file each,
 /// `width * height * 4` bytes) into [color_ivf], and their alpha into
 /// [alpha_ivf]. [delays_ms] are the frame
-/// durations; the IVF time base is milliseconds. Quantizers are libavif's
-/// 0..=63. Fails on a frame of the wrong size or bad settings. When the
+/// durations; the IVF time base is milliseconds. [threads] is also how many
+/// tiles a frame is split into, so it decides the output. Quantizers are
+/// libavif's 0..=63. Fails on a frame of the wrong size or bad settings. When the
 /// listener on [sink] has gone (cancelled), stops and returns without an
 /// error: nobody is waiting for it, and the bridge would raise it unhandled.
 Stream<AvifSequenceProgress> encodeAvifSequence({
@@ -40,6 +41,46 @@ Stream<AvifSequenceProgress> encodeAvifSequence({
   colorIvf: colorIvf,
   alphaIvf: alphaIvf,
 );
+
+/// [encode_avif_sequence] from a named pipe: FFmpeg writes the straight-RGBA
+/// frames into [pipe] one after another, and each is encoded as it arrives,
+/// so neither side holds more than a frame (Hayn M1, ANIM-16). Every frame
+/// lasts [delay_ms]. [expected_frames] is only the progress total; the
+/// pipe's end is the last frame, and the last event's `total` is twice the
+/// frames coded. A partial frame at the end is a failure. Blocks until a
+/// writer opens [pipe]: one that never will is let go by [release_pipe].
+Stream<AvifSequenceProgress> encodeAvifSequencePipe({
+  required String pipe,
+  required int width,
+  required int height,
+  required int delayMs,
+  required int expectedFrames,
+  required int speed,
+  required int threads,
+  required int minQuantizer,
+  required int maxQuantizer,
+  required String colorIvf,
+  required String alphaIvf,
+}) => DarkLib.instance.api.crateApiAvifSequenceEncodeAvifSequencePipe(
+  pipe: pipe,
+  width: width,
+  height: height,
+  delayMs: delayMs,
+  expectedFrames: expectedFrames,
+  speed: speed,
+  threads: threads,
+  minQuantizer: minQuantizer,
+  maxQuantizer: maxQuantizer,
+  colorIvf: colorIvf,
+  alphaIvf: alphaIvf,
+);
+
+/// Lets go of whoever is waiting to open [path] for another end that may
+/// never come: a reader when FFmpeg ended before opening its output, FFmpeg
+/// when the reader never started. It opens and closes both ends once, without
+/// waiting. One that starts to wait after that needs another call (ANIM-21).
+Future<void> releasePipe({required String path}) =>
+    DarkLib.instance.api.crateApiAvifSequenceReleasePipe(path: path);
 
 /// Progress of [encode_avif_sequence]: coded frames out of the two encoders
 /// (colour and alpha) so far, of twice the frame count. rav1e holds a window

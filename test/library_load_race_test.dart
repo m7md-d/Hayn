@@ -86,6 +86,10 @@ class _Device implements AssetMetadataSource {
       assets.sublist(start, end.clamp(0, assets.length));
 
   @override
+  Future<List<AssetEntity>> newest(int count) async =>
+      assets.take(count).toList();
+
+  @override
   void invalidate() {}
 }
 

@@ -5,6 +5,7 @@ import 'package:image/image.dart' as img;
 
 import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
+import 'heif_alpha.dart';
 import 'native_image_info.dart';
 
 // Alpha inspection is tri-state: true = present, false = confirmed absent,
@@ -20,10 +21,21 @@ enum SniffedFormat { jpeg, png, webp, gif, bmp, tiff, heic, avif, unknown }
 
 abstract final class ImageProbe {
   /// Inspect alpha off the UI isolate. Unavailable or failed probes stay null.
-  static Future<bool?> hasAlpha(Uint8List bytes) async {
+  static Future<bool?> hasAlpha(Uint8List bytes) async => alphaOf(
+    bytes,
+    readsAlpha(bytes) ? await DarkLibCore.inspect(bytes) : null,
+  );
+
+  /// Whether DarkLib's container facts can answer [hasAlpha] for [bytes].
+  static bool readsAlpha(Uint8List bytes) =>
+      !const {SniffedFormat.jpeg, SniffedFormat.unknown}.contains(sniff(bytes));
+
+  /// [hasAlpha] from [facts] DarkLib already read from [bytes] (null when it
+  /// could not), so one inspection serves the caller and the alpha (F1).
+  static Future<bool?> alphaOf(Uint8List bytes, Facts? facts) async {
     final format = sniff(bytes);
     if (format != SniffedFormat.jpeg && format != SniffedFormat.unknown) {
-      switch ((await DarkLibCore.inspect(bytes))?.alpha) {
+      switch (facts?.alpha) {
         case Presence.present:
           return true;
         case Presence.absent:
@@ -38,13 +50,16 @@ abstract final class ImageProbe {
       case SniffedFormat.heic:
       case SniffedFormat.avif:
         return NativeImageProbe.probeAlpha(bytes);
+      // package:image follows a TIFF's next-IFD chain without a visited set,
+      // so a looping file never returns (REV-02); DarkLib reads its alpha
+      // from the first IFD, and what it cannot read stays unknown.
       case SniffedFormat.unknown:
+      case SniffedFormat.tiff:
         return null;
       case SniffedFormat.png:
       case SniffedFormat.webp:
       case SniffedFormat.gif:
       case SniffedFormat.bmp:
-      case SniffedFormat.tiff:
         return Isolate.run(() {
           try {
             return img.decodeImage(bytes)?.hasAlpha;
@@ -79,6 +94,9 @@ abstract final class ImageProbe {
       },
     };
     if (code == null) return true;
+    // DarkLib decodes no HEIC and takes its alpha channel for transparency;
+    // the channel can be opaque everywhere, with nothing to lose (AUD-59).
+    if (kept == AlphaKept.lost && await HeifAlpha.isOpaque(source)) return true;
     MediaDiagnostics.record(backend, operation, code);
     return false;
   }

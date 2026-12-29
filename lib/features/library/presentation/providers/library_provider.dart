@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show MethodCall;
@@ -14,6 +15,8 @@ import 'package:photo_manager/photo_manager.dart';
 import '../../../../core/isolates/task_runner.dart';
 import '../../../../data/index/index_providers.dart';
 import '../../../../data/index/media_index_database.dart';
+import '../../../image_ops/data/native_in_place_editor.dart';
+import '../../data/library_access.dart';
 import '../../domain/entities/library_sort_filter.dart';
 import '../../domain/entities/media_filter.dart';
 import 'asset_entity_cache.dart';
@@ -245,15 +248,35 @@ class LibraryState {
 
 /// Forwards app-resume events to the library so it can re-sync. Photo deletions
 /// / edits made in the Photos app while Hayn is backgrounded don't fire the
-/// in-app change callback, so resuming is our reliable cue to reconcile.
+/// in-app change callback, so resuming is our reliable cue to reconcile. Only a
+/// return from another app: after the system's delete prompt or Control Center,
+/// which never hide Hayn, the callback has seen every change, and a full read
+/// then ran under the delete's own animation (UI-72, AUD-14).
 class _LifecycleObserver extends WidgetsBindingObserver {
-  _LifecycleObserver(this.onResume);
-  final VoidCallback onResume;
+  _LifecycleObserver(this.onReturn);
+  final VoidCallback onReturn;
+  bool _hidden = false;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) onResume();
+    if (state == AppLifecycleState.hidden) _hidden = true;
+    if (state != AppLifecycleState.resumed || !_hidden) return;
+    _hidden = false;
+    onReturn();
   }
+}
+
+/// What a task deleted since [prev], each with the copy in its place.
+Map<String, String?> freshTaskDeletions(
+  List<TaskState> prev,
+  List<TaskState> next,
+) {
+  final before = {for (final t in prev) t.task.id: t.deletedAssets};
+  return {
+    for (final t in next)
+      for (final MapEntry(:key, :value) in t.deletedAssets.entries)
+        if (!(before[t.task.id]?.containsKey(key) ?? false)) key: value,
+  };
 }
 
 /// Each saved item enters the library once, including partial batches and
@@ -297,9 +320,16 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // so new assets appear without waiting for the debounced device-change sync.
     ref.listen<List<TaskState>>(taskRunnerProvider, (prev, next) {
       final fresh = freshTaskOutputs(prev ?? const [], next);
-      if (fresh.isNotEmpty) unawaited(ingestNewAssets(fresh));
+      final deleted = freshTaskDeletions(prev ?? const [], next);
+      if (deleted.isNotEmpty) {
+        unawaited(replaceAssets(deleted, fresh));
+      } else if (fresh.isNotEmpty) {
+        unawaited(ingestNewAssets(fresh));
+      }
     });
-    return const LibraryState();
+    // Loading until [init] answers: the first frame comes before it, and must
+    // not say the library is empty (AUD-30).
+    return const LibraryState(isLoading: true);
   }
 
   bool _changeListening = false;
@@ -310,9 +340,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // OS Settings and returning to Hayn automatically recovers without a kill.
     if (_lifecycle == null) {
       _lifecycle = _LifecycleObserver(_onAppResumed);
+      NativeInPlaceEditor.asking.addListener(_onDeleteAnswered);
       WidgetsBinding.instance.addObserver(_lifecycle!);
       ref.onDispose(() {
         _changeDebounce?.cancel();
+        NativeInPlaceEditor.asking.removeListener(_onDeleteAnswered);
         if (_changeListening) {
           PhotoManager.removeChangeCallback(_onLibraryChanged);
           PhotoManager.stopChangeNotify();
@@ -323,7 +355,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     }
     state = state.copyWith(isLoading: true);
 
-    final pmsState = await PhotoManager.requestPermissionExtend();
+    final pmsState = await requestLibraryAccess();
     final status = _mapPermission(pmsState);
     state = state.copyWith(permissionStatus: status);
 
@@ -331,10 +363,6 @@ class LibraryNotifier extends Notifier<LibraryState> {
       state = state.copyWith(isLoading: false);
       return;
     }
-
-    // Reclaim any file-cache bloat left by earlier asset.file usage (on iOS
-    // that exported full-size copies of originals just to read their lengths).
-    unawaited(PhotoManager.clearFileCache());
 
     _indexReady = (await ref.read(mediaIndexDatabaseProvider).totalCount()) > 0;
 
@@ -346,20 +374,39 @@ class LibraryNotifier extends Notifier<LibraryState> {
       _changeListening = true;
     }
 
-    // Load albums (for the strip) + an immediate first page so the grid is
-    // never blank. If the index is already built, switch the grid to it now;
-    // otherwise the background sync builds it and switches when ready.
+    // Before the index is built, a first page read with the albums keeps the
+    // grid from being blank until the background sync switches to it.
+    if (_dbMode) {
+      // The stored list first: reading the albums takes longer the larger the
+      // library, over a grey grid (AUD-13). Then what was added since the last
+      // run (AUD-03).
+      await _loadIndexSpine();
+      if (await _addNewest()) await _loadIndexSpine();
+    }
     await _loadAlbumsAndAssets();
-    if (_dbMode) await _loadIndexSpine();
     unawaited(_ensureSync());
   }
 
-  void _onLibraryChanged(MethodCall _) {
+  /// A change came while iOS was asking about a delete. Read once it is
+  /// answered: a replaced original's copy showed beside it meanwhile (UI-72).
+  bool _changedWhileAsking = false;
+
+  void _onLibraryChanged([MethodCall? _]) {
     _changeDebounce?.cancel();
-    _changeDebounce = Timer(
-      const Duration(seconds: 2),
-      () => unawaited(_ensureSync(refresh: true)),
-    );
+    _changedWhileAsking = false;
+    _changeDebounce = Timer(const Duration(seconds: 2), () {
+      if (NativeInPlaceEditor.asking.value) {
+        _changedWhileAsking = true;
+        return;
+      }
+      unawaited(syncAfterLibraryChange());
+    });
+  }
+
+  void _onDeleteAnswered() {
+    if (!NativeInPlaceEditor.asking.value && _changedWhileAsking) {
+      _onLibraryChanged();
+    }
   }
 
   void _onAppResumed() {
@@ -372,7 +419,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // stale count can't hide the change. Cancel any pending change-debounce so
     // we don't run twice back-to-back.
     _changeDebounce?.cancel();
-    unawaited(_ensureSync(refresh: true));
+    _changedWhileAsking = false;
+    unawaited(syncAfterLibraryChange());
   }
 
   /// Pull to refresh: re-reads the albums and the library now, as on a
@@ -384,8 +432,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
       return;
     }
     _changeDebounce?.cancel();
-    await _loadAlbumsAndAssets();
-    await _ensureSync(refresh: true);
+    await syncAfterLibraryChange();
   }
 
   Future<void> requestPermissionAndRetry() async {
@@ -410,7 +457,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
       isLoading: true,
       selectedAlbumId: null,
     );
-    await _reload();
+    await Future.wait([
+      _reload(),
+      // The strip's albums are of the filter's type too (AUD-66).
+      if (_dbMode) _loadAlbumsAndAssets(),
+    ]);
   }
 
   Future<void> selectAlbum(String? albumId) async {
@@ -623,40 +674,110 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   /// Immediately drop deleted assets from the index + view — no full enumerate.
   /// Called right after a known removal (our delete action) so the grid updates
-  /// at once instead of waiting for the debounced device-change sync.
+  /// at once instead of waiting for the debounced device-change sync: the list
+  /// changes before the first await, the index after it (UI-72).
   Future<void> removeAssets(Set<String> ids) async {
     if (ids.isEmpty) return;
     for (final id in ids) {
       AssetEntityCache.evict(id);
     }
+    final indexed = _dbMode;
+    // A load under way read the index before the delete; read again below.
+    if (indexed) _loadGen++;
+    state = state.copyWith(
+      entries: state.entries.where((e) => !ids.contains(e.id)).toList(),
+      assets: state.assets.where((a) => !ids.contains(a.id)).toList(),
+      displayAssets: state.displayAssets
+          .where((a) => !ids.contains(a.id))
+          .toList(),
+      totalCount: (state.totalCount - ids.length).clamp(0, 1 << 31).toInt(),
+      selectedIds: state.selectedIds.difference(ids),
+    );
     await ref.read(mediaIndexDatabaseProvider).deleteIds(ids);
+    if (indexed && _dbMode) await _loadIndexSpine();
+  }
+
+  final _standIns = <String, String>{};
+
+  /// The copy that took the deleted original [id]'s place, for a viewer open
+  /// on it.
+  String? standInFor(String id) => _standIns[id];
+
+  /// iOS "replace original": [deleted] originals leave as their copies take
+  /// their places, in one step (UI-72). [fresh] is what the task saved.
+  Future<void> replaceAssets(
+    Map<String, String?> deleted,
+    List<String> fresh,
+  ) async {
+    for (final MapEntry(key: id, value: copy) in deleted.entries) {
+      AssetEntityCache.evict(id);
+      if (copy == null) continue;
+      _standIns[id] = copy;
+      // The same picture, until the copy's own thumbnail is read.
+      final thumb = ThumbnailCache.get(id);
+      if (thumb != null) ThumbnailCache.put(copy, thumb);
+    }
+    final copies = deleted.values.nonNulls.toSet();
     if (_dbMode) {
-      await _loadIndexSpine();
-    } else {
+      _loadGen++; // as in removeAssets
+      final listed = {for (final e in state.entries) e.id};
+      final entries = <LibraryEntry>[
+        for (final e in state.entries)
+          if (!deleted.containsKey(e.id))
+            e
+          else if (deleted[e.id] case final copy? when !listed.contains(copy))
+            LibraryEntry(id: copy, type: e.type, created: e.created),
+      ];
       state = state.copyWith(
-        entries: state.entries.where((e) => !ids.contains(e.id)).toList(),
-        assets: state.assets.where((a) => !ids.contains(a.id)).toList(),
-        displayAssets: state.displayAssets
-            .where((a) => !ids.contains(a.id))
-            .toList(),
-        totalCount: (state.totalCount - ids.length).clamp(0, 1 << 31).toInt(),
+        entries: entries,
+        totalCount: entries.length,
+        selectedIds: state.selectedIds.difference(deleted.keys.toSet()),
+      );
+    } else {
+      // An open album, before its slow read again below.
+      final read = await Future.wait(copies.map(AssetEntity.fromId));
+      _loadGen++;
+      final byId = {for (final e in read.nonNulls) e.id: e};
+      final listed = {for (final a in state.assets) a.id};
+      final assets = [
+        for (final a in state.assets)
+          if (!deleted.containsKey(a.id))
+            a
+          else if (!listed.contains(deleted[a.id]))
+            ?byId[deleted[a.id]],
+      ];
+      state = state.copyWith(
+        assets: assets,
+        totalCount: state.totalCount - state.assets.length + assets.length,
+        selectedIds: state.selectedIds.difference(deleted.keys.toSet()),
       );
     }
-    if (state.selectedIds.intersection(ids).isNotEmpty) {
-      state = state.copyWith(selectedIds: state.selectedIds.difference(ids));
+    await ref.read(mediaIndexDatabaseProvider).deleteIds(deleted.keys);
+    if (fresh.isNotEmpty) {
+      await ingestNewAssets(fresh, standIns: copies);
+    } else if (_dbMode) {
+      await _loadIndexSpine();
+    } else {
+      await _loadAlbumsAndAssets(keepLoaded: true);
     }
+    // On screen by now: each tile reads the copy's own over what it shows.
+    copies.forEach(ThumbnailCache.evict);
   }
 
   /// Immediately fold freshly-created assets (task outputs) into the index +
   /// view in sort order, without a full enumerate. Indexes only [ids].
-  Future<void> ingestNewAssets(List<String> ids) async {
+  /// [standIns] keep the thumbnail they were given.
+  Future<void> ingestNewAssets(
+    List<String> ids, {
+    Set<String> standIns = const {},
+  }) async {
     if (ids.isEmpty) return;
     final entities = <AssetEntity>[];
     for (final id in ids) {
       // An output can be an original edited in place (same id, new pixels and
       // dimensions): drop what was cached of the old one (EDIT-10).
       AssetEntityCache.evict(id);
-      ThumbnailCache.evict(id);
+      if (!standIns.contains(id)) ThumbnailCache.evict(id);
       final e = await AssetEntity.fromId(id);
       if (e != null) entities.add(e);
     }
@@ -668,7 +789,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     if (_dbMode) {
       await _loadIndexSpine();
     } else {
-      await _reload();
+      await _loadAlbumsAndAssets(keepLoaded: true);
     }
   }
 
@@ -678,9 +799,14 @@ class LibraryNotifier extends Notifier<LibraryState> {
   @visibleForTesting
   void markIndexReady() => _indexReady = true;
 
-  /// The sync a device-library change runs, without its debounce.
+  /// Re-reads the library, and the albums with the open one's photos, which
+  /// do not come from the index (AUD-15). Side by side: the whole library can
+  /// take seconds.
   @visibleForTesting
-  Future<void> syncAfterLibraryChange() => _ensureSync(refresh: true);
+  Future<void> syncAfterLibraryChange() => Future.wait([
+    _ensureSync(refresh: true),
+    _loadAlbumsAndAssets(keepLoaded: true),
+  ]);
 
   /// Routes a fresh load to the index (whole-library, no asset.file) or, inside
   /// an album / before the index is built, the legacy photo_manager path.
@@ -707,6 +833,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
   /// device-library change (or app resume) to first drop the source's cached
   /// handle so a stale count can't mask the change.
   Future<void> _ensureSync({bool refresh = false}) async {
+    // New photos first: reading the whole library takes seconds (AUD-02).
+    if (refresh && await _addNewest() && _dbMode) await _loadIndexSpine();
     // A pass that started before this request may have missed the change:
     // wait for it, then read again.
     while (_listing != null) {
@@ -721,6 +849,16 @@ class LibraryNotifier extends Notifier<LibraryState> {
       if (identical(_listing, listing)) _listing = null;
     }
     unawaited(_fillSizes());
+  }
+
+  /// Puts the newest photos in a built index. Whether there were any.
+  Future<bool> _addNewest() async {
+    if (!_indexReady) return false;
+    try {
+      return await ref.read(mediaIndexServiceProvider).syncNewest();
+    } catch (_) {
+      return false; // The full pass that follows finds them.
+    }
   }
 
   Future<void> _list({required bool refresh}) async {
@@ -841,11 +979,23 @@ class LibraryNotifier extends Notifier<LibraryState> {
     );
   }
 
-  Future<void> _loadAlbumsAndAssets() async {
-    final gen = ++_loadGen;
+  /// [keepLoaded] re-reads the list already open, all of its loaded pages, so
+  /// the grid and the viewer keep their place (AUD-08); otherwise the first
+  /// page of a newly chosen one.
+  Future<void> _loadAlbumsAndAssets({bool keepLoaded = false}) async {
+    // The index's own load shows the photos: only the albums are read here.
+    final albumsOnly = _dbMode;
+    final gen = albumsOnly ? _loadGen : ++_loadGen;
+    final filter = state.filter;
     try {
-      final type = _requestType(state.filter);
-      final filterOption = _filterOptionFor(state.sortFilter);
+      final type = _requestType(filter);
+      final filterOption = filterOptionFor(
+        state.sortFilter,
+        // Before Android 10 the plugin reads no capture date.
+        byCaptureDate:
+            Platform.isAndroid &&
+            (int.tryParse(await PhotoManager.systemVersion()) ?? 0) >= 29,
+      );
       final paths = await PhotoManager.getAssetPathList(
         type: type,
         hasAll: true,
@@ -853,6 +1003,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
         filterOption: filterOption,
       );
 
+      if (albumsOnly) {
+        if (_dbMode && state.filter == filter) {
+          state = state.copyWith(albums: paths);
+        }
+        return;
+      }
       if (gen != _loadGen) return; // a newer query's load publishes
       if (paths.isEmpty) {
         state = state.copyWith(
@@ -865,18 +1021,24 @@ class LibraryNotifier extends Notifier<LibraryState> {
         return;
       }
 
-      AssetPathEntity currentPath;
-      if (state.selectedAlbumId != null) {
-        currentPath = paths.firstWhere(
-          (p) => p.id == state.selectedAlbumId,
-          orElse: () => paths.first,
-        );
-      } else {
-        currentPath = paths.first;
+      var currentPath = paths.first;
+      if (state.selectedAlbumId case final id?) {
+        final open = paths.where((p) => p.id == id).firstOrNull;
+        if (open == null) {
+          // Gone, or with nothing of this type: the whole library, and the
+          // strip says so.
+          state = state.copyWith(albums: paths, selectedAlbumId: null);
+          if (_dbMode) return await _loadIndexSpine();
+        }
+        currentPath = open ?? currentPath;
       }
 
       final total = await currentPath.assetCountAsync;
-      final end = min(total, _pageSize);
+      // New items come first and push the loaded ones down.
+      final int loaded = keepLoaded
+          ? state.assets.length + max(0, total - state.totalCount)
+          : 0;
+      final end = min(total, max(_pageSize, loaded));
       final raw = end > 0
           ? await currentPath.getAssetListRange(start: 0, end: end)
           : <AssetEntity>[];
@@ -890,25 +1052,48 @@ class LibraryNotifier extends Notifier<LibraryState> {
         albums: paths,
         assets: raw,
         totalCount: total,
-        hasMore: total > _pageSize,
+        hasMore: end < total,
         isLoading: false,
       );
     } catch (_) {
-      if (gen == _loadGen) state = state.copyWith(isLoading: false);
+      if (!albumsOnly && gen == _loadGen) {
+        state = state.copyWith(isLoading: false);
+      }
     }
   }
 
-  /// Build photo_manager's FilterOptionGroup from our high-level sort/filter.
+  /// photo_manager's date on Android 10 and later, as
+  /// [AssetEntity.createDateTime] has it: the capture's, else the day added.
+  static const _captureDate =
+      'CASE WHEN datetaken > 0 THEN datetaken ELSE date_added * 1000 END';
+
+  /// Build photo_manager's filter from our high-level sort/filter.
   /// Date order is supported natively; size/format are handled client-side
-  /// once the assets are loaded.
-  static FilterOptionGroup _filterOptionFor(LibrarySortFilter f) {
+  /// once the assets are loaded. Android's own createDate order is the day
+  /// added; [byCaptureDate] lists an album as the whole library is (AUD-17).
+  @visibleForTesting
+  static PMFilter filterOptionFor(
+    LibrarySortFilter f, {
+    required bool byCaptureDate,
+  }) {
+    if (byCaptureDate) {
+      return CustomFilter.sql(
+        where: '',
+        orderBy: [OrderByItem(_captureDate, f.sort == LibrarySort.oldestFirst)],
+      )..needTitle = true;
+    }
     final orders = <OrderOption>[
       OrderOption(
         type: OrderOptionType.createDate,
         asc: f.sort == LibrarySort.oldestFirst,
       ),
     ];
-    return FilterOptionGroup(orders: orders);
+    return FilterOptionGroup(
+      // The format filter reads the file name, which iOS leaves out (AUD-07).
+      imageOption: const FilterOption(needTitle: true),
+      videoOption: const FilterOption(needTitle: true),
+      orders: orders,
+    );
   }
 
   static LibraryPermissionStatus _mapPermission(PermissionState s) =>

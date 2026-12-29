@@ -8,6 +8,7 @@ import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
 import '../../../../core/diagnostics/media_diagnostics.dart';
 import '../../../../core/isolates/task_runner.dart';
+import '../../../../shared/clock.dart';
 import '../../../library/presentation/widgets/id_thumbnail.dart';
 import '../../../library/presentation/widgets/video_playback.dart';
 import '../../data/video_compress_task.dart';
@@ -94,13 +95,13 @@ class _VideoPreparationPanelState extends State<VideoPreparationPanel> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: _time(l.videoReviewElapsed, _formatTime(elapsed))),
+            Expanded(child: _time(l.videoReviewElapsed, formatClock(elapsed))),
             Expanded(
               child: _time(
                 l.videoReviewRemaining,
                 remaining == null
                     ? l.videoReviewEstimating
-                    : _formatTime(remaining),
+                    : formatClock(remaining),
               ),
             ),
           ],
@@ -116,11 +117,6 @@ class _VideoPreparationPanelState extends State<VideoPreparationPanel> {
       Text(value, style: Theme.of(context).textTheme.titleMedium),
     ],
   );
-
-  static String _formatTime(Duration time) {
-    final seconds = time.isNegative ? 0 : time.inSeconds;
-    return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
-  }
 }
 
 class _ProgressFrame extends StatefulWidget {

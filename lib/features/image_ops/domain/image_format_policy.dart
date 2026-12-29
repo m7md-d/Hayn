@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../../core/capabilities/format_capabilities.dart';
 import '../../settings/providers/preferences_providers.dart';
 
@@ -43,9 +45,28 @@ abstract final class ImageFormatPolicy {
   /// (64.1 million) stays below while 108 and 200 MP are above.
   static const int giantPixels = 64 * 1024 * 1024;
 
+  /// The largest image any decoder here takes: DarkLib's MAX_DECODE_PIXELS.
+  static const int maxDecodePixels = 256 * 1024 * 1024;
+
+  /// Pixels to plan memory for (G1): the stored size when both sides are
+  /// known and positive, else the largest image a decoder takes. Unknown is
+  /// never nothing. Each side is clamped to 2^24 first: at most 2^48 pixels,
+  /// so every estimate's bytes per pixel (21 at most) stay far below 2^63,
+  /// and the product stays exact in a double (2^53) for the crop's fraction.
+  static int plannedPixels(int? width, int? height) =>
+      width != null && height != null && width > 0 && height > 0
+      ? math.min(width, _maxSide) * math.min(height, _maxSide)
+      : maxDecodePixels;
+
+  static const int _maxSide = 1 << 24;
+
   /// Whether a [width]×[height] source is giant; unknown size is not.
   static bool isGiant({int? width, int? height}) =>
-      width != null && height != null && width * height > giantPixels;
+      width != null &&
+      height != null &&
+      width > 0 &&
+      height > 0 &&
+      plannedPixels(width, height) > giantPixels;
 
   /// Whether [format] is offered for a source. A giant one gets JPEG and HEIC,
   /// which run on the platforms' encoders (user decision 2026-10-02): software
@@ -66,6 +87,18 @@ abstract final class ImageFormatPolicy {
     };
   }
 
+  /// Whether [format] keeps a moving image's motion. A selection with one is
+  /// offered these alone (user decision 2026-12-25, AUD-57).
+  static bool keepsMotion(DefaultFormat format) =>
+      format == DefaultFormat.auto ||
+      format == DefaultFormat.webp ||
+      format == DefaultFormat.avif;
+
+  /// What a moving image is written as for the batch's [choice]. Auto is
+  /// WebP: Android's galleries play it, and show an AVIF's first frame only.
+  static DefaultFormat movingTarget(DefaultFormat choice) =>
+      choice == DefaultFormat.avif ? DefaultFormat.avif : DefaultFormat.webp;
+
   /// Whether [format] (resolved) is offered at 10 bits: AVIF always
   /// (DarkLib), HEIC where its encoder writes it (IMG-23).
   static bool offersTenBit(DefaultFormat format, FormatCapabilities caps) =>
@@ -84,9 +117,10 @@ abstract final class ImageFormatPolicy {
 
   /// Resolve the concrete target format for an encode.
   ///
-  /// * [choice] == auto → the efficiency tree, branched on [hasAlpha]:
-  ///   - alpha:    AVIF → HEIC/HEIF → WebP → **PNG**   (never JPEG)
-  ///   - no alpha: AVIF → HEIC/HEIF → WebP → JPEG
+  /// * [choice] == auto → AVIF (user decision 2026-12-24): DarkLib writes it
+  ///   on every phone and it keeps alpha. With [preferHeic], HEIC where there
+  ///   is one: a crop, which streams into HEIC but holds the whole photo for
+  ///   AVIF, and what `SourceFacts.autoPrefersHeic` says.
   /// * [choice] forced → honoured as-is. A forced JPEG on an alpha image is
   ///   the user's permission to flatten it (see [losses]).
   /// * [giant] → only what [offers] allows: a choice it does not offer (a
@@ -97,6 +131,7 @@ abstract final class ImageFormatPolicy {
     required bool? hasAlpha,
     required FormatCapabilities caps,
     bool giant = false,
+    bool preferHeic = false,
   }) {
     if (giant) {
       if (choice != DefaultFormat.auto &&
@@ -115,20 +150,10 @@ abstract final class ImageFormatPolicy {
     }
     if (choice != DefaultFormat.auto) return ResolvedImageFormat(choice);
 
-    // Auto — walk the efficiency tree. AVIF and HEIC/HEIF and WebP all keep
-    // alpha, so the only difference the alpha branch makes is the final
-    // fallback: PNG (alpha-safe) vs JPEG (opaque).
-    if (caps.supportsAvifHardware) {
-      return const ResolvedImageFormat(DefaultFormat.avif);
-    }
-    if (caps.supportsHeic || caps.supportsHeif) {
-      return const ResolvedImageFormat(DefaultFormat.heic);
-    }
-    if (caps.supportsWebp) {
-      return const ResolvedImageFormat(DefaultFormat.webp);
-    }
     return ResolvedImageFormat(
-      hasAlpha != false ? DefaultFormat.png : DefaultFormat.jpeg,
+      preferHeic && (caps.supportsHeic || caps.supportsHeif)
+          ? DefaultFormat.heic
+          : DefaultFormat.autoUsual,
     );
   }
 

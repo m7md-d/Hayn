@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Value;
@@ -25,6 +26,9 @@ abstract interface class AssetMetadataSource {
   Future<int> count();
   Future<List<AssetEntity>> range(int start, int end);
 
+  /// The [count] items added last, newest first.
+  Future<List<AssetEntity>> newest(int count);
+
   /// Drop any cached handle so the next [count]/[range] re-reads the live
   /// library. Called after the device library changes (or the app resumes) so
   /// a stale handle can't report an out-of-date count.
@@ -41,6 +45,12 @@ class PhotoManagerAssetSource implements AssetMetadataSource {
       type: RequestType.common,
       hasAll: true,
       onlyAll: true,
+      // iOS leaves file names out unless asked, and the format filter reads
+      // them (AUD-07). An empty custom filter: FilterOptionGroup's defaults
+      // would drop photos dated in the future.
+      filterOption: Platform.isIOS
+          ? (CustomFilter.sql(where: '')..needTitle = true)
+          : null,
     );
     final path = paths.isNotEmpty ? paths.first : null;
     _all = path;
@@ -49,6 +59,25 @@ class PhotoManagerAssetSource implements AssetMetadataSource {
 
   @override
   void invalidate() => _all = null;
+
+  @override
+  Future<List<AssetEntity>> newest(int count) async {
+    // Its own handle: a full pass may be reading through [_all]. Android's
+    // createDate order is the date added, so a photo saved today with an old
+    // capture date is found too.
+    final paths = await PhotoManager.getAssetPathList(
+      type: RequestType.common,
+      hasAll: true,
+      onlyAll: true,
+      filterOption: FilterOptionGroup(
+        imageOption: const FilterOption(needTitle: true),
+        videoOption: const FilterOption(needTitle: true),
+        orders: const [OrderOption(type: OrderOptionType.createDate)],
+      ),
+    );
+    if (paths.isEmpty) return const [];
+    return paths.first.getAssetListRange(start: 0, end: count);
+  }
 
   @override
   Future<int> count() async {
@@ -98,6 +127,21 @@ class MediaIndexService {
     await db.upsertAll(rows);
   }
 
+  /// Index the last [count] items added, if it lacks any, so a new photo shows
+  /// before the whole library is read (AUD-02). Whether it added any. Known
+  /// rows are left to [syncMetadata], which must see their old date to notice
+  /// an edit.
+  Future<bool> syncNewest({int count = 100}) async {
+    final assets = await source.newest(count);
+    final known = await db.knownIds([for (final a in assets) a.id]);
+    final fresh = [
+      for (final a in assets)
+        if (!known.contains(a.id)) a,
+    ];
+    await indexAssets(fresh);
+    return fresh.isNotEmpty;
+  }
+
   /// Enumerate the whole library, write new and edited assets, prune vanished
   /// rows. An edited asset's size is forgotten so the size pass reads it
   /// again. Returns the ids pruned (deleted on device since the last sync) and
@@ -108,6 +152,8 @@ class MediaIndexService {
   }) async {
     final total = await source.count();
     final known = await db.modifiedDates();
+    // Rows indexed before iOS was asked for file names (AUD-07).
+    final untitled = await db.untitledIds();
     final seen = <String>{};
     final editedIds = <String>{};
 
@@ -117,13 +163,17 @@ class MediaIndexService {
       if (assets.isEmpty) break;
       final changed = [
         for (final a in assets)
-          if (known[a.id] != (a.modifiedDateSecond ?? 0)) a,
+          if (known[a.id] != (a.modifiedDateSecond ?? 0) ||
+              ((a.title ?? '').isNotEmpty && untitled.contains(a.id)))
+            a,
       ];
       if (changed.isNotEmpty) {
         await db.upsertAll(changed.map(_toRow));
         final edited = [
           for (final a in changed)
-            if (known.containsKey(a.id)) a.id,
+            if (known.containsKey(a.id) &&
+                known[a.id] != (a.modifiedDateSecond ?? 0))
+              a.id,
         ];
         if (edited.isNotEmpty) await db.clearSizes(edited);
         editedIds.addAll(edited);

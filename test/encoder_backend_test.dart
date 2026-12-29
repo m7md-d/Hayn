@@ -12,6 +12,7 @@ import 'package:hayn/features/settings/providers/preferences_providers.dart';
 class _Api extends Fake implements DarkLibApi {
   int calls = 0;
   int? lastBitDepth;
+  DarkLibFormat? lastFormat;
   bool empty = false;
   bool reject = false;
   bool veto = false;
@@ -26,6 +27,7 @@ class _Api extends Fake implements DarkLibApi {
   }) async {
     calls++;
     lastBitDepth = bitDepth;
+    lastFormat = format;
     if (veto) {
       return Future<Transcoded>.error(
         'preservation_required:hdr_transfer_unsupported',
@@ -36,9 +38,9 @@ class _Api extends Fake implements DarkLibApi {
       bytes: empty
           ? Uint8List(0)
           : encodedHeader(
-              format == DarkLibFormat.avif
-                  ? DefaultFormat.avif
-                  : DefaultFormat.webp,
+              format == DarkLibFormat.webp
+                  ? DefaultFormat.webp
+                  : DefaultFormat.avif,
             ),
       hdr: HdrOutcome.none,
       dropped: const [],

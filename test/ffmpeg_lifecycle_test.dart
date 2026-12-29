@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ffmpeg_kit_flutter_new_min/abstract_session.dart';
@@ -18,6 +20,7 @@ void main() {
   var failCancel = false;
   var lostCancels = 0;
   var cancelCalls = 0;
+  var probeOutput = '{}';
   setUp(() {
     cancelled = false;
     failReturnCode = false;
@@ -28,7 +31,10 @@ void main() {
     messenger.setMockMethodCallHandler(channel, (call) async {
       switch (call.method) {
         case 'ffmpegSession':
+        case 'ffprobeSession':
           return {'sessionId': ++nextId, 'createTime': 0};
+        case 'abstractSessionGetAllLogsAsString':
+          return probeOutput;
         case 'getPlatform':
           return 'test';
         case 'getArch':
@@ -67,6 +73,52 @@ void main() {
       }),
     );
   }
+
+  void finishProbe(int id) {
+    FFmpegKitFactory.getFFprobeSessionCompleteCallback(id)!(
+      AbstractSession.createFFprobeSessionFromMap({
+        'sessionId': id,
+        'command': '-probe',
+      }),
+    );
+  }
+
+  // VID-47: the fallback index reads packets in decode order; an edit list
+  // flags what it drops D; times count from the stream's start.
+  test('the FFprobe index sorts the shown packets from the start', () async {
+    probeOutput =
+        '{"format":{"start_time":"0.5"},"packets":['
+        '{"pts_time":"0.4","flags":"K_D"},'
+        '{"pts_time":"0.5","flags":"K__"},'
+        '{"pts_time":"0.7","flags":"___"},'
+        '{"pts_time":"0.6","flags":"___"},'
+        '{"pts_time":"0.6","flags":"___"}]}';
+    final runs = <FfmpegRun>[];
+    final times = FfmpegRunner.stillFrameTimes(
+      '/v.mp4',
+      allowHdr: true,
+      onStarted: runs.add,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(runs, hasLength(1), reason: 'packets only: no frame decoded');
+    finishProbe(nextId);
+    expect(await times, [0, 100000, 200000]);
+  });
+
+  test('cancelled, the FFprobe index stops and fails', () async {
+    FfmpegRun? run;
+    final times = FfmpegRunner.stillFrameTimes(
+      '/v.mp4',
+      onStarted: (r) => run = r,
+    ).then<Object>((t) => t, onError: (Object e) => e);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    final cancel = run!.cancel();
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(cancelled, isTrue, reason: 'the session was asked to stop');
+    finishProbe(nextId);
+    await cancel;
+    expect(await times, isFormatException);
+  });
 
   test('cancellation waits for native completion before returning', () async {
     final run = await FfmpegRunner.run(['-test']);
@@ -153,4 +205,73 @@ void main() {
       expect(returned, isTrue);
     },
   );
+
+  testWidgets(
+    'a cancel returns when the session ends, not at the next ask (C3)',
+    (tester) async {
+      final done = Completer<bool>();
+      final run = FfmpegRun.forTest(++nextId, done.future);
+      var returned = false;
+      unawaited(run.cancel().then((_) => returned = true));
+      await tester.pump(); // the first request goes out
+      expect(cancelCalls, 1);
+      done.complete(false);
+      await tester.pump(); // no time passes
+      expect(returned, isTrue, reason: 'waited out the retry interval');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(cancelCalls, 1, reason: 'asked again after the end');
+    },
+  );
+
+  test('a long cancel keeps one listener on the session (C3)', () async {
+    // The callback does not come for 100 rounds of asking.
+    final done = Completer<bool>();
+    final session = _Counting(done.future);
+    final run = FfmpegRun.forTest(++nextId, session);
+    lostCancels = 1 << 30;
+    final cancel = run.cancel();
+    for (var i = 0; i < 400 && cancelCalls < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(cancelCalls, greaterThanOrEqualTo(100));
+    expect(session.listeners, 1, reason: 'listeners grew with the rounds');
+    expect(identical(run.cancel(), cancel), isTrue, reason: 'second worker');
+    done.complete(false);
+    await cancel;
+    expect(await run.success, isFalse);
+  }, timeout: const Timeout(Duration(seconds: 30)));
+}
+
+/// Counts what listens to the session's end.
+class _Counting implements Future<bool> {
+  _Counting(this._inner);
+  final Future<bool> _inner;
+  var listeners = 0;
+
+  @override
+  Future<R> then<R>(FutureOr<R> Function(bool) onValue, {Function? onError}) {
+    listeners++;
+    return _inner.then(onValue, onError: onError);
+  }
+
+  @override
+  Future<bool> whenComplete(FutureOr<void> Function() action) {
+    listeners++;
+    return _inner.whenComplete(action);
+  }
+
+  @override
+  Future<bool> catchError(Function onError, {bool Function(Object)? test}) {
+    listeners++;
+    return _inner.catchError(onError, test: test);
+  }
+
+  @override
+  Future<bool> timeout(
+    Duration limit, {
+    FutureOr<bool> Function()? onTimeout,
+  }) => _inner.timeout(limit, onTimeout: onTimeout);
+
+  @override
+  Stream<bool> asStream() => _inner.asStream();
 }

@@ -2,14 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../app/theme/design_tokens.dart';
+import 'controls.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // HaynComparisonViewer — zoom-capable before/after comparison.
 //
 // Layout: a single InteractiveViewer hosts the "before" widget. The "after"
 // widget is rendered as a separate layer with the same transform matrix
-// applied via Transform, and is clipped horizontally based on a draggable
-// split fraction. The drag handle lives in *viewport* coordinates so the
+// applied via Transform. A draggable split fraction clips both: "before" to
+// its left, "after" to its right. The drag handle lives in *viewport* coordinates so the
 // split line always cuts the visible area regardless of the current pan/zoom.
 //
 // Zoom lock state machine — engaged the moment a 2nd finger touches the
@@ -29,6 +30,7 @@ class HaynComparisonViewer extends StatefulWidget {
     required this.after,
     required this.beforeLabel,
     required this.afterLabel,
+    this.afterReady = true,
     this.initialFraction = 0.5,
     this.maxScale = 16.0,
     this.onZoomStateChanged,
@@ -36,6 +38,7 @@ class HaynComparisonViewer extends StatefulWidget {
     this.statusLabel,
     this.statusLoading = false,
     this.statusProgress,
+    this.statusDetail,
     super.key,
   });
 
@@ -43,6 +46,10 @@ class HaynComparisonViewer extends StatefulWidget {
   final Widget after;
   final String beforeLabel;
   final String afterLabel;
+
+  /// Whether [after] is the result. Until it is, [before] stays whole under
+  /// whatever stands in for it.
+  final bool afterReady;
   final double initialFraction;
   final double maxScale;
 
@@ -62,6 +69,10 @@ class HaynComparisonViewer extends StatefulWidget {
 
   /// Work done, 0–1, drawn as a bar under [statusLabel]; null for none.
   final double? statusProgress;
+
+  /// A line under the bar that changes as the work goes on, such as the time
+  /// left; not announced each time it does.
+  final String? statusDetail;
 
   @override
   State<HaynComparisonViewer> createState() => _HaynComparisonViewerState();
@@ -201,7 +212,21 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
                         maxScale: widget.maxScale,
                         boundaryMargin: EdgeInsets.zero,
                         clipBehavior: Clip.none,
-                        child: Center(child: widget.before),
+                        // Cut at the split, or it shows through whatever of
+                        // the result is see-through. In the image's space,
+                        // inside the viewer: the gestures stay whole.
+                        child: AnimatedBuilder(
+                          animation: _ctrl,
+                          builder: (_, before) => ClipRect(
+                            clipper: _LeftClipper(
+                              widget.afterReady
+                                  ? _ctrl.toScene(Offset(splitX, 0)).dx
+                                  : double.infinity,
+                            ),
+                            child: before,
+                          ),
+                          child: Center(child: widget.before),
+                        ),
                       ),
                     ),
                   ),
@@ -248,20 +273,22 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
                   PositionedDirectional(
                     bottom: AppSpacing.s2,
                     end: AppSpacing.s2,
-                    child: AnimatedBuilder(
-                      animation: _ctrl,
-                      builder: (ctx, _) {
-                        final scale = _ctrl.value.getMaxScaleOnAxis();
-                        final zoomed = scale > 1.02;
-                        return IgnorePointer(
-                          ignoring: !zoomed,
-                          child: AnimatedOpacity(
-                            duration: AppDuration.fast,
-                            opacity: zoomed ? 1.0 : 0.0,
-                            child: _ZoomChip(onTap: _resetZoom),
-                          ),
-                        );
-                      },
+                    child: HaynTapTarget(
+                      child: AnimatedBuilder(
+                        animation: _ctrl,
+                        builder: (ctx, _) {
+                          final scale = _ctrl.value.getMaxScaleOnAxis();
+                          final zoomed = scale > 1.02;
+                          return IgnorePointer(
+                            ignoring: !zoomed,
+                            child: AnimatedOpacity(
+                              duration: AppDuration.fast,
+                              opacity: zoomed ? 1.0 : 0.0,
+                              child: _ZoomChip(onTap: _resetZoom),
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ),
 
@@ -395,6 +422,20 @@ class _HaynComparisonViewerState extends State<HaynComparisonViewer>
                                         ),
                                       ),
                                     ],
+                                    if (widget.statusDetail
+                                        case final String detail) ...[
+                                      const SizedBox(height: AppSpacing.s1),
+                                      ExcludeSemantics(
+                                        child: Text(
+                                          detail,
+                                          textAlign: TextAlign.center,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(color: hc.text2),
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -425,6 +466,18 @@ class _RightClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_RightClipper old) => old.fraction != fraction;
+}
+
+class _LeftClipper extends CustomClipper<Rect> {
+  const _LeftClipper(this.right);
+  final double right;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, 0, right.clamp(0, size.width), size.height);
+
+  @override
+  bool shouldReclip(_LeftClipper old) => old.right != right;
 }
 
 enum _TagTone { dark, accent }

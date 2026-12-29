@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:photo_manager/photo_manager.dart' show AssetType, PhotoManager;
+import 'package:photo_manager/photo_manager.dart' show AssetType;
 import '../../core/isolates/task_runner.dart';
 import '../../features/image_ops/data/strip_metadata_task.dart';
+import '../../features/library/data/gallery_delete.dart';
 import '../../features/library/data/native_share.dart';
 import '../../features/library/presentation/providers/asset_entity_cache.dart';
 import '../l10n/app_localizations.dart';
@@ -126,11 +127,12 @@ class _AppShellState extends ConsumerState<AppShell> {
     List<String> ids,
     AppLocalizations l,
   ) async {
-    var deleted = const <String>[];
+    final List<String> deleted;
     try {
-      deleted = await PhotoManager.editor.deleteWithIds(ids);
+      deleted = await deleteFromGallery(ids);
     } catch (_) {
-      // fall through
+      if (context.mounted) HaynSnack.info(context, l.actionFailed);
+      return;
     }
     if (!context.mounted) return;
     if (deleted.isEmpty) return; // user cancelled iOS's dialog
@@ -175,7 +177,9 @@ class _AppShellState extends ConsumerState<AppShell> {
       if (context.mounted) HaynSnack.info(context, l.actionFailed);
       return;
     }
-    await NativeShare.shareFiles(paths);
+    if (!await NativeShare.shareFiles(paths) && context.mounted) {
+      HaynSnack.info(context, l.actionFailed);
+    }
   }
 
   @override
@@ -421,57 +425,62 @@ class _NavTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          AnimatedSwitcher(
-            duration: AppDuration.fast,
-            switchInCurve: AppCurves.decelerate,
-            transitionBuilder: (child, anim) => FadeTransition(
-              opacity: anim,
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 0.9, end: 1).animate(anim),
-                child: child,
-              ),
-            ),
-            child: dest.showsTaskStatus
-                ? TasksTabIcon(
-                    icon: selected ? dest.activeIcon : dest.icon,
-                    key: ValueKey(selected),
-                    color: selected ? hc.accent : hc.text3,
-                  )
-                : Icon(
-                    selected ? dest.activeIcon : dest.icon,
-                    key: ValueKey(selected),
-                    size: 22,
-                    color: selected ? hc.accent : hc.text3,
-                  ),
-          ),
-          const SizedBox(height: 4),
-          // The bar's height is fixed: large text shrinks to fit (UI-49).
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: AnimatedDefaultTextStyle(
-                duration: AppDuration.fast,
-                curve: AppCurves.standard,
-                // From the theme, so the labels keep the app's typeface — a bare
-                // TextStyle here falls back to the platform font.
-                style: theme.textTheme.labelSmall!.copyWith(
-                  fontSize: 10,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? hc.accent : hc.text3,
-                  height: 1.2,
-                  letterSpacing: 0,
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedSwitcher(
+              duration: AppDuration.fast,
+              switchInCurve: AppCurves.decelerate,
+              transitionBuilder: (child, anim) => FadeTransition(
+                opacity: anim,
+                child: ScaleTransition(
+                  scale: Tween<double>(begin: 0.9, end: 1).animate(anim),
+                  child: child,
                 ),
-                child: Text(dest.label, maxLines: 1),
+              ),
+              child: dest.showsTaskStatus
+                  ? TasksTabIcon(
+                      icon: selected ? dest.activeIcon : dest.icon,
+                      key: ValueKey(selected),
+                      color: selected ? hc.accent : hc.text3,
+                    )
+                  : Icon(
+                      selected ? dest.activeIcon : dest.icon,
+                      key: ValueKey(selected),
+                      size: 22,
+                      color: selected ? hc.accent : hc.text3,
+                    ),
+            ),
+            const SizedBox(height: 4),
+            // The bar's height is fixed: large text shrinks to fit (UI-49).
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: AnimatedDefaultTextStyle(
+                  duration: AppDuration.fast,
+                  curve: AppCurves.standard,
+                  // From the theme, so the labels keep the app's typeface — a bare
+                  // TextStyle here falls back to the platform font.
+                  style: theme.textTheme.labelSmall!.copyWith(
+                    fontSize: 10,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected ? hc.accent : hc.text3,
+                    height: 1.2,
+                    letterSpacing: 0,
+                  ),
+                  child: Text(dest.label, maxLines: 1),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

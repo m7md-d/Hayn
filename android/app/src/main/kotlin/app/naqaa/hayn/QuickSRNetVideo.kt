@@ -2,6 +2,7 @@ package app.naqaa.hayn
 
 import android.content.Context
 import android.opengl.GLES20
+import android.opengl.GLES30
 import android.util.Log
 import androidx.media3.common.VideoFrameProcessingException
 import androidx.media3.common.util.GlUtil
@@ -16,27 +17,34 @@ import java.nio.channels.FileChannel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
-import kotlin.math.roundToInt
 
-/** QuickSRNet-Small ×2 on one upright SDR frame at a time. */
+/**
+ * QuickSRNet-Small ×2 on one upright SDR frame at a time, or with [photoModel]
+ * the photos' Fallin Soft ×2 (VID-59).
+ */
 internal class QuickSRNetVideo(
     private val context: Context,
     private val width: Int,
     private val height: Int,
+    private val photoModel: Boolean,
 ) : BaseGlShaderProgram(false, 1) {
     companion object {
         private const val MODEL = "models/quicksrnet_x2.tflite"
         private const val SIDE = 512
         private const val HALO = 4
-        private const val STEP = SIDE - 2 * HALO
+        private const val PHOTO_HALO = 48
     }
 
     // LiteRT's GPU context is independent of the Media3 effect's GL context.
     private val worker = Executors.newSingleThreadExecutor()
     private var engine: Model? = null
     private var producedTile = false
-    private val values = FloatArray(SIDE * SIDE * 3)
+    private val side = if (photoModel) UpscaleNative.SIDE else SIDE
+    private val halo = if (photoModel) PHOTO_HALO else HALO
+    private val values = FloatArray(side * side * 3)
     private var inputFbo = 0
+    private var byteFbo = 0
+    private var byteTexture = 0
     private lateinit var source: ByteBuffer
     private lateinit var result: ByteBuffer
 
@@ -66,6 +74,7 @@ internal class QuickSRNetVideo(
                     GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
                     GLES20.GL_TEXTURE_2D, inputTexId, 0,
                 )
+                readAsBytes()
                 source.rewind()
                 GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, source)
                 GlUtil.checkGlError()
@@ -86,59 +95,68 @@ internal class QuickSRNetVideo(
         }
     }
 
+    /**
+     * Media3 tone-maps an HDR frame into a half-float texture, already SDR,
+     * which cannot be read as bytes: read an 8-bit copy of it (VID-57).
+     */
+    private fun readAsBytes() {
+        val type = IntArray(1)
+        GLES20.glGetIntegerv(GLES20.GL_IMPLEMENTATION_COLOR_READ_TYPE, type, 0)
+        if (type[0] == GLES20.GL_UNSIGNED_BYTE) return
+        if (byteFbo == 0) {
+            byteTexture = GlUtil.createTexture(width, height, false)
+            byteFbo = GlUtil.createFboForTexture(byteTexture)
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, inputFbo)
+        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, byteFbo)
+        GLES30.glBlitFramebuffer(
+            0, 0, width, height, 0, 0, width, height,
+            GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST,
+        )
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, byteFbo)
+    }
+
     private fun render() {
-        val pixels = source.asIntBuffer()
-        result.rewind()
-        val output = result.asIntBuffer()
-        val outputWidth = width * 2
-        val outputHeight = height * 2
-        for (y in 0 until height step STEP) {
-            val tileY = (y - HALO).coerceIn(0, maxOf(0, height - SIDE))
-            for (x in 0 until width step STEP) {
-                val tileX = (x - HALO).coerceIn(0, maxOf(0, width - SIDE))
-                val rows = minOf(SIDE, height - tileY)
-                val columns = minOf(SIDE, width - tileX)
-                if (rows != SIDE || columns != SIDE) values.fill(0f)
-                for (row in 0 until rows) {
-                    // GL textures start at the bottom. The model starts at the top.
-                    val index = (height - 1 - tileY - row) * width + tileX
-                    for (column in 0 until columns) {
-                        val rgba = pixels[index + column]
-                        val i = (row * SIDE + column) * 3
-                        values[i] = (rgba and 255) / 255f
-                        values[i + 1] = ((rgba ushr 8) and 255) / 255f
-                        values[i + 2] = ((rgba ushr 16) and 255) / 255f
-                    }
+        var y = 0
+        while (y < height) {
+            val tileY = (y - halo).coerceIn(0, maxOf(0, height - side))
+            val rows = owned(y, tileY, height)
+            var x = 0
+            while (x < width) {
+                val tileX = (x - halo).coerceIn(0, maxOf(0, width - side))
+                val columns = owned(x, tileX, width)
+                val tile = intArrayOf(side, tileX, tileY, x, y, columns, rows)
+                if (photoModel) {
+                    check(UpscalePixels.readPlanes(source, width, height, tile, values))
+                    check(UpscalePixels.writePlanes(predict(), width, height, tile, result))
+                } else {
+                    check(UpscalePixels.readTile(source, width, height, tile, values))
+                    check(UpscalePixels.writeTile(predict(), width, height, tile, result))
                 }
-                val scaled = predict()
-                for (row in 0 until 2 * minOf(STEP, height - y)) {
-                    val index = (outputHeight - 1 - 2 * y - row) * outputWidth + 2 * x
-                    val tileRow = (y - tileY + row / 2) * SIDE + x - tileX
-                    for (column in 0 until 2 * minOf(STEP, width - x)) {
-                        val phase = (row % 2) * 2 + column % 2
-                        val i = (tileRow + column / 2) * 12 + phase
-                        output.put(index + column, 0xff000000.toInt() or
-                            byte(scaled[i]) or (byte(scaled[i + 4]) shl 8) or (byte(scaled[i + 8]) shl 16))
-                    }
-                }
+                x += columns
             }
+            y += rows
         }
     }
 
-    private fun byte(value: Float) = (value.coerceIn(0f, 1f) * 255f).roundToInt()
+    /** What a tile starting to own at [at] owns: up to the frame's edge, or short of its window's by the halo. */
+    private fun owned(at: Int, window: Int, size: Int): Int =
+        if (window + side >= size) size - at else window + side - halo - at
 
     private fun predict(): FloatArray {
         val output = try {
-            val current = engine ?: GpuModel(context).also { engine = it }
+            val current = engine
+                ?: (if (photoModel) PhotoModel(context) else GpuModel(context)).also { engine = it }
             current.run(values)
         } catch (error: Exception) {
-            if (producedTile) throw error
+            // The photos' model has no CPU path (user decision 2026-12-23).
+            if (producedTile || photoModel) throw error
             engine?.close()
             Log.i("HaynQuickSRNet", "Using LiteRT CPU FP32: ${error.javaClass.simpleName}")
             CpuModel(context).also { engine = it }.run(values)
         }
         producedTile = true
-        check(output.size == 4 * SIDE * SIDE * 3)
+        check(output.size == 4 * side * side * 3)
         return output
     }
 
@@ -148,12 +166,20 @@ internal class QuickSRNetVideo(
         } finally {
             worker.shutdown()
             if (inputFbo != 0) GLES20.glDeleteFramebuffers(1, intArrayOf(inputFbo), 0)
+            if (byteFbo != 0) GLES20.glDeleteFramebuffers(1, intArrayOf(byteFbo), 0)
+            if (byteTexture != 0) GLES20.glDeleteTextures(1, intArrayOf(byteTexture), 0)
             super.release()
         }
     }
 
     private interface Model : AutoCloseable {
         fun run(values: FloatArray): FloatArray
+    }
+
+    private class PhotoModel(context: Context) : Model {
+        private val engine = UpscaleNative.open(context)
+        override fun run(values: FloatArray): FloatArray = engine.run(values, 4 * values.size)
+        override fun close() = engine.close()
     }
 
     private class CpuModel(context: Context) : Model {

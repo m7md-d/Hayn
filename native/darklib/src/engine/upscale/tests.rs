@@ -89,7 +89,7 @@ fn an_opaque_source_gives_an_image_without_an_alpha_channel() {
     // Android cannot write HEIC for a transparent source, and every probe
     // reads an RGBA PNG as transparent (UI-44).
     for (alpha, presence) in [(false, Presence::Absent), (true, Presence::Present)] {
-        let png = codec::encode(&fixture(700, 530, alpha), Target::Png).unwrap();
+        let png = codec::encode(fixture(700, 530, alpha), Target::Png).unwrap();
         let enlarged = enlarge(&png, None).unwrap();
         assert_eq!(inspect(&enlarged).alpha, presence, "alpha {alpha}");
     }
@@ -236,7 +236,7 @@ fn small_images_are_mirrored_to_the_model_side() {
 
 #[test]
 fn refuses_a_wrong_tile_and_an_unfinished_image() {
-    let png = codec::encode(&fixture(700, 20, false), Target::Png).unwrap();
+    let png = codec::encode(fixture(700, 20, false), Target::Png).unwrap();
     let mut job = Job::open(&png, None).unwrap();
     assert_eq!(job.tile_count(), 2);
     assert_eq!(job.put(0, &[0; 12]), Err(Failure::Engine));
@@ -269,20 +269,24 @@ fn bakes_orientation_and_carries_color_profile_without_stale_geometry() {
 
 #[test]
 fn refuses_animated_and_oversized_sources_and_reads_hdr_through_the_platform() {
-    assert!(matches!(plan(ANIMATED_AVIF), Err(Failure::Animated)));
+    assert!(matches!(plan(ANIMATED_AVIF, false), Err(Failure::Animated)));
     // A gain-map photo is no longer refused: the platform gives its SDR look.
-    assert!(plan(HDR_JPEG).unwrap().platform_decode);
+    assert!(plan(HDR_JPEG, false).unwrap().platform_decode);
     // The limit is on the source: 25 MP passes, one row more does not. Only
     // the header is read before the refusal, so a header-only PNG is enough.
-    assert_eq!(plan(&png_header(5000, 5000)).err(), None);
+    assert_eq!(plan(&png_header(5000, 5000), false).err(), None);
     assert!(matches!(
-        plan(&png_header(5000, 5001)),
+        plan(&png_header(5000, 5001), false),
         Err(Failure::TooLarge)
     ));
 }
 
 /// A PNG signature and IHDR (8-bit RGB) with empty image data.
 fn png_header(width: u32, height: u32) -> Vec<u8> {
+    png_header_laced(width, height, false)
+}
+
+fn png_header_laced(width: u32, height: u32, interlaced: bool) -> Vec<u8> {
     fn crc(bytes: &[u8]) -> u32 {
         let mut c = !0u32;
         for &b in bytes {
@@ -300,7 +304,7 @@ fn png_header(width: u32, height: u32) -> Vec<u8> {
     let mut chunk = b"IHDR".to_vec();
     chunk.extend_from_slice(&width.to_be_bytes());
     chunk.extend_from_slice(&height.to_be_bytes());
-    chunk.extend_from_slice(&[8, 2, 0, 0, 0]);
+    chunk.extend_from_slice(&[8, 2, 0, 0, u8::from(interlaced)]);
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     png.extend_from_slice(&13u32.to_be_bytes());
     png.extend_from_slice(&chunk);
@@ -316,9 +320,177 @@ fn png_header(width: u32, height: u32) -> Vec<u8> {
 
 #[test]
 fn requires_a_matching_platform_rendition_for_heic() {
-    let plan = plan(SDR_HEIC).unwrap();
+    let plan = plan(SDR_HEIC, false).unwrap();
     assert!(plan.platform_decode);
     assert_eq!(Job::open(SDR_HEIC, None).err(), Some(Failure::Unsupported));
-    let wrong = codec::encode(&fixture(2, 2, false), Target::Png).unwrap();
+    let wrong = codec::encode(fixture(2, 2, false), Target::Png).unwrap();
     assert_eq!(Job::open(SDR_HEIC, Some(&wrong)).err(), Some(Failure::Read));
+}
+
+#[test]
+fn planes_and_bytes_convert_both_ways() {
+    let rgb: Vec<u8> = (0..256 * 3).map(|i| (i * 37 % 256) as u8).collect();
+    let mut planes = vec![0.0; rgb.len()];
+    assert!(to_planes(&rgb, &mut planes));
+    for (i, pixel) in rgb.chunks(3).enumerate() {
+        for channel in 0..3 {
+            assert_eq!(planes[channel * 256 + i], f32::from(pixel[channel]) / 255.0);
+        }
+    }
+    let mut back = vec![0; rgb.len()];
+    assert!(from_planes(&planes, &mut back));
+    assert_eq!(back, rgb);
+    // Rounded to the nearest, and kept inside a byte.
+    let mut one = [0; 3];
+    assert!(from_planes(&[-0.2, 0.5, 1.7], &mut one));
+    assert_eq!(one, [0, 128, 255]);
+    assert!(!to_planes(&rgb, &mut planes[1..]));
+    assert!(!from_planes(&planes, &mut back[1..]));
+}
+
+/// What [`strips::Job`] writes, with the stand-in model.
+fn enlarge_strips(source: &[u8], normalized: Option<&[u8]>) -> Result<Vec<u8>> {
+    let dir = std::env::temp_dir().join(format!(
+        "darklib-strips-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("out.png");
+    let run = || {
+        let mut job = strips::Job::open(source, normalized, &path)?;
+        for index in 0..job.tile_count() {
+            let tile = job.tile(index)?;
+            job.put(index, &blocks(&tile))?;
+        }
+        job.finish()
+    };
+    let result = run().map(|()| std::fs::read(&path).unwrap());
+    // Only the PNG is ever left in the folder.
+    let left = std::fs::read_dir(&dir).unwrap().count();
+    assert!(left <= 1, "{left} files left");
+    std::fs::remove_dir_all(&dir).unwrap();
+    result
+}
+
+#[test]
+fn strips_give_the_pixels_of_the_whole_image_path() {
+    for (width, height) in [(17, 13), (700, 530), (1100, 609), (1795, 1170), (520, 1700)] {
+        let png = codec::encode(fixture(width, height, false), Target::Png).unwrap();
+        let whole = codec::decode(&enlarge(&png, None).unwrap(), None).unwrap();
+        let strips = codec::decode(&enlarge_strips(&png, None).unwrap(), None).unwrap();
+        assert_eq!((strips.width, strips.height), (width * 2, height * 2));
+        assert!(strips.rgba == whole.rgba, "{width}x{height}");
+    }
+}
+
+#[test]
+fn strips_turn_every_orientation_upright() {
+    use image::{codecs::png::PngEncoder, ImageEncoder};
+    let pixels = fixture(701, 530, false);
+    let icc = super::super::color::synthesize_from_cicp(12, 13).unwrap();
+    for orientation in 1..=8 {
+        let mut png = Vec::new();
+        let mut writer = PngEncoder::new(&mut png);
+        // Upright needs no tag.
+        if let Some(exif) = super::super::metadata::exif::orientation_only(orientation) {
+            writer.set_exif_metadata(exif).unwrap();
+        }
+        writer.set_icc_profile(icc.clone()).unwrap();
+        writer
+            .write_image(&pixels.rgba, 701, 530, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let strips = enlarge_strips(&png, None).unwrap();
+        let tags = metadata::extract(&strips);
+        assert_eq!(tags.icc.as_ref(), Some(&icc));
+        assert!(tags.exif.is_none());
+        let whole = codec::decode(&enlarge(&png, None).unwrap(), None).unwrap();
+        let strips = codec::decode(&strips, None).unwrap();
+        assert_eq!((strips.width, strips.height), (whole.width, whole.height));
+        assert!(strips.rgba == whole.rgba, "orientation {orientation}");
+    }
+}
+
+#[test]
+fn strips_read_jpeg_and_formats_that_decode_whole() {
+    let mut smooth = fixture(1300, 700, false);
+    for (i, pixel) in smooth.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = (i % 1300, i / 1300);
+        *pixel = [(x / 6) as u8, (y / 3) as u8, ((x + y) / 9) as u8, 255];
+    }
+    for target in [
+        Target::Jpeg(95),
+        Target::Webp {
+            quality: 100,
+            lossless: true,
+        },
+    ] {
+        let source = codec::encode(&smooth, target).unwrap();
+        let strips = codec::decode(&enlarge_strips(&source, None).unwrap(), None).unwrap();
+        let whole = codec::decode(&enlarge(&source, None).unwrap(), None).unwrap();
+        let most = strips
+            .rgba
+            .iter()
+            .zip(&whole.rgba)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max();
+        // Two JPEG decoders round their colour conversion differently.
+        assert!(most <= Some(4), "{most:?}");
+    }
+}
+
+#[test]
+fn strips_refuse_transparency_tiles_out_of_order_and_an_unfinished_image() {
+    let clear = codec::encode(fixture(700, 530, true), Target::Png).unwrap();
+    assert_eq!(enlarge_strips(&clear, None).err(), Some(Failure::TooLarge));
+    let png = codec::encode(fixture(700, 20, false), Target::Png).unwrap();
+    let path = std::env::temp_dir().join(format!("darklib-order-{}.png", std::process::id()));
+    let mut job = strips::Job::open(&png, None, &path).unwrap();
+    assert_eq!(job.tile(1).err(), Some(Failure::Engine));
+    let tile = job.tile(0).unwrap();
+    assert_eq!(job.put(0, &[0; 12]), Err(Failure::Engine));
+    job.put(0, &blocks(&tile)).unwrap();
+    assert_eq!(job.put(0, &blocks(&tile)), Err(Failure::Engine));
+    assert_eq!(job.finish().err(), Some(Failure::Engine));
+    std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn a_truncated_source_ends_as_it_does_under_the_limit() {
+    for target in [Target::Png, Target::Jpeg(90)] {
+        let mut source = codec::encode(fixture(700, 1300, false), target).unwrap();
+        source.truncate(source.len() * 2 / 3);
+        assert_eq!(
+            enlarge_strips(&source, None).err(),
+            enlarge(&source, None).err(),
+            "{target:?}"
+        );
+    }
+}
+
+#[test]
+fn the_limit_is_lifted_only_when_asked_and_keeps_its_memory_small() {
+    let photo = png_header(16128, 12096);
+    assert!(matches!(plan(&photo, false), Err(Failure::TooLarge)));
+    let lifted = plan(&photo, true).unwrap();
+    assert!(lifted.large);
+    assert!(lifted.working_bytes < 420 << 20, "{}", lifted.working_bytes);
+    // Interlaced, the strips decode it whole: that is asked for (IMG-85).
+    let laced = plan(&png_header_laced(16128, 12096, true), true).unwrap();
+    assert_eq!(
+        laced.working_bytes - lifted.working_bytes,
+        16128 * 12096 * 8
+    );
+    // Under the limit the plan is the same either way.
+    let (a, b) = (
+        plan(&png_header(5000, 5000), false).unwrap(),
+        plan(&png_header(5000, 5000), true).unwrap(),
+    );
+    assert!(!a.large && !b.large);
+    assert_eq!(a.working_bytes, b.working_bytes);
+    // Past what DarkLib decodes at all.
+    assert!(matches!(
+        plan(&png_header(20000, 20000), true),
+        Err(Failure::TooLarge)
+    ));
 }

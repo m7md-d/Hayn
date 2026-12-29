@@ -4,7 +4,9 @@ import 'dart:typed_data';
 import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../trash/data/trash_repository.dart';
+import 'current_asset_bytes.dart';
 import 'image_encoder.dart';
+import '../domain/image_scale.dart';
 import 'in_place_replacer.dart';
 import 'native_in_place_editor.dart';
 
@@ -60,6 +62,7 @@ class OriginalReplacement {
     Future<bool> Function(List<String> ids)? requestWriteAccess,
     Future<Uint8List?> Function(Uint8List source, Uint8List target)? carryDate,
     Future<(int, int)?> Function(Uint8List bytes)? uprightSize,
+    Future<bool> Function(Uint8List bytes, int width, int height)? isReduced,
     CopyReplace? replaceWithCopy,
     Future<InPlaceStatus> Function(List<String> ids)? deleteAssets,
   }) : _android = android ?? Platform.isAndroid,
@@ -70,6 +73,7 @@ class OriginalReplacement {
            requestWriteAccess ?? NativeInPlaceEditor.requestWriteAccess,
        _carryDate = carryDate ?? _carry,
        _uprightSize = uprightSize ?? InPlaceReplacer.uprightSize,
+       _isReduced = isReduced ?? CurrentAssetBytes.isReduced,
        _replaceWithCopy =
            replaceWithCopy ?? NativeInPlaceEditor.replaceWithCopy,
        _deleteAssets = deleteAssets ?? NativeInPlaceEditor.deleteAssets;
@@ -81,6 +85,7 @@ class OriginalReplacement {
   final Future<bool> Function(List<String>) _requestWriteAccess;
   final Future<Uint8List?> Function(Uint8List, Uint8List) _carryDate;
   final Future<(int, int)?> Function(Uint8List) _uprightSize;
+  final Future<bool> Function(Uint8List, int, int) _isReduced;
   final CopyReplace _replaceWithCopy;
   final Future<InPlaceStatus> Function(List<String>) _deleteAssets;
 
@@ -88,6 +93,13 @@ class OriginalReplacement {
   /// not be stood in for (they would be duplicates): deleted by [finish].
   final List<String> _toDelete = [];
   int _replaced = 0;
+
+  /// iOS: each original's copy, once in place.
+  final Map<String, String?> _copies = {};
+
+  /// iOS: what [finish] deleted, with the copy in its place (null for a stray
+  /// copy, or an original of a run before the app was closed).
+  final Map<String, String?> deleted = {};
 
   static Future<bool> _livePhoto(String id) async =>
       (await NativeInPlaceEditor.support(id)).reason == 'live photo';
@@ -114,6 +126,8 @@ class OriginalReplacement {
   /// Puts [encoded] in [original]'s place. Throws [InPlaceFailure] when it
   /// could not; the original is then intact (or, on Android, its backup is
   /// in the trash: [InPlaceFailure.backupKept]).
+  /// [encoded] is checked to be [source]'s size, reduced to [scale] of its
+  /// sides, unless [expectedSize] gives another.
   /// The outcome, and the photo that now holds the picture: the same asset
   /// on Android, the new copy on iOS.
   Future<(ReplaceOutcome, String?)> replace({
@@ -125,13 +139,29 @@ class OriginalReplacement {
     required bool Function() cancelled,
     bool requireSmaller = true,
     (int, int)? expectedSize,
+    double scale = 1,
     bool forceCarryDate = false,
   }) async {
     if (requireSmaller && encoded.bytes.length >= source.length) {
       _record(MediaDiagnosticCode.notSmaller);
       return (ReplaceOutcome.notSmaller, null);
     }
-    final expected = expectedSize ?? await _uprightSize(source);
+    // iOS deletes the original after this, so a copy made from anything smaller
+    // must not stand in for it (AUD-11). Android's listed size can be wrong
+    // (EDIT-16), and its files are always whole.
+    if (!_android &&
+        await _isReduced(source, original.width, original.height)) {
+      _record(MediaDiagnosticCode.verificationFailed);
+      throw const InPlaceFailure(null, 'source is smaller than the original');
+    }
+    final expected =
+        expectedSize ??
+        switch (await _uprightSize(source)) {
+          (final w, final h) => switch (scaledSize(w, h, scale)) {
+            (:final width, :final height) => (width, height),
+          },
+          null => null,
+        };
     if (_android) {
       var output = encoded;
       // MediaStore re-derives DATE_TAKEN from the written file (EDIT-11).
@@ -162,6 +192,7 @@ class OriginalReplacement {
     }
 
     await _replacer.verify(encoded.bytes, expected);
+    await _replacer.checkUnchanged(original, source);
     if (cancelled()) return (ReplaceOutcome.declined, null);
     final copy = await _replaceWithCopy(
       assetId: original.assetId,
@@ -172,6 +203,7 @@ class OriginalReplacement {
     switch (copy.status) {
       case InPlaceStatus.ok:
         _toDelete.add(original.assetId);
+        _copies[original.assetId] = copy.newId;
         _replaced++;
         return (ReplaceOutcome.replaced, copy.newId);
       case InPlaceStatus.denied:
@@ -206,6 +238,7 @@ class OriginalReplacement {
     final status = await _deleteAssets(ids);
     if (status == InPlaceStatus.ok) {
       _toDelete.removeWhere(ids.contains);
+      deleted.addAll({for (final id in ids) id: _copies[id]});
     } else {
       _record(MediaDiagnosticCode.exception);
     }

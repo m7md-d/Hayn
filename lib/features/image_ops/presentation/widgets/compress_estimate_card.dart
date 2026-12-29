@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
+import '../../../../shared/clock.dart';
+import '../../../../shared/file_size.dart';
 import '../../../../shared/widgets/widgets.dart';
 import '../../data/compress_estimate_controller.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CompressEstimateCard — predicted total size for a multi-image selection, from
-// the live CompressEstimator (metadata prior, refined by tiny-proxy samples).
-// Shows original → expected with a low–high band + savings, a refining spinner
-// while sampling, and a rough compress-time ETA.
+// CompressEstimateController. Shows original → expected with a low–high band +
+// savings, a refining spinner while it looks at photos, and a rough
+// compress-time ETA.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class CompressEstimateCard extends StatelessWidget {
@@ -83,7 +85,7 @@ class CompressEstimateCard extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            _bytes(originalBytes),
+                            formatFileSize(originalBytes),
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: hc.text3,
@@ -103,7 +105,7 @@ class CompressEstimateCard extends StatelessWidget {
                         const SizedBox(width: AppSpacing.s2),
                         Flexible(
                           child: Text(
-                            loading ? '…' : _bytes(expected),
+                            loading ? '…' : formatFileSize(expected),
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleLarge?.copyWith(
                               color: grew ? hc.warningColor : hc.successColor,
@@ -118,7 +120,7 @@ class CompressEstimateCard extends StatelessWidget {
                     if (!loading && est.high > est.low) ...[
                       const SizedBox(height: 2),
                       Text(
-                        '${_bytes(est.low)} – ${_bytes(est.high)}',
+                        '${formatFileSize(est.low)} – ${formatFileSize(est.high)}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: hc.text3,
                           fontFeatures: const [FontFeature.tabularFigures()],
@@ -139,7 +141,8 @@ class CompressEstimateCard extends StatelessWidget {
                 Icon(Icons.schedule_rounded, size: 13, color: hc.text3),
                 const SizedBox(width: 6),
                 Text(
-                  '${l.compressEtaLabel}  ${_clock(eta)}',
+                  '${l.compressEtaLabel}  ≈ '
+                  '${formatElapsed(Duration(seconds: eta.round()), l)}',
                   style: theme.textTheme.bodySmall?.copyWith(color: hc.text3),
                 ),
               ],
@@ -148,22 +151,5 @@ class CompressEstimateCard extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static String _bytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
-  }
-
-  static String _clock(double secs) {
-    final t = secs.round();
-    if (t < 60) return '≈ ${t}s';
-    final m = t ~/ 60;
-    final s = t % 60;
-    return '≈ $m:${s.toString().padLeft(2, '0')}';
   }
 }

@@ -10,6 +10,7 @@ import 'api/inspect.dart';
 import 'api/metadata.dart';
 import 'api/region.dart';
 import 'api/simple.dart';
+import 'api/size.dart';
 import 'api/upscale.dart';
 import 'api/verify.dart';
 import 'api/video.dart';
@@ -18,6 +19,7 @@ import 'dart:convert';
 import 'engine/codec.dart';
 import 'engine/codec/heif_alpha.dart';
 import 'engine/codec/heif_hlg.dart';
+import 'engine/estimate/model.dart';
 import 'engine/format.dart';
 import 'engine/inspect.dart';
 import 'engine/metadata.dart';
@@ -82,7 +84,7 @@ class DarkLib extends BaseEntrypoint<DarkLibApi, DarkLibApiImpl, DarkLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => -209359991;
+  int get rustContentHash => 114340543;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -127,6 +129,52 @@ abstract class DarkLibApi extends BaseApi {
 
   int crateApiRegionRegionReaderWidth({required RegionReader that});
 
+  Future<SizeBatch> crateApiSizeSizeBatchAfter({
+    required SizeBatch before,
+    required List<SizeSource> images,
+    required List<int?> from,
+  });
+
+  SizeEstimate? crateApiSizeSizeBatchImage({
+    required SizeBatch that,
+    required int index,
+    required Output output,
+    required int quality,
+  });
+
+  Future<void> crateApiSizeSizeBatchLookFile({
+    required SizeBatch that,
+    required int index,
+    required List<int> bytes,
+  });
+
+  Future<void> crateApiSizeSizeBatchLookPixels({
+    required SizeBatch that,
+    required int index,
+    required int width,
+    required int height,
+    required List<int> rgba,
+  });
+
+  Future<void> crateApiSizeSizeBatchLookThumbnail({
+    required SizeBatch that,
+    required int index,
+    required List<int> bytes,
+  });
+
+  SizeBatch crateApiSizeSizeBatchNew({required List<SizeSource> images});
+
+  Future<Uint32List> crateApiSizeSizeBatchOrder({
+    required SizeBatch that,
+    required int count,
+  });
+
+  Future<SizeEstimate> crateApiSizeSizeBatchTotal({
+    required SizeBatch that,
+    required List<Output?> outputs,
+    required int quality,
+  });
+
   Future<AlphaKept> crateApiVerifyAlphaKept({
     required List<int> source,
     required List<int> output,
@@ -152,6 +200,20 @@ abstract class DarkLibApi extends BaseApi {
     required int width,
     required int height,
     required List<int> delaysMs,
+    required int speed,
+    required int threads,
+    required int minQuantizer,
+    required int maxQuantizer,
+    required String colorIvf,
+    required String alphaIvf,
+  });
+
+  Stream<AvifSequenceProgress> crateApiAvifSequenceEncodeAvifSequencePipe({
+    required String pipe,
+    required int width,
+    required int height,
+    required int delayMs,
+    required int expectedFrames,
     required int speed,
     required int threads,
     required int minQuantizer,
@@ -199,30 +261,56 @@ abstract class DarkLibApi extends BaseApi {
 
   Future<Facts> crateApiInspectInspectImage({required List<int> bytes});
 
+  Future<Uint8List> crateApiCodecJpegFromPngFile({
+    required String path,
+    required int quality,
+  });
+
   Future<Uint8List> crateApiCodecJpegReencode({
     required List<int> bytes,
     required int quality,
   });
 
-  Future<Uint8List> crateApiAnimationMuxPhotoWebp({
-    required List<Uint8List> frames,
+  Future<Uint8List> crateApiCodecJpegReencodeAt({
+    required List<int> bytes,
+    required int quality,
+    required int width,
+    required int height,
+  });
+
+  void crateApiCodecLimitAvifSide({required int side});
+
+  Future<void> crateApiAnimationMuxPhotoWebp({
+    required List<String> framePaths,
     required List<int> delaysMs,
     required int loopCount,
+    required String outPath,
   });
 
   Future<ImageUpscaleJob> crateApiUpscaleOpenImageUpscale({
     required List<int> source,
     Uint8List? normalized,
+    String? output,
   });
 
   Future<ImageUpscalePlan> crateApiUpscalePlanImageUpscale({
     required List<int> source,
+    required bool allowLarge,
   });
 
   Future<ProfileSpace?> crateApiInspectProfileSpace({required List<int> bytes});
 
   MetadataSummary crateApiMetadataReadMetadataSummary({
     required List<int> bytes,
+  });
+
+  Future<void> crateApiAvifSequenceReleasePipe({required String path});
+
+  Future<Uint8List> crateApiCodecResizeToPng({
+    required List<int> bytes,
+    required int width,
+    required int height,
+    required bool whole,
   });
 
   Future<Uint8List> crateApiMetadataStripDates({required List<int> bytes});
@@ -290,7 +378,13 @@ abstract class DarkLibApi extends BaseApi {
 
   double crateApiVideoVideoEditProgress({required String job});
 
+  void crateApiVideoVideoEditRegister({required String job});
+
   Future<VideoFacts> crateApiVideoVideoFacts({required String path});
+
+  Future<Int64List?> crateApiVideoVideoFrameTimes({required String path});
+
+  Future<bool?> crateApiVideoVideoUnsaidBt709({required String path});
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_ImageUpscaleJob;
@@ -308,6 +402,14 @@ abstract class DarkLibApi extends BaseApi {
   get rust_arc_decrement_strong_count_RegionReader;
 
   CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_RegionReaderPtr;
+
+  RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_SizeBatch;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_SizeBatch;
+
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_SizeBatchPtr;
 }
 
 class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
@@ -592,6 +694,306 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       const TaskConstMeta(debugName: "RegionReader_width", argNames: ["that"]);
 
   @override
+  Future<SizeBatch> crateApiSizeSizeBatchAfter({
+    required SizeBatch before,
+    required List<SizeSource> images,
+    required List<int?> from,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+            before,
+            serializer,
+          );
+          sse_encode_list_size_source(images, serializer);
+          sse_encode_list_opt_box_autoadd_u_32(from, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 9,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSizeSizeBatchAfterConstMeta,
+        argValues: [before, images, from],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSizeSizeBatchAfterConstMeta => const TaskConstMeta(
+    debugName: "SizeBatch_after",
+    argNames: ["before", "images", "from"],
+  );
+
+  @override
+  SizeEstimate? crateApiSizeSizeBatchImage({
+    required SizeBatch that,
+    required int index,
+    required Output output,
+    required int quality,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(index, serializer);
+          sse_encode_output(output, serializer);
+          sse_encode_u_32(quality, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_size_estimate,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSizeSizeBatchImageConstMeta,
+        argValues: [that, index, output, quality],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSizeSizeBatchImageConstMeta => const TaskConstMeta(
+    debugName: "SizeBatch_image",
+    argNames: ["that", "index", "output", "quality"],
+  );
+
+  @override
+  Future<void> crateApiSizeSizeBatchLookFile({
+    required SizeBatch that,
+    required int index,
+    required List<int> bytes,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(index, serializer);
+          sse_encode_list_prim_u_8_loose(bytes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSizeSizeBatchLookFileConstMeta,
+        argValues: [that, index, bytes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSizeSizeBatchLookFileConstMeta =>
+      const TaskConstMeta(
+        debugName: "SizeBatch_look_file",
+        argNames: ["that", "index", "bytes"],
+      );
+
+  @override
+  Future<void> crateApiSizeSizeBatchLookPixels({
+    required SizeBatch that,
+    required int index,
+    required int width,
+    required int height,
+    required List<int> rgba,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(index, serializer);
+          sse_encode_u_32(width, serializer);
+          sse_encode_u_32(height, serializer);
+          sse_encode_list_prim_u_8_loose(rgba, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSizeSizeBatchLookPixelsConstMeta,
+        argValues: [that, index, width, height, rgba],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSizeSizeBatchLookPixelsConstMeta =>
+      const TaskConstMeta(
+        debugName: "SizeBatch_look_pixels",
+        argNames: ["that", "index", "width", "height", "rgba"],
+      );
+
+  @override
+  Future<void> crateApiSizeSizeBatchLookThumbnail({
+    required SizeBatch that,
+    required int index,
+    required List<int> bytes,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(index, serializer);
+          sse_encode_list_prim_u_8_loose(bytes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSizeSizeBatchLookThumbnailConstMeta,
+        argValues: [that, index, bytes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSizeSizeBatchLookThumbnailConstMeta =>
+      const TaskConstMeta(
+        debugName: "SizeBatch_look_thumbnail",
+        argNames: ["that", "index", "bytes"],
+      );
+
+  @override
+  SizeBatch crateApiSizeSizeBatchNew({required List<SizeSource> images}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_size_source(images, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSizeSizeBatchNewConstMeta,
+        argValues: [images],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSizeSizeBatchNewConstMeta =>
+      const TaskConstMeta(debugName: "SizeBatch_new", argNames: ["images"]);
+
+  @override
+  Future<Uint32List> crateApiSizeSizeBatchOrder({
+    required SizeBatch that,
+    required int count,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(count, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 15,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_32_strict,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSizeSizeBatchOrderConstMeta,
+        argValues: [that, count],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSizeSizeBatchOrderConstMeta => const TaskConstMeta(
+    debugName: "SizeBatch_order",
+    argNames: ["that", "count"],
+  );
+
+  @override
+  Future<SizeEstimate> crateApiSizeSizeBatchTotal({
+    required SizeBatch that,
+    required List<Output?> outputs,
+    required int quality,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+            that,
+            serializer,
+          );
+          sse_encode_list_opt_box_autoadd_output(outputs, serializer);
+          sse_encode_u_32(quality, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_size_estimate,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSizeSizeBatchTotalConstMeta,
+        argValues: [that, outputs, quality],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSizeSizeBatchTotalConstMeta => const TaskConstMeta(
+    debugName: "SizeBatch_total",
+    argNames: ["that", "outputs", "quality"],
+  );
+
+  @override
   Future<AlphaKept> crateApiVerifyAlphaKept({
     required List<int> source,
     required List<int> output,
@@ -605,7 +1007,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 17,
             port: port_,
           );
         },
@@ -635,7 +1037,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 18,
             port: port_,
           );
         },
@@ -660,7 +1062,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(bytes, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -690,7 +1092,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 20,
             port: port_,
           );
         },
@@ -717,7 +1119,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -740,7 +1142,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(bytes, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_format_info,
@@ -763,7 +1165,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(bytes, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_image_format,
@@ -812,7 +1214,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 16,
+              funcId: 24,
               port: port_,
             );
           },
@@ -860,6 +1262,90 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       );
 
   @override
+  Stream<AvifSequenceProgress> crateApiAvifSequenceEncodeAvifSequencePipe({
+    required String pipe,
+    required int width,
+    required int height,
+    required int delayMs,
+    required int expectedFrames,
+    required int speed,
+    required int threads,
+    required int minQuantizer,
+    required int maxQuantizer,
+    required String colorIvf,
+    required String alphaIvf,
+  }) {
+    final sink = RustStreamSink<AvifSequenceProgress>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_String(pipe, serializer);
+            sse_encode_u_32(width, serializer);
+            sse_encode_u_32(height, serializer);
+            sse_encode_u_32(delayMs, serializer);
+            sse_encode_u_32(expectedFrames, serializer);
+            sse_encode_u_8(speed, serializer);
+            sse_encode_u_32(threads, serializer);
+            sse_encode_u_8(minQuantizer, serializer);
+            sse_encode_u_8(maxQuantizer, serializer);
+            sse_encode_String(colorIvf, serializer);
+            sse_encode_String(alphaIvf, serializer);
+            sse_encode_StreamSink_avif_sequence_progress_Sse(sink, serializer);
+            pdeCallFfi(
+              generalizedFrbRustBinding,
+              serializer,
+              funcId: 25,
+              port: port_,
+            );
+          },
+          codec: SseCodec(
+            decodeSuccessData: sse_decode_unit,
+            decodeErrorData: sse_decode_String,
+          ),
+          constMeta: kCrateApiAvifSequenceEncodeAvifSequencePipeConstMeta,
+          argValues: [
+            pipe,
+            width,
+            height,
+            delayMs,
+            expectedFrames,
+            speed,
+            threads,
+            minQuantizer,
+            maxQuantizer,
+            colorIvf,
+            alphaIvf,
+            sink,
+          ],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiAvifSequenceEncodeAvifSequencePipeConstMeta =>
+      const TaskConstMeta(
+        debugName: "encode_avif_sequence_pipe",
+        argNames: [
+          "pipe",
+          "width",
+          "height",
+          "delayMs",
+          "expectedFrames",
+          "speed",
+          "threads",
+          "minQuantizer",
+          "maxQuantizer",
+          "colorIvf",
+          "alphaIvf",
+          "sink",
+        ],
+      );
+
+  @override
   Future<Uint8List> crateApiCodecFlattenOnWhite({required List<int> bytes}) {
     return handler.executeNormal(
       NormalTask(
@@ -869,7 +1355,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 26,
             port: port_,
           );
         },
@@ -894,7 +1380,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(name, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -920,7 +1406,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 28,
             port: port_,
           );
         },
@@ -950,7 +1436,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 29,
             port: port_,
           );
         },
@@ -984,7 +1470,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1021,7 +1507,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1054,7 +1540,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1087,7 +1573,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1118,7 +1604,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1150,7 +1636,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 35,
             port: port_,
           );
         },
@@ -1176,7 +1662,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_u_32,
@@ -1201,7 +1687,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1229,7 +1715,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1248,6 +1734,41 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       const TaskConstMeta(debugName: "inspect_image", argNames: ["bytes"]);
 
   @override
+  Future<Uint8List> crateApiCodecJpegFromPngFile({
+    required String path,
+    required int quality,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          sse_encode_u_32(quality, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 39,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_8_strict,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiCodecJpegFromPngFileConstMeta,
+        argValues: [path, quality],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCodecJpegFromPngFileConstMeta =>
+      const TaskConstMeta(
+        debugName: "jpeg_from_png_file",
+        argNames: ["path", "quality"],
+      );
+
+  @override
   Future<Uint8List> crateApiCodecJpegReencode({
     required List<int> bytes,
     required int quality,
@@ -1261,7 +1782,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1282,22 +1803,24 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   );
 
   @override
-  Future<Uint8List> crateApiAnimationMuxPhotoWebp({
-    required List<Uint8List> frames,
-    required List<int> delaysMs,
-    required int loopCount,
+  Future<Uint8List> crateApiCodecJpegReencodeAt({
+    required List<int> bytes,
+    required int quality,
+    required int width,
+    required int height,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_list_list_prim_u_8_strict(frames, serializer);
-          sse_encode_list_prim_i_32_loose(delaysMs, serializer);
-          sse_encode_i_32(loopCount, serializer);
+          sse_encode_list_prim_u_8_loose(bytes, serializer);
+          sse_encode_u_32(quality, serializer);
+          sse_encode_u_32(width, serializer);
+          sse_encode_u_32(height, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1305,8 +1828,70 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
           decodeErrorData: sse_decode_String,
         ),
+        constMeta: kCrateApiCodecJpegReencodeAtConstMeta,
+        argValues: [bytes, quality, width, height],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCodecJpegReencodeAtConstMeta =>
+      const TaskConstMeta(
+        debugName: "jpeg_reencode_at",
+        argNames: ["bytes", "quality", "width", "height"],
+      );
+
+  @override
+  void crateApiCodecLimitAvifSide({required int side}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(side, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 42)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiCodecLimitAvifSideConstMeta,
+        argValues: [side],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCodecLimitAvifSideConstMeta =>
+      const TaskConstMeta(debugName: "limit_avif_side", argNames: ["side"]);
+
+  @override
+  Future<void> crateApiAnimationMuxPhotoWebp({
+    required List<String> framePaths,
+    required List<int> delaysMs,
+    required int loopCount,
+    required String outPath,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_String(framePaths, serializer);
+          sse_encode_list_prim_i_32_loose(delaysMs, serializer);
+          sse_encode_i_32(loopCount, serializer);
+          sse_encode_String(outPath, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 43,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
         constMeta: kCrateApiAnimationMuxPhotoWebpConstMeta,
-        argValues: [frames, delaysMs, loopCount],
+        argValues: [framePaths, delaysMs, loopCount, outPath],
         apiImpl: this,
       ),
     );
@@ -1315,13 +1900,14 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   TaskConstMeta get kCrateApiAnimationMuxPhotoWebpConstMeta =>
       const TaskConstMeta(
         debugName: "mux_photo_webp",
-        argNames: ["frames", "delaysMs", "loopCount"],
+        argNames: ["framePaths", "delaysMs", "loopCount", "outPath"],
       );
 
   @override
   Future<ImageUpscaleJob> crateApiUpscaleOpenImageUpscale({
     required List<int> source,
     Uint8List? normalized,
+    String? output,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1329,10 +1915,11 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(source, serializer);
           sse_encode_opt_list_prim_u_8_strict(normalized, serializer);
+          sse_encode_opt_String(output, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 44,
             port: port_,
           );
         },
@@ -1342,7 +1929,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiUpscaleOpenImageUpscaleConstMeta,
-        argValues: [source, normalized],
+        argValues: [source, normalized, output],
         apiImpl: this,
       ),
     );
@@ -1351,22 +1938,24 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   TaskConstMeta get kCrateApiUpscaleOpenImageUpscaleConstMeta =>
       const TaskConstMeta(
         debugName: "open_image_upscale",
-        argNames: ["source", "normalized"],
+        argNames: ["source", "normalized", "output"],
       );
 
   @override
   Future<ImageUpscalePlan> crateApiUpscalePlanImageUpscale({
     required List<int> source,
+    required bool allowLarge,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(source, serializer);
+          sse_encode_bool(allowLarge, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 45,
             port: port_,
           );
         },
@@ -1375,7 +1964,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiUpscalePlanImageUpscaleConstMeta,
-        argValues: [source],
+        argValues: [source, allowLarge],
         apiImpl: this,
       ),
     );
@@ -1384,7 +1973,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   TaskConstMeta get kCrateApiUpscalePlanImageUpscaleConstMeta =>
       const TaskConstMeta(
         debugName: "plan_image_upscale",
-        argNames: ["source"],
+        argNames: ["source", "allowLarge"],
       );
 
   @override
@@ -1399,7 +1988,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 46,
             port: port_,
           );
         },
@@ -1426,7 +2015,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(bytes, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 35)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 47)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_metadata_summary,
@@ -1446,6 +2035,72 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       );
 
   @override
+  Future<void> crateApiAvifSequenceReleasePipe({required String path}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 48,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiAvifSequenceReleasePipeConstMeta,
+        argValues: [path],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAvifSequenceReleasePipeConstMeta =>
+      const TaskConstMeta(debugName: "release_pipe", argNames: ["path"]);
+
+  @override
+  Future<Uint8List> crateApiCodecResizeToPng({
+    required List<int> bytes,
+    required int width,
+    required int height,
+    required bool whole,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_prim_u_8_loose(bytes, serializer);
+          sse_encode_u_32(width, serializer);
+          sse_encode_u_32(height, serializer);
+          sse_encode_bool(whole, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 49,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_8_strict,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiCodecResizeToPngConstMeta,
+        argValues: [bytes, width, height, whole],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCodecResizeToPngConstMeta => const TaskConstMeta(
+    debugName: "resize_to_png",
+    argNames: ["bytes", "width", "height", "whole"],
+  );
+
+  @override
   Future<Uint8List> crateApiMetadataStripDates({required List<int> bytes}) {
     return handler.executeNormal(
       NormalTask(
@@ -1455,7 +2110,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 50,
             port: port_,
           );
         },
@@ -1487,7 +2142,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 51,
             port: port_,
           );
         },
@@ -1524,7 +2179,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 52,
             port: port_,
           );
         },
@@ -1566,7 +2221,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 53,
             port: port_,
           );
         },
@@ -1607,7 +2262,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 54,
             port: port_,
           );
         },
@@ -1642,7 +2297,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 55,
             port: port_,
           );
         },
@@ -1681,7 +2336,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 42,
+            funcId: 56,
             port: port_,
           );
         },
@@ -1722,7 +2377,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 43,
+            funcId: 57,
             port: port_,
           );
         },
@@ -1759,7 +2414,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 58,
             port: port_,
           );
         },
@@ -1800,7 +2455,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 59,
             port: port_,
           );
         },
@@ -1827,7 +2482,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(job, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 46)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 60)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1850,7 +2505,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(job, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 47)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 61)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_f_64,
@@ -1867,6 +2522,29 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       const TaskConstMeta(debugName: "video_edit_progress", argNames: ["job"]);
 
   @override
+  void crateApiVideoVideoEditRegister({required String job}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(job, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 62)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiVideoVideoEditRegisterConstMeta,
+        argValues: [job],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVideoVideoEditRegisterConstMeta =>
+      const TaskConstMeta(debugName: "video_edit_register", argNames: ["job"]);
+
+  @override
   Future<VideoFacts> crateApiVideoVideoFacts({required String path}) {
     return handler.executeNormal(
       NormalTask(
@@ -1876,7 +2554,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 63,
             port: port_,
           );
         },
@@ -1894,6 +2572,62 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   TaskConstMeta get kCrateApiVideoVideoFactsConstMeta =>
       const TaskConstMeta(debugName: "video_facts", argNames: ["path"]);
 
+  @override
+  Future<Int64List?> crateApiVideoVideoFrameTimes({required String path}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 64,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_list_prim_i_64_strict,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiVideoVideoFrameTimesConstMeta,
+        argValues: [path],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVideoVideoFrameTimesConstMeta =>
+      const TaskConstMeta(debugName: "video_frame_times", argNames: ["path"]);
+
+  @override
+  Future<bool?> crateApiVideoVideoUnsaidBt709({required String path}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 65,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_bool,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiVideoVideoUnsaidBt709ConstMeta,
+        argValues: [path],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVideoVideoUnsaidBt709ConstMeta =>
+      const TaskConstMeta(debugName: "video_unsaid_bt709", argNames: ["path"]);
+
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_ImageUpscaleJob => wire
       .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob;
@@ -1909,6 +2643,14 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   RustArcDecrementStrongCountFnType
   get rust_arc_decrement_strong_count_RegionReader => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRegionReader;
+
+  RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_SizeBatch => wire
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_SizeBatch => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch;
 
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw) {
@@ -1935,6 +2677,15 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  SizeBatch
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SizeBatchImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   ImageUpscaleJob
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     dynamic raw,
@@ -1953,6 +2704,15 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  SizeBatch
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SizeBatchImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   ImageUpscaleJob
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     dynamic raw,
@@ -1968,6 +2728,15 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return RegionReaderImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  SizeBatch
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SizeBatchImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -2035,9 +2804,27 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  Output dco_decode_box_autoadd_output(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_output(raw);
+  }
+
+  @protected
   ProfileSpace dco_decode_box_autoadd_profile_space(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_profile_space(raw);
+  }
+
+  @protected
+  SizeEstimate dco_decode_box_autoadd_size_estimate(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_size_estimate(raw);
+  }
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
   }
 
   @protected
@@ -2155,11 +2942,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   ImageUpscalePlan dco_decode_image_upscale_plan(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return ImageUpscalePlan(
       platformDecode: dco_decode_bool(arr[0]),
-      workingBytes: dco_decode_u_32(arr[1]),
+      large: dco_decode_bool(arr[1]),
+      workingBytes: dco_decode_u_32(arr[2]),
     );
   }
 
@@ -2170,15 +2958,23 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
-  List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_list_prim_u_8_strict).toList();
-  }
-
-  @protected
   List<MetaKind> dco_decode_list_meta_kind(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_meta_kind).toList();
+  }
+
+  @protected
+  List<Output?> dco_decode_list_opt_box_autoadd_output(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_opt_box_autoadd_output)
+        .toList();
+  }
+
+  @protected
+  List<int?> dco_decode_list_opt_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_opt_box_autoadd_u_32).toList();
   }
 
   @protected
@@ -2197,6 +2993,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   Int32List dco_decode_list_prim_i_32_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Int32List;
+  }
+
+  @protected
+  Int64List dco_decode_list_prim_i_64_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeInt64List(raw);
   }
 
   @protected
@@ -2236,6 +3038,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  List<SizeSource> dco_decode_list_size_source(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_size_source).toList();
+  }
+
+  @protected
   List<VideoCodec> dco_decode_list_video_codec(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_video_codec).toList();
@@ -2266,6 +3074,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  String? dco_decode_opt_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
   AlphaStream? dco_decode_opt_box_autoadd_alpha_stream(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_alpha_stream(raw);
@@ -2278,9 +3092,27 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  Output? dco_decode_opt_box_autoadd_output(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_output(raw);
+  }
+
+  @protected
   ProfileSpace? dco_decode_opt_box_autoadd_profile_space(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_profile_space(raw);
+  }
+
+  @protected
+  SizeEstimate? dco_decode_opt_box_autoadd_size_estimate(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_size_estimate(raw);
+  }
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
   }
 
   @protected
@@ -2294,9 +3126,21 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  Int64List? dco_decode_opt_list_prim_i_64_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_list_prim_i_64_strict(raw);
+  }
+
+  @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_list_prim_u_8_strict(raw);
+  }
+
+  @protected
+  Output dco_decode_output(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return Output.values[raw as int];
   }
 
   @protected
@@ -2327,6 +3171,32 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       width: dco_decode_u_32(arr[0]),
       height: dco_decode_u_32(arr[1]),
       rgba: dco_decode_list_prim_u_8_strict(arr[2]),
+    );
+  }
+
+  @protected
+  SizeEstimate dco_decode_size_estimate(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SizeEstimate(
+      low: dco_decode_i_64(arr[0]),
+      expected: dco_decode_i_64(arr[1]),
+      high: dco_decode_i_64(arr[2]),
+    );
+  }
+
+  @protected
+  SizeSource dco_decode_size_source(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SizeSource(
+      width: dco_decode_u_32(arr[0]),
+      height: dco_decode_u_32(arr[1]),
+      scale: dco_decode_f_64(arr[2]),
     );
   }
 
@@ -2514,8 +3384,8 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   VideoFacts dco_decode_video_facts(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 16)
-      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
+    if (arr.length != 18)
+      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
     return VideoFacts(
       durationUs: dco_decode_i_64(arr[0]),
       fragmented: dco_decode_bool(arr[1]),
@@ -2533,6 +3403,8 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       transfer: dco_decode_u_8(arr[13]),
       dolbyVision: dco_decode_bool(arr[14]),
       tenBit: dco_decode_bool(arr[15]),
+      losslessEdit: dco_decode_bool(arr[16]),
+      losslessTooLong: dco_decode_bool(arr[17]),
     );
   }
 
@@ -2574,6 +3446,18 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  SizeBatch
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return SizeBatchImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
   ImageUpscaleJob
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     SseDeserializer deserializer,
@@ -2598,6 +3482,18 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  SizeBatch
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return SizeBatchImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
   ImageUpscaleJob
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     SseDeserializer deserializer,
@@ -2616,6 +3512,18 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return RegionReaderImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  SizeBatch
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return SizeBatchImpl.frbInternalSseDecode(
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
@@ -2695,11 +3603,31 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  Output sse_decode_box_autoadd_output(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_output(deserializer));
+  }
+
+  @protected
   ProfileSpace sse_decode_box_autoadd_profile_space(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_profile_space(deserializer));
+  }
+
+  @protected
+  SizeEstimate sse_decode_box_autoadd_size_estimate(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_size_estimate(deserializer));
+  }
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_u_32(deserializer));
   }
 
   @protected
@@ -2830,9 +3758,11 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   ImageUpscalePlan sse_decode_image_upscale_plan(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_platformDecode = sse_decode_bool(deserializer);
+    var var_large = sse_decode_bool(deserializer);
     var var_workingBytes = sse_decode_u_32(deserializer);
     return ImageUpscalePlan(
       platformDecode: var_platformDecode,
+      large: var_large,
       workingBytes: var_workingBytes,
     );
   }
@@ -2850,20 +3780,6 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
-  List<Uint8List> sse_decode_list_list_prim_u_8_strict(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <Uint8List>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_list_prim_u_8_strict(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
   List<MetaKind> sse_decode_list_meta_kind(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -2871,6 +3787,34 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     var ans_ = <MetaKind>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_meta_kind(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Output?> sse_decode_list_opt_box_autoadd_output(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Output?>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_opt_box_autoadd_output(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<int?> sse_decode_list_opt_box_autoadd_u_32(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <int?>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_opt_box_autoadd_u_32(deserializer));
     }
     return ans_;
   }
@@ -2894,6 +3838,13 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getInt32List(len_);
+  }
+
+  @protected
+  Int64List sse_decode_list_prim_i_64_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getInt64List(len_);
   }
 
   @protected
@@ -2944,6 +3895,18 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  List<SizeSource> sse_decode_list_size_source(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SizeSource>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_size_source(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<VideoCodec> sse_decode_list_video_codec(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -2986,6 +3949,17 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   AlphaStream? sse_decode_opt_box_autoadd_alpha_stream(
     SseDeserializer deserializer,
   ) {
@@ -3010,6 +3984,17 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  Output? sse_decode_opt_box_autoadd_output(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_output(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   ProfileSpace? sse_decode_opt_box_autoadd_profile_space(
     SseDeserializer deserializer,
   ) {
@@ -3017,6 +4002,30 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_profile_space(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  SizeEstimate? sse_decode_opt_box_autoadd_size_estimate(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_size_estimate(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_u_32(deserializer));
     } else {
       return null;
     }
@@ -3036,6 +4045,19 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  Int64List? sse_decode_opt_list_prim_i_64_strict(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_list_prim_i_64_strict(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -3044,6 +4066,13 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  Output sse_decode_output(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return Output.values[inner];
   }
 
   @protected
@@ -3068,6 +4097,24 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     var var_height = sse_decode_u_32(deserializer);
     var var_rgba = sse_decode_list_prim_u_8_strict(deserializer);
     return RegionTile(width: var_width, height: var_height, rgba: var_rgba);
+  }
+
+  @protected
+  SizeEstimate sse_decode_size_estimate(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_low = sse_decode_i_64(deserializer);
+    var var_expected = sse_decode_i_64(deserializer);
+    var var_high = sse_decode_i_64(deserializer);
+    return SizeEstimate(low: var_low, expected: var_expected, high: var_high);
+  }
+
+  @protected
+  SizeSource sse_decode_size_source(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_width = sse_decode_u_32(deserializer);
+    var var_height = sse_decode_u_32(deserializer);
+    var var_scale = sse_decode_f_64(deserializer);
+    return SizeSource(width: var_width, height: var_height, scale: var_scale);
   }
 
   @protected
@@ -3288,6 +4335,8 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     var var_transfer = sse_decode_u_8(deserializer);
     var var_dolbyVision = sse_decode_bool(deserializer);
     var var_tenBit = sse_decode_bool(deserializer);
+    var var_losslessEdit = sse_decode_bool(deserializer);
+    var var_losslessTooLong = sse_decode_bool(deserializer);
     return VideoFacts(
       durationUs: var_durationUs,
       fragmented: var_fragmented,
@@ -3305,6 +4354,8 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
       transfer: var_transfer,
       dolbyVision: var_dolbyVision,
       tenBit: var_tenBit,
+      losslessEdit: var_losslessEdit,
+      losslessTooLong: var_losslessTooLong,
     );
   }
 
@@ -3352,6 +4403,19 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    SizeBatch self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as SizeBatchImpl).frbInternalSseEncode(move: true),
+      serializer,
+    );
+  }
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     ImageUpscaleJob self,
     SseSerializer serializer,
@@ -3378,6 +4442,19 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    SizeBatch self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as SizeBatchImpl).frbInternalSseEncode(move: false),
+      serializer,
+    );
+  }
+
+  @protected
+  void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerImageUpscaleJob(
     ImageUpscaleJob self,
     SseSerializer serializer,
@@ -3398,6 +4475,19 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
       (self as RegionReaderImpl).frbInternalSseEncode(move: null),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSizeBatch(
+    SizeBatch self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as SizeBatchImpl).frbInternalSseEncode(move: null),
       serializer,
     );
   }
@@ -3473,12 +4563,33 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_output(Output self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_output(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_profile_space(
     ProfileSpace self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_profile_space(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_size_estimate(
+    SizeEstimate self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_size_estimate(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self, serializer);
   }
 
   @protected
@@ -3589,6 +4700,7 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.platformDecode, serializer);
+    sse_encode_bool(self.large, serializer);
     sse_encode_u_32(self.workingBytes, serializer);
   }
 
@@ -3602,18 +4714,6 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
-  void sse_encode_list_list_prim_u_8_strict(
-    List<Uint8List> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_list_prim_u_8_strict(item, serializer);
-    }
-  }
-
-  @protected
   void sse_encode_list_meta_kind(
     List<MetaKind> self,
     SseSerializer serializer,
@@ -3622,6 +4722,30 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_meta_kind(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_opt_box_autoadd_output(
+    List<Output?> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_opt_box_autoadd_output(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_opt_box_autoadd_u_32(
+    List<int?> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_opt_box_autoadd_u_32(item, serializer);
     }
   }
 
@@ -3655,6 +4779,16 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putInt32List(self);
+  }
+
+  @protected
+  void sse_encode_list_prim_i_64_strict(
+    Int64List self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putInt64List(self);
   }
 
   @protected
@@ -3724,6 +4858,18 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_list_size_source(
+    List<SizeSource> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_size_source(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_video_codec(
     List<VideoCodec> self,
     SseSerializer serializer,
@@ -3758,6 +4904,16 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_String(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_alpha_stream(
     AlphaStream? self,
     SseSerializer serializer,
@@ -3781,6 +4937,19 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_output(
+    Output? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_output(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_profile_space(
     ProfileSpace? self,
     SseSerializer serializer,
@@ -3790,6 +4959,29 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_profile_space(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_size_estimate(
+    SizeEstimate? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_size_estimate(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_u_32(self, serializer);
     }
   }
 
@@ -3807,6 +4999,19 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
   }
 
   @protected
+  void sse_encode_opt_list_prim_i_64_strict(
+    Int64List? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_list_prim_i_64_strict(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_list_prim_u_8_strict(
     Uint8List? self,
     SseSerializer serializer,
@@ -3817,6 +5022,12 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     if (self != null) {
       sse_encode_list_prim_u_8_strict(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_output(Output self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -3838,6 +5049,22 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     sse_encode_u_32(self.width, serializer);
     sse_encode_u_32(self.height, serializer);
     sse_encode_list_prim_u_8_strict(self.rgba, serializer);
+  }
+
+  @protected
+  void sse_encode_size_estimate(SizeEstimate self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.low, serializer);
+    sse_encode_i_64(self.expected, serializer);
+    sse_encode_i_64(self.high, serializer);
+  }
+
+  @protected
+  void sse_encode_size_source(SizeSource self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.width, serializer);
+    sse_encode_u_32(self.height, serializer);
+    sse_encode_f_64(self.scale, serializer);
   }
 
   @protected
@@ -4011,6 +5238,8 @@ class DarkLibApiImpl extends DarkLibApiImplPlatform implements DarkLibApi {
     sse_encode_u_8(self.transfer, serializer);
     sse_encode_bool(self.dolbyVision, serializer);
     sse_encode_bool(self.tenBit, serializer);
+    sse_encode_bool(self.losslessEdit, serializer);
+    sse_encode_bool(self.losslessTooLong, serializer);
   }
 
   @protected
@@ -4039,7 +5268,8 @@ class ImageUpscaleJobImpl extends RustOpaque implements ImageUpscaleJob {
         DarkLib.instance.api.rust_arc_decrement_strong_count_ImageUpscaleJobPtr,
   );
 
-  /// The enlarged PNG; the job is empty afterwards.
+  /// The enlarged PNG, empty when it went to a file; the job is empty
+  /// afterwards.
   Future<Uint8List> finish() =>
       DarkLib.instance.api.crateApiUpscaleImageUpscaleJobFinish(that: this);
 
@@ -4097,4 +5327,88 @@ class RegionReaderImpl extends RustOpaque implements RegionReader {
   /// Upright width.
   int get width =>
       DarkLib.instance.api.crateApiRegionRegionReaderWidth(that: this);
+}
+
+@sealed
+class SizeBatchImpl extends RustOpaque implements SizeBatch {
+  // Not to be used by end users
+  SizeBatchImpl.frbInternalDcoDecode(List<dynamic> wire)
+    : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  SizeBatchImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+    : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        DarkLib.instance.api.rust_arc_increment_strong_count_SizeBatch,
+    rustArcDecrementStrongCount:
+        DarkLib.instance.api.rust_arc_decrement_strong_count_SizeBatch,
+    rustArcDecrementStrongCountPtr:
+        DarkLib.instance.api.rust_arc_decrement_strong_count_SizeBatchPtr,
+  );
+
+  /// The size of image `index`; `None` past the last.
+  SizeEstimate? image({
+    required int index,
+    required Output output,
+    required int quality,
+  }) => DarkLib.instance.api.crateApiSizeSizeBatchImage(
+    that: this,
+    index: index,
+    output: output,
+    quality: quality,
+  );
+
+  /// Looks at image `index` in its file's `bytes`. Several may run at once.
+  /// Throws for a file DarkLib does not read, HEIC first of all: hand its
+  /// pixels to [`SizeBatch::look_pixels`]. The estimate then stays as it was.
+  Future<void> lookFile({required int index, required List<int> bytes}) =>
+      DarkLib.instance.api.crateApiSizeSizeBatchLookFile(
+        that: this,
+        index: index,
+        bytes: bytes,
+      );
+
+  /// Looks at image `index` by its pixels at the source's size, 8-bit RGBA
+  /// and not premultiplied.
+  Future<void> lookPixels({
+    required int index,
+    required int width,
+    required int height,
+    required List<int> rgba,
+  }) => DarkLib.instance.api.crateApiSizeSizeBatchLookPixels(
+    that: this,
+    index: index,
+    width: width,
+    height: height,
+    rgba: rgba,
+  );
+
+  /// Looks at image `index` by a thumbnail of it in `bytes`, whole and not
+  /// cut: much faster than its file, and less sure. Nothing once it was seen
+  /// whole.
+  Future<void> lookThumbnail({required int index, required List<int> bytes}) =>
+      DarkLib.instance.api.crateApiSizeSizeBatchLookThumbnail(
+        that: this,
+        index: index,
+        bytes: bytes,
+      );
+
+  /// The images to look at first, `count` of them; the total may be asked
+  /// after any number.
+  Future<Uint32List> order({required int count}) =>
+      DarkLib.instance.api.crateApiSizeSizeBatchOrder(that: this, count: count);
+
+  /// The size of all of them at `quality` (1..=100), each as its own of
+  /// `outputs`: one for each image, in their order, `None` for one that is
+  /// not to be counted.
+  Future<SizeEstimate> total({
+    required List<Output?> outputs,
+    required int quality,
+  }) => DarkLib.instance.api.crateApiSizeSizeBatchTotal(
+    that: this,
+    outputs: outputs,
+    quality: quality,
+  );
 }

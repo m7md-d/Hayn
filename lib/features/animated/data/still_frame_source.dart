@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -7,6 +8,7 @@ import 'package:photo_manager/photo_manager.dart';
 
 import '../../image_ops/data/current_asset_bytes.dart';
 import '../../video_ops/data/ffmpeg_runner.dart';
+import '../../video_ops/data/frame_times.dart';
 import '../../video_ops/data/video_source.dart';
 import 'image_sequence.dart';
 
@@ -29,7 +31,12 @@ class StillFrameSource {
   ui.Codec? _codec;
   int _next = 0;
   FfmpegRun? _reading;
+  FfmpegRun? _indexing;
   bool _disposed = false;
+  Future<void>? _closing;
+
+  /// Index and reads under way: the video stays until each ends (REV-05).
+  final _busy = <Future<void>>{};
 
   int get count => _imageFrameCount ?? times.length;
 
@@ -71,16 +78,39 @@ class StillFrameSource {
     );
   }
 
-  Future<void> indexVideo() async {
+  Future<void> indexVideo() => _using(_indexVideo);
+
+  Future<void> _indexVideo() async {
     final file = video;
-    if (file == null) return;
-    final times = await FfmpegRunner.stillFrameTimes(file.path);
+    if (file == null || _disposed) return;
+    // From the sample tables, else FFprobe; cancelled with the screen (T1,
+    // VID-47).
+    final List<int> times;
+    try {
+      final fromTables = await VideoFrameTimes.fromTables(file.path);
+      // Closed while the tables were read: no FFprobe session to start.
+      if (fromTables == null && _disposed) return;
+      times =
+          fromTables ??
+          await FfmpegRunner.stillFrameTimes(
+            file.path,
+            onStarted: (run) {
+              _indexing = run;
+              if (_disposed) unawaited(run.cancel());
+            },
+          );
+    } finally {
+      _indexing = null;
+    }
     if (times.isEmpty) throw const FormatException('Missing video timestamps');
     if (!_disposed) _times = times;
   }
 
   /// Return PNG for one displayed frame. Calls are serialized by the owner.
-  Future<Uint8List> read(int index, {int? previewEdge}) async {
+  Future<Uint8List> read(int index, {int? previewEdge}) =>
+      _using(() => _read(index, previewEdge));
+
+  Future<Uint8List> _read(int index, int? previewEdge) async {
     if (_disposed || index < 0 || index >= count) {
       throw RangeError.range(index, 0, count - 1, 'index');
     }
@@ -131,12 +161,25 @@ class StillFrameSource {
 
   Future<void> cancel() async {
     _disposed = true;
-    await _reading?.cancel();
+    await Future.wait([?_reading?.cancel(), ?_indexing?.cancel()]);
   }
 
-  Future<void> close() async {
-    await cancel();
-    _codec?.dispose();
-    await VideoSource.release(video);
+  /// Runs [work] while the video and codec are kept: [close] waits for it.
+  Future<T> _using<T>(Future<T> Function() work) {
+    final result = work();
+    final settled = result.then<void>((_) {}, onError: (_) {});
+    _busy.add(settled);
+    unawaited(settled.whenComplete(() => _busy.remove(settled)));
+    return result;
   }
+
+  /// Stops what runs, waits for it, then lets the video go; once, however
+  /// often it is called (the task closes in run and in cleanup).
+  Future<void> close() => _closing ??= () async {
+    await cancel();
+    await Future.wait([..._busy]);
+    _codec?.dispose();
+    _codec = null;
+    await VideoSource.release(video);
+  }();
 }

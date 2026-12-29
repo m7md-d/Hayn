@@ -8,6 +8,7 @@ import '../../../core/diagnostics/media_diagnostics.dart';
 import '../../../core/isolates/batch_cursor.dart';
 import '../../../core/isolates/media_task.dart';
 import '../../../core/isolates/task_progress.dart';
+import '../../../core/storage/app_temp_cleanup.dart';
 import 'gallery_saver.dart';
 import 'image_probe.dart';
 import 'metadata.dart';
@@ -101,7 +102,7 @@ class StripMetadataTask extends MediaTask with BatchCursor {
         src = null; // iOS throws for a photo deleted since it was listed
       }
       if (batchNext % 12 == 11) {
-        await PhotoManager.clearFileCache();
+        await AppTempCleanup.clearPhotoManagerFiles();
       }
       if (_cancelled) return;
       if (entity == null) {
@@ -119,7 +120,8 @@ class StripMetadataTask extends MediaTask with BatchCursor {
       // to the legacy pure-Dart stripper (JPEG/PNG/WebP) and then the iOS-only
       // native ImageIO strip (HEIC/AVIF). A container nobody can edit losslessly
       // is reported as unsupported — never re-encoded.
-      List<int> bytes = const [];
+      // Both strippers give a Uint8List: saved as it is, not copied (F2).
+      var bytes = Uint8List(0);
       String ext = 'jpg';
       final fmt = ImageProbe.sniff(src);
 
@@ -148,7 +150,7 @@ class StripMetadataTask extends MediaTask with BatchCursor {
 
       try {
         final asset = await GallerySaver.saveImage(
-          Uint8List.fromList(bytes),
+          bytes,
           filename: await outputFilename(entity, ext, suffix: 'clean'),
           // No date/GPS — this is the strip tool.
         );
@@ -184,7 +186,8 @@ class StripMetadataTask extends MediaTask with BatchCursor {
         MediaDiagnosticCode.incompleteBatch,
       );
     }
-    if (batchSaved == 0) {
+    // All gone before their turn: nothing failed, the list says so (UI-69).
+    if (batchSaved == 0 && expected > 0) {
       // Nothing saved: if it was purely unsupported formats, surface a helpful
       // hint (use Compress for HEIC) rather than a generic failure.
       if (_unsupported > 0) throw const StripUnsupportedFormat();

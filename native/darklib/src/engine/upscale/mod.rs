@@ -5,21 +5,23 @@
 //! sees progress and can stop between tiles. The conversion and its check
 //! against ONNX Runtime are in tool/upscale/convert_fallin.py.
 
+pub mod strips;
+
 use std::io::Cursor;
 use std::ops::Range;
 
 use image::ImageEncoder;
 
 use super::{
-    codec::{self, Decoded, Target},
+    codec::{self, jpeg_stream::JpegRows, png_rows::PngRows, Decoded, Target},
     format::{detect, ImageFormat},
     inspect::{inspect, Presence},
     metadata::{self, Canonical},
 };
 
 /// Largest source, in pixels (user's decision, 2026-12-09). Hayn dims the
-/// tool above it (`upscaleMaxPixels` in image_upscale_task.dart); the memory
-/// gate there refuses a phone that cannot hold the job.
+/// tool above it (`upscaleMaxPixels` in image_upscale_task.dart), unless the
+/// user turned the limit off: those photos go through [`strips`].
 const MAX_INPUT_PIXELS: u64 = 25_000_000;
 
 pub const SCALE: u32 = 2;
@@ -60,12 +62,15 @@ type Result<T> = std::result::Result<T, Failure>;
 
 pub struct Plan {
     pub platform_decode: bool,
+    /// Above the limit: [`strips::Job`] takes it, not [`Job`].
+    pub large: bool,
     pub working_bytes: u64,
     width: u32,
     height: u32,
 }
 
-pub fn plan(source: &[u8]) -> Result<Plan> {
+/// `allow_large`: the user turned the limit off.
+pub fn plan(source: &[u8], allow_large: bool) -> Result<Plan> {
     let format = detect(source);
     match format {
         ImageFormat::Gif => return Err(Failure::Animated),
@@ -115,7 +120,8 @@ pub fn plan(source: &[u8]) -> Result<Plan> {
         return Err(Failure::Read);
     }
     let inputs = u64::from(width) * u64::from(height);
-    if inputs > MAX_INPUT_PIXELS {
+    let large = inputs > MAX_INPUT_PIXELS;
+    if large && (!allow_large || inputs > codec::MAX_DECODE_PIXELS) {
         return Err(Failure::TooLarge);
     }
     let outputs = inputs * u64::from(SCALE).pow(2);
@@ -127,9 +133,25 @@ pub fn plan(source: &[u8]) -> Result<Plan> {
             .is_some_and(|profile| profile.get(16..20) != Some(b"RGB "));
     // Input/decoder buffers, RGBA output, alpha, PNG encoding and bridge
     // copies, and the model on the accelerator.
-    let working_bytes = ACCELERATOR_BYTES + inputs * 16 + outputs * 13;
+    let pixels = if !large {
+        inputs * 16 + outputs * 13
+    } else {
+        // The context and the enlarged rows of one row of tiles, and the
+        // source with a copy of it where only a whole decode reads it.
+        let rows = !platform_decode
+            && match format {
+                ImageFormat::Jpeg => JpegRows::takes(source),
+                // As the strips open it: an interlaced one decodes whole.
+                ImageFormat::Png => PngRows::open(Cursor::new(source)).is_ok(),
+                _ => false,
+            };
+        let strip = u64::from(width * 3) * u64::from(SIDE + TILE * SCALE * SCALE);
+        strip + if rows { 0 } else { inputs * 8 }
+    };
+    let working_bytes = ACCELERATOR_BYTES + pixels;
     Ok(Plan {
         platform_decode,
+        large,
         working_bytes,
         width,
         height,
@@ -191,7 +213,7 @@ pub struct Job {
 impl Job {
     /// Normalized is the platform's upright sRGB PNG when the plan requires it.
     pub fn open(source: &[u8], normalized: Option<&[u8]>) -> Result<Self> {
-        let plan = plan(source)?;
+        let plan = plan(source, false)?;
         let bytes = if plan.platform_decode {
             let png = normalized.ok_or(Failure::Unsupported)?;
             if detect(png) != ImageFormat::Png
@@ -327,6 +349,42 @@ impl Job {
         }
         Ok(carried.bytes)
     }
+}
+
+/// Interleaved 8-bit RGB as the model's planes, 0..=1. False when the sizes
+/// differ.
+pub fn to_planes(rgb: &[u8], planes: &mut [f32]) -> bool {
+    if rgb.len() != planes.len() || !rgb.len().is_multiple_of(3) || rgb.is_empty() {
+        return false;
+    }
+    let plane = rgb.len() / 3;
+    for (channel, values) in planes.chunks_exact_mut(plane).enumerate() {
+        for (value, pixel) in values.iter_mut().zip(rgb.as_chunks::<3>().0) {
+            *value = f32::from(pixel[channel]) / 255.0;
+        }
+    }
+    true
+}
+
+/// The model's planes as interleaved 8-bit RGB. False when the sizes differ.
+pub fn from_planes(planes: &[f32], rgb: &mut [u8]) -> bool {
+    if rgb.len() != planes.len() || !rgb.len().is_multiple_of(3) || rgb.is_empty() {
+        return false;
+    }
+    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0 + 0.5) as i32 as u8;
+    let (red, rest) = planes.split_at(rgb.len() / 3);
+    let (green, blue) = rest.split_at(red.len());
+    for (((pixel, &r), &g), &b) in rgb
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .zip(red)
+        .zip(green)
+        .zip(blue)
+    {
+        *pixel = [byte(r), byte(g), byte(b)];
+    }
+    true
 }
 
 /// The output as PNG: RGB when every pixel is opaque, RGBA otherwise. An

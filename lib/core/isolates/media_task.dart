@@ -37,6 +37,10 @@ abstract class MediaTask {
   /// task fills it in; read by the UI once completed.
   final List<String> outputAssetIds = <String>[];
 
+  /// Gallery items this task deleted, each with the copy that took its place
+  /// (null: none did). The library drops them at once (UI-72).
+  final Map<String, String?> deletedAssets = <String, String?>{};
+
   /// Set once the task has done work that cannot be undone (an original
   /// replaced in place, EDIT-05). A cancel that arrives after it still lets
   /// the producer finish and reports the task completed, not cancelled.

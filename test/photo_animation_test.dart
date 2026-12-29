@@ -43,6 +43,28 @@ void main() {
     },
   );
 
+  test('a video runs as long as its stretch, a GIF too (AUD-46)', () {
+    for (final format in PhotoFormat.values) {
+      for (final fps in [10, 15, 20, 25]) {
+        final delays = videoFrameDelays(fps, fps * 10, format);
+        final total = delays.reduce((a, b) => a + b);
+        expect(total, closeTo(10000, format == PhotoFormat.avif ? 50 : 10));
+        // As written: a GIF's plan keeps the centiseconds it was given.
+        final plan = PhotoAnimation(
+          frames: [for (final ms in delays) PhotoFrame('v', ms)],
+          format: format,
+        );
+        expect(plan.delays, delays);
+      }
+    }
+    expect(videoFrameDelays(15, 4, PhotoFormat.gif), [70, 60, 70, 70]);
+  });
+
+  test('a frame of no duration is shown, not refused (AUD-46)', () {
+    expect(shownDuration(Duration.zero).inMilliseconds, 100);
+    expect(shownDuration(const Duration(milliseconds: 10)).inMilliseconds, 10);
+  });
+
   test('finite playback is independent of the container time grid', () {
     const frames = [PhotoFrame('a', 1), PhotoFrame('b', 27)];
     final gif = PhotoAnimation(

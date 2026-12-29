@@ -9,7 +9,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import android.webkit.MimeTypeMap
 import java.io.File
+import java.io.FileInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -70,7 +72,11 @@ object InPlaceWriter {
         "png" -> "image/png" to "png"
         "webp" -> "image/webp" to "webp"
         "avif" -> "image/avif" to "avif"
-        else -> null
+        // An original Hayn does not write (GIF, BMP, TIFF, RAW), back from the
+        // trash under its own extension (Hayn AUD-74).
+        else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(format.lowercase())
+            ?.takeIf { it.startsWith("image/") }
+            ?.let { it to format.lowercase() }
     }
 
     fun write(
@@ -269,7 +275,12 @@ object InPlaceWriter {
                 ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         }.getOrNull()
 
-    /** Writes the backup back over a touched original. */
+    /**
+     * Writes the backup back over a touched original, a buffer at a time
+     * (W1): reading it whole into the heap could run out of memory at the
+     * moment of recovery. The backup is opened and its size read before the
+     * original is touched; the copy is checked once the original is closed.
+     */
     private fun restore(ctx: Context, uri: Uri, backupPath: String?, why: String): Outcome {
         val backup = backupPath?.let(::File)
         if (backup == null || !backup.isFile) return Outcome.Damaged("$why; no backup to restore")
@@ -278,24 +289,29 @@ object InPlaceWriter {
                 injectFailure = null
                 throw java.io.IOException("injected restore failure")
             }
-            val original = backup.readBytes()
-            val out = ctx.contentResolver.openOutputStream(uri, "wt")
-                ?: throw IllegalStateException("openOutputStream returned null")
-            out.use {
-                it.write(original)
-                it.flush()
-            }
-            val size = sizeOf(ctx, uri)
-            if (size != original.size.toLong()) {
-                Outcome.Damaged("$why; restore read back $size of ${original.size} bytes")
-            } else {
-                Outcome.Restored(why)
+            FileInputStream(backup).use { input ->
+                val expected = input.channel.size()
+                if (expected <= 0L) return Outcome.Damaged("$why; empty backup")
+                val out = ctx.contentResolver.openOutputStream(uri, "wt")
+                    ?: throw IllegalStateException("openOutputStream returned null")
+                // A failed close throws here, before anything is reported.
+                val copied = out.use {
+                    input.copyTo(it, RESTORE_BUFFER_BYTES).also { _ -> it.flush() }
+                }
+                val size = sizeOf(ctx, uri)
+                when {
+                    copied != expected -> Outcome.Damaged("$why; restore copied $copied of $expected bytes")
+                    size != expected -> Outcome.Damaged("$why; restore read back $size of $expected bytes")
+                    else -> Outcome.Restored(why)
+                }
             }
         } catch (e: Throwable) {
             Log.w(TAG, "restore failed: ${e.message}")
             Outcome.Damaged("$why; restore failed: ${e.message}")
         }
     }
+
+    private const val RESTORE_BUFFER_BYTES = 64 * 1024
 
     private fun sizeOf(ctx: Context, uri: Uri): Long =
         ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L

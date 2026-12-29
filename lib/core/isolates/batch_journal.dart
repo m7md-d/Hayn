@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/index/index_providers.dart';
 import '../../data/index/media_index_database.dart';
 import 'media_task.dart';
+import 'task_progress.dart';
 
 /// Where resumable batches keep their progress across app restarts
 /// (docs/36). One row per batch, rewritten after each finished file.
@@ -13,17 +14,31 @@ class BatchJournal {
   BatchJournal(this._db);
   final MediaIndexDatabase _db;
 
-  Future<void> save(MediaTask task, ResumableBatch batch, DateTime createdAt) =>
-      _db
-          .into(_db.batchJobs)
-          .insertOnConflictUpdate(
-            BatchJobsCompanion.insert(
-              id: task.id,
-              kind: batch.journalKind,
-              data: jsonEncode(batch.toJournal()),
-              createdAtMs: createdAt.millisecondsSinceEpoch,
-            ),
-          );
+  Future<void> save(
+    MediaTask task,
+    ResumableBatch batch,
+    DateTime createdAt, {
+    PauseReason? pauseReason,
+  }) => _db
+      .into(_db.batchJobs)
+      .insertOnConflictUpdate(
+        BatchJobsCompanion.insert(
+          id: task.id,
+          kind: batch.journalKind,
+          data: jsonEncode({
+            ...batch.toJournal(),
+            _pauseReason: ?pauseReason?.name,
+          }),
+          createdAtMs: createdAt.millisecondsSinceEpoch,
+        ),
+      );
+
+  static const _pauseReason = 'pauseReason';
+
+  /// Why the batch in a row's [data] stopped; null for one the app was closed
+  /// on, and in rows from before it was kept.
+  static PauseReason? pauseReasonOf(Map<String, Object?> data) =>
+      PauseReason.values.asNameMap()[data[_pauseReason]];
 
   Future<void> drop(String id) =>
       (_db.delete(_db.batchJobs)..where((t) => t.id.equals(id))).go();

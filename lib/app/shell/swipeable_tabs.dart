@@ -37,6 +37,9 @@ class _SwipeableTabsState extends State<SwipeableTabs> {
   bool _jumping = false;
   int _jumpToken = 0;
 
+  /// Between two pages: both are in view.
+  bool _moving = false;
+
   @override
   void didUpdateWidget(SwipeableTabs old) {
     super.didUpdateWidget(old);
@@ -64,8 +67,14 @@ class _SwipeableTabsState extends State<SwipeableTabs> {
   // After the pager comes to rest, make sure the shell agrees with the page on
   // screen. Covers a drag that interrupted a jump and settled on a page whose
   // report was muted during the sweep.
-  bool _onScrollEnd(ScrollEndNotification n) {
-    if (n.depth != 0 || _jumping || !_ctrl.hasClients) return false;
+  bool _onScroll(ScrollNotification n) {
+    if (n.depth != 0) return false;
+    if (n is ScrollStartNotification && !_moving) {
+      setState(() => _moving = true);
+    }
+    if (n is! ScrollEndNotification) return false;
+    setState(() => _moving = false);
+    if (_jumping || !_ctrl.hasClients) return false;
     final page = _ctrl.page?.round();
     if (page != null && page != widget.currentIndex) widget.onPageChanged(page);
     return false;
@@ -90,8 +99,8 @@ class _SwipeableTabsState extends State<SwipeableTabs> {
 
     return Directionality(
       textDirection: isRTL ? TextDirection.rtl : TextDirection.ltr,
-      child: NotificationListener<ScrollEndNotification>(
-        onNotification: _onScrollEnd,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
         child: PageView(
           controller: _ctrl,
           physics: const PageScrollPhysics().applyTo(
@@ -101,7 +110,13 @@ class _SwipeableTabsState extends State<SwipeableTabs> {
             if (!_jumping && i != widget.currentIndex) widget.onPageChanged(i);
           },
           children: [
-            for (final child in widget.children) _KeepAlive(child: child),
+            // A hidden tab's animations stop: a running task's spinner or a
+            // loading grid drew every frame for nobody (AUD-75).
+            for (final (i, child) in widget.children.indexed)
+              TickerMode(
+                enabled: _moving || i == widget.currentIndex,
+                child: _KeepAlive(child: child),
+              ),
           ],
         ),
       ),

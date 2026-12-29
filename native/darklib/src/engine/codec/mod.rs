@@ -9,7 +9,9 @@
 //! carries EXIF/XMP/ICC and, for AVIF→AVIF, the ISO 21496-1 HDR gain map; it
 //! reports what happened to a gain map in [`HdrOutcome`].
 
+use std::borrow::Cow;
 use std::io::Cursor;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use image::{
     codecs::jpeg::JpegEncoder, DynamicImage, ExtendedColorType, ImageEncoder, ImageFormat as ImgFmt,
@@ -20,15 +22,31 @@ use crate::engine::error::{DarkError, Result};
 mod avif_dav1d;
 pub mod heif_alpha;
 pub mod heif_hlg;
-mod huffman;
+pub(in crate::engine) mod huffman;
 pub(crate) mod jpeg_stream;
+mod png_fast;
+pub mod png_rows;
 pub mod region;
+pub mod shrink;
 
 /// A decoded image as 8-bit RGBA.
+#[derive(Clone)]
 pub struct Decoded {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+impl<'a> From<&'a Decoded> for Cow<'a, Decoded> {
+    fn from(img: &'a Decoded) -> Self {
+        Cow::Borrowed(img)
+    }
+}
+
+impl From<Decoded> for Cow<'_, Decoded> {
+    fn from(img: Decoded) -> Self {
+        Cow::Owned(img)
+    }
 }
 
 /// What to encode to.
@@ -44,6 +62,25 @@ pub enum Target {
     /// bit depth the user chose, 8 or 10; `None` keeps the encoder's default,
     /// 10, which the user decided stays (Hayn IMG-23).
     Avif { quality: u8, depth: Option<u8> },
+    /// [`Target::Avif`] at another rav1e preset, 1..=10 (Hayn IMG-74).
+    AvifAt {
+        quality: u8,
+        depth: Option<u8>,
+        speed: u8,
+    },
+}
+
+/// The PNG at `path` as JPEG with memory that does not follow the image
+/// (Hayn IMG-75). Refuses a transparent one.
+pub fn png_file_to_jpeg(path: &std::path::Path, quality: u8) -> Result<Vec<u8>> {
+    let file = std::fs::File::open(path).map_err(|_| DarkError::Malformed("png: open"))?;
+    let mut rows = png_rows::PngRows::open(std::io::BufReader::with_capacity(1 << 20, file))?;
+    let (width, height) = (rows.width as usize, rows.height as usize);
+    let jpeg = jpeg_stream::encode_rows(width, height, quality, |band| rows.read(band))?;
+    if !rows.opaque {
+        return Err(DarkError::Unsupported("png_alpha"));
+    }
+    Ok(jpeg)
 }
 
 /// Largest image DarkLib decodes: 256 MP, about 1 GiB of RGBA8, which every
@@ -63,12 +100,106 @@ pub fn header_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
             crate::engine::metadata::isobmff::primary_extent(bytes)
         }
         ImageFormat::Jpeg => jpeg_dimensions(bytes),
+        // Formats the `image` crate is built without, read from their headers
+        // here rather than by a Dart decoder on the UI thread (REV-02).
+        ImageFormat::Gif => {
+            let at = |i: usize| {
+                Some(u32::from(u16::from_le_bytes([
+                    *bytes.get(i)?,
+                    *bytes.get(i + 1)?,
+                ])))
+            };
+            Some((at(6)?, at(8)?))
+        }
+        ImageFormat::Bmp => bmp_dimensions(bytes),
+        ImageFormat::Tiff => {
+            let w = tiff_ifd0_values(bytes, 256)?;
+            let h = tiff_ifd0_values(bytes, 257)?;
+            Some((*w.first()?, *h.first()?))
+        }
         _ => image::ImageReader::new(Cursor::new(bytes))
             .with_guessed_format()
             .ok()?
             .into_dimensions()
             .ok(),
     }
+}
+
+/// A BMP's size from its DIB header: 16-bit fields in the old 12-byte core
+/// header, signed 32-bit ones after it (a negative height is top-down).
+fn bmp_dimensions(b: &[u8]) -> Option<(u32, u32)> {
+    let u32_at = |i: usize| Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?));
+    if u32_at(14)? == 12 {
+        let u16_at = |i: usize| {
+            Some(u32::from(u16::from_le_bytes(
+                b.get(i..i + 2)?.try_into().ok()?,
+            )))
+        };
+        return Some((u16_at(18)?, u16_at(20)?));
+    }
+    let w = u32_at(18)? as i32;
+    let h = u32_at(22)? as i32;
+    (w > 0).then_some((w as u32, h.checked_abs()? as u32))
+}
+
+/// The SHORT or LONG values of `tag` in a TIFF's first IFD (empty without
+/// it), which only that IFD is read for: its next-IFD chain can loop (REV-02).
+/// `None` when the IFD or the tag is unreadable, or the IFD is a reduced-
+/// resolution one (`NewSubfileType` bit 0, a DNG's preview), whose facts are
+/// not the image's.
+pub(crate) fn tiff_ifd0_values(b: &[u8], tag: u16) -> Option<Vec<u32>> {
+    let le = b.get(0..2)? == b"II";
+    let u16_at = |i: usize| {
+        let x: [u8; 2] = b.get(i..i.checked_add(2)?)?.try_into().ok()?;
+        Some(if le {
+            u16::from_le_bytes(x)
+        } else {
+            u16::from_be_bytes(x)
+        })
+    };
+    let u32_at = |i: usize| {
+        let x: [u8; 4] = b.get(i..i.checked_add(4)?)?.try_into().ok()?;
+        Some(if le {
+            u32::from_le_bytes(x)
+        } else {
+            u32::from_be_bytes(x)
+        })
+    };
+    let ifd = u32_at(4)? as usize;
+    let entries = usize::from(u16_at(ifd)?);
+    let values = |e: usize| -> Option<Vec<u32>> {
+        let (kind, count) = (u16_at(e + 2)?, u32_at(e + 4)? as usize);
+        let width = match kind {
+            3 => 2,
+            4 => 4,
+            _ => return None,
+        };
+        if count > 64 {
+            return None; // no tag read here needs more
+        }
+        // Inline when they fit the four bytes, else at the offset given there.
+        let at = if count * width <= 4 {
+            e + 8
+        } else {
+            u32_at(e + 8)? as usize
+        };
+        (0..count)
+            .map(|k| match width {
+                2 => u16_at(at + 2 * k).map(u32::from),
+                _ => u32_at(at + 4 * k),
+            })
+            .collect()
+    };
+    let mut found = Vec::new();
+    for k in 0..entries {
+        let e = ifd.checked_add(2 + 12 * k)?;
+        match u16_at(e)? {
+            254 if values(e)?.first()? & 1 == 1 => return None,
+            t if t == tag => found = values(e)?,
+            _ => {}
+        }
+    }
+    Some(found)
 }
 
 /// Width and height from a JPEG's frame header (any SOFn), walking the marker
@@ -216,6 +347,13 @@ pub fn decode(bytes: &[u8], max_edge: Option<u32>) -> Result<Decoded> {
                 "heic decode is hardware-only (HEVC patents)",
             ));
         }
+        crate::engine::format::ImageFormat::Png => {
+            if let Some(png) = png_fast::decode(bytes) {
+                let buf = image::RgbaImage::from_raw(png.width, png.height, png.rgba)
+                    .ok_or(DarkError::Malformed("png rgba size mismatch"))?;
+                return finish(DynamicImage::ImageRgba8(buf), orientation, max_edge);
+            }
+        }
         _ => {}
     }
     // The image crate's own default allocation limit (512 MiB) would refuse a
@@ -277,32 +415,85 @@ const AVIF_GRID_THRESHOLD_PX: u64 = 16 * 1024 * 1024;
 /// Grid tile edge. 1024² keeps the tile count low (200 MP ≈ 196 tiles) while
 /// each tile encode stays small and fast.
 const AVIF_GRID_TILE: u32 = 1024;
+/// The longest side of one AV1 picture; past it the image goes in the fewest
+/// cells that fit: about 1% more bytes at quality 80, where 1024² cells cost 3
+/// to 5% (Hayn IMG-94). 4096 is what the hardware decoders of phones take; the
+/// app lowers it, once, on one that has none (Hayn IMG-95).
+static AVIF_MAX_SIDE: AtomicU32 = AtomicU32::new(4096);
+
+/// See [`AVIF_MAX_SIDE`]. Readers refuse cells under 64 px.
+pub fn limit_avif_side(side: u32) {
+    AVIF_MAX_SIDE.store(side.max(64), Ordering::Relaxed);
+}
+
+/// rav1e's preset for [`Target::Avif`]: photos the size 8 gives them, in about
+/// 40% of its time (Hayn IMG-74).
+const AVIF_SPEED: u8 = 9;
 
 /// AVIF: huge opaque images as an ImageGrid, one tile at a time (peak memory
-/// ≈ source + one tile); images with transparency keep the single-item path
+/// ≈ source + one tile), and those with a side past `max_side` as one of
+/// few large cells; images with transparency keep the single-item path
 /// (a grid alpha plane is a later step). A grid that fails is an error, not a
 /// silent single-item encode of the whole frame, which is the memory peak the
 /// grid exists to avoid (Hayn RUN-08).
 fn encode_avif(
-    img: &Decoded,
+    img: Cow<Decoded>,
     quality: u8,
     depth: Option<u8>,
+    speed: u8,
     grid_above_px: u64,
     tile: u32,
+    max_side: u32,
 ) -> Result<Vec<u8>> {
     let px = (img.width as u64) * (img.height as u64);
-    if px > grid_above_px && img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
-        return encode_avif_grid(img, quality, depth, tile);
+    let cell = if px > grid_above_px {
+        Some((tile, tile))
+    } else if img.width.max(img.height) > max_side {
+        // Readers refuse cells under 64 px; the canvas crops what is added.
+        let fit = |side: u32| {
+            side.div_ceil(side.div_ceil(max_side))
+                .next_multiple_of(8)
+                .max(64)
+        };
+        Some((fit(img.width), fit(img.height)))
+    } else {
+        None
+    };
+    if let Some(cell) = cell {
+        if img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
+            return encode_avif_grid(&img, quality, depth, speed, cell);
+        }
     }
-    encode_avif_single(img, quality, depth)
+    encode_avif_single(img, quality, depth, speed)
 }
 
-/// Encode a decoded image to `target`.
-pub fn encode(img: &Decoded, target: Target) -> Result<Vec<u8>> {
+/// Encode a decoded image to `target`. One that is given away is freed as soon
+/// as an AVIF encode has read it (Hayn EXP-010).
+pub fn encode<'a>(img: impl Into<Cow<'a, Decoded>>, target: Target) -> Result<Vec<u8>> {
+    let img = img.into();
     match target {
-        Target::Avif { quality, depth } => {
-            encode_avif(img, quality, depth, AVIF_GRID_THRESHOLD_PX, AVIF_GRID_TILE)
-        }
+        Target::Avif { quality, depth } => encode_avif(
+            img,
+            quality,
+            depth,
+            AVIF_SPEED,
+            AVIF_GRID_THRESHOLD_PX,
+            AVIF_GRID_TILE,
+            AVIF_MAX_SIDE.load(Ordering::Relaxed),
+        ),
+        Target::AvifAt {
+            quality,
+            depth,
+            speed,
+        } => encode_avif(
+            img,
+            quality,
+            depth,
+            speed,
+            AVIF_GRID_THRESHOLD_PX,
+            AVIF_GRID_TILE,
+            AVIF_MAX_SIDE.load(Ordering::Relaxed),
+        ),
         Target::Webp { quality, lossless } => {
             // `encode`/`encode_lossless` of the webp crate unwrap libwebp's
             // error, so an image it refuses panicked (Hayn IMG-20); the
@@ -354,61 +545,75 @@ pub fn encode(img: &Decoded, target: Target) -> Result<Vec<u8>> {
 
 /// Single-item AVIF encode via ravif (rav1e), at `depth` (8 or 10) or the
 /// encoder's default (10) when `None`.
-fn encode_avif_single(img: &Decoded, quality: u8, depth: Option<u8>) -> Result<Vec<u8>> {
-    use rgb::FromSlice;
+fn encode_avif_single(
+    img: Cow<Decoded>,
+    quality: u8,
+    depth: Option<u8>,
+    speed: u8,
+) -> Result<Vec<u8>> {
+    struct Pixels<'a>(Cow<'a, Decoded>);
+    impl AsRef<[rgb::RGBA8]> for Pixels<'_> {
+        fn as_ref(&self) -> &[rgb::RGBA8] {
+            rgb::FromSlice::as_rgba(self.0.rgba.as_slice())
+        }
+    }
+    let (width, height) = (img.width as usize, img.height as usize);
     let depth = depth.map(|d| if d >= 10 { 10 } else { 8 });
     let res = ravif::Encoder::new()
         .with_quality(quality.clamp(1, 100) as f32)
+        // Edges at 80, the default, were up to 35 levels off; now 8 (EXP-009).
+        // The other speeds keep the bytes they are pinned to.
+        .with_alpha_quality(if speed >= 9 { 95.0 } else { 80.0 })
         .with_depth(depth)
-        .with_speed(8)
-        .encode_rgba(ravif::Img::new(
-            img.rgba.as_rgba(),
-            img.width as usize,
-            img.height as usize,
-        ))
+        .with_speed(speed.clamp(1, 10))
+        .encode_rgba(Pixels(img), width, height)
         .map_err(|_| DarkError::Malformed("avif encode failed"))?;
     Ok(res.avif_file)
 }
 
-/// Tiled AVIF encode: split into `tile`×`tile` blocks (edges replicated so every
+/// Tiled AVIF encode: split into `tile_w`×`tile_h` blocks (edges replicated so every
 /// tile is full-size, as the grid spec requires — the canvas crops them back),
 /// encode each block independently, and assemble an ImageGrid container. Peak
 /// memory ≈ the source buffer + one tile, at full output resolution.
-fn encode_avif_grid(img: &Decoded, quality: u8, depth: Option<u8>, tile: u32) -> Result<Vec<u8>> {
+fn encode_avif_grid(
+    img: &Decoded,
+    quality: u8,
+    depth: Option<u8>,
+    speed: u8,
+    (tile_w, tile_h): (u32, u32),
+) -> Result<Vec<u8>> {
     use crate::engine::metadata::isobmff;
     let bad = || DarkError::Malformed("avif grid encode failed");
     let (w, h) = (img.width as usize, img.height as usize);
-    let t = tile as usize;
-    if t == 0 || w == 0 || h == 0 {
+    let (tw, th) = (tile_w as usize, tile_h as usize);
+    if tw == 0 || th == 0 || w == 0 || h == 0 {
         return Err(bad());
     }
-    let (cols, rows) = (w.div_ceil(t), h.div_ceil(t));
+    let (cols, rows) = (w.div_ceil(tw), h.div_ceil(th));
 
     let mut tiles = Vec::with_capacity(rows * cols);
     let mut av1c: Option<Vec<u8>> = None;
-    let mut block = vec![0u8; t * t * 4];
+    // One cell, refilled for each block and lent to the encoder: no copy per
+    // cell (4 MiB at 1024²).
+    let mut cell = Decoded {
+        width: tile_w,
+        height: tile_h,
+        rgba: vec![0u8; tw * th * 4],
+    };
     for r in 0..rows {
         for c in 0..cols {
-            let (x0, y0) = (c * t, r * t);
-            for ty in 0..t {
+            let (x0, y0) = (c * tw, r * th);
+            for ty in 0..th {
                 let sy = (y0 + ty).min(h - 1); // replicate the bottom edge
                 let src_row = sy * w;
-                for tx in 0..t {
+                for tx in 0..tw {
                     let sx = (x0 + tx).min(w - 1); // replicate the right edge
                     let s = (src_row + sx) * 4;
-                    let d = (ty * t + tx) * 4;
-                    block[d..d + 4].copy_from_slice(&img.rgba[s..s + 4]);
+                    let d = (ty * tw + tx) * 4;
+                    cell.rgba[d..d + 4].copy_from_slice(&img.rgba[s..s + 4]);
                 }
             }
-            let avif = encode_avif_single(
-                &Decoded {
-                    width: tile,
-                    height: tile,
-                    rgba: block.clone(),
-                },
-                quality,
-                depth,
-            )?;
+            let avif = encode_avif_single(Cow::Borrowed(&cell), quality, depth, speed)?;
             if av1c.is_none() {
                 av1c = isobmff::av1c_raw(&avif);
             }
@@ -418,8 +623,8 @@ fn encode_avif_grid(img: &Decoded, quality: u8, depth: Option<u8>, tile: u32) ->
     let spec = isobmff::GridSpec {
         rows: rows as u32,
         cols: cols as u32,
-        tile_w: tile,
-        tile_h: tile,
+        tile_w,
+        tile_h,
         width: img.width,
         height: img.height,
     };
@@ -495,12 +700,21 @@ pub fn transcode(
             && matches!(meta.orientation, 0 | 1)
             && isobmff::read_orientation(bytes).is_none();
         hdr = HdrOutcome::GainMapDropped;
-        if let (true, Target::Avif { quality, depth }) = (keepable, target) {
+        let avif = match target {
+            Target::Avif { quality, depth } => Some((quality, depth, AVIF_SPEED)),
+            Target::AvifAt {
+                quality,
+                depth,
+                speed,
+            } => Some((quality, depth, speed)),
+            _ => None,
+        };
+        if let (true, Some((quality, depth, speed))) = (keepable, avif) {
             // The container is built here, so the metadata goes through the
             // model's step to a container as an inject's would.
             let metadata::carry::Prepared { ready, dropped, .. } =
                 metadata::carry::prepared(&carried, false);
-            match transcode_hdr_avif(bytes, quality, depth, &ready) {
+            match transcode_hdr_avif(bytes, quality, depth, speed, &ready) {
                 Some(out) => {
                     return Ok(Transcoded {
                         bytes: out,
@@ -513,7 +727,7 @@ pub fn transcode(
         }
     }
 
-    let out = encode(&decode(bytes, max_edge)?, target)?;
+    let out = encode(decode(bytes, max_edge)?, target)?;
     let carried = metadata::inject_reporting(&out, &carried);
     Ok(Transcoded {
         bytes: carried.bytes,
@@ -531,22 +745,24 @@ fn transcode_hdr_avif(
     bytes: &[u8],
     quality: u8,
     depth: Option<u8>,
+    speed: u8,
     meta: &crate::engine::metadata::Canonical,
 ) -> Option<Vec<u8>> {
     use crate::engine::metadata::isobmff;
     let tmap = isobmff::read_tmap(bytes)?;
-    let coded = |rgba_img: &Decoded| -> Option<isobmff::CodedItem> {
-        let avif = encode_avif_single(rgba_img, quality, depth).ok()?;
+    let coded = |img: Decoded| -> Option<isobmff::CodedItem> {
+        let (width, height) = (img.width, img.height);
+        let avif = encode_avif_single(Cow::Owned(img), quality, depth, speed).ok()?;
         Some(isobmff::CodedItem {
             payload: isobmff::extract_primary_av1(&avif)?,
             av1c_box: isobmff::av1c_raw(&avif)?,
-            width: rgba_img.width,
-            height: rgba_img.height,
+            width,
+            height,
         })
     };
-    let base = coded(&decode(bytes, None).ok()?)?;
+    let base = coded(decode(bytes, None).ok()?)?;
     let (gw, gh, grgba) = avif_dav1d::decode_item(bytes, tmap.gainmap_id, 0).ok()?;
-    let gm = coded(&Decoded {
+    let gm = coded(Decoded {
         width: gw,
         height: gh,
         rgba: grgba,
@@ -569,13 +785,64 @@ mod tests {
             height: 36,
             rgba: [90u8, 140, 200, 255].repeat(40 * 36),
         };
-        let out = encode_avif(&img, 70, Some(8), 100, 16).unwrap();
+        let out = encode_avif((&img).into(), 70, Some(8), 8, 100, 16, 4096).unwrap();
         let primary = crate::engine::metadata::isobmff::primary_item_id(&out).unwrap();
         assert!(crate::engine::metadata::isobmff::read_grid(&out, primary).is_some());
         assert!(
-            encode_avif(&img, 70, Some(8), 100, 0).is_err(),
+            encode_avif((&img).into(), 70, Some(8), 8, 100, 0, 4096).is_err(),
             "tile 0 fails"
         );
+    }
+
+    /// Android's decoders refuse one picture with a side past 4096 (IMG-94), or
+    /// 2048 on a phone with no AV1 in hardware (IMG-95), so such an image goes
+    /// in cells they take. Up to there it stays one item.
+    #[test]
+    fn a_side_past_the_limit_goes_in_few_large_cells() {
+        use crate::engine::metadata::isobmff;
+        for (max_side, width, height, cells, size) in [
+            (4096, 4096, 72, 0, (0, 0)),
+            (4096, 4104, 72, 2, (2056, 72)),
+            (4096, 72, 4097, 2, (72, 2056)),
+            (4096, 24, 8200, 3, (64, 2736)),
+            (2048, 2048, 72, 0, (0, 0)),
+            (2048, 2056, 72, 2, (1032, 72)),
+            (2048, 72, 4097, 3, (72, 1368)),
+            (2048, 2064, 2064, 4, (1032, 1032)),
+        ] {
+            let mut rgba = [90u8, 140, 200, 255].repeat((width * height) as usize);
+            let last = rgba.len() - 4 * width as usize;
+            rgba[last..].copy_from_slice(&[200u8, 60, 40, 255].repeat(width as usize));
+            let img = Decoded {
+                width,
+                height,
+                rgba,
+            };
+            let out = encode_avif(
+                (&img).into(),
+                80,
+                Some(8),
+                AVIF_SPEED,
+                AVIF_GRID_THRESHOLD_PX,
+                AVIF_GRID_TILE,
+                max_side,
+            )
+            .unwrap();
+            let primary = isobmff::primary_item_id(&out).unwrap();
+            let grid = isobmff::read_grid(&out, primary);
+            let tiles = grid.map(|g| g.tiles).unwrap_or_default();
+            assert_eq!(tiles.len(), cells, "{width}x{height}");
+            for id in tiles {
+                assert_eq!(isobmff::item_extent(&out, id), Some(size));
+            }
+            let back = decode(&out, None).unwrap();
+            assert_eq!((back.width, back.height), (width, height));
+            for (at, want) in [(0, [90, 140, 200]), (last, [200, 60, 40])] {
+                for (got, want) in back.rgba[at..at + 3].iter().zip(want) {
+                    assert!(got.abs_diff(want) < 40, "{width}x{height} at {at}");
+                }
+            }
+        }
     }
 
     fn solid_png(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
@@ -815,7 +1082,7 @@ mod tests {
             rgba,
         };
 
-        let avif = encode_avif_grid(&img, 90, None, 16).expect("grid encode");
+        let avif = encode_avif_grid(&img, 90, None, 8, (16, 16)).expect("grid encode");
         assert_eq!(
             crate::engine::format::detect(&avif),
             crate::engine::format::ImageFormat::Avif
@@ -857,7 +1124,7 @@ mod tests {
         for (depth, ten) in [(None, true), (Some(8), false), (Some(10), true)] {
             let single = encode(&img, Target::Avif { quality: 80, depth }).unwrap();
             assert_eq!(high_bitdepth(&single), ten, "single item, {depth:?}");
-            let grid = encode_avif_grid(&img, 80, depth, 16).unwrap();
+            let grid = encode_avif_grid(&img, 80, depth, 8, (16, 16)).unwrap();
             assert_eq!(high_bitdepth(&grid), ten, "grid, {depth:?}");
         }
     }
@@ -872,13 +1139,14 @@ mod tests {
                 .flatten()
                 .collect();
             let avif = encode_avif_single(
-                &Decoded {
+                Cow::Owned(Decoded {
                     width: w,
                     height: h,
                     rgba: px,
-                },
+                }),
                 90,
                 None,
+                8,
             )
             .unwrap();
             isobmff::CodedItem {
@@ -1158,5 +1426,200 @@ mod tests {
             Some(icc.as_slice()),
             "ICC profile carried into the AVIF"
         );
+    }
+
+    /// A TIFF whose first IFD holds `entries` (tag, type, count, inline value),
+    /// and whose next-IFD offset points back at that IFD: a loop.
+    fn tiff(le: bool, entries: &[(u16, u16, u32, u32)]) -> Vec<u8> {
+        let u16b = |x: u16| if le { x.to_le_bytes() } else { x.to_be_bytes() };
+        let u32b = |x: u32| if le { x.to_le_bytes() } else { x.to_be_bytes() };
+        let mut b = if le { b"II".to_vec() } else { b"MM".to_vec() };
+        b.extend_from_slice(&u16b(42));
+        b.extend_from_slice(&u32b(8));
+        b.extend_from_slice(&u16b(entries.len() as u16));
+        for &(tag, kind, count, value) in entries {
+            b.extend_from_slice(&u16b(tag));
+            b.extend_from_slice(&u16b(kind));
+            b.extend_from_slice(&u32b(count));
+            match kind {
+                3 => {
+                    b.extend_from_slice(&u16b(value as u16));
+                    b.extend_from_slice(&[0, 0]);
+                }
+                _ => b.extend_from_slice(&u32b(value)),
+            }
+        }
+        b.extend_from_slice(&u32b(8)); // next IFD: this one again
+        b
+    }
+
+    #[test]
+    fn tiff_size_is_read_from_the_first_ifd_alone() {
+        for le in [true, false] {
+            // SHORT width, LONG height; the IFD chain loops back on itself.
+            let t = tiff(le, &[(256, 3, 1, 640), (257, 4, 1, 70_000)]);
+            assert_eq!(header_dimensions(&t), Some((640, 70_000)), "le={le}");
+        }
+        // A reduced-resolution first IFD (a DNG's preview) is not the image.
+        let preview = tiff(true, &[(254, 4, 1, 1), (256, 3, 1, 256), (257, 3, 1, 171)]);
+        assert_eq!(header_dimensions(&preview), None);
+        // A full-resolution NewSubfileType (0) is.
+        let full = tiff(true, &[(254, 4, 1, 0), (256, 3, 1, 256), (257, 3, 1, 171)]);
+        assert_eq!(header_dimensions(&full), Some((256, 171)));
+        // Without a height, or cut inside the IFD, the size is unknown.
+        assert_eq!(header_dimensions(&tiff(true, &[(256, 3, 1, 9)])), None);
+        let cut = tiff(true, &[(256, 3, 1, 9), (257, 3, 1, 9)]);
+        assert_eq!(header_dimensions(&cut[..20]), None);
+        // An IFD offset past the file.
+        let mut far = cut.clone();
+        far[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(header_dimensions(&far), None);
+    }
+
+    #[test]
+    fn tiff_alpha_is_its_declared_extra_sample() {
+        use crate::engine::inspect::{inspect, Presence};
+        let size = [(256, 3, 1, 4), (257, 3, 1, 4)];
+        let with =
+            |extra: &[(u16, u16, u32, u32)]| inspect(&tiff(true, &[&size[..], extra].concat()));
+        assert_eq!(with(&[]).alpha, Presence::Absent);
+        assert_eq!(with(&[(338, 3, 1, 2)]).alpha, Presence::Present); // unassociated
+        assert_eq!(with(&[(338, 3, 1, 1)]).alpha, Presence::Present); // associated
+        assert_eq!(with(&[(338, 3, 1, 0)]).alpha, Presence::Absent); // unspecified data
+        assert_eq!(with(&[(338, 2, 1, 2)]).alpha, Presence::Unknown); // unreadable type
+        assert_eq!((with(&[]).width, with(&[]).height), (4, 4));
+    }
+
+    #[test]
+    fn gif_and_bmp_sizes_are_read_from_their_headers() {
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&[0x40, 0x01, 0xF0, 0x00, 0, 0, 0]);
+        assert_eq!(header_dimensions(&gif), Some((320, 240)));
+
+        let bmp = |header: u32, rest: &[u8]| {
+            let mut b = b"BM".to_vec();
+            b.extend_from_slice(&[0; 12]);
+            b.extend_from_slice(&header.to_le_bytes());
+            b.extend_from_slice(rest);
+            b
+        };
+        let info = |w: i32, h: i32| bmp(40, &[w.to_le_bytes(), h.to_le_bytes()].concat());
+        assert_eq!(header_dimensions(&info(800, 600)), Some((800, 600)));
+        assert_eq!(header_dimensions(&info(800, -600)), Some((800, 600))); // top-down
+        assert_eq!(header_dimensions(&info(-800, 600)), None);
+        assert_eq!(header_dimensions(&info(800, i32::MIN)), None);
+        let core = bmp(12, &[0x20, 0x03, 0x58, 0x02]);
+        assert_eq!(header_dimensions(&core), Some((800, 600)));
+    }
+
+    /// REV-02: what package:image's TGA reader accepted (no signature) has no
+    /// size here.
+    #[test]
+    fn a_file_without_a_signature_has_no_size() {
+        let mut tga = [0u8; 20];
+        (tga[2], tga[12], tga[14], tga[16]) = (2, 1, 1, 0x20);
+        assert_eq!(header_dimensions(&tga), None);
+    }
+
+    /// A PNG read row by row gives the JPEG and the pixels a whole one does.
+    #[test]
+    fn png_rows_feed_jpeg_and_rgba() {
+        let (width, height) = (203u32, 97u32);
+        let rgba: Vec<u8> = (0..width * height)
+            .flat_map(|i| {
+                let (x, y) = (i % width, i / width);
+                [(x + y) as u8, (2 * y) as u8, (x / 2) as u8, 255]
+            })
+            .collect();
+        let image = Decoded {
+            width,
+            height,
+            rgba,
+        };
+        let path = std::env::temp_dir().join(format!("darklib-rows-{}.png", std::process::id()));
+        std::fs::write(&path, encode(&image, Target::Png).unwrap()).unwrap();
+        let jpeg = png_file_to_jpeg(&path, 95).unwrap();
+        let back = decode(&jpeg, None).unwrap();
+        assert_eq!((back.width, back.height), (width, height));
+        let sum: u64 = back
+            .rgba
+            .iter()
+            .zip(&image.rgba)
+            .map(|(a, b)| u64::from(a.abs_diff(*b)))
+            .sum();
+        assert!(sum / (image.rgba.len() as u64) < 3);
+
+        let name = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+        let (mut w, mut h) = (0, 0);
+        let mut rows = vec![0u8; image.rgba.len()];
+        let (first, rest) = rows.split_at_mut(width as usize * 4 * 40);
+        // SAFETY: the pointers are to live locals, and the handle is closed once.
+        unsafe {
+            use crate::rows_ffi::*;
+            let handle = darklib_png_rows_open(name.as_ptr(), &mut w, &mut h);
+            assert!(!handle.is_null());
+            assert!(darklib_rows_read(handle, first.as_mut_ptr(), first.len()));
+            assert!(darklib_rows_read(handle, rest.as_mut_ptr(), rest.len()));
+            // Past the end.
+            assert!(!darklib_rows_read(handle, first.as_mut_ptr(), first.len()));
+            darklib_rows_close(handle);
+        }
+        assert_eq!((w, h), (width, height));
+        assert!(rest == &image.rgba[width as usize * 4 * 40..]);
+
+        let mut clear = image;
+        clear.rgba[4003] = 0;
+        std::fs::write(&path, encode(&clear, Target::Png).unwrap()).unwrap();
+        assert!(png_file_to_jpeg(&path, 95).is_err());
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    /// A JPEG without restart markers gives its rows as a whole decode does;
+    /// one with them, which ImageIO reads by region, is left to it.
+    #[test]
+    fn jpeg_rows_are_for_files_read_only_from_the_top() {
+        use crate::rows_ffi::*;
+        let (width, height) = (203u32, 97u32);
+        let rgba: Vec<u8> = (0..width * height)
+            .flat_map(|i| {
+                let (x, y) = (i % width, i / width);
+                [(x + y) as u8, (2 * y) as u8, (x / 2) as u8, 255]
+            })
+            .collect();
+        let image = Decoded {
+            width,
+            height,
+            rgba,
+        };
+        let plain = encode(&image, Target::Jpeg(95)).unwrap();
+        let (mut w, mut h) = (0, 0);
+        let mut open = |jpeg: &[u8]| {
+            // SAFETY: the pointers are to live values.
+            unsafe { darklib_jpeg_rows_open(jpeg.as_ptr(), jpeg.len(), &mut w, &mut h) }
+        };
+        let restarts = jpeg_stream::reencode(&plain, 95).unwrap();
+        assert!(restarts.windows(2).any(|b| b == [0xFF, 0xDD]));
+        assert!(open(&restarts).is_null());
+        assert!(open(&plain[..plain.len() / 2]).is_null());
+        assert!(open(&[]).is_null());
+
+        let rows = open(&plain);
+        assert!(!rows.is_null());
+        let mut read = vec![0u8; image.rgba.len()];
+        // SAFETY: the handle is open, and closed once.
+        unsafe {
+            assert!(darklib_rows_read(rows, read.as_mut_ptr(), read.len()));
+            assert!(!darklib_rows_read(
+                rows,
+                read.as_mut_ptr(),
+                width as usize * 4
+            ));
+            darklib_rows_close(rows);
+        }
+        assert_eq!((w, h), (width, height));
+        let whole = decode(&plain, None).unwrap().rgba;
+        // Two JPEG decoders round their colour conversion differently.
+        let most = read.iter().zip(&whole).skip(width as usize * 4);
+        assert!(most.map(|(a, b)| a.abs_diff(*b)).max() <= Some(4));
     }
 }

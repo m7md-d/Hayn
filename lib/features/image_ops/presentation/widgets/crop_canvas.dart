@@ -1,7 +1,10 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
+import '../../../../core/screen/screen_channel.dart';
 import 'aspect_ratio_chips.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -42,7 +45,8 @@ enum _CropHandle {
 
 class CropCanvas extends StatefulWidget {
   const CropCanvas({
-    required this.imageBytes,
+    this.imageBytes,
+    this.image,
     required this.imageWidth,
     required this.imageHeight,
     required this.rotationQuarters,
@@ -53,9 +57,12 @@ class CropCanvas extends StatefulWidget {
     this.initialFraction,
     this.resetToken = 0,
     super.key,
-  });
+  }) : assert((imageBytes == null) != (image == null));
 
-  final Uint8List imageBytes;
+  final Uint8List? imageBytes;
+
+  /// What to crop, in place of [imageBytes]: a playing video.
+  final Widget? image;
   final int imageWidth;
   final int imageHeight;
   final int rotationQuarters; // 0/1/2/3 = 0°/90°/180°/270°
@@ -95,6 +102,68 @@ class _CropCanvasState extends State<CropCanvas> {
   Offset _pan = Offset.zero;
   double _gestureStartZoom = 1.0;
   Offset _gestureBaseFocal = Offset.zero;
+
+  // The handles' areas last kept from Android's side "back" gesture (AUD-50).
+  List<Rect> _keptFromBack = const [];
+
+  /// Six areas of a handle's reach: the system takes 200 dp a side at most,
+  /// and three fit in it. None while the page moves or another covers it.
+  void _keepHandlesFromBack({required bool shown, required double dpr}) {
+    if (!mounted || _active != _CropHandle.none) return;
+    final box = context.findRenderObject();
+    final areas = <Rect>[];
+    if (shown && box is RenderBox && box.hasSize) {
+      for (final x in [_cropRect.left, _cropRect.right]) {
+        for (final y in [
+          _cropRect.top,
+          _cropRect.center.dy,
+          _cropRect.bottom,
+        ]) {
+          final at = box.localToGlobal(Offset(x, y)) * dpr;
+          areas.add(
+            Rect.fromCircle(
+              center: at,
+              radius: CropCanvas._handleHitRadius * dpr,
+            ),
+          );
+        }
+      }
+    }
+    if (listEquals(areas, _keptFromBack)) return;
+    _keptFromBack = areas;
+    ScreenChannel.excludeBack(areas);
+  }
+
+  /// The page's own slide in, and its slide under a page opened over it: the
+  /// handles are where they are drawn only once both have ended.
+  List<Animation<double>> _slides = const [];
+
+  void _onSlide(AnimationStatus status) {
+    if (!status.isAnimating && mounted) setState(() {});
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final route = ModalRoute.of(context);
+    for (final slide in _slides) {
+      slide.removeStatusListener(_onSlide);
+    }
+    _slides = [?route?.animation, ?route?.secondaryAnimation];
+    for (final slide in _slides) {
+      slide.addStatusListener(_onSlide);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final slide in _slides) {
+      slide.removeStatusListener(_onSlide);
+    }
+    if (_keptFromBack.isNotEmpty) ScreenChannel.excludeBack(const []);
+    super.dispose();
+  }
 
   Offset _toBase(Offset screen) => (screen - _pan) / _zoom;
 
@@ -194,8 +263,8 @@ class _CropCanvasState extends State<CropCanvas> {
   }
 
   /// Clamp the frame into the visible-image bounds. The SIZE is clamped first so
-  /// the position-clamp limits can never invert (lower > upper), which is what
-  /// `double.clamp` throws on. When an aspect ratio is locked, shrink both axes
+  /// the position-clamp limits invert (lower > upper), which `double.clamp`
+  /// throws on, only by rounding when the frame fills the image. When an aspect ratio is locked, shrink both axes
   /// proportionally so hitting an edge never breaks the ratio.
   Rect _clampFrame(Rect r) {
     final b = _frameBounds();
@@ -217,8 +286,8 @@ class _CropCanvasState extends State<CropCanvas> {
         w = h * ratio;
       }
     }
-    final left = r.left.clamp(b.left, b.right - w);
-    final top = r.top.clamp(b.top, b.bottom - h);
+    final left = r.left.clamp(b.left, math.max<double>(b.left, b.right - w));
+    final top = r.top.clamp(b.top, math.max<double>(b.top, b.bottom - h));
     return Rect.fromLTWH(left, top, w, h);
   }
 
@@ -309,9 +378,20 @@ class _CropCanvasState extends State<CropCanvas> {
     }
     // One finger on a handle → reshape the frame; inside it → move the frame.
     // All in plain screen coordinates (the frame never scales).
-    final p = d.localFocalPoint;
+    setState(() => _cropRect = _reshaped(_active, d.localFocalPoint));
+    _notify();
+  }
+
+  /// The frame with [handle] taken to [p].
+  Rect _reshaped(_CropHandle handle, Offset p) {
+    if (handle != _CropHandle.body) {
+      // The dragged edge stops at the image: past it, clamping the whole frame
+      // would push the opposite edge instead (AUD-34).
+      final b = _frameBounds();
+      p = Offset(p.dx.clamp(b.left, b.right), p.dy.clamp(b.top, b.bottom));
+    }
     var r = _cropRect;
-    switch (_active) {
+    switch (handle) {
       case _CropHandle.topLeft:
         r = Rect.fromLTRB(p.dx, p.dy, r.right, r.bottom);
         break;
@@ -341,44 +421,103 @@ class _CropCanvasState extends State<CropCanvas> {
         r = Rect.fromLTWH(tl.dx, tl.dy, r.width, r.height);
         break;
       case _CropHandle.none:
-        return;
+        break;
     }
 
     // Resize handles snap to min size + aspect ratio (locked corner edges scale
     // along the diagonal so the user "feels" the constraint immediately); a
     // body move just slides the frame, keeping its size.
-    if (_active != _CropHandle.body) {
-      r = _snapMinSize(r);
+    if (handle != _CropHandle.body) {
+      r = _snapMinSize(r, handle);
       final ratio = widget.aspectRatio;
       if (ratio != null) {
-        r = _snapToRatio(r, ratio, _active);
+        r = _snapToRatio(r, ratio, handle);
       }
     }
-    r = _clampFrame(r);
+    return _clampFrame(r);
+  }
 
-    setState(() => _cropRect = r);
-    _notify();
+  // ── Screen reader: each side is a slider of how much it cuts (AUD-70) ────
+
+  static const _readerStep = 0.05;
+
+  /// The share of the image cut from [side] when the frame is [frame].
+  double _cut(_CropHandle side, Rect frame) {
+    final f = _toImageFraction(_screenToBaseRect(frame));
+    return switch (side) {
+      _CropHandle.leftMid => f.left,
+      _CropHandle.topMid => f.top,
+      _CropHandle.rightMid => 1 - f.right,
+      _ => 1 - f.bottom,
+    };
+  }
+
+  Widget _readerHandle(_CropHandle side, String label) {
+    final at = switch (side) {
+      _CropHandle.leftMid => _cropRect.centerLeft,
+      _CropHandle.topMid => _cropRect.topCenter,
+      _CropHandle.rightMid => _cropRect.centerRight,
+      _ => _cropRect.bottomCenter,
+    };
+    final image = _displayImgRect();
+    final inward = switch (side) {
+      _CropHandle.leftMid => Offset(image.width, 0),
+      _CropHandle.topMid => Offset(0, image.height),
+      _CropHandle.rightMid => Offset(-image.width, 0),
+      _ => Offset(0, -image.height),
+    };
+    String text(double cut) => '${(cut * 100).round()}%';
+    final cut = _cut(side, _cropRect);
+    // What a step gives, or null where the side goes no further.
+    (String, VoidCallback)? step(double by) {
+      final frame = _reshaped(side, at + inward * by);
+      final next = _cut(side, frame);
+      if ((next - cut).abs() < 0.001) return null;
+      return (
+        text(next),
+        () {
+          setState(() => _cropRect = frame);
+          _notify();
+        },
+      );
+    }
+
+    final more = step(_readerStep);
+    final less = step(-_readerStep);
+    return Positioned.fromRect(
+      rect: Rect.fromCircle(center: at, radius: CropCanvas._handleHitRadius),
+      child: Semantics(
+        label: label,
+        slider: true,
+        value: text(cut),
+        increasedValue: more?.$1,
+        decreasedValue: less?.$1,
+        onIncrease: more?.$2,
+        onDecrease: less?.$2,
+        child: const SizedBox.expand(),
+      ),
+    );
   }
 
   void _onScaleEnd(ScaleEndDetails d) {
-    _active = _CropHandle.none;
+    setState(() => _active = _CropHandle.none); // the handles moved
   }
 
-  Rect _snapMinSize(Rect r) {
+  Rect _snapMinSize(Rect r, _CropHandle handle) {
     var left = r.left, top = r.top, right = r.right, bottom = r.bottom;
     if (right - left < CropCanvas._minRectSide) {
-      if (_active == _CropHandle.topLeft ||
-          _active == _CropHandle.bottomLeft ||
-          _active == _CropHandle.leftMid) {
+      if (handle == _CropHandle.topLeft ||
+          handle == _CropHandle.bottomLeft ||
+          handle == _CropHandle.leftMid) {
         left = right - CropCanvas._minRectSide;
       } else {
         right = left + CropCanvas._minRectSide;
       }
     }
     if (bottom - top < CropCanvas._minRectSide) {
-      if (_active == _CropHandle.topLeft ||
-          _active == _CropHandle.topRight ||
-          _active == _CropHandle.topMid) {
+      if (handle == _CropHandle.topLeft ||
+          handle == _CropHandle.topRight ||
+          handle == _CropHandle.topMid) {
         top = bottom - CropCanvas._minRectSide;
       } else {
         bottom = top + CropCanvas._minRectSide;
@@ -407,13 +546,15 @@ class _CropCanvasState extends State<CropCanvas> {
         newH = w / ratio;
       }
     } else {
-      // Edge handles: keep the axis the user is dragging, derive the other.
+      // Edge handles: keep the axis the user is dragging, derive the other,
+      // and stop where the derived one fills the image.
+      final b = _frameBounds();
       if (handle == _CropHandle.leftMid || handle == _CropHandle.rightMid) {
-        newW = w;
-        newH = w / ratio;
+        newW = math.min(w, b.height * ratio);
+        newH = newW / ratio;
       } else {
-        newH = h;
-        newW = h * ratio;
+        newH = math.min(h, b.width / ratio);
+        newW = newH * ratio;
       }
     }
 
@@ -491,6 +632,16 @@ class _CropCanvasState extends State<CropCanvas> {
 
   @override
   Widget build(BuildContext context) {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final shown =
+          ModalRoute.of(context)?.isCurrent != false &&
+          !_slides.any((s) => s.isAnimating);
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _keepHandlesFromBack(shown: shown, dpr: dpr),
+      );
+    }
+    final l = AppLocalizations.of(context);
     return LayoutBuilder(
       builder: (ctx, c) {
         final viewport = Size(c.maxWidth, c.maxHeight);
@@ -567,11 +718,13 @@ class _CropCanvasState extends State<CropCanvas> {
                             child: SizedBox(
                               width: preW,
                               height: preH,
-                              child: Image.memory(
-                                widget.imageBytes,
-                                fit: BoxFit.contain,
-                                gaplessPlayback: true,
-                              ),
+                              child:
+                                  widget.image ??
+                                  Image.memory(
+                                    widget.imageBytes!,
+                                    fit: BoxFit.contain,
+                                    gaplessPlayback: true,
+                                  ),
                             ),
                           ),
                         ),
@@ -590,6 +743,10 @@ class _CropCanvasState extends State<CropCanvas> {
                     ),
                   ),
                 ),
+                _readerHandle(_CropHandle.topMid, l.cropHandleTop),
+                _readerHandle(_CropHandle.rightMid, l.cropHandleRight),
+                _readerHandle(_CropHandle.leftMid, l.cropHandleLeft),
+                _readerHandle(_CropHandle.bottomMid, l.cropHandleBottom),
               ],
             ),
           ),

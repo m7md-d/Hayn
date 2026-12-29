@@ -8,6 +8,12 @@ the engine API may change between minor versions.
 ## [Unreleased]
 
 ### Added
+- `upscale::to_planes` / `from_planes` (Hayn VID-54): 8-bit RGB to the
+  upscale model's planes and back, and on Android the JNI entry points Hayn's
+  Kotlin calls for these and for `darkvid::upscale`.
+- `Target::AvifAt` and `CodecFormat::AvifFastest` / `AvifStrongest` (Hayn
+  IMG-74): a still AVIF at another rav1e preset, 10 and 4. `Target::Avif` moved
+  from 8 to 9: photos keep their size in about 40% of the time.
 - `codec::avif_damaged` / `avif_damaged` (Hayn IMG-55): whether an AVIF's
   coded data is damaged or cut short, the image and its alpha, apart from what
   this library does not support. Rows are dropped, not collected.
@@ -22,6 +28,17 @@ the engine API may change between minor versions.
   Apple's layout (hidden alpha grid with `auxC` and `auxl`). Grids that
   differ in canvas, tiling, tile size or orientation, or files holding more
   than the grid, are refused. `isobmff::items` lists a file's items.
+
+### Changed
+- Opaque AVIFs with a side past 4096 are written in the fewest cells that fit
+  it (Hayn IMG-94): Android's decoder refuses one larger picture. The region
+  reader decodes such a grid once, on open, as it does one item.
+- `rav1e` 0.6.6 → 0.8.1, whose arm64 assembly covers the forward transforms and
+  SATD (Hayn ANIM-20). `ravif` 0.11.3 is vendored to use it, and still images
+  keep their bytes. 42 fewer crates in the lock file.
+- `encode_avif_sequence` and `encode_avif_sequence_pipe` split each frame into
+  `threads` tiles and encode colour and alpha at once: about a third of the
+  time on phones, and no longer flutter_avif's bytes above one tile.
 
 ### Fixed
 - AVIF samples are converted with the matrix and range of the container's

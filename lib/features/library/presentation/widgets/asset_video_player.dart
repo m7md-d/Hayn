@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max, min;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -40,6 +41,7 @@ class AssetVideoPlayer extends StatefulWidget {
     this.controls,
     this.inlineTimeline = true,
     this.poster,
+    this.canvas,
     super.key,
   });
   final AssetEntity asset;
@@ -74,6 +76,10 @@ class AssetVideoPlayer extends StatefulWidget {
   /// surface until its first frame covers it, so the viewer never flashes
   /// black or a spinner where the library tile just landed.
   final Widget? poster;
+
+  /// Draws the video itself, given its surface: the crop canvas. The player
+  /// then keeps its play button and timeline in a row underneath.
+  final Widget Function(Widget surface)? canvas;
 
   @override
   State<AssetVideoPlayer> createState() => _AssetVideoPlayerState();
@@ -366,6 +372,39 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
       );
     }
 
+    if (widget.canvas case final canvas?) {
+      final l = AppLocalizations.of(context);
+      final playing = c.value.isPlaying;
+      return Column(
+        children: [
+          Expanded(
+            child: canvas(IgnorePointer(key: _surfaceKey, child: c.surface())),
+          ),
+          Row(
+            textDirection: TextDirection.ltr,
+            children: [
+              IconButton(
+                tooltip: playing ? l.playbackPause : l.playbackPlay,
+                onPressed: _togglePlay,
+                color: Colors.white,
+                icon: Icon(
+                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                ),
+              ),
+              Expanded(
+                child: VideoPlaybackBar(
+                  playback: c,
+                  start: widget.start,
+                  end: _end(c),
+                  onSeek: _seekFraction,
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
     final player = _player(
       context,
       c,
@@ -410,60 +449,69 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
         child: child,
       ),
     );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTapOutside ?? _togglePlay,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // Video frame (centred and scaled to fit).
-          _VideoFrame(
-            controller: c,
-            crop: widget.crop ?? const Rect.fromLTRB(0, 0, 1, 1),
-            surfaceKey: _surfaceKey,
-          ),
-
-          fade(
-            showButton,
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _togglePlay,
-              child: _PlayOverlay(playing: playing),
+    final l = AppLocalizations.of(context);
+    return Semantics(
+      // Without a host, the whole frame is the pause button while it plays.
+      label: onTapOutside == null && playing ? l.playbackPause : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTapOutside ?? _togglePlay,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            // Video frame (centred and scaled to fit).
+            _VideoFrame(
+              controller: c,
+              crop: widget.crop ?? const Rect.fromLTRB(0, 0, 1, 1),
+              surfaceKey: _surfaceKey,
             ),
-          ),
 
-          // Mute toggle in top-end corner, when the host has none.
-          if (widget.muted == null || fullscreen)
-            PositionedDirectional(
-              top: 16,
-              end: 16,
-              child: SafeArea(
+            fade(
+              showButton,
+              Semantics(
+                label: playing ? l.playbackPause : l.playbackPlay,
+                button: true,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _togglePlay,
+                  child: _PlayOverlay(playing: playing),
+                ),
+              ),
+            ),
+
+            // Mute toggle in top-end corner, when the host has none.
+            if (widget.muted == null || fullscreen)
+              PositionedDirectional(
+                top: 16,
+                end: 16,
+                child: SafeArea(
+                  child: fade(
+                    chrome,
+                    _MuteButton(muted: muted, onTap: _toggleMute),
+                  ),
+                ),
+              ),
+
+            if (ownTimeline)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
                 child: fade(
                   chrome,
-                  _MuteButton(muted: muted, onTap: _toggleMute),
+                  VideoPlaybackBar(
+                    playback: c,
+                    start: widget.start,
+                    end: _end(c),
+                    onSeek: _seekFraction,
+                    onFullscreen: onFullscreen,
+                    fullscreen: fullscreen,
+                    padding: const EdgeInsets.only(bottom: 16),
+                  ),
                 ),
               ),
-            ),
-
-          if (ownTimeline)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: fade(
-                chrome,
-                VideoPlaybackBar(
-                  playback: c,
-                  start: widget.start,
-                  end: _end(c),
-                  onSeek: _seekFraction,
-                  onFullscreen: onFullscreen,
-                  fullscreen: fullscreen,
-                  padding: const EdgeInsets.only(bottom: 16),
-                ),
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -611,21 +659,26 @@ class _MuteButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.5),
-          shape: BoxShape.circle,
-        ),
-        alignment: Alignment.center,
-        child: Icon(
-          muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-          color: Colors.white,
-          size: 22,
+    final l = AppLocalizations.of(context);
+    return Semantics(
+      label: muted ? l.videoUnmute : l.videoMute,
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.5),
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Icon(
+            muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+            color: Colors.white,
+            size: 22,
+          ),
         ),
       ),
     );
@@ -692,6 +745,7 @@ class VideoPlaybackBar extends StatelessWidget {
                   child: _SeekBar(
                     fraction: fraction.clamp(0.0, 1.0),
                     onSeek: onSeek,
+                    length: length,
                   ),
                 ),
                 Text(
@@ -734,8 +788,13 @@ class VideoPlaybackBar extends StatelessWidget {
 
 /// A thin bar with a tall touch area; taps and drags seek within it.
 class _SeekBar extends StatelessWidget {
-  const _SeekBar({required this.fraction, required this.onSeek});
+  const _SeekBar({
+    required this.fraction,
+    required this.onSeek,
+    required this.length,
+  });
   final double fraction;
+  final Duration length;
   final ValueChanged<double> onSeek;
 
   @override
@@ -746,35 +805,50 @@ class _SeekBar extends StatelessWidget {
       onSeek(local.dx / box.size.width);
     }
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (d) => seek(d.localPosition),
-      onHorizontalDragUpdate: (d) => seek(d.localPosition),
-      child: SizedBox(
-        height: 44,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Stack(
-            alignment: Alignment.centerLeft,
-            children: [
-              Container(
-                height: 3,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              FractionallySizedBox(
-                widthFactor: fraction,
-                child: Container(
+    // A screen reader's swipe up or down moves a tenth, as on a slider.
+    final up = min(1.0, fraction + .1), down = max(0.0, fraction - .1);
+    String at(double f) => VideoPlaybackBar._format(
+      length <= Duration.zero ? Duration.zero : length * f,
+    );
+    return Semantics(
+      slider: true,
+      label: AppLocalizations.of(context).playbackPosition,
+      value: at(fraction),
+      increasedValue: at(up),
+      decreasedValue: at(down),
+      onIncrease: () => onSeek(up),
+      onDecrease: () => onSeek(down),
+      child: GestureDetector(
+        excludeFromSemantics: true,
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (d) => seek(d.localPosition),
+        onHorizontalDragUpdate: (d) => seek(d.localPosition),
+        child: SizedBox(
+          height: 44,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Stack(
+              alignment: Alignment.centerLeft,
+              children: [
+                Container(
                   height: 3,
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: Colors.white.withValues(alpha: 0.3),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-              ),
-            ],
+                FractionallySizedBox(
+                  widthFactor: fraction,
+                  child: Container(
+                    height: 3,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

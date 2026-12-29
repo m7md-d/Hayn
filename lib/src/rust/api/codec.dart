@@ -12,6 +12,11 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `target_of`
 
+/// The longest side of one picture in the AVIFs written from now on: 4096
+/// until told otherwise. An opaque image with a longer one goes in cells.
+void limitAvifSide({required int side}) =>
+    DarkLib.instance.api.crateApiCodecLimitAvifSide(side: side);
+
 /// Opaque, upright PNG of `bytes` over white, for a JPEG of a transparent
 /// source. Throws on a container the codec cannot decode, or past the budget.
 Future<Uint8List> flattenOnWhite({required List<int> bytes}) =>
@@ -63,6 +68,46 @@ Future<Uint8List> jpegReencode({
   required int quality,
 }) => DarkLib.instance.api.crateApiCodecJpegReencode(
   bytes: bytes,
+  quality: quality,
+);
+
+/// [`jpeg_reencode`] at the upright size `width`×`height`, its gain map with
+/// it. Throws `unsupported:<why>` for a grey JPEG too.
+Future<Uint8List> jpegReencodeAt({
+  required List<int> bytes,
+  required int quality,
+  required int width,
+  required int height,
+}) => DarkLib.instance.api.crateApiCodecJpegReencodeAt(
+  bytes: bytes,
+  quality: quality,
+  width: width,
+  height: height,
+);
+
+/// The image upright at `width`×`height` as an 8-bit PNG with its metadata and
+/// profile (Hayn IMG-78). A JPEG is read by rows; `unsupported:whole_decode`
+/// for the rest until `whole` says there is room to decode it whole. Throws
+/// `preservation_required:…` for PQ/HLG and `unsupported:profile_not_rgb`.
+Future<Uint8List> resizeToPng({
+  required List<int> bytes,
+  required int width,
+  required int height,
+  required bool whole,
+}) => DarkLib.instance.api.crateApiCodecResizeToPng(
+  bytes: bytes,
+  width: width,
+  height: height,
+  whole: whole,
+);
+
+/// The PNG file at `path` as JPEG, read a few rows at a time, with the
+/// encoder settings of [`jpeg_reencode`]. Opaque images; no metadata.
+Future<Uint8List> jpegFromPngFile({
+  required String path,
+  required int quality,
+}) => DarkLib.instance.api.crateApiCodecJpegFromPngFile(
+  path: path,
   quality: quality,
 );
 

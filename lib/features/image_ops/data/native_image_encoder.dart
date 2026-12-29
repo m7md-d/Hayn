@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 import '../../../core/darklib/darklib.dart';
 import '../../../core/diagnostics/media_diagnostics.dart';
+import '../../settings/providers/preferences_providers.dart' show DefaultFormat;
+import '../domain/image_scale.dart';
 import 'heif_alpha.dart';
 import 'heif_hlg.dart';
 import 'image_probe.dart';
@@ -14,6 +16,19 @@ import 'image_probe.dart';
 // Preservation needs independent validation; copying properties alone is not
 // proof of unchanged orientation, colour or HDR (docs/12-STABILIZATION.md).
 
+/// The 10-bit HEIC needs the full-frame 16-bit redraw, which the caller's
+/// admission did not cover: grow it, then ask again with `fullFrame` (G2).
+class HeicFullFrameNeeded implements Exception {
+  const HeicFullFrameNeeded();
+}
+
+/// iOS encoded the HEIC tiles but ImageIO refused to copy the metadata onto
+/// them: [tiles] come without it, for DarkLib to write (G2).
+class HeicMetadataPending implements Exception {
+  const HeicMetadataPending(this.tiles);
+  final Uint8List tiles;
+}
+
 abstract final class NativeImageEncoder {
   // Shares the lossless-strip channel; the native side multiplexes by method.
   static const MethodChannel channel = MethodChannel('hayn/metadata');
@@ -22,7 +37,8 @@ abstract final class NativeImageEncoder {
   /// Flags request metadata, capture time and bit depth from the native code.
   /// Their semantic preservation is not guaranteed by this adapter. [toSdr]
   /// decodes an SDR rendition (ImageIO tone mapping, iOS 17+) and never
-  /// copies a gain map.
+  /// copies a gain map. With [fullFrame] false a 10-bit HEIC that needs the
+  /// full-frame redraw throws [HeicFullFrameNeeded] before drawing.
   static Future<Uint8List?> encode({
     required Uint8List source,
     required String format,
@@ -32,6 +48,8 @@ abstract final class NativeImageEncoder {
     int bitDepth = 0,
     bool toSdr = false,
     bool bakeOrientation = false,
+    bool fullFrame = true,
+    ImageSize? size,
   }) async {
     try {
       final res = await channel.invokeMethod<Uint8List>('encodeImage', {
@@ -43,6 +61,8 @@ abstract final class NativeImageEncoder {
         'bitDepth': bitDepth,
         'toSdr': toSdr,
         if (bakeOrientation) 'bakeOrientation': true,
+        if (!fullFrame) 'fullFrame': false,
+        if (size != null) ...{'width': size.width, 'height': size.height},
       });
       if (res == null || res.isEmpty) {
         MediaDiagnostics.record(
@@ -60,7 +80,15 @@ abstract final class NativeImageEncoder {
         MediaDiagnosticCode.unavailable,
       );
       return null;
-    } catch (_) {
+    } catch (e) {
+      if (e is PlatformException && e.code == 'needsFullFrame') {
+        throw const HeicFullFrameNeeded();
+      }
+      if (e is PlatformException && e.code == 'metadataPending') {
+        if (e.details case final Uint8List tiles when tiles.isNotEmpty) {
+          throw HeicMetadataPending(tiles);
+        }
+      }
       MediaDiagnostics.record(
         MediaBackend.imageIO,
         MediaOperation.encode,
@@ -96,8 +124,12 @@ abstract final class NativeImageEncoder {
   /// the alpha as a second grid, which DarkLib joins as the colour's alpha
   /// item (IMG-19, 8 bits only). Null when unavailable or failed, with a
   /// diagnostic.
+  ///
+  /// [png] in place of [source]: the path of an opaque PNG file, read row by
+  /// row (IMG-75).
   static Future<HeicTilesOutput?> encodeHeicTiles({
-    required Uint8List source,
+    Uint8List? source,
+    String? png,
     required int quality,
     required int orientation,
     int depth = 8,
@@ -110,7 +142,8 @@ abstract final class NativeImageEncoder {
       final res = await channel.invokeMapMethod<String, Object?>(
         'encodeHeicTiles',
         {
-          'bytes': source,
+          'bytes': ?source,
+          'png': ?png,
           'quality': quality,
           'orientation': orientation,
           'depth': depth,
@@ -167,6 +200,48 @@ abstract final class NativeImageEncoder {
         }
       }
     }
+  }
+
+  /// The opaque PNG file at [path] as HEIC or JPEG without decoding it whole
+  /// or sending it over the channel (IMG-75). The profile and metadata are the
+  /// caller's to carry. Null when it failed, with a diagnostic.
+  static Future<Uint8List?> encodePngFile(
+    String path, {
+    required DefaultFormat format,
+    required int quality,
+    required int depth,
+  }) async {
+    if (onAndroid) {
+      if (format == DefaultFormat.jpeg) {
+        return DarkLibCore.jpegFromPngFile(path, quality: quality);
+      }
+      final out = await encodeHeicTiles(
+        png: path,
+        quality: quality,
+        orientation: 0,
+        depth: depth,
+      );
+      return out?.bytes;
+    }
+    Uint8List? out;
+    try {
+      out = await channel.invokeMethod<Uint8List>('encodePngFile', {
+        'path': path,
+        'format': format.name,
+        'quality': quality,
+        'bitDepth': depth,
+      });
+    } on Exception {
+      out = null;
+    }
+    if (out == null) {
+      MediaDiagnostics.record(
+        MediaBackend.imageIO,
+        MediaOperation.encode,
+        MediaDiagnosticCode.emptyOutput,
+      );
+    }
+    return out;
   }
 
   /// Android's JPEG (IMG-24): ImageDecoder's upright ARGB_8888 pixels,
@@ -309,7 +384,7 @@ abstract final class NativeImageEncoder {
   ///
   /// Android specifics: a transparent HEIC gets its alpha back through
   /// [HeifAlpha] (IMG-15), and [colours] decides what the values mean:
-  /// [BakeColours.keep] keeps the source's colour space, and DarkLib carries
+  /// [BakeColours.keep] keeps the source's values, and DarkLib carries
   /// the source's profile onto the PNG, with [keepMetadata] the rest of its
   /// metadata, the EXIF orientation set upright since the pixels already are
   /// (null when that fails). [BakeColours.srgb] converts to sRGB for display,
@@ -319,6 +394,8 @@ abstract final class NativeImageEncoder {
   /// as the decoder reads them, untagged, for a caller that carries the
   /// source's profile itself (the crop). The PNG arrives as a file
   /// (PERF-02), so a large one never sits whole on the Java heap.
+  ///
+  /// iOS only: [size] draws the upright pixels at that size (IMG-78).
   static Future<Uint8List?> bakeUpright({
     required Uint8List source,
     required bool keepMetadata,
@@ -326,6 +403,7 @@ abstract final class NativeImageEncoder {
     bool toSdr = false,
     int maxEdge = 0,
     BakeColours colours = BakeColours.keep,
+    ImageSize? size,
   }) async {
     final backend = bakeBackend;
     if (await refusesDamaged(source)) return null;
@@ -359,6 +437,20 @@ abstract final class NativeImageEncoder {
         );
         return null;
       }
+      // Android's AVIF decoder returns a transparent picture opaque (AUD-58),
+      // and refuses some (IMG-91): DarkLib's decode, upright and with its
+      // profile, goes in instead.
+      final avif = android && ImageProbe.sniff(source) == SniffedFormat.avif;
+      Future<Uint8List?> darklib() async => (await DarkLibCore.transcode(
+        source,
+        format: DarkLibFormat.png,
+        quality: 100,
+        keepMetadata: false,
+        maxEdge: maxEdge,
+      ))?.bytes;
+      final pixels = avif && inspected?.alpha == Presence.present
+          ? await darklib()
+          : null;
       // On iOS, move non-SDR metadata carrying to DarkLib's canonical metadata
       // model (IMG-26) when keepOriginalTime is on, matching Android so
       // Extended XMP and IPTC→XMP are preserved into PNG outputs.
@@ -368,22 +460,31 @@ abstract final class NativeImageEncoder {
           ? await DarkLibCore.profileSpace(source)
           : null;
       final args = {
-        'bytes': source,
+        'bytes': pixels ?? source,
         'keepMetadata': iosCanonicalMeta ? false : keepMetadata,
         'keepOriginalTime': keepOriginalTime,
         'toSdr': toSdr,
         'maxEdge': maxEdge,
-        'colours': colours.name,
+        // Kept values are the decoder's own: converted to sRGB, the source's
+        // profile carried below would mislabel them (AUD-47).
+        'colours':
+            (colours == BakeColours.keep ? BakeColours.raw : colours).name,
         if (space != null)
           'space': Float32List.fromList([...space.toXyzD50, ...space.transfer]),
         if (android) 'orientation': _storedOrientation(inspected),
         if (toneMapHlg) 'toneMapHlg': true,
+        if (size != null) ...{'width': size.width, 'height': size.height},
       };
+      Future<Uint8List?> bake(Map<String, Object?> args) async => _readTemp(
+        await channel.invokeMethod<String>('bakeUprightFile', args),
+      );
       var res = android
-          ? await _readTemp(
-              await channel.invokeMethod<String>('bakeUprightFile', args),
-            )
+          ? await bake(args)
           : await channel.invokeMethod<Uint8List>('bakeUpright', args);
+      if (avif && pixels == null && (res == null || res.isEmpty)) {
+        final read = await darklib();
+        if (read != null) res = await bake({...args, 'bytes': read});
+      }
       if (res == null || res.isEmpty) {
         MediaDiagnostics.record(
           backend,

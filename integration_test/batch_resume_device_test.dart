@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/data/index/media_size_channel.dart';
 import 'package:integration_test/integration_test.dart';
 
+import '../test/batch_cancel_test.dart' as cancel;
 import '../test/batch_resume_test.dart' as batch;
 
 // docs/36 on the phone: the platform answers how much space is free (what a
@@ -21,4 +22,5 @@ void main() {
   });
 
   group('batch', batch.main);
+  group('cancel', cancel.main); // REV-21
 }

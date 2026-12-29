@@ -340,4 +340,105 @@ void main() {
       expect(userAudio.existsSync(), isTrue);
     },
   );
+
+  // V4: the normalize folder of a compress was not Hayn's to the sweep, so
+  // one left by a killed process stayed for good.
+  test(
+    'a left normalize folder goes; a live one, a look-alike and a link stay',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('v4-sweep-');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final left = Directory(p.join(tempDir.path, 'hayn-video-normalize-a1'));
+      await left.create();
+      await File(
+        p.join(left.path, 'source.mp4'),
+      ).writeAsBytes([1, 2]); // partial
+      final lookAlike = Directory(
+        p.join(tempDir.path, 'xhayn-video-normalize-'),
+      );
+      await lookAlike.create();
+      final target = Directory(p.join(tempDir.path, 'kept-target'));
+      await target.create();
+      final link = Link(p.join(tempDir.path, 'hayn-video-normalize-link'));
+      await link.create(target.path);
+      final sweepStart = DateTime.now();
+      // Made by a compress that started once the sweep had begun.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final live = Directory(p.join(tempDir.path, 'hayn-video-normalize-live'));
+      await live.create();
+
+      for (var run = 0; run < 2; run++) {
+        await AppTempCleanup.sweepTempDirectory(tempDir, since: sweepStart);
+        expect(await left.exists(), isFalse);
+        expect(await live.exists(), isTrue, reason: 'run $run');
+        expect(await lookAlike.exists(), isTrue);
+        expect(await link.exists(), isTrue);
+        expect(await target.exists(), isTrue);
+      }
+    },
+  );
+
+  test(
+    'the iOS launch sweep reaches tmp and the picker\'s Inbox (AUD-19)',
+    () async {
+      final root = Directory.systemTemp.createTempSync('hayn_ios_tmp_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      File file(String path) =>
+          File('${root.path}/$path')..createSync(recursive: true);
+      final caches = file('Caches/hayn_audio_1_a.m4a');
+      final picked = file('tmp/hayn_audio_1_a.m4a');
+      final inbox = file('tmp/app.naqaa.hayn-Inbox/a.m4a');
+      final video = file('tmp/hayn-video-source-1/source.mov');
+      final other = file('tmp/other/keep.bin');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await IOOverrides.runZoned(
+        () => AppTempCleanup.sweepOnLaunch(
+          tempDirProvider: () async => caches.parent,
+          clearPhotoManagerCache: () async {},
+          ios: true,
+        ),
+        getSystemTempDirectory: () => picked.parent,
+      );
+      for (final gone in [caches, picked, inbox, video]) {
+        expect(gone.existsSync(), isFalse, reason: gone.path);
+      }
+      expect(other.existsSync(), isTrue);
+    },
+  );
+
+  test(
+    'iOS drops the read photos, not a running task\'s video (AUD-20)',
+    () async {
+      final tmp = Directory.systemTemp.createTempSync('hayn_pm_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final photo = File('${tmp.path}/.image/a.jpg')
+        ..createSync(recursive: true);
+      final video = File('${tmp.path}/.video/a.mp4')
+        ..createSync(recursive: true);
+      await IOOverrides.runZoned(
+        () => AppTempCleanup.clearPhotoManagerFiles(android: false),
+        getSystemTempDirectory: () => tmp,
+      );
+      expect(photo.existsSync(), isFalse);
+      expect(video.existsSync(), isTrue);
+    },
+  );
+
+  test(
+    'Android keeps the thumbnails, drops the exported photos (AUD-04)',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('hayn_pm_');
+      addTearDown(() {
+        AppTempCleanup.setTempDirProviderForTest(null);
+        dir.deleteSync(recursive: true);
+      });
+      AppTempCleanup.setTempDirProviderForTest(() async => dir);
+      final exported = File('${dir.path}/pm_12_o_IMG.jpg')..createSync();
+      final thumb = File('${dir.path}/image_manager_disk_cache/a.0')
+        ..createSync(recursive: true);
+      await AppTempCleanup.clearPhotoManagerFiles(android: true);
+      expect(exported.existsSync(), isFalse);
+      expect(thumb.existsSync(), isTrue);
+    },
+  );
 }

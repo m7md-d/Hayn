@@ -99,7 +99,7 @@ fn compatible_colour(properties: &[Vec<u8>]) -> bool {
 pub fn stream(source: &[u8]) -> Result<HlgStream> {
     let l = Layout::read(source)?;
     Ok(HlgStream {
-        hevc: extract_hevc_frames(source, &l.tiles)?,
+        hevc: extract_hevc_frames(source, &l.tiles, (l.tile.0 as u32, l.tile.1 as u32))?,
         frames: l.tiles.len() as u32,
         frame_pixels: (l.tile.0 * l.tile.1) as u32,
     })

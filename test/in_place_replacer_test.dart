@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/data/index/index_providers.dart';
@@ -19,6 +20,7 @@ import 'package:hayn/features/trash/providers/trash_provider.dart';
 // The native writer is faked by what it answers: what happened to the
 // original. The trash is a real repository on an in-memory DB and a temp dir.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late MediaIndexDatabase db;
   late Directory root;
   late TrashRepository trash;
@@ -159,6 +161,45 @@ void main() {
     },
   );
 
+  for (final android in [true, false]) {
+    final name = android ? 'Android' : 'iOS';
+    test('$name: an edit made meanwhile elsewhere stays (AUD-74)', () async {
+      const photos = MethodChannel('com.fluttercandies/photo_manager');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final file = File('${root.path}-gallery')..writeAsBytesSync(original);
+      addTearDown(file.deleteSync);
+      var modified = 0;
+      messenger.setMockMethodCallHandler(
+        photos,
+        (call) async => switch (call.method) {
+          'fetchEntityProperties' => {
+            'id': '42',
+            'type': 1,
+            'width': 100,
+            'height': 50,
+            'modifiedDt': modified,
+          },
+          'getFullFile' => file.path,
+          _ => null,
+        },
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(photos, null));
+      final r = replacer(InPlaceStatus.ok, android: android);
+
+      modified = 5;
+      file.writeAsBytesSync(List.filled(64, 8));
+      await expectLater(run(r), throwsA(isA<InPlaceFailure>()));
+      expect(calls, isEmpty);
+      expect(await backups(), isEmpty);
+
+      // Only its date moved: the same photo.
+      file.writeAsBytesSync(original);
+      expect(await run(r), isTrue);
+      expect(calls, hasLength(1));
+    });
+  }
+
   test('iOS: Photos keeps the original, no trash backup', () async {
     expect(await run(replacer(InPlaceStatus.ok, android: false)), isTrue);
     expect(calls.single['backup'], isNull);
@@ -244,7 +285,37 @@ void main() {
   group('restore of an in-place entry (EDIT-12)', () {
     late ProviderContainer c;
     final restoreCalls = <String>[];
+    const photos = MethodChannel('com.fluttercandies/photo_manager');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    // The gallery's photo 42 now: the edit of a.jpg, saved as HEIC.
+    late String title;
+    late int createDt;
+    final saved = <String>[];
     setUp(() {
+      title = 'a.heic';
+      createDt = 1000;
+      saved.clear();
+      messenger.setMockMethodCallHandler(photos, (call) async {
+        final args = call.arguments as Map?;
+        Map<String, Object?> photo(String id) => {
+          'id': id,
+          'type': 1,
+          'width': 10,
+          'height': 10,
+          'title': title,
+          'createDt': createDt,
+        };
+        switch (call.method) {
+          case 'fetchEntityProperties':
+            return photo(args!['id'] as String);
+          case 'saveImage':
+            saved.add('${args!['title']}');
+            return photo('99');
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(photos, null));
       restoreCalls.clear();
       NativeImageEncoder.onAndroid = true;
       c = ProviderContainer(
@@ -275,6 +346,7 @@ void main() {
           originalAssetId: '42',
           filename: 'a.jpg',
           backupPath: path,
+          createdDateMs: 1000 * 1000,
         ),
       );
       await trash.markCommitted('t1', newAssetId: '42');
@@ -298,6 +370,104 @@ void main() {
       expect(await trash.byId('t1'), isNull);
       expect(File(path).existsSync(), isFalse);
     });
+
+    void writes(InPlaceStatus status) => TrashNotifier.writeBack =
+        ({
+          required assetId,
+          required bytes,
+          required format,
+          backupPath,
+        }) async {
+          restoreCalls.add('$assetId $format');
+          return InPlaceResult(status);
+        };
+
+    test('a renamed or re-dated edit is still the photo', () async {
+      writes(InPlaceStatus.ok);
+      await entry();
+      title = 'beach.heic';
+      expect(await c.read(trashProvider.notifier).restore('t1'), isTrue);
+      await entry();
+      title = 'a.heic';
+      createDt = 5;
+      expect(await c.read(trashProvider.notifier).restore('t1'), isTrue);
+      expect(restoreCalls, ['42 jpeg', '42 jpeg']);
+      expect(saved, isEmpty);
+    });
+
+    test('another photo under its id is left alone (AUD-36)', () async {
+      writes(InPlaceStatus.ok);
+      final path = await entry();
+      title = 'holiday.jpg';
+      createDt = 5;
+      expect(await c.read(trashProvider.notifier).restore('t1'), isTrue);
+      expect(restoreCalls, isEmpty, reason: 'the write would destroy it');
+      expect(saved, ['a.jpg'], reason: 'brought back as a photo of its own');
+      expect(await trash.byId('t1'), isNull);
+      expect(File(path).existsSync(), isFalse);
+    });
+
+    test('the list follows the trash; Empty takes what it shows', () async {
+      expect(c.read(trashProvider), isEmpty);
+      await pumpEventQueue();
+      final path = await entry(); // a batch replaced a photo meanwhile
+      final notifier = c.read(trashProvider.notifier);
+      // Not on the screen yet: it is not emptied (AUD-24).
+      await notifier.emptyAll();
+      expect(File(path).existsSync(), isTrue);
+      await pumpEventQueue();
+      expect(c.read(trashProvider).single.id, 't1');
+      await notifier.emptyAll();
+      await pumpEventQueue();
+      expect(c.read(trashProvider), isEmpty);
+      expect(File(path).existsSync(), isFalse);
+    });
+
+    test('a second tap waits for the first (AUD-74)', () async {
+      writes(InPlaceStatus.ok);
+      final path = await entry();
+      title = 'holiday.jpg';
+      createDt = 5;
+      final notifier = c.read(trashProvider.notifier);
+      expect(
+        await Future.wait([notifier.restore('t1'), notifier.restore('t1')]),
+        [true, true],
+      );
+      expect(saved, ['a.jpg'], reason: 'one photo, not two');
+      // And the entry can be restored again once it is back.
+      expect(File(path).existsSync(), isFalse);
+      await entry();
+      expect(await notifier.restore('t1'), isTrue);
+      expect(saved, hasLength(2));
+    });
+
+    for (final (name, magic, format) in [
+      ('a.gif', 'GIF89a'.codeUnits, 'gif'),
+      ('a.bmp', 'BM'.codeUnits, 'bmp'),
+      ('a.TIF', [0x49, 0x49, 42, 0], 'tif'),
+      ('a.dng', [0x49, 0x49, 42, 0], 'dng'),
+    ]) {
+      test('$name comes back under its own type (AUD-74)', () async {
+        writes(InPlaceStatus.ok);
+        final path = await trash.writeBackup(
+          't1',
+          Uint8List.fromList([...magic, ...List.filled(40, 0)]),
+          ext: format,
+        );
+        await trash.insertPending(
+          TrashDraft(
+            id: 't1',
+            originalAssetId: '42',
+            filename: name,
+            backupPath: path,
+            createdDateMs: 1000 * 1000,
+          ),
+        );
+        await trash.markCommitted('t1', newAssetId: '42');
+        expect(await c.read(trashProvider.notifier).restore('t1'), isTrue);
+        expect(restoreCalls, ['42 $format']);
+      });
+    }
 
     test('a declined write keeps the entry', () async {
       await entry();

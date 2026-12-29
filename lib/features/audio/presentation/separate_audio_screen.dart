@@ -11,6 +11,7 @@ import '../../../app/l10n/app_localizations.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../core/isolates/task_progress.dart';
+import '../../../core/screen/screen_channel.dart';
 import '../../../core/storage/app_temp_cleanup.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../library/presentation/providers/asset_entity_cache.dart';
@@ -104,14 +105,15 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
   void dispose() {
     _ticker.dispose();
     unawaited(_activeTask?.cancel());
-    final audioPath = widget.audioFile?.path;
-    if (audioPath != null) {
-      unawaited(_cleanupPickedAudio(audioPath));
-    }
+    // A running task still reads the picked file: [_start] deletes it once
+    // the engine and FFmpeg have closed it.
+    if (_activeTask == null) unawaited(_cleanupPickedAudio());
     super.dispose();
   }
 
-  Future<void> _cleanupPickedAudio(String path) async {
+  Future<void> _cleanupPickedAudio() async {
+    final path = widget.audioFile?.path;
+    if (path == null) return;
     try {
       final tmpDir = await AppTempCleanup.temporaryDirectory();
       if (AppTempCleanup.isHaynTempAudioFile(path, tmpDir)) {
@@ -131,11 +133,7 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
             displayName: widget.audioFile!.name,
           );
 
-    final task = MusicRemovalTask(
-      input: input,
-      saveToGallery: false,
-      keepResultFiles: true,
-    );
+    final task = MusicRemovalTask(input: input, saveToGallery: false);
 
     _interpolator.reset();
     _lastElapsed = Duration.zero;
@@ -148,6 +146,11 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
       _activeTask = task;
     });
 
+    // The result's files are the task's until the result screen takes them
+    // (N4): every other ending, a screen closed mid-way included, deletes
+    // them once the engine and FFmpeg have closed them.
+    var handedOver = false;
+    ScreenChannel.keepOn(task);
     try {
       await for (final event in task.run()) {
         if (!mounted) return;
@@ -158,9 +161,8 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
           }
         }
       }
-      final result = task.completedResult;
       if (!mounted) return;
-      if (result != null) {
+      if (task.completedResult != null) {
         // Glide smoothly to 100% before opening the result screen.
         _settleCompleter = Completer<void>();
         _interpolator.markCompleted(_lastElapsed);
@@ -174,10 +176,11 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
           _running = false;
           _activeTask = null;
         });
+        final result = task.handOver()!;
+        handedOver = true;
         await context.push('/audio-result', extra: result);
       } else {
         _ticker.stop();
-        await task.cleanup();
         if (mounted) {
           setState(() {
             _running = false;
@@ -187,7 +190,6 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
       }
     } catch (_) {
       _ticker.stop();
-      await task.cleanup();
       if (!mounted) return;
       setState(() {
         _running = false;
@@ -195,6 +197,10 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
       });
       final l = AppLocalizations.of(context);
       HaynSnack.error(context, l.audioFailed);
+    } finally {
+      ScreenChannel.release(task);
+      if (!handedOver) await task.cleanup();
+      if (!mounted) await _cleanupPickedAudio();
     }
   }
 

@@ -1,11 +1,11 @@
 import 'dart:io';
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/l10n/app_localizations_ar.dart';
 import 'package:hayn/app/l10n/app_localizations_en.dart';
@@ -89,6 +89,9 @@ class _FakeThumbAsset extends Fake implements AssetEntity {
   final Uint8List thumbBytes;
 
   @override
+  DateTime get modifiedDateTime => DateTime(2026);
+
+  @override
   int get orientatedWidth => 4000;
 
   @override
@@ -108,15 +111,19 @@ class _FakeThumbAsset extends Fake implements AssetEntity {
 /// A photo whose readable bytes are smaller than the size the library lists,
 /// as an edited iOS photo reads its rendition (IMG-51).
 class _EditedAsset extends _FakeThumbAsset {
-  _EditedAsset(super.id, super.thumbBytes, this.current);
+  _EditedAsset(super.id, super.thumbBytes, this.current, {this.read});
 
   final Uint8List current;
+  final Future<void>? read;
 
   @override
   AssetType get type => AssetType.image;
 
   @override
-  Future<Uint8List?> get originBytes async => current;
+  Future<Uint8List?> get originBytes async {
+    await read;
+    return current;
+  }
 }
 
 class _RecordingRegion extends RegionImage {
@@ -130,22 +137,16 @@ class _RecordingRegion extends RegionImage {
   final List<({Rect row, List<double> cuts, int sample})> requests = [];
 
   @override
-  Future<List<ui.Image>?> tiles(Rect row, List<double> cuts, int sample) async {
+  Future<List<RegionPixels>?> pixels(
+    Rect row,
+    List<double> cuts,
+    int sample,
+  ) async {
     requests.add((row: row, cuts: List<double>.from(cuts), sample: sample));
-    final count = cuts.length + 1;
-    final out = <ui.Image>[];
-    for (var i = 0; i < count; i++) {
-      final c = Completer<ui.Image>();
-      ui.decodeImageFromPixels(
-        Uint8List(4 * 4 * 4),
-        4,
-        4,
-        ui.PixelFormat.rgba8888,
-        c.complete,
-      );
-      out.add(await c.future);
-    }
-    return out;
+    return [
+      for (var i = 0; i <= cuts.length; i++)
+        (width: 4, height: 4, pixels: Uint8List(4 * 4 * 4)),
+    ];
   }
 
   @override
@@ -292,6 +293,8 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: Center(
               child: SizedBox(
@@ -416,16 +419,24 @@ void main() {
           .setQuality(DefaultQuality.highest);
       await first.read(trashRetentionProvider.notifier).setRetention(30);
 
-      final second = ProviderContainer();
+      // As main.dart does before the first frame (AUD-35).
+      final format = await DefaultFormatNotifier.load();
+      final quality = await DefaultQualityNotifier.load();
+      final second = ProviderContainer(
+        overrides: [
+          defaultFormatProvider.overrideWith(
+            () => DefaultFormatNotifier(initial: format),
+          ),
+          defaultQualityProvider.overrideWith(
+            () => DefaultQualityNotifier(initial: quality),
+          ),
+        ],
+      );
       addTearDown(second.dispose);
 
-      // Kick off builds and await retention hydration.
-      second.read(defaultFormatProvider);
-      second.read(defaultQualityProvider);
       final retention = await second
           .read(trashRetentionProvider.notifier)
           .ensureLoaded();
-      await Future<void>.delayed(Duration.zero);
 
       expect(retention, 30);
       expect(second.read(trashRetentionProvider), 30);
@@ -457,7 +468,12 @@ void main() {
   });
 
   final darkLibApi = _TransplantDarkLib();
-  setUpAll(() => DarkLib.initMock(api: darkLibApi));
+  setUpAll(() async {
+    DarkLib.initMock(api: darkLibApi);
+    // Kept for the whole run: first asked for inside a widget test, it would
+    // hang the next one, whose clock is another.
+    await DarkLibCore.ensureReady();
+  });
 
   test('Android PNG crop for WebP fails when its colours cannot be carried '
       '(IMG-45)', () async {
@@ -492,7 +508,6 @@ void main() {
         format: DefaultFormat.webp,
         quality: 80,
         caps: const FormatCapabilities(
-          supportsAvifHardware: false,
           supportsHeic: true,
           supportsHeif: false,
           supportsWebp: true,
@@ -600,7 +615,6 @@ void main() {
       });
 
       const caps = FormatCapabilities(
-        supportsAvifHardware: false,
         supportsHeic: true,
         supportsHeif: false,
         supportsWebp: true,
@@ -663,6 +677,8 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       SharedPreferences.setMockInitialValues({});
+      final db = MediaIndexDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
       final thumb = Uint8List.fromList(
         img.encodePng(img.Image(width: 40, height: 30)),
       );
@@ -672,7 +688,10 @@ void main() {
       final runner = _CapturingTaskRunner();
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [taskRunnerProvider.overrideWith(() => runner)],
+          overrides: [
+            taskRunnerProvider.overrideWith(() => runner),
+            mediaIndexDatabaseProvider.overrideWithValue(db),
+          ],
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
@@ -778,6 +797,8 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       SharedPreferences.setMockInitialValues({});
+      final db = MediaIndexDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
       final thumb = Uint8List.fromList(
         img.encodePng(img.Image(width: 40, height: 30)),
       );
@@ -786,6 +807,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [mediaIndexDatabaseProvider.overrideWithValue(db)],
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
@@ -821,6 +843,8 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       SharedPreferences.setMockInitialValues({});
+      final db = MediaIndexDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
       final thumb = Uint8List.fromList(
         img.encodePng(img.Image(width: 40, height: 30)),
       );
@@ -829,6 +853,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [mediaIndexDatabaseProvider.overrideWithValue(db)],
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
@@ -849,6 +874,79 @@ void main() {
       expect(tester.getSize(paneImages.first), viewerSize);
     },
   );
+
+  testWidgets('compress shows the thumbnail while the original is read, then '
+      'encodes at once (AUD-49)', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final current = encodedHeader(DefaultFormat.jpeg);
+    final thumb = Uint8List.fromList(
+      img.encodePng(img.Image(width: 40, height: 30)),
+    );
+    final read = Completer<void>();
+    // Its own gate: the encode holds it past the end of this test's clock.
+    final gate = HeavyWork.instance;
+    HeavyWork.instance = HeavyWork();
+    addTearDown(() => HeavyWork.instance = gate);
+    AssetEntityCache.put(
+      'slow',
+      _EditedAsset('slow', thumb, current, read: read.future),
+    );
+    final db = MediaIndexDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final prevAndroid = NativeImageEncoder.onAndroid;
+    NativeImageEncoder.onAndroid = false;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('hayn/metadata');
+    var encodes = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'encodeImage') return null;
+      encodes++;
+      return current;
+    });
+    addTearDown(() {
+      NativeImageEncoder.onAndroid = prevAndroid;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [mediaIndexDatabaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          theme: AppTheme.light,
+          home: const CompressScreen(assetIds: ['slow']),
+        ),
+      ),
+    );
+    // Real async work, with too little of the test's own time for a debounce.
+    Future<void> settle(bool Function() done) async {
+      for (var i = 0; i < 40 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+    }
+
+    final shown = find.byWidgetPredicate(
+      (w) =>
+          w is Image &&
+          w.image is MemoryImage &&
+          identical((w.image as MemoryImage).bytes, thumb),
+    );
+    await settle(() => shown.evaluate().isNotEmpty);
+    expect(shown, findsWidgets);
+    expect(encodes, 0);
+    read.complete();
+    await settle(() => encodes > 0);
+    expect(encodes, greaterThan(0));
+    await tester.pump(const Duration(seconds: 1));
+  });
 
   testWidgets('compress compares with the size the library lists (IMG-51)', (
     tester,

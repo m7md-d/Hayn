@@ -56,6 +56,15 @@ pub enum MetaKind {
     Iptc,
 }
 
+/// Whether [`bytes`] hold a video next to the still: a Google / Samsung Motion
+/// Photo, by its XMP, Samsung's trailer or a top-level `mpvd` box.
+pub fn has_motion_video(bytes: &[u8]) -> bool {
+    xmp::mentions_motion_photo(bytes)
+        || bytes.windows(16).any(|w| w == b"MotionPhoto_Data")
+        || (matches!(detect(bytes), ImageFormat::Avif | ImageFormat::Heic)
+            && isobmff::has_top_level(bytes, b"mpvd"))
+}
+
 /// What to do with the ICC colour profile when stripping. Removing it blind
 /// changes the rendered colours, so the default keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
