@@ -7,7 +7,7 @@
 <p align="center">A lightweight app alongside your photo library, with versatile tools to compress, upscale, and edit your photos and videos.</p>
 
 <p align="center">
-  <img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-1D4ED8">
+  <img alt="Version 1.1.1" src="https://img.shields.io/badge/version-1.1.1-1D4ED8">
   <img alt="Flutter 3.50" src="https://img.shields.io/badge/Flutter-3.50-02569B?logo=flutter&logoColor=white">
   <img alt="Dart 3.13+" src="https://img.shields.io/badge/Dart-3.13%2B-0175C2?logo=dart&logoColor=white">
   <img alt="Rust media core" src="https://img.shields.io/badge/media%20core-Rust-B7410E?logo=rust&logoColor=white">
