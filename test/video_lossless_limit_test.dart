@@ -8,14 +8,17 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
+import 'package:hayn/app/theme/design_tokens.dart';
 import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/core/isolates/task_runner.dart';
 import 'package:hayn/core/isolates/media_task.dart';
+import 'package:hayn/features/audio/presentation/separate_audio_screen.dart';
 import 'package:hayn/features/settings/providers/advanced_preferences.dart';
 import 'package:hayn/features/video_ops/data/video_compress_task.dart';
 import 'package:hayn/features/video_ops/presentation/video_editor_screen.dart';
 import 'package:hayn/features/video_ops/presentation/widgets/video_trim_controls.dart';
 import 'package:hayn/features/image_ops/presentation/widgets/crop_canvas.dart';
+import 'package:hayn/features/library/presentation/widgets/asset_video_player.dart';
 import 'package:hayn/features/library/presentation/widgets/video_playback.dart';
 import 'package:video_player/video_player.dart';
 import 'package:hayn/src/rust/api/video.dart';
@@ -61,11 +64,11 @@ class _Api extends Fake implements DarkLibApi {
 }
 
 class _Playback extends VideoPlayback {
-  _Playback()
+  _Playback([Size size = const Size(1920, 1080)])
     : super(
-        const VideoPlayerValue(
-          duration: Duration(minutes: 5),
-          size: Size(1920, 1080),
+        VideoPlayerValue(
+          duration: const Duration(minutes: 5),
+          size: size,
           isInitialized: true,
         ),
       );
@@ -169,6 +172,49 @@ void main() {
         .onChanged(60, 120, 60);
     await tester.pump();
     return runner;
+  }
+
+  // UI-73. 4:3 fills the whole preview, so rounded corners would show on it.
+  for (final size in const [Size(576, 1024), Size(1440, 1080)]) {
+    for (final screen in ['editor', 'music']) {
+      testWidgets('$screen: ${size.width.toInt()}×${size.height.toInt()} keeps '
+          'its corners, under a timeline as wide as the preview', (
+        tester,
+      ) async {
+        VideoPlayback.debugOpen = (_) async => _Playback(size);
+        addTearDown(() => VideoPlayback.debugOpen = null);
+        if (screen == 'editor') {
+          await openAndTrim(tester, lossless: true);
+        } else {
+          tester.view.physicalSize = const Size(1080, 2000);
+          tester.view.devicePixelRatio = 2;
+          addTearDown(tester.view.reset);
+          await tester.pumpWidget(
+            ProviderScope(
+              child: MaterialApp(
+                theme: AppTheme.light,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: const SeparateAudioScreen(assetId: 'v'),
+              ),
+            ),
+          );
+        }
+        final video = find.byKey(_Playback.surfaceKey);
+        await pumpUntil(tester, () => video.evaluate().isNotEmpty);
+
+        expect(
+          tester.getSize(find.byType(VideoPlaybackBar)).width,
+          540 - 2 * AppSpacing.md,
+        );
+        expect(
+          find.ancestor(of: video, matching: find.byType(ClipRRect)),
+          findsNothing,
+        );
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
   }
 
   testWidgets('the crop canvas plays the video and follows the trim', (

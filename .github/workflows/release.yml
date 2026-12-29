@@ -1,7 +1,7 @@
 # Builds the Android APK, started by hand: Actions → Android APK → Run
 # workflow, from the chosen branch. The CI checks run first, and nothing is
-# built when one fails. The version is the one in pubspec.yaml; the
-# APK is on the run's page, named after it.
+# built when one fails. The version is the one in pubspec.yaml; the APK is
+# published under it in Releases. A version already published is not replaced.
 name: Android APK
 
 on:
@@ -46,3 +46,23 @@ jobs:
           name: Hayn-${{ env.VERSION }}
           path: Hayn-*.apk
           if-no-files-found: error
+
+  # Its own job, so only this step can write to the repository.
+  publish:
+    name: Publish in Releases
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: |
+          apk=$(ls Hayn-*.apk)
+          version=${apk#Hayn-}
+          version=${version%.apk}
+          gh release create "v$version" "$apk" --target "$GITHUB_SHA" --title "Hayn $version" --notes ""

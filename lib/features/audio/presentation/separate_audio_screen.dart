@@ -249,13 +249,14 @@ class _SeparateAudioScreenState extends ConsumerState<SeparateAudioScreen>
                 AppSpacing.s2,
               ),
               child: _isVideo && asset != null
-                  ? ClipRRect(
-                      borderRadius: BorderRadius.circular(AppRadius.lg),
-                      child: Container(
+                  // Rounded behind the video, never clipping its corners.
+                  ? Container(
+                      decoration: BoxDecoration(
                         color: Colors.black,
-                        alignment: Alignment.center,
-                        child: AssetVideoPlayer(asset: asset),
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
                       ),
+                      alignment: Alignment.center,
+                      child: AssetVideoPlayer(asset: asset),
                     )
                   : Center(
                       child: Container(

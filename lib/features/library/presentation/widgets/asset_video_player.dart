@@ -459,6 +459,9 @@ class _AssetVideoPlayerState extends State<AssetVideoPlayer> {
         child: Stack(
           alignment: Alignment.center,
           children: [
+            // As wide as its place, not as a portrait video: the timeline
+            // spans the preview.
+            const SizedBox(width: double.infinity),
             // Video frame (centred and scaled to fit).
             _VideoFrame(
               controller: c,

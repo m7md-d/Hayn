@@ -453,23 +453,24 @@ class _VideoEditorScreenState extends ConsumerState<VideoEditorScreen> {
                   ),
                   child: _preview(
                     facts,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(AppRadius.lg),
-                      child: ColoredBox(
+                    // Rounded behind the video, never clipping its corners.
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
                         color: Colors.black,
-                        child: AssetVideoPlayer(
-                          asset: asset,
-                          path: _path,
-                          crop: _crop,
-                          start: _trim?.start ?? Duration.zero,
-                          end:
-                              _trim?.end ??
-                              Duration(microseconds: facts.durationUs),
-                          previewPosition: _previewPosition,
-                          canvas: _cropping
-                              ? (video) => _cropCanvas(facts, video)
-                              : null,
-                        ),
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
+                      ),
+                      child: AssetVideoPlayer(
+                        asset: asset,
+                        path: _path,
+                        crop: _crop,
+                        start: _trim?.start ?? Duration.zero,
+                        end:
+                            _trim?.end ??
+                            Duration(microseconds: facts.durationUs),
+                        previewPosition: _previewPosition,
+                        canvas: _cropping
+                            ? (video) => _cropCanvas(facts, video)
+                            : null,
                       ),
                     ),
                   ),

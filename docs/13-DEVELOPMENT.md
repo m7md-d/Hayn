@@ -47,7 +47,7 @@ Flutter 3.50.4 / Dart 3.14.4 (منذ 2026-12-26، ومعه CI). Java هو Temuri
 
 ## بناء APK على GitHub — 2026-12-24
 
-[release.yml](../.github/workflows/release.yml) يُشغَّل يدويًا: Actions ← Android APK ← Run workflow. يشغّل فحوص CI أولًا، ولا يبني شيئًا إذا فشل أحدها. ثم يقرأ الرقم من `version` في `pubspec.yaml`، ويبني APK لـarm64، ويضعه في صفحة التشغيل باسم `Hayn-X.Y.Z`. لا أسرار ولا نشر (قرار المستخدم 2026-12-24).
+[release.yml](../.github/workflows/release.yml) يُشغَّل يدويًا: Actions ← Android APK ← Run workflow. يشغّل فحوص CI أولًا، ولا يبني شيئًا إذا فشل أحدها. ثم يقرأ الرقم من `version` في `pubspec.yaml`، ويبني APK لـarm64، وينشره في صفحة Releases باسم `Hayn-X.Y.Z.apk` ووسم `vX.Y.Z`. نسخة منشورة لا تُستبدل: إعادة التشغيل بالرقم نفسه تفشل في خطوة النشر وحدها. لا أسرار (قرار المستخدم 2026-12-24)، والنشر بلا توقيع ثابت (قراره 2026-12-29).
 
 التوقيع بمفتاح debug يولّده GitHub من جديد في كل تشغيل، فلا يُثبَّت APK فوق آخر بُني في تشغيل غيره إلا بعد حذف التطبيق.
 
