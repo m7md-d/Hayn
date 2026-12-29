@@ -86,7 +86,7 @@ batch.dispose();
 - صورة واحدة: دفعة من واحدة، أو `batch.image` لأي صورة في الدفعة.
 - تغيير الصيغة أو الجودة لا يعيد قراءة شيء. تغيير الأبعاد يحتاج دفعة جديدة بـ`scale` جديد.
 - `lookFile` تعمل خارج خيط الواجهة، وأربع معًا مناسبة. الذروة نحو 120 MB على الماك.
-- المستدعي في التطبيق: [compress_estimate_controller](../../lib/features/image_ops/data/compress_estimate_controller.dart) (64 صورة، اثنتان معًا، عبر بوابة الذاكرة)، و[batch_savings_estimator](../../lib/core/batch/batch_savings_estimator.dart) (64 من مصغّرات الشبكة). وصيغة كل صورة من `CompressEstimator.outputFor`.
+- المستدعي في التطبيق: [compress_estimate_controller](../../lib/features/image_ops/data/compress_estimate_controller.dart) (64 صورة، اثنتان معًا، عبر بوابة الذاكرة)، لشاشة الضغط ولشارة المكتبة (IMG-97). تحديد يتغير يفتح دفعته بـ`SizeBatch.after`، فيبقى ما قُرئ. وصيغة كل صورة من `CompressEstimator.outputFor`.
 - `lookFile` ترمي على ما لا تقرؤه DarkLib، وHEIC أوله: أعطِ `lookPixels` بكسلات المنصة بمقاس الأصل. المصغّرة لها `lookThumbnail`، بأوزانها وشكها (EXP-047). والتقدير يبقى كما كان.
 - الفحص بكود التطبيق نفسه على المكتبة والصور الحقيقية، بعد `cargo build --release` في `native/darklib`:
 

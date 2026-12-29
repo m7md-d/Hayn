@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
+import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/features/library/presentation/library_screen.dart';
@@ -74,6 +75,12 @@ void main() {
   const photos = MethodChannel('com.fluttercandies/photo_manager');
   final messenger =
       TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+  setUpAll(() async {
+    DarkLib.initMock(api: FakeSizeApi());
+    // Kept from the first call on, which must not be inside a test's own time.
+    await DarkLibCore.ensureReady();
+  });
+  tearDownAll(DarkLib.dispose);
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     messenger.setMockMethodCallHandler(photos, (_) async => null);
@@ -91,8 +98,6 @@ void main() {
   testWidgets('a tap in a selection reads its own photo only (AUD-52)', (
     tester,
   ) async {
-    DarkLib.initMock(api: FakeSizeApi());
-    addTearDown(DarkLib.dispose);
     final index = _Index();
     final state = ProviderContainer(
       overrides: [
@@ -135,10 +140,13 @@ void main() {
       ),
     );
     Future<void> settle() async {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
-      await tester.pump();
+      // Reading a photo goes back and forth to the platform.
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
     }
 
     await settle();
@@ -158,6 +166,95 @@ void main() {
     await settle();
     expect(index.asked.last, isEmpty);
     expect(find.textContaining('4.0 MB'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(index.close);
+  });
+
+  // IMG-97: the thumbnails alone promise too much, so their number is not
+  // shown.
+  testWidgets('the chip waits for the photos, counts a GIF by its bytes, one '
+      'alone not at all, and never a growth', (tester) async {
+    final ready = Completer<void>();
+    messenger.setMockMethodCallHandler(photos, (call) async {
+      if (call.method != 'fetchEntityProperties') return null;
+      await ready.future;
+      return null;
+    });
+    final index = _Index();
+    final state = ProviderContainer(
+      overrides: [
+        libraryProvider.overrideWith(_Library.new),
+        mediaIndexDatabaseProvider.overrideWithValue(index),
+      ],
+    );
+    addTearDown(state.dispose);
+    final library = state.read(libraryProvider.notifier);
+    await tester.runAsync(
+      () => index.upsertAll([
+        for (final (id, bytes) in [
+          ('a.jpg', 5000),
+          ('b.GIF', 40000),
+          ('c.jpg', 600),
+        ])
+          MediaAssetsCompanion.insert(
+            id: id,
+            type: 1,
+            width: const Value(4000),
+            height: const Value(3000),
+            title: Value(id),
+            sizeBytes: Value(bytes),
+          ),
+      ]),
+    );
+    library.setSelection({'a.jpg', 'b.GIF'});
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: state,
+        child: app(
+          Scaffold(
+            bottomNavigationBar: SelectionToolbar(
+              hasSelection: true,
+              isVideo: false,
+              onCompress: () {},
+              onStripMetadata: () {},
+              onVideoEdit: () {},
+              onTrim: null,
+              onRemoveAudio: () {},
+              moreActions: () => const [],
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      // Reading a photo goes back and forth to the platform.
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+    }
+
+    await settle();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.textContaining('%'), findsNothing);
+    ready.complete();
+    await settle();
+    // 1000 of 5000, and 18000 of 40000 as the WebP that Auto makes of a GIF.
+    expect(find.textContaining('−58%'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    library.setSelection({'b.GIF'});
+    await tester.pump();
+    await settle();
+    expect(find.textContaining('%'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    library.setSelection({'c.jpg'});
+    await tester.pump();
+    await settle();
+    expect(find.textContaining('−0%'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(index.close);
   });

@@ -10,7 +10,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/app/l10n/app_localizations.dart';
 import 'package:hayn/app/theme/app_theme.dart';
-import 'package:hayn/core/batch/batch_savings_estimator.dart';
 import 'package:hayn/core/capabilities/format_capabilities.dart';
 import 'package:hayn/core/isolates/heavy_work.dart';
 import 'package:hayn/data/index/index_providers.dart';
@@ -333,26 +332,119 @@ void main() {
     });
   });
 
-  test('the chip does without a thumbnail that is late', () async {
-    final late = Completer<Uint8List?>();
-    final facts = BatchSavingsEstimator.factsFrom(
-      sizeBytes: 5000,
-      width: 4000,
-      height: 3000,
-      title: 'a.jpg',
+  /// Asks about a selection, and again when its photos are read.
+  Future<EstimateResult> settled(
+    WidgetRef ref,
+    List<List<String>> selections,
+  ) async {
+    late CompressEstimateController estimator;
+    var now = selections.first;
+    late Completer<EstimateResult> done;
+    Future<void> ask() async {
+      final e = await estimator.estimate(
+        ids: now,
+        target: DefaultFormat.avif,
+        quality: 80,
+      );
+      if (e != null && !e.refining && !done.isCompleted) done.complete(e);
+    }
+
+    estimator = CompressEstimateController(
+      ref,
+      onLooked: () => unawaited(ask()),
     );
-    final chip = await BatchSavingsEstimator.estimate(
-      facts: [facts, facts],
-      thumbnail: (i) async => i == 0 ? Uint8List(100) : await late.future,
-      format: DefaultFormat.avif,
-      quality: 80,
-      caps: _caps,
-    ).timeout(const Duration(seconds: 5));
-    expect(chip.estimatedNewBytes, 1400);
-    // It comes to a batch that is gone.
-    late.complete(Uint8List(100));
-    await pumpEventQueue();
-    expect(api.batches.single.looked, {0: 'thumbnail'});
+    late EstimateResult last;
+    for (now in selections) {
+      done = Completer();
+      await ask();
+      last = await done.future.timeout(const Duration(seconds: 5));
+    }
+    estimator.close();
+    return last;
+  }
+
+  testWidgets('a selection that changes reads its new photos only (IMG-97)', (
+    tester,
+  ) async {
+    final rows = [
+      for (var i = 10; i < 20; i++) ('$i', 'image/jpeg', 5000),
+      ('gif', 'image/gif', 40000),
+    ];
+    await library(tester, rows, (ref, read) async {
+      final last = await settled(ref, [
+        ['15', '16'],
+        ['15', '16', '11'],
+        ['16', '11', 'gif'],
+        ['16', '15', '11', 'gif'],
+      ]);
+      // 15 left and came back, so it alone was read again.
+      expect(read, unorderedEquals(['15', '16', '11', '15']));
+      expect(last.size.expected, 3 * 400 + 40000 ~/ 4);
+      expect(last.originalBytes, 3 * 5000 + 40000);
+      expect(last.loneGif, isFalse);
+      await pumpEventQueue();
+      expect(api.batches.where((b) => !b.isDisposed), isEmpty);
+      expect(
+        (await settled(ref, [
+          ['gif'],
+        ])).loneGif,
+        isTrue,
+      );
+    });
+  });
+
+  testWidgets('a large selection reads some of what is added to it, and none '
+      'of the rest again', (tester) async {
+    final ids = [for (var i = 100; i < 300; i++) '$i'];
+    final rows = [for (final id in ids) (id, 'image/jpeg', 5000)];
+    await library(tester, rows, (ref, read) async {
+      await settled(ref, [ids.sublist(100)]);
+      expect(read, hasLength(64));
+      read.clear();
+      // The fake reads the first 64 of a batch, and those kept come first.
+      await settled(ref, [ids.sublist(100), ids]);
+      expect(read, hasLength(64));
+      expect(read.toSet(), hasLength(64));
+      read.clear();
+      await settled(ref, [ids.sublist(0, 40), ids.sublist(0, 50)]);
+      expect(read, unorderedEquals(ids.sublist(0, 50)));
+    });
+  });
+
+  testWidgets('a selection that changes while its photos are read ends with '
+      'the last one', (tester) async {
+    final ids = [for (var i = 100; i < 160; i++) '$i'];
+    final rows = [for (final id in ids) (id, 'image/jpeg', 5000)];
+    await library(tester, rows, (ref, read) async {
+      final done = Completer<int>();
+      late CompressEstimateController estimator;
+      var now = <String>[];
+      Future<void> ask() async {
+        final e = await estimator.estimate(
+          ids: [...now],
+          target: DefaultFormat.avif,
+          quality: 80,
+        );
+        if (e != null && !e.refining && now.length == 60) {
+          if (!done.isCompleted) done.complete(e.size.expected);
+        }
+      }
+
+      estimator = CompressEstimateController(
+        ref,
+        onLooked: () => unawaited(ask()),
+      );
+      for (final id in ids) {
+        now = [...now, id];
+        unawaited(ask());
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      expect(await done.future.timeout(const Duration(seconds: 5)), 60 * 400);
+      // Two at a time are read, so a change drops two at the most.
+      expect(read.length, lessThan(60 * 3));
+      expect(api.batches.where((b) => !b.isDisposed), hasLength(1));
+      estimator.close();
+    });
   });
 
   // The photo on screen is encoded 350 ms after a change, and the total is
@@ -636,55 +728,6 @@ void main() {
     );
     expect(of(SourceFamily.png, DefaultFormat.png), Output.png);
     expect(of(SourceFamily.jpeg, DefaultFormat.heic), Output.heicAndroid);
-  });
-
-  test("the chip: a GIF by its bytes, one alone not at all, never a "
-      'growth', () async {
-    AssetSizeFacts facts(String title, int bytes) =>
-        BatchSavingsEstimator.factsFrom(
-          sizeBytes: bytes,
-          width: 4000,
-          height: 3000,
-          title: title,
-        );
-    // The JPEG's thumbnail is there or not.
-    Uint8List? thumbnail;
-    final asked = <int>[];
-    Future<BatchSavingsEstimate> chip(List<AssetSizeFacts> facts) =>
-        BatchSavingsEstimator.estimate(
-          thumbnail: (i) async {
-            asked.add(i);
-            return thumbnail;
-          },
-          facts: facts,
-          format: DefaultFormat.avif,
-          quality: 80,
-          caps: _caps,
-        );
-    final both = await chip([facts('a.jpg', 5000), facts('b.GIF', 40000)]);
-    expect(both.totalOriginalBytes, 45000);
-    expect(both.estimatedNewBytes, 11000);
-    expect(both.savedPercent, 76);
-    expect(api.batches.single.looked, isEmpty);
-    expect(api.batches.single.isDisposed, isTrue);
-    // By its place in the selection, not among the stills.
-    thumbnail = Uint8List(100);
-    asked.clear();
-    final seen = await chip([facts('b.GIF', 40000), facts('a.jpg', 5000)]);
-    expect(asked, [1]);
-    expect(api.batches.last.looked, {0: 'thumbnail'});
-    expect(seen.estimatedNewBytes, 10400);
-    // One that does not open keeps the number of its dimensions.
-    thumbnail = Uint8List(3);
-    final bad = await chip([facts('b.GIF', 40000), facts('a.jpg', 5000)]);
-    expect(bad.estimatedNewBytes, 11000);
-    expect(api.batches.last.isDisposed, isTrue);
-    thumbnail = null;
-    expect((await chip([facts('b.gif', 40000)])).totalOriginalBytes, 0);
-    expect((await chip([])).assetCount, 0);
-    final small = await chip([facts('a.jpg', 600)]);
-    expect(small.estimatedNewBytes, 600);
-    expect(small.savedPercent, 0);
   });
 
   test('a format is known by its type, or else its name', () {

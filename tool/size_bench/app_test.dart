@@ -17,7 +17,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hayn/core/batch/batch_savings_estimator.dart';
 import 'package:hayn/core/capabilities/format_capabilities.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
@@ -243,37 +242,6 @@ void main() {
     debugPrintSynchronously('the range held the real total in $held of $asked');
   });
 
-  testWidgets("the chip's number of batches of 50", (tester) async {
-    final off = <double>[];
-    for (final MapEntry(key: name, value: ids) in batches.entries) {
-      if (!name.contains('-50-') || !name.startsWith('d')) continue;
-      final chip = await tester.runAsync(
-        () => BatchSavingsEstimator.estimate(
-          facts: [
-            for (final id in ids)
-              BatchSavingsEstimator.factsFrom(
-                // Large enough that no output is held to it.
-                sizeBytes: 1 << 40,
-                width: images[id]!.width,
-                height: images[id]!.height,
-                title: images[id]!.path.split('/').last,
-              ),
-          ],
-          format: DefaultFormat.webp,
-          quality: 80,
-          caps: _caps,
-          thumbnail: (i) => _thumbnail(ids[i]),
-        ),
-      );
-      final real = ids.fold(0, (s, i) => s + truth[(i, 'webp', 80)]!);
-      off.add((chip!.estimatedNewBytes / real - 1).abs() * 100);
-    }
-    debugPrintSynchronously(
-      'the chip, webp: median error ${_median(off).toStringAsFixed(1)}%',
-    );
-    expect(_median(off), lessThan(15));
-  });
-
   testWidgets('times a selection of 10000', (tester) async {
     final thousand = batches['dev-even-1000-00']!;
     final ids = [for (var i = 0; i < 10; i++) ...thousand];
@@ -296,32 +264,6 @@ void main() {
         );
       }
 
-      final index = ref.read(mediaIndexDatabaseProvider);
-      late List<AssetSizeFacts> facts;
-      await timed('the index', () async {
-        facts = [
-          for (final r in await index.estimateFactsFor(assets))
-            BatchSavingsEstimator.factsFrom(
-              sizeBytes: r.sizeBytes,
-              width: r.width,
-              height: r.height,
-              mimeType: r.mimeType,
-              title: r.title,
-            ),
-        ];
-      });
-      for (var i = 0; i < 3; i++) {
-        await timed(
-          'the chip, on a tap',
-          () => BatchSavingsEstimator.estimate(
-            facts: facts,
-            format: DefaultFormat.avif,
-            quality: 80,
-            caps: _caps,
-            thumbnail: (i) => _thumbnail(ids[i]),
-          ),
-        );
-      }
       final done = Completer<void>();
       var calls = 0;
       final estimator = CompressEstimateController(
@@ -337,6 +279,17 @@ void main() {
       await timed('its looks', () => done.future);
       await timed('another quality', () => ask(60));
       await timed('another quality', () => ask(70));
+      // As the library's chip asks, one photo more or less.
+      for (final less in [1, 0]) {
+        await timed(
+          'a tap',
+          () => estimator.estimate(
+            ids: assets.sublist(less),
+            target: DefaultFormat.avif,
+            quality: 70,
+          ),
+        );
+      }
       estimator.close();
     });
   });

@@ -12,6 +12,20 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SizeBatch>>
 abstract class SizeBatch implements RustOpaqueInterface {
+  /// A batch of `images` that knows what `before` saw of them, so a
+  /// selection that grows by one photo has one to look at: image `i` was
+  /// image `from[i]` of `before`. A look is of the output's size, so one at
+  /// another scale is not taken.
+  static Future<SizeBatch> after({
+    required SizeBatch before,
+    required List<SizeSource> images,
+    required List<int?> from,
+  }) => DarkLib.instance.api.crateApiSizeSizeBatchAfter(
+    before: before,
+    images: images,
+    from: from,
+  );
+
   /// The size of image `index`; `None` past the last.
   SizeEstimate? image({
     required int index,

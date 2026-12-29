@@ -22,13 +22,16 @@ import 'region_image.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CompressEstimateController — the size and time of compressing a selection of
-// several photos, without encoding them (docs/size-estimation-research).
+// several photos, without encoding them (docs/size-estimation-research), for
+// the compress screen and for the library's savings chip.
 //
 // DarkLib's `SizeBatch` gives a number from the dimensions at once, then up to
 // [_looks] photos are read, the ones that decide the total first, and
 // the number gets better: [onLooked] says to ask again. Their thumbnails come
-// first, and stand for those not read yet, or never. Another format or
-// quality needs no new look. The photo on screen is really encoded for its
+// first, and stand for those not read yet, or never: a camera's fine noise is
+// not in them, so alone they promise too much (IMG-97). Another format or
+// quality needs no new look, and a selection that changes keeps what was read
+// of the photos still in it. The photo on screen is really encoded for its
 // preview, so its own size is used as it is, and its time gives the ETA.
 //
 // Reading goes through the heavy-work gate, two at a time at most, and never
@@ -41,10 +44,18 @@ class EstimateResult {
     required this.size,
     required this.refining,
     this.etaSeconds,
+    this.originalBytes = 0,
+    this.loneGif = false,
   });
   final SizeEstimate size;
   final bool refining;
   final double? etaSeconds;
+
+  /// The files of the selection as they are now.
+  final int originalBytes;
+
+  /// The selection is one GIF.
+  final bool loneGif;
 }
 
 typedef _Photo = ({
@@ -57,15 +68,29 @@ typedef _Photo = ({
 
 /// A selection as DarkLib knows it, at one scale.
 class _Batch {
-  _Batch(this.sizes, this.photos, this.gifs);
+  _Batch(
+    this.sizes,
+    this.scale,
+    this.photos,
+    this.gifs, {
+    required this.done,
+    required this.sampled,
+  });
 
   final SizeBatch sizes;
+  final double scale;
 
   /// The photos in [sizes], in its order.
   final List<_Photo> photos;
 
   /// It does not read them.
   final List<_Photo> gifs;
+
+  /// The photos read, or found that they cannot be.
+  final Set<String> done;
+
+  /// The photos that [done] already speaks for, read or not.
+  Set<String> sampled;
   final ticket = HeavyWorkTicket();
   bool looking = true;
 
@@ -112,6 +137,10 @@ class CompressEstimateController {
 
   Future<_Batch?>? _batch;
   Object? _batchKey;
+
+  /// Of every photo asked about, so a tap in a selection reads its own row
+  /// and not the whole selection's again (AUD-52).
+  final _facts = <String, _Photo>{};
   Set<String> _moving = const {};
 
   /// The sizes and time of [ids] as [target]; null when DarkLib does not load.
@@ -134,12 +163,12 @@ class CompressEstimateController {
     _moving = moving;
     final key = Object.hash(Object.hashAll(ids), scale);
     if (key != _batchKey) {
-      close();
       _batchKey = key;
-      _batch = _open(ids, scale);
+      _batch = _open(_batch, key, ids, scale);
     }
     final batch = await _batch;
-    if (batch == null || batch.closed) return null;
+    // Another selection may have come meanwhile.
+    if (batch == null || batch.closed || key != _batchKey) return null;
 
     // A smaller photo is encoded as one that was always that size.
     int side(int v) => (v * scale).round();
@@ -210,6 +239,11 @@ class CompressEstimateController {
       ),
       refining: batch.looking,
       etaSeconds: eta,
+      originalBytes: [
+        ...batch.photos,
+        ...batch.gifs,
+      ].fold(0, (sum, p) => sum + p.sizeBytes),
+      loneGif: batch.photos.isEmpty && batch.gifs.length == 1,
     );
   }
 
@@ -220,47 +254,115 @@ class CompressEstimateController {
     if (batch != null) unawaited(batch.then((b) => b?.close()));
   }
 
-  Future<_Batch?> _open(List<String> ids, double scale) async {
+  /// The batch of [ids], with what [last] saw of them.
+  Future<_Batch?> _open(
+    Future<_Batch?>? last,
+    Object key,
+    List<String> ids,
+    double scale,
+  ) async {
     final index = ref.read(mediaIndexDatabaseProvider);
     if (!await DarkLibCore.ensureReady()) return null;
-    final rows = await index.estimateFactsFor(ids);
-    final photos = <_Photo>[];
-    final gifs = <_Photo>[];
+    final rows = await index.estimateFactsFor([
+      for (final id in ids)
+        if (!_facts.containsKey(id)) id,
+    ]);
     for (final r in rows) {
-      final photo = (
+      _facts[r.id] = (
         id: r.id,
         width: r.width,
         height: r.height,
         sizeBytes: r.sizeBytes,
         family: SourceFamilyFromMime.ofRow(r.mimeType, r.title),
       );
-      (photo.family == SourceFamily.gif ? gifs : photos).add(photo);
     }
-    final batch = _Batch(
-      SizeBatch(
-        images: [
-          for (final p in photos)
-            SizeSource(width: p.width, height: p.height, scale: scale),
-        ],
-      ),
-      photos,
-      gifs,
-    );
-    unawaited(_look(batch));
+    // What went wrong with it was told to whoever asked for it.
+    final before = await last?.catchError((_) => null);
+    // Another selection came meanwhile, and goes on from there.
+    if (key != _batchKey) return before;
+
+    final photos = <_Photo>[];
+    final gifs = <_Photo>[];
+    // The place of each photo in the batch before.
+    final from = <int?>[];
+    final left = ids.toSet();
+    if (before != null) {
+      for (final (i, p) in before.photos.indexed) {
+        if (!left.remove(p.id)) continue;
+        photos.add(p);
+        from.add(i);
+      }
+    }
+    for (final id in [for (final r in rows) r.id, ...left]) {
+      final photo = _facts[id];
+      if (photo == null || !left.remove(id)) continue;
+      if (photo.family == SourceFamily.gif) {
+        gifs.add(photo);
+      } else {
+        photos.add(photo);
+        from.add(null);
+      }
+    }
+    final images = [
+      for (final p in photos)
+        SizeSource(width: p.width, height: p.height, scale: scale),
+    ];
+    final _Batch batch;
+    if (before != null && !before.closed && before.scale == scale) {
+      Set<String> still(Set<String> ids) => {
+        for (final p in photos)
+          if (ids.contains(p.id)) p.id,
+      };
+      final (done, sampled) = (still(before.done), still(before.sampled));
+      final sizes = await SizeBatch.after(
+        before: before.sizes,
+        images: images,
+        from: from,
+      );
+      batch = _Batch(sizes, scale, photos, gifs, done: done, sampled: sampled);
+    } else {
+      batch = _Batch(
+        SizeBatch(images: images),
+        scale,
+        photos,
+        gifs,
+        done: {},
+        sampled: {},
+      );
+    }
+    before?.close();
+    // One more photo changes the whole order. Of the photos sampled before,
+    // more are read only when few were.
+    final order = await batch.sizes.order(count: _looks);
+    final fresh = <int>[], more = <int>[];
+    for (final index in order) {
+      final id = photos[index].id;
+      if (batch.done.contains(id)) continue;
+      (batch.sampled.contains(id) ? more : fresh).add(index);
+    }
+    final toRead = [
+      ...fresh,
+      ...more.take(math.max(0, _looks - batch.done.length - fresh.length)),
+    ];
+    batch.looking = toRead.isNotEmpty;
+    if (!batch.looking) batch.sampled = {for (final p in photos) p.id};
+    if (batch.looking) unawaited(_look(batch, toRead));
     return batch;
   }
 
-  Future<void> _look(_Batch batch) async {
-    final order = await batch.sizes.order(count: _looks);
+  Future<void> _look(_Batch batch, List<int> order) async {
     final left = order.iterator;
     var looked = 0;
     Future<void> worker() async {
       while (!batch.closed &&
           batch.reading.elapsed < patience &&
           left.moveNext()) {
-        await _lookAt(batch, left.current);
+        final index = left.current;
+        await _lookAt(batch, index);
+        if (batch.closed) return;
+        batch.done.add(batch.photos[index].id);
         // Eight halve the doubt: worth showing before the rest.
-        if (++looked == 8 && !batch.closed) onLooked?.call();
+        if (++looked == 8) onLooked?.call();
       }
     }
 
@@ -269,6 +371,7 @@ class CompressEstimateController {
     await Future.wait([worker(), worker(), glance]);
     if (batch.closed) return;
     batch.looking = false;
+    batch.sampled = {for (final p in batch.photos) p.id};
     onLooked?.call();
   }
 

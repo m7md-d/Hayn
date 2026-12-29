@@ -56,6 +56,14 @@ impl<'a> Batch<'a> {
         }
     }
 
+    /// Notes for image `at` what `other` saw of its image `from`: the same
+    /// image, at the same size.
+    pub fn take(&mut self, at: usize, other: &Batch, from: usize) {
+        if let Some((_, Some(look))) = other.images.get(from) {
+            self.look(at, look.clone());
+        }
+    }
+
     /// The size of image `at` alone, by what was seen of it once looked at. `None`
     /// past the last.
     pub fn image(&self, at: usize, to: Output, quality: u8) -> Option<Estimate> {
@@ -297,6 +305,27 @@ mod tests {
         assert_ne!(by_thumbnail, whole);
         batch.look(0, small);
         assert_eq!(size(&batch), whole);
+    }
+
+    #[test]
+    fn what_was_seen_goes_with_the_images() {
+        let [flat, noise] = looks();
+        let mut first = Batch::new(Model::SHIPPED, library());
+        first.look(3, noise);
+        first.look(5, flat);
+        let mut next = Batch::new(
+            Model::SHIPPED,
+            vec![library()[5], library()[3], library()[9]],
+        );
+        for (at, from) in [(0, 5), (1, 3), (2, 9), (2, 900)] {
+            next.take(at, &first, from);
+        }
+        let size = |b: &Batch, i| b.image(i, Output::Webp, 80);
+        assert_eq!(size(&next, 0), size(&first, 5));
+        assert_eq!(size(&next, 1), size(&first, 3));
+        let blind = Batch::new(Model::SHIPPED, library());
+        assert_ne!(size(&next, 1), size(&blind, 3));
+        assert_eq!(size(&next, 2), size(&blind, 9));
     }
 
     #[test]

@@ -142,6 +142,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   SizeEstimate dco_decode_box_autoadd_size_estimate(dynamic raw);
 
   @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
   VideoCompressRegion dco_decode_box_autoadd_video_compress_region(dynamic raw);
 
   @protected
@@ -193,6 +196,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   List<Output?> dco_decode_list_opt_box_autoadd_output(dynamic raw);
+
+  @protected
+  List<int?> dco_decode_list_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
   Float32List dco_decode_list_prim_f_32_strict(dynamic raw);
@@ -253,6 +259,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
 
   @protected
   SizeEstimate? dco_decode_opt_box_autoadd_size_estimate(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
   VideoCompressRegion? dco_decode_opt_box_autoadd_video_compress_region(
@@ -440,6 +449,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
   VideoCompressRegion sse_decode_box_autoadd_video_compress_region(
     SseDeserializer deserializer,
   );
@@ -497,6 +509,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   List<Output?> sse_decode_list_opt_box_autoadd_output(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<int?> sse_decode_list_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   Float32List sse_decode_list_prim_f_32_strict(SseDeserializer deserializer);
@@ -563,6 +578,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   SizeEstimate? sse_decode_opt_box_autoadd_size_estimate(
     SseDeserializer deserializer,
   );
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   VideoCompressRegion? sse_decode_opt_box_autoadd_video_compress_region(
@@ -778,6 +796,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_video_compress_region(
     VideoCompressRegion self,
     SseSerializer serializer,
@@ -840,6 +861,12 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
   @protected
   void sse_encode_list_opt_box_autoadd_output(
     List<Output?> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_opt_box_autoadd_u_32(
+    List<int?> self,
     SseSerializer serializer,
   );
 
@@ -950,6 +977,9 @@ abstract class DarkLibApiImplPlatform extends BaseApiImpl<DarkLibWire> {
     SizeEstimate? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_video_compress_region(

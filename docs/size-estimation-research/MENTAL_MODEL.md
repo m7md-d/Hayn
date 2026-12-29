@@ -79,7 +79,7 @@
 | [compress_estimator](../../lib/features/image_ops/domain/compress_estimator.dart) | `predictItemBytes`: بكسلات × ثابت الصيغة × منحنى الجودة × (بت المصدر ÷ مرجع عائلته)^0.8. من الفهرس وحده، بلا فتح ملف |
 | `calibrateWithAnchor` | يصحح الدفعة بصورة واحدة حقيقية: التي في المعاينة. هذا ما تعرضه شاشة الضغط |
 | `calibrate` و`selectSampleIndices` | معايرة بعدة عينات. **لا يستدعيها التطبيق**، تستعملها الاختبارات وحدها |
-| [batch_savings_estimator](../../lib/core/batch/batch_savings_estimator.dart) | شارة التوفير في المكتبة، بالتقدير الأول نفسه بلا معايرة |
+| `batch_savings_estimator` (حُذف، IMG-97) | شارة التوفير في المكتبة، بالتقدير الأول نفسه بلا معايرة |
 
 الثوابت وُضعت باليد، واختباراتها تقارنها بمرمّز وهمي من المعادلة نفسها. لم تُقارن بترميز حقيقي قبل هذا البحث.
 

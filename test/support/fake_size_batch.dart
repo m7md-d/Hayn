@@ -90,6 +90,22 @@ class FakeSizeApi extends Fake implements DarkLibApi {
     return batches.last;
   }
 
+  @override
+  Future<SizeBatch> crateApiSizeSizeBatchAfter({
+    required SizeBatch before,
+    required List<SizeSource> images,
+    required List<int?> from,
+  }) async {
+    final last = before as FakeSizeBatch;
+    expectSync(last.isDisposed, isFalse);
+    final next = FakeSizeBatch(images);
+    for (final (at, i) in from.indexed) {
+      if (last.looked[i] case final how?) next.looked[at] = how;
+    }
+    batches.add(next);
+    return next;
+  }
+
   /// Of any image: stored upright.
   @override
   Future<Facts> crateApiInspectInspectImage({required List<int> bytes}) async =>

@@ -7,8 +7,6 @@ import 'package:drift/native.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hayn/core/batch/batch_savings_estimator.dart';
-import 'package:hayn/core/capabilities/format_capabilities.dart';
 import 'package:hayn/data/index/index_providers.dart';
 import 'package:hayn/data/index/media_index_database.dart';
 import 'package:hayn/features/image_ops/data/compress_estimate_controller.dart';
@@ -16,7 +14,6 @@ import 'package:hayn/features/image_ops/data/gallery_saver.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
 import 'package:hayn/features/image_ops/data/region_image.dart';
 import 'package:hayn/features/image_ops/data/source_facts.dart';
-import 'package:hayn/features/library/presentation/providers/thumbnail_cache.dart';
 import 'package:hayn/features/settings/providers/preferences_providers.dart';
 import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
@@ -165,37 +162,6 @@ void main() {
           expect(read[1], hasLength(read[0].length));
           expect(off / read[0].length, lessThan(.5));
         }
-
-        // The library's chip, by the thumbnails the platform makes.
-        final chipWatch = Stopwatch()..start();
-        final chip = await BatchSavingsEstimator.estimate(
-          facts: [
-            for (final file in files)
-              BatchSavingsEstimator.factsFrom(
-                sizeBytes: file.length,
-                width: 1600,
-                height: 1200,
-                mimeType: 'image/${source.name}',
-              ),
-          ],
-          format: DefaultFormat.avif,
-          quality: 80,
-          caps: ref.read(formatCapabilitiesProvider),
-          thumbnail: (i) async =>
-              ThumbnailCache.load((await AssetEntity.fromId(ids[i]))!),
-        );
-        chipWatch.stop();
-        var real = 0;
-        for (final f in files) {
-          real += await encoded(f, DefaultFormat.avif);
-        }
-        final size = img.decodeJpg(ThumbnailCache.get(ids.first)!)!;
-        debugPrint(
-          '${source.name} chip to avif: real $real, by thumbnails of '
-          '${size.width}x${size.height} ${chip.estimatedNewBytes}; '
-          '${chipWatch.elapsedMilliseconds} ms',
-        );
-        expect(chip.estimatedNewBytes / real, inInclusiveRange(.4, 2.5));
       }
       await index.close();
     });

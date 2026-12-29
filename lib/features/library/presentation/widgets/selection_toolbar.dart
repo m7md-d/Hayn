@@ -1,16 +1,16 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/l10n/app_localizations.dart';
 import '../../../../app/theme/app_theme_extension.dart';
 import '../../../../app/theme/design_tokens.dart';
-import '../../../../core/batch/batch_savings_estimator.dart';
-import '../../../../core/capabilities/format_capabilities.dart';
-import '../../../../data/index/index_providers.dart';
+import '../../../image_ops/data/compress_estimate_controller.dart';
 import '../../../settings/providers/preferences_providers.dart';
 import '../../../../shared/widgets/bar_tray.dart';
 import '../providers/library_provider.dart';
-import '../providers/thumbnail_cache.dart';
 import 'bar_slots.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -24,8 +24,8 @@ import 'bar_slots.dart';
 //   │  four cells: the tools that fit, or three + [More]   │
 //   └─────────────────────────────────────────────────────┘
 //
-// The savings chip is asynchronous (file-size lookups happen in parallel)
-// and uses the user's default format + quality as the projection target.
+// The savings chip is asynchronous (it reads some of the photos) and uses the
+// user's default format + quality as the projection target.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// A tool beyond the selection's fixed ones; the toolbar places it on the
@@ -230,8 +230,11 @@ class _SelectionToolbarState extends ConsumerState<SelectionToolbar> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _SavingsChip — async estimate from the BatchSavingsEstimator, projected
-// using the user's default format + quality preferences.
+// _SavingsChip — what compressing the selection with the default format and
+// quality would save, by the compress screen's estimator. It reads the photos
+// themselves: a number before that would be the thumbnails', which promise too
+// much (IMG-97), so until then the chip waits, or keeps the number of a
+// selection one photo away.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _SavingsChip extends ConsumerStatefulWidget {
@@ -241,51 +244,46 @@ class _SavingsChip extends ConsumerStatefulWidget {
   ConsumerState<_SavingsChip> createState() => _SavingsChipState();
 }
 
+typedef _Ask = ({List<String> ids, DefaultFormat format, int quality, int key});
+
 class _SavingsChipState extends ConsumerState<_SavingsChip> {
-  Future<BatchSavingsEstimate>? _future;
-  int? _lastKey;
+  late final _estimator = CompressEstimateController(ref, onLooked: _answer);
+  _Ask? _asked;
 
-  // Kept while selecting, so a tap reads its own photo and not the whole
-  // selection again (AUD-52).
-  final _facts = <String, AssetSizeFacts>{};
+  /// The last number, and how many photos it is of. Null when there is nothing
+  /// to promise.
+  ({EstimateResult? result, int count})? _shown;
+  bool _settled = false;
 
-  Future<BatchSavingsEstimate> _estimate(
-    List<String> ids,
-    DefaultFormat format,
-    int quality,
-    int key,
-  ) async {
-    // Mime-aware facts from the index, so the chip classifies each source the
-    // SAME way the compress screen does — spanning the WHOLE selection (even
-    // select-all over thousands), not just the loaded grid pages.
-    final rows = await ref.read(mediaIndexDatabaseProvider).estimateFactsFor([
-      for (final id in ids)
-        if (!_facts.containsKey(id)) id,
-    ]);
-    for (final r in rows) {
-      _facts[r.id] = BatchSavingsEstimator.factsFrom(
-        sizeBytes: r.sizeBytes,
-        width: r.width,
-        height: r.height,
-        mimeType: r.mimeType,
-        title: r.title,
-      );
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Under another screen, which may read the same photos, it stops.
+    if (ModalRoute.isCurrentOf(context) == false && !_settled) {
+      _asked = null;
+      _estimator.close();
     }
-    final known = [
-      for (final id in ids)
-        if (_facts.containsKey(id)) id,
-    ];
-    return BatchSavingsEstimator.estimate(
-      facts: [for (final id in known) _facts[id]!],
-      // The grid holds most of them already.
-      thumbnail: (i) => ThumbnailCache.loadId(
-        known[i],
-        cancelled: () => !mounted || key != _lastKey,
-      ),
-      format: format,
-      quality: quality,
-      caps: ref.read(formatCapabilitiesProvider),
+  }
+
+  @override
+  void dispose() {
+    _estimator.close();
+    super.dispose();
+  }
+
+  Future<void> _answer() async {
+    final asked = _asked;
+    if (!mounted || asked == null) return;
+    final result = await _estimator.estimate(
+      ids: asked.ids,
+      target: asked.format,
+      quality: asked.quality,
     );
+    if (!mounted || asked != _asked || (result?.refining ?? false)) return;
+    setState(() {
+      _settled = true;
+      _shown = (result: result, count: asked.ids.length);
+    });
   }
 
   @override
@@ -294,81 +292,81 @@ class _SavingsChipState extends ConsumerState<_SavingsChip> {
     final quality = qualityIntFor(ref.watch(defaultQualityProvider));
     final ids = ref.watch(libraryProvider.select((s) => s.selectedIds));
     final key = Object.hash(Object.hashAllUnordered(ids), format, quality);
-    if (key != _lastKey) {
-      _lastKey = key;
-      _future = _estimate(ids.toList(), format, quality, key);
+    if (key != _asked?.key && (ModalRoute.isCurrentOf(context) ?? true)) {
+      _asked = (ids: ids.toList(), format: format, quality: quality, key: key);
+      _settled = false;
+      unawaited(_answer());
     }
 
-    return FutureBuilder<BatchSavingsEstimate>(
-      future: _future,
-      builder: (ctx, snap) {
-        final hc = ctx.hc;
-        final theme = Theme.of(ctx);
-        if (!snap.hasData) {
-          return _ChipShell(
-            child: SizedBox(
-              width: 12,
-              height: 12,
-              child: CircularProgressIndicator(
-                strokeWidth: 1.6,
-                color: hc.text3,
+    final hc = context.hc;
+    final theme = Theme.of(context);
+    final shown = _shown;
+    if (shown == null || !_settled && (ids.length - shown.count).abs() > 1) {
+      return _ChipShell(
+        child: SizedBox(
+          width: 12,
+          height: 12,
+          child: CircularProgressIndicator(strokeWidth: 1.6, color: hc.text3),
+        ),
+      );
+    }
+    final result = shown.result;
+    // One GIF opens its own screen, which keeps it a GIF unless told
+    // otherwise: nothing to promise (AUD-56).
+    if (result == null || result.originalBytes == 0 || result.loneGif) {
+      return const SizedBox.shrink();
+    }
+    final original = result.originalBytes;
+    // A format that would grow the whole shows 0%, not a negative.
+    final output = math.min(result.size.expected, original);
+    final saved = ((1 - output / original) * 100).round();
+    return _ChipShell(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '≈ ',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: hc.text2,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          Text(
+            _formatBytes(original),
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: hc.text3,
+              decoration: TextDecoration.lineThrough,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Icon(Icons.arrow_forward_rounded, size: 12, color: hc.text3),
+          const SizedBox(width: 6),
+          Text(
+            _formatBytes(output),
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: hc.successColor,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: hc.successSoft,
+              borderRadius: BorderRadius.circular(AppRadius.full),
+            ),
+            child: Text(
+              '\u2066−$saved%\u2069',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: hc.successColor,
+                fontWeight: FontWeight.w700,
               ),
             ),
-          );
-        }
-        final est = snap.data!;
-        if (est.totalOriginalBytes == 0) {
-          return const SizedBox.shrink();
-        }
-        return _ChipShell(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                est.isApproximation ? '≈ ' : '',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: hc.text2,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Text(
-                _formatBytes(est.totalOriginalBytes),
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: hc.text3,
-                  decoration: TextDecoration.lineThrough,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(width: 6),
-              Icon(Icons.arrow_forward_rounded, size: 12, color: hc.text3),
-              const SizedBox(width: 6),
-              Text(
-                _formatBytes(est.estimatedNewBytes),
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: hc.successColor,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: hc.successSoft,
-                  borderRadius: BorderRadius.circular(AppRadius.full),
-                ),
-                child: Text(
-                  '\u2066−${est.savedPercent}%\u2069',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: hc.successColor,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 

@@ -65,6 +65,26 @@ impl SizeBatch {
         }
     }
 
+    /// A batch of `images` that knows what `before` saw of them, so a
+    /// selection that grows by one photo has one to look at: image `i` was
+    /// image `from[i]` of `before`. A look is of the output's size, so one at
+    /// another scale is not taken.
+    pub fn after(before: &SizeBatch, images: Vec<SizeSource>, from: Vec<Option<u32>>) -> SizeBatch {
+        let next = SizeBatch::new(images);
+        {
+            let (mut batch, seen) = (next.lock(), before.lock());
+            for (at, from) in from.into_iter().enumerate() {
+                let Some(from) = from.map(|i| i as usize) else {
+                    continue;
+                };
+                if next.scales.get(at) == before.scales.get(from) {
+                    batch.take(at, &seen, from);
+                }
+            }
+        }
+        next
+    }
+
     /// Nothing panics while it holds the lock, and a batch is whole after any
     /// step: one that was poisoned is as good.
     fn lock(&self) -> MutexGuard<'_, Batch<'static>> {
@@ -237,6 +257,23 @@ mod tests {
         half.look_pixels(1, image.width, image.height, image.rgba)
             .unwrap();
         assert_eq!(of(&half, 0), of(&half, 1));
+    }
+
+    #[test]
+    fn a_batch_after_another_has_its_looks() {
+        let first = SizeBatch::new(sources(1.0));
+        first.look_file(1, file()).unwrap();
+        let of = |b: &SizeBatch, i| b.image(i, Output::Avif8, 80).unwrap().expected;
+        let from = vec![Some(1), Some(0), None];
+        let next = SizeBatch::after(&first, sources(1.0), from.clone());
+        assert_eq!(of(&next, 0), of(&first, 1));
+        assert_eq!(of(&next, 1), of(&first, 0));
+        assert_ne!(of(&next, 0), of(&next, 1));
+        // At another scale, or from no image, it knows nothing.
+        let half = SizeBatch::after(&first, sources(0.5), from);
+        assert_eq!(of(&half, 0), of(&half, 1));
+        let none = SizeBatch::after(&first, sources(1.0), vec![Some(9); 5]);
+        assert_eq!(of(&none, 0), of(&first, 0));
     }
 
     /// What cannot be looked at is an error, and changes nothing.
