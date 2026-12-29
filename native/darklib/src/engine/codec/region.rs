@@ -8,7 +8,8 @@
 //!   only the cells under a request are decoded, in parallel, one decoder
 //!   thread each, and the last few stay in a small cache.
 //! - **One item**, or an opaque grid of a few cells too large for that cache
-//!   (as DarkLib writes for a side past 4096): decoded once on open, its rows straight into a pyramid of
+//!   (as DarkLib writes for a side past what one AV1 picture may have):
+//!   decoded once on open, its rows straight into a pyramid of
 //!   raw files (full size, then halves down to a few hundred pixels) in the
 //!   caller's cache directory, so the decoded image never stays in memory. A
 //!   tile is then a read of its rows from the level it needs. The files go

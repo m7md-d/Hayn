@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hayn/core/darklib/darklib.dart';
 import 'package:hayn/features/image_ops/data/image_encoder.dart';
@@ -16,9 +16,9 @@ import 'package:integration_test/integration_test.dart';
 
 // IMG-91: the Galaxy S25 Edge's AV1 decoder refuses an AVIF of one picture
 // wider or taller than 4096, so it became neither a HEIC nor a JPEG. IMG-94:
-// DarkLib writes such an image in cells, which that decoder takes; Google's
-// software decoder, the emulator's, takes no side past 2048 and is not asked.
-// Nothing is saved on the phone.
+// DarkLib writes such an image in cells, which that decoder takes. IMG-95: on a
+// phone with no AV1 in hardware, as the emulator, past 2048 already: all that
+// Google's software decoder takes. Nothing is saved on the phone.
 //   HAYN_TEST_TARGET=integration_test/android_wide_avif_test.dart \
 //   tool/test_android_device.sh <serial>
 
@@ -85,6 +85,45 @@ Future<((int, int), List<int>, List<int>)> _seen(Uint8List bytes) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  // A screenshot, photos of 9 and 12 megapixels, and each side of the limit.
+  for (final (width, height) in [
+    (1170, 2532),
+    (4080, 2295),
+    (3024, 4032),
+    (2048, 2048),
+    (2056, 1536),
+  ]) {
+    for (final depth in [8, 10]) {
+      testWidgets('the system opens our AVIF of $width×$height at $depth bits '
+          '(IMG-95)', (tester) async {
+        await tester.runAsync(() async {
+          final picture = img.Image(width: width, height: height);
+          for (final p in picture) {
+            p.setRgb(
+              p.x * 255 ~/ width,
+              p.y * 255 ~/ height,
+              (p.x ^ p.y) & 255,
+            );
+          }
+          final avif = await DarkLibCore.transcode(
+            Uint8List.fromList(img.encodePng(picture, level: 1)),
+            format: DarkLibFormat.avif,
+            quality: 80,
+            bitDepth: depth,
+          );
+          expect(await _bySystem(avif!.bytes), (width, height));
+          // A phone that has it gets one picture, as ever.
+          final hardware = await const MethodChannel(
+            'hayn/metadata',
+          ).invokeMethod<bool>('av1InHardware');
+          final cells = latin1.decode(avif.bytes).contains('grid');
+          debugPrintSynchronously('hardware $hardware, cells $cells');
+          expect(cells, !hardware! && (width > 2048 || height > 2048));
+        });
+      });
+    }
+  }
+
   for (final (width, height) in [(4608, 96), (96, 4608), (1600, 1200)]) {
     testWidgets('AVIF of $width×$height to HEIC, JPEG and the screen', (
       tester,
@@ -97,12 +136,7 @@ void main() {
           first ? p.setRgb(200, 60, 40) : p.setRgb(40, 90, 200);
         }
         final written = await _written(picture);
-        final cell = await _written(img.Image(width: 2304, height: 96));
-        final takesCells = await _bySystem(cell) != null;
-        debugPrintSynchronously('the system takes 2304 px: $takesCells');
-        if (takesCells) {
-          expect(await _bySystem(written), (width, height), reason: 'IMG-94');
-        }
+        expect(await _bySystem(written), (width, height), reason: 'IMG-94');
         final one = _onePicture[(width, height)];
         final avif = one == null ? written : base64Decode(one);
         final facts = await SourceInspector.inspect(avif);

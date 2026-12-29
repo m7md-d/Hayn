@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.Intent
 import android.content.IntentSender
 import android.graphics.Rect
+import android.media.MediaCodecList
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -398,6 +399,18 @@ class MainActivity : FlutterActivity() {
                     "heicTenBit" -> sizeExecutor.execute {
                         val available = runCatching { HeicTiles.tenBitAvailable() }.getOrDefault(false)
                         mainHandler.post { result.success(available) }
+                    }
+                    // Whether the system reads AV1 in hardware (IMG-95). Below 10
+                    // Android does not say, nor does it read an AVIF.
+                    "av1InHardware" -> sizeExecutor.execute {
+                        val found = runCatching {
+                            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                                MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+                                    !info.isEncoder && info.isHardwareAccelerated &&
+                                        info.supportedTypes.any { it.equals("video/av01", ignoreCase = true) }
+                                }
+                        }.getOrDefault(true)
+                        mainHandler.post { result.success(found) }
                     }
                     "memoryInfo" -> {
                         val info = ActivityManager.MemoryInfo()

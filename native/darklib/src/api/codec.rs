@@ -43,6 +43,13 @@ fn target_of(format: CodecFormat, quality: u32, bit_depth: u32) -> codec::Target
     }
 }
 
+/// The longest side of one picture in the AVIFs written from now on: 4096
+/// until told otherwise. An opaque image with a longer one goes in cells.
+#[flutter_rust_bridge::frb(sync)]
+pub fn limit_avif_side(side: u32) {
+    codec::limit_avif_side(side);
+}
+
 /// Opaque, upright PNG of `bytes` over white, for a JPEG of a transparent
 /// source. Throws on a container the codec cannot decode, or past the budget.
 pub fn flatten_on_white(bytes: Vec<u8>) -> Result<Vec<u8>, String> {

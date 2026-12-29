@@ -1,4 +1,6 @@
-import 'dart:typed_data';
+import 'dart:io' show Platform;
+
+import 'package:flutter/services.dart';
 
 import '../diagnostics/media_diagnostics.dart';
 import '../../src/rust/api/codec.dart' as rust_codec;
@@ -51,7 +53,13 @@ abstract final class DarkLibCore {
 
   static Future<bool> _init() async {
     try {
+      final hardware = Platform.isAndroid ? _av1InHardware() : null;
       if (!DarkLib.instance.initialized) await DarkLib.init();
+      // Google's software decoders take no picture with a longer side, and a
+      // phone with no other showed our AVIFs in no other app (IMG-95).
+      if (hardware != null && !await hardware) {
+        rust_codec.limitAvifSide(side: 2048);
+      }
       return true;
     } catch (_) {
       MediaDiagnostics.record(
@@ -60,6 +68,21 @@ abstract final class DarkLibCore {
         MediaDiagnosticCode.exception,
       );
       return false;
+    }
+  }
+
+  /// Whether Android reads AV1 in hardware; true where unknown, as before.
+  static Future<bool> _av1InHardware() async {
+    try {
+      const channel = MethodChannel('hayn/metadata');
+      return await channel.invokeMethod<bool>('av1InHardware') ?? true;
+    } catch (_) {
+      MediaDiagnostics.record(
+        MediaBackend.darklib,
+        MediaOperation.probe,
+        MediaDiagnosticCode.unavailable,
+      );
+      return true;
     }
   }
 

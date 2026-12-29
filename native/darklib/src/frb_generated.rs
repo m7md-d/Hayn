@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1055410017;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 114340543;
 
 // Section: executor
 
@@ -1749,6 +1749,38 @@ fn wire__crate__api__codec__jpeg_reencode_at_impl(
                     Ok(output_ok)
                 })())
             }
+        },
+    )
+}
+fn wire__crate__api__codec__limit_avif_side_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "limit_avif_side",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_side = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Result::<_, ()>::Ok({
+                    crate::api::codec::limit_avif_side(api_side);
+                })?;
+                Ok(output_ok)
+            })())
         },
     )
 }
@@ -3646,36 +3678,36 @@ fn pde_ffi_dispatcher_primary_impl(
         39 => wire__crate__api__codec__jpeg_from_png_file_impl(port, ptr, rust_vec_len, data_len),
         40 => wire__crate__api__codec__jpeg_reencode_impl(port, ptr, rust_vec_len, data_len),
         41 => wire__crate__api__codec__jpeg_reencode_at_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__animation__mux_photo_webp_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__upscale__open_image_upscale_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__upscale__plan_image_upscale_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__inspect__profile_space_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__avif_sequence__release_pipe_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__codec__resize_to_png_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__metadata__strip_dates_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__metadata__strip_metadata_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__codec__tone_map_pq_avif_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__codec__transcode_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__metadata__transplant_descriptive_metadata_impl(
+        43 => wire__crate__api__animation__mux_photo_webp_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__upscale__open_image_upscale_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__upscale__plan_image_upscale_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__inspect__profile_space_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__avif_sequence__release_pipe_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__codec__resize_to_png_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__metadata__strip_dates_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__metadata__strip_metadata_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__codec__tone_map_pq_avif_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__codec__transcode_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__metadata__transplant_descriptive_metadata_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        54 => {
+        55 => {
             wire__crate__api__metadata__transplant_metadata_impl(port, ptr, rust_vec_len, data_len)
         }
-        55 => {
+        56 => {
             wire__crate__api__video__video_compress_options_impl(port, ptr, rust_vec_len, data_len)
         }
-        56 => wire__crate__api__video__video_compress_plan_impl(port, ptr, rust_vec_len, data_len),
-        57 => {
+        57 => wire__crate__api__video__video_compress_plan_impl(port, ptr, rust_vec_len, data_len),
+        58 => {
             wire__crate__api__video__video_crop_encode_plan_impl(port, ptr, rust_vec_len, data_len)
         }
-        58 => wire__crate__api__video__video_edit_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__video__video_facts_impl(port, ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__video__video_frame_times_impl(port, ptr, rust_vec_len, data_len),
-        64 => wire__crate__api__video__video_unsaid_bt709_impl(port, ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__video__video_edit_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__video__video_facts_impl(port, ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__video__video_frame_times_impl(port, ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__video__video_unsaid_bt709_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3701,10 +3733,11 @@ fn pde_ffi_dispatcher_sync_impl(
         23 => wire__crate__api__metadata__detect_format_impl(ptr, rust_vec_len, data_len),
         27 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
         36 => wire__crate__api__upscale__image_upscale_tile_side_impl(ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__metadata__read_metadata_summary_impl(ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__video__video_edit_cancel_impl(ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__video__video_edit_progress_impl(ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__video__video_edit_register_impl(ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__codec__limit_avif_side_impl(ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__metadata__read_metadata_summary_impl(ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__video__video_edit_cancel_impl(ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__video__video_edit_progress_impl(ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__video__video_edit_register_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

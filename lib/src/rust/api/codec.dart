@@ -12,6 +12,11 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `target_of`
 
+/// The longest side of one picture in the AVIFs written from now on: 4096
+/// until told otherwise. An opaque image with a longer one goes in cells.
+void limitAvifSide({required int side}) =>
+    DarkLib.instance.api.crateApiCodecLimitAvifSide(side: side);
+
 /// Opaque, upright PNG of `bytes` over white, for a JPEG of a transparent
 /// source. Throws on a container the codec cannot decode, or past the budget.
 Future<Uint8List> flattenOnWhite({required List<int> bytes}) =>

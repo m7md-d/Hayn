@@ -11,6 +11,7 @@
 
 use std::borrow::Cow;
 use std::io::Cursor;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use image::{
     codecs::jpeg::JpegEncoder, DynamicImage, ExtendedColorType, ImageEncoder, ImageFormat as ImgFmt,
@@ -414,17 +415,23 @@ const AVIF_GRID_THRESHOLD_PX: u64 = 16 * 1024 * 1024;
 /// Grid tile edge. 1024² keeps the tile count low (200 MP ≈ 196 tiles) while
 /// each tile encode stays small and fast.
 const AVIF_GRID_TILE: u32 = 1024;
-/// The longest side of one AV1 picture that Android's decoder takes; past it
-/// the image goes in the fewest cells that fit: about 1% more bytes at quality
-/// 80, where 1024² cells cost 3 to 5% (Hayn IMG-94).
-const AVIF_MAX_SIDE: u32 = 4096;
+/// The longest side of one AV1 picture; past it the image goes in the fewest
+/// cells that fit: about 1% more bytes at quality 80, where 1024² cells cost 3
+/// to 5% (Hayn IMG-94). 4096 is what the hardware decoders of phones take; the
+/// app lowers it, once, on one that has none (Hayn IMG-95).
+static AVIF_MAX_SIDE: AtomicU32 = AtomicU32::new(4096);
+
+/// See [`AVIF_MAX_SIDE`]. Readers refuse cells under 64 px.
+pub fn limit_avif_side(side: u32) {
+    AVIF_MAX_SIDE.store(side.max(64), Ordering::Relaxed);
+}
 
 /// rav1e's preset for [`Target::Avif`]: photos the size 8 gives them, in about
 /// 40% of its time (Hayn IMG-74).
 const AVIF_SPEED: u8 = 9;
 
 /// AVIF: huge opaque images as an ImageGrid, one tile at a time (peak memory
-/// ≈ source + one tile), and those with a side past [`AVIF_MAX_SIDE`] as one of
+/// ≈ source + one tile), and those with a side past `max_side` as one of
 /// few large cells; images with transparency keep the single-item path
 /// (a grid alpha plane is a later step). A grid that fails is an error, not a
 /// silent single-item encode of the whole frame, which is the memory peak the
@@ -436,14 +443,15 @@ fn encode_avif(
     speed: u8,
     grid_above_px: u64,
     tile: u32,
+    max_side: u32,
 ) -> Result<Vec<u8>> {
     let px = (img.width as u64) * (img.height as u64);
     let cell = if px > grid_above_px {
         Some((tile, tile))
-    } else if img.width.max(img.height) > AVIF_MAX_SIDE {
+    } else if img.width.max(img.height) > max_side {
         // Readers refuse cells under 64 px; the canvas crops what is added.
         let fit = |side: u32| {
-            side.div_ceil(side.div_ceil(AVIF_MAX_SIDE))
+            side.div_ceil(side.div_ceil(max_side))
                 .next_multiple_of(8)
                 .max(64)
         };
@@ -471,6 +479,7 @@ pub fn encode<'a>(img: impl Into<Cow<'a, Decoded>>, target: Target) -> Result<Ve
             AVIF_SPEED,
             AVIF_GRID_THRESHOLD_PX,
             AVIF_GRID_TILE,
+            AVIF_MAX_SIDE.load(Ordering::Relaxed),
         ),
         Target::AvifAt {
             quality,
@@ -483,6 +492,7 @@ pub fn encode<'a>(img: impl Into<Cow<'a, Decoded>>, target: Target) -> Result<Ve
             speed,
             AVIF_GRID_THRESHOLD_PX,
             AVIF_GRID_TILE,
+            AVIF_MAX_SIDE.load(Ordering::Relaxed),
         ),
         Target::Webp { quality, lossless } => {
             // `encode`/`encode_lossless` of the webp crate unwrap libwebp's
@@ -775,25 +785,30 @@ mod tests {
             height: 36,
             rgba: [90u8, 140, 200, 255].repeat(40 * 36),
         };
-        let out = encode_avif((&img).into(), 70, Some(8), 8, 100, 16).unwrap();
+        let out = encode_avif((&img).into(), 70, Some(8), 8, 100, 16, 4096).unwrap();
         let primary = crate::engine::metadata::isobmff::primary_item_id(&out).unwrap();
         assert!(crate::engine::metadata::isobmff::read_grid(&out, primary).is_some());
         assert!(
-            encode_avif((&img).into(), 70, Some(8), 8, 100, 0).is_err(),
+            encode_avif((&img).into(), 70, Some(8), 8, 100, 0, 4096).is_err(),
             "tile 0 fails"
         );
     }
 
-    /// IMG-94: Android's decoder refuses one picture with a side past 4096, so
-    /// such an image goes in cells it takes. Up to 4096 it stays one item.
+    /// Android's decoders refuse one picture with a side past 4096 (IMG-94), or
+    /// 2048 on a phone with no AV1 in hardware (IMG-95), so such an image goes
+    /// in cells they take. Up to there it stays one item.
     #[test]
-    fn a_side_past_4096_goes_in_few_large_cells() {
+    fn a_side_past_the_limit_goes_in_few_large_cells() {
         use crate::engine::metadata::isobmff;
-        for (width, height, cells, size) in [
-            (4096, 72, 0, (0, 0)),
-            (4104, 72, 2, (2056, 72)),
-            (72, 4097, 2, (72, 2056)),
-            (24, 8200, 3, (64, 2736)),
+        for (max_side, width, height, cells, size) in [
+            (4096, 4096, 72, 0, (0, 0)),
+            (4096, 4104, 72, 2, (2056, 72)),
+            (4096, 72, 4097, 2, (72, 2056)),
+            (4096, 24, 8200, 3, (64, 2736)),
+            (2048, 2048, 72, 0, (0, 0)),
+            (2048, 2056, 72, 2, (1032, 72)),
+            (2048, 72, 4097, 3, (72, 1368)),
+            (2048, 2064, 2064, 4, (1032, 1032)),
         ] {
             let mut rgba = [90u8, 140, 200, 255].repeat((width * height) as usize);
             let last = rgba.len() - 4 * width as usize;
@@ -803,11 +818,16 @@ mod tests {
                 height,
                 rgba,
             };
-            let target = Target::Avif {
-                quality: 80,
-                depth: Some(8),
-            };
-            let out = encode(&img, target).unwrap();
+            let out = encode_avif(
+                (&img).into(),
+                80,
+                Some(8),
+                AVIF_SPEED,
+                AVIF_GRID_THRESHOLD_PX,
+                AVIF_GRID_TILE,
+                max_side,
+            )
+            .unwrap();
             let primary = isobmff::primary_item_id(&out).unwrap();
             let grid = isobmff::read_grid(&out, primary);
             let tiles = grid.map(|g| g.tiles).unwrap_or_default();
