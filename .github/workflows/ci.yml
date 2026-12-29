@@ -74,7 +74,8 @@ jobs:
 
   flutter:
     name: App (Flutter)
-    runs-on: ubuntu-latest
+    # photo_manager refuses to read asset files on Linux (BUILD-09).
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
